@@ -43,3 +43,8 @@ lib*.pc
 /Release/
 /tmp_install/
 /portlock/
+
+# Oxigres: local builds, the pristine oracle checkout, Rust output
+/build/
+/.oracle/
+/target/

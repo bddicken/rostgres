@@ -1,0 +1,160 @@
+# Porting rules
+
+Version 1, written from the first four ports (`ilist`, `pairingheap`, `bool`, `quote`).
+These rules bind every port until the cleanup phase (PLAN.md, phase F). When a port
+teaches something new, add it here in the same change.
+
+The goal of a port is not good Rust. It is Rust that a reviewer can hold next to the
+C and check line by line, and that behaves identically in every case where the C's
+behaviour is defined, including the ones that look like accidents.
+
+## 1. Unit of work
+
+- One C file per commit, or one group of functions from a large file. The `.c` file is
+  deleted (`git rm`) and removed from its `meson.build` in the same commit.
+- Meson is the only supported build. The Makefiles are left as upstream has them, to
+  keep merges clean, and are expected not to work.
+- The Rust file sits next to the C it replaces and has the same base name:
+  `src/backend/utils/adt/bool.c` becomes `src/backend/utils/adt/bool.rs`.
+- Each backend subsystem directory is a crate (`Cargo.toml` plus `crate.rs`), listed
+  in the root `Cargo.toml` and pulled in by `src/backend/crate.rs`.
+- Subsystem crates depend only on `pg_sys`. They call each other through the
+  `extern "C"` declarations in `pg_sys`, exactly as C files call each other through
+  headers. This is what lets files be ported in any order.
+
+## 2. Shape of a ported file
+
+- Keep the file header comment, adding `Ported from <name>.c.`
+- Keep every comment, in place, as `/* ... */`. Keep function order.
+- Keep every name: functions, parameters, locals, struct fields. `str`, `type` and
+  similar are legal Rust value names except for keywords; for a keyword append `_`.
+- Declare locals where the C declares them, with their C types, and assign where the
+  C assigns. Do not merge declaration and first assignment.
+- A C local with no initializer that Rust insists on initializing gets a zero value.
+  A struct that is filled in by a callee is a `MaybeUninit`.
+- `use pg_sys::*;` and then use the same identifiers the C uses.
+
+## 3. Functions
+
+- A function with external linkage:
+  `#[unsafe(no_mangle)] pub unsafe extern "C" fn name(...)`, with the exact C
+  signature, plus one `pg_check_decl!(name(_, _));` line near the top of the file.
+  That macro fails the build if the signature differs from the header's.
+- A `static` function: a private `unsafe fn` with the Rust ABI.
+- Calling through a C function pointer (`Option<unsafe extern "C" fn>` in the
+  bindings): `ptr.unwrap_unchecked()(args)`. The C does not test for NULL, so neither
+  does the port; the cassert profile still traps on it.
+
+## 4. Headers and `pg_sys`
+
+- A declaration the port needs comes from a header listed in
+  `src/pg_sys/wrapper.h`. Add the header there; do not write `extern` blocks in
+  ported files.
+- Bindgen does not translate `static inline` functions or function-like macros. Each
+  one gets a hand-written twin in `src/pg_sys/include/`, at the path mirroring the
+  header's, with the same name and the C body carried over.
+- A twin is a function, generic where the C takes `void *`. It is a macro only when
+  the C macro changes control flow (`PG_RETURN_NULL!`, `ereport!`).
+- The fmgr macros that use `fcinfo` implicitly take it explicitly:
+  `PG_GETARG_BOOL(fcinfo, 0)`. `PG_RETURN_xxx(v)` is written `return XxxGetDatum(v)`.
+- **Macro constants lose their C type.** Bindgen evaluates `((Oid) 0)` or
+  `offsetof(...)` to a bare `i32`. Any constant whose C definition has a cast, a
+  suffix, `sizeof` or `offsetof` needs a typed twin, and its name goes in `BLOCKLIST`
+  in `src/pg_sys/build.rs`. Check this for every constant a port uses.
+- The return type of a twin is the type of the C expression, not what looks tidy.
+  Callers do arithmetic on it.
+
+## 5. Integers
+
+C's rules apply, written out.
+
+- `(T) x` is `x as T`. Rust's `as` between integer types truncates and sign-extends
+  exactly as a C cast does.
+- Write every implicit C conversion as an explicit `as`, in the place C applies it:
+  argument passing, assignment, and the usual arithmetic conversions. `int - size_t`
+  is computed in `size_t`; `uint32 - int32` in `uint32`.
+- Postgres is compiled with `-fwrapv`, so signed overflow wraps. Any arithmetic on a
+  value that comes from data (lengths, counts, SQL values, anything a user can
+  influence) uses `wrapping_add` and friends, or `checked_*` where the C uses
+  `pg_add_s32_overflow()` and friends.
+- Plain `+ - *` is for loop counters and indexes that are bounded by construction.
+  The `cassert` Cargo profile enables overflow checks, so a plain operator that does
+  overflow traps instead of silently diverging from the C.
+- `char` is `c_char`, whose signedness differs by platform, as in C. Compare against
+  `b'x' as c_char`. Pass to `isspace()` and friends as `c as c_uchar as c_int`.
+
+## 6. Memory
+
+- Backend crates are `#![no_std]` and do not link `alloc`. There is no `Box`, `Vec`
+  or `String`. Memory comes from `palloc` and the memory-context functions.
+- No type with a destructor (`Drop`) anywhere in backend code. See section 7.
+- Take the address of a field with `&raw mut (*p).field`, not `&mut`. References
+  assert aliasing guarantees the C never promised.
+
+## 7. Errors
+
+- `ereport(ERROR, ...)` leaves by `longjmp`. Jumping over a Rust frame is defined
+  only if that frame has nothing to drop. Section 6 guarantees that.
+- Use the macros in `pg_sys`: `ereport!`, `elog!`, `errsave!`, `ereturn!`, and
+  `errmsg!`, `errdetail!`, `errhint!` and the rest for anything taking a format.
+  The C's extra parentheses around the auxiliary calls are dropped.
+- Format strings are checked against their arguments at compile time, including
+  signedness. Add the cast the C leaves implicit. `"%" PRId64` becomes `%lld` with an
+  `i64`; `"%" PRIu64` becomes `%llu` with a `u64`.
+- Message text, SQLSTATE, detail, hint and context are byte-for-byte the C's.
+- Every function that reports an error starts with `pg_func!(c_function_name);`. It
+  supplies what C gets from `__func__`.
+- `ereport!(ERROR, ...)`, `FATAL` and `PANIC` have type `!` when the level is written
+  as that bare word.
+- No panics. No `unwrap()`, `expect()`, or indexing with an unchecked value. A panic
+  aborts the process and the postmaster restarts the cluster. `Assert(x)` is
+  `Assert!(x)`, which follows the C build's `USE_ASSERT_CHECKING`.
+
+## 8. Control flow
+
+- `switch` becomes `match`. A fall-through case becomes an or-pattern or duplicated
+  code; say which in a comment if it is not obvious.
+- `while (n-- > 0)` becomes `while n > 0 { n -= 1; ... }` only if `n` is not read
+  after the loop. Say so in a comment.
+- `for (init; cond; step)` becomes `init; while cond { ...; step; }`, with the step
+  repeated before every `continue`.
+- `#ifdef USE_ASSERT_CHECKING` becomes `if ASSERT_CHECKING { ... }`.
+- Code under a developer-only `#ifdef` that no supported build defines
+  (`ILIST_DEBUG`, `PAIRINGHEAP_DEBUG`) is ported under a `#[cfg(NAME)]` of the same
+  name, registered in the root `Cargo.toml`. Compile it once with
+  `RUSTFLAGS="--cfg NAME"` before committing.
+
+## 9. Things that must be the C's, bit for bit
+
+Each of these has an obvious Rust substitute that produces different observable
+behaviour. Do not use the substitute.
+
+| Area | Rule |
+|---|---|
+| libc functions | If the C calls `isspace`, `strtod`, `strcoll`, the port calls the same function (declared in `pg_sys::libc`). `u8::is_ascii_whitespace` does not count vertical tab. |
+| Sorting | `qsort` and `sort_template.h`, ported exactly. Never `slice::sort`. Order of equal elements is visible in query results. |
+| Hashing | Bit-identical. Hash values are stored in indexes and decide hash partitions. |
+| Formatting numbers | `src/port/snprintf.c` and the shortest-float code in `src/common`. Never `format!` or `core::fmt` for anything a client can see. |
+| Text | Bytes in the server encoding. Never `str` or `String` for user data. |
+| Random numbers, time zones, regex | The in-tree implementations. No crates. |
+| Padding | Zero what the C zeroes before bytes reach a page or WAL record. |
+| Allocation sizes | Compute the size in the type the C does, wraparound included. A wrapped size is rejected by `palloc` with a message that contains the number. |
+
+## 10. Before porting a file
+
+Look the file up in `port/ledger.tsv`. Low line or branch coverage means the
+upstream tests will not notice much, so read the port against the C with extra
+care and say so in the ledger's notes column.
+
+Stronger pre-port checks (bug injection with `port/tools/mutate.py`, new tests
+for uncovered branches) are deferred; see PLAN.md, section 5.
+
+## 11. Before committing a port
+
+1. `cargo fmt --all --check` and `cargo clippy --workspace` are clean.
+2. `port/tests/pg_sys-checks.sh` passes, if `pg_sys` was touched.
+3. `port/tools/pg-test.sh build` passes with the same counts as the oracle baseline
+   in `port/BASELINE.md`.
+4. `compat/run-regress.sh` reports the recordings identical.
+5. `port/docker/test.sh` passes on Linux.
+6. `port/tools/ledger.py` has been run and the ledger shows the file as `ported`.

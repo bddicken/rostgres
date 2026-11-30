@@ -1,0 +1,31 @@
+#!/bin/sh
+# Configure, build and test this tree on Linux, inside the oxigres-dev image.
+#
+# usage: port/docker/test.sh [SOURCE-DIR] [meson test arguments]
+#
+# SOURCE-DIR defaults to the top of this checkout.  Pass .oracle/src to get
+# the pristine baseline on Linux.  The source tree is mounted read-only and
+# everything is built in a named volume, so repeated runs are incremental.
+set -eu
+
+top=$(cd "$(dirname "$0")/../.." && pwd)
+src=$top
+if [ $# -gt 0 ] && [ -d "$1" ]; then
+	src=$(cd "$1" && pwd)
+	shift
+fi
+
+# One build volume per source tree.
+volume=oxigres-build-$(printf '%s' "$src" | cksum | cut -d' ' -f1)
+
+exec docker run --rm \
+	--volume "$src":/src:ro \
+	--volume "$top/port/tools":/tools:ro \
+	--volume "$volume":/work \
+	oxigres-dev sh -euc '
+		if [ ! -f /work/build/build.ninja ]; then
+			/tools/pg-configure.sh /src /work/build /work/install
+		fi
+		ninja -C /work/build
+		exec meson test -C /work/build --print-errorlogs "$@"
+	' sh "$@"

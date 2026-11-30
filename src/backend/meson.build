@@ -41,6 +41,43 @@ backend_link_args = []
 backend_link_depends = []
 
 
+# The Rust half of the backend.  Every ported subsystem is a crate next to
+# the C it replaces; src/backend/crate.rs gathers them into one static
+# library.  It is linked in whole rather than on demand for two reasons: a
+# ported function may be referenced only by loadable modules, and linking in
+# whole turns "ported, but the C file is still in the build" into a duplicate
+# symbol error instead of a silent choice between the two.
+cargo = find_program('cargo')
+
+oxigres_backend = custom_target('oxigres_backend',
+  output: 'liboxigres_backend.a',
+  depfile: 'liboxigres_backend.d',
+  command: [
+    files('../../port/tools/cargo-build.sh'),
+    cargo,
+    meson.project_source_root(),
+    meson.project_build_root(),
+    get_option('cassert') ? 'cassert' : 'release',
+    '@OUTPUT@',
+    '@DEPFILE@',
+  ],
+  # The bindings are generated from the C headers, some of which are
+  # themselves generated.
+  depends: [generated_backend_headers_stamp],
+  console: true,
+  build_by_default: false,
+)
+
+if host_system == 'darwin'
+  backend_link_args += '-Wl,-force_load,' + oxigres_backend.full_path()
+else
+  backend_link_args += [
+    '-Wl,--whole-archive', oxigres_backend.full_path(), '-Wl,--no-whole-archive',
+  ]
+endif
+backend_link_depends += oxigres_backend
+
+
 # On Windows also make the backend depend on dbghelp, for backtrace support
 if host_system == 'windows' and cc.get_id() == 'msvc'
   backend_build_deps += cc.find_library('dbghelp')

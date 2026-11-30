@@ -1,0 +1,120 @@
+//! Twins of the macros in src/include/fmgr.h.
+//!
+//! The C macros refer to a variable named `fcinfo` implicitly.  Rust macros
+//! cannot see the caller's locals, so the twins take `fcinfo` as their first
+//! argument: `PG_GETARG_BOOL(0)` becomes `PG_GETARG_BOOL(fcinfo, 0)`.
+//!
+//! The PG_RETURN_xxx() macros have no twins except PG_RETURN_NULL.  Write
+//! `return BoolGetDatum(x);` and so on.
+
+use core::ffi::c_char;
+
+use crate::{
+    Datum, DatumGetBool, DatumGetCString, DatumGetInt32, DatumGetInt64, DatumGetPointer,
+    DirectFunctionCall1Coll, FunctionCallInfo, InvalidOid, NullableDatum, Oid, Pointer, int32,
+    int64, pg_detoast_datum_packed, text, varlena,
+};
+
+/// `#define PG_GET_COLLATION() (fcinfo->fncollation)`
+#[inline(always)]
+pub unsafe fn PG_GET_COLLATION(fcinfo: FunctionCallInfo) -> Oid {
+    (*fcinfo).fncollation
+}
+
+/// `#define PG_NARGS() (fcinfo->nargs)`
+#[inline(always)]
+pub unsafe fn PG_NARGS(fcinfo: FunctionCallInfo) -> i16 {
+    (*fcinfo).nargs
+}
+
+/// Address of `fcinfo->args[n]`.
+///
+/// Goes through a raw pointer to the flexible array member so the result
+/// keeps the provenance of the whole allocation.
+#[inline(always)]
+unsafe fn arg(fcinfo: FunctionCallInfo, n: usize) -> *mut NullableDatum {
+    (&raw mut (*fcinfo).args).cast::<NullableDatum>().add(n)
+}
+
+/// `#define PG_ARGISNULL(n) (fcinfo->args[n].isnull)`
+///
+/// If function is not marked "proisstrict" in pg_proc, it must check for
+/// null arguments using this macro.
+#[inline(always)]
+pub unsafe fn PG_ARGISNULL(fcinfo: FunctionCallInfo, n: usize) -> bool {
+    (*arg(fcinfo, n)).isnull
+}
+
+/// `#define PG_GETARG_DATUM(n) (fcinfo->args[n].value)`
+#[inline(always)]
+pub unsafe fn PG_GETARG_DATUM(fcinfo: FunctionCallInfo, n: usize) -> Datum {
+    (*arg(fcinfo, n)).value
+}
+
+/// `#define PG_GETARG_INT32(n) DatumGetInt32(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_INT32(fcinfo: FunctionCallInfo, n: usize) -> int32 {
+    DatumGetInt32(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_BOOL(n) DatumGetBool(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_BOOL(fcinfo: FunctionCallInfo, n: usize) -> bool {
+    DatumGetBool(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_POINTER(n) DatumGetPointer(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_POINTER(fcinfo: FunctionCallInfo, n: usize) -> Pointer {
+    DatumGetPointer(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_CSTRING(n) DatumGetCString(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_CSTRING(fcinfo: FunctionCallInfo, n: usize) -> *mut c_char {
+    DatumGetCString(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_INT64(n) DatumGetInt64(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_INT64(fcinfo: FunctionCallInfo, n: usize) -> int64 {
+    DatumGetInt64(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_DETOAST_DATUM_PACKED(datum)`
+#[inline(always)]
+pub unsafe fn PG_DETOAST_DATUM_PACKED(datum: Datum) -> *mut varlena {
+    pg_detoast_datum_packed(DatumGetPointer(datum) as *mut varlena)
+}
+
+/// `#define DatumGetTextPP(X) ((text *) PG_DETOAST_DATUM_PACKED(X))`
+#[inline(always)]
+pub unsafe fn DatumGetTextPP(X: Datum) -> *mut text {
+    PG_DETOAST_DATUM_PACKED(X)
+}
+
+/// `#define PG_GETARG_TEXT_PP(n) DatumGetTextPP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TEXT_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut text {
+    DatumGetTextPP(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_RETURN_NULL() do { fcinfo->isnull = true; return (Datum) 0; } while (0)`
+///
+/// To return a NULL do this.
+#[macro_export]
+macro_rules! PG_RETURN_NULL {
+    ($fcinfo:expr) => {{
+        (*$fcinfo).isnull = true;
+        return 0 as $crate::Datum;
+    }};
+}
+
+/// `#define DirectFunctionCall1(func, arg1) DirectFunctionCall1Coll(func, InvalidOid, arg1)`
+#[inline(always)]
+pub unsafe fn DirectFunctionCall1(
+    func: unsafe extern "C" fn(FunctionCallInfo) -> Datum,
+    arg1: Datum,
+) -> Datum {
+    DirectFunctionCall1Coll(Some(func), InvalidOid, arg1)
+}

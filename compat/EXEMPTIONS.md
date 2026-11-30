@@ -1,0 +1,43 @@
+# Allowed differences
+
+The complete list of ways this tree may differ, as seen by a client, from
+PostgreSQL 19.0. Anything not listed here is a bug.
+
+Each entry says what differs, why, and where the comparison tooling accounts
+for it. Adding an entry is a decision, not a convenience: it needs the same
+review as a code change.
+
+## Differences in what the server sends
+
+| What | Why | Where handled |
+|---|---|---|
+| Source file name in error and notice reports (field `F`; shown as `LOCATION:` by psql in verbose mode, and in the server log with `log_error_verbosity = verbose`) | A ported function lives in `name.rs`, not `name.c`. | `compat/src/trace.rs`, `render_fields` |
+| Source line number in error and notice reports (field `L`) | Line numbers of the Rust file. | same |
+
+## Differences only in the server log
+
+| What | Why |
+|---|---|
+| The condition text in the `TRAP: failed Assert("...")` line of an assert-enabled build | It is the Rust expression, not the C one. A failed assertion is a crash in either case. |
+
+The routine name (field `R`) is **not** exempt. Ported functions report the
+name of the C function (`pg_func!`).
+
+## Masked because they differ between any two servers
+
+These are not differences between Postgres and this tree. They differ between
+two runs of the same binary, so comparing them would only produce noise.
+
+| What | Where handled |
+|---|---|
+| BackendKeyData: process ID and cancel key | `render_backend` |
+| NotificationResponse: process ID of the notifying backend | `render_backend` |
+| SASL exchange payloads (nonces, proofs) and password messages | `render_backend`, `render_frontend` |
+| The per-run work directory, wherever it appears in a message | `apply_masks`, `--mask` |
+| Message positions listed in `compat/regress.volatile` (timestamps and statistics counters the regression tests read back) | `compat compare --volatile` |
+
+## Not yet decided
+
+- `version()` and `pg_config` output. Today they are identical because the
+  build is still Postgres's. They will need an entry once the build
+  identifies itself differently.

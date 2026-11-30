@@ -5,9 +5,7 @@ backend_sources += files(
   'bloomfilter.c',
   'dshash.c',
   'hyperloglog.c',
-  'ilist.c',
   'integerset.c',
   'knapsack.c',
-  'pairingheap.c',
   'rbtree.c',
 )

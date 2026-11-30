@@ -1,0 +1,70 @@
+# Oxigres: the Rust side of the in-place port.  See PLAN.md and port/RULES.md.
+#
+# One crate per backend subsystem, each next to the C it replaces.  They are
+# all linked into src/backend's static library, which Meson links into the
+# postgres binary.
+
+[workspace]
+resolver = "3"
+members = [
+    "compat",
+    "src/backend",
+    "src/backend/lib",
+    "src/backend/utils/adt",
+    "src/pg_sys",
+]
+
+[workspace.package]
+version = "19.0.0"
+edition = "2024"
+license = "PostgreSQL"
+publish = false
+
+[workspace.dependencies]
+pg_sys = { path = "src/pg_sys" }
+be_lib = { path = "src/backend/lib" }
+be_utils_adt = { path = "src/backend/utils/adt" }
+
+[workspace.lints.rust]
+# The port is C-shaped: nearly every statement in a ported function is an
+# unsafe operation, so wrapping each in its own block adds nothing.  This is
+# tightened in the cleanup phase.
+unsafe_op_in_unsafe_fn = "allow"
+non_snake_case = "allow"
+non_camel_case_types = "allow"
+non_upper_case_globals = "allow"
+# Developer-only #ifdef symbols from the C that have been carried over as cfgs.
+# None is set by any supported build; see port/RULES.md.
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(ILIST_DEBUG)',
+    'cfg(PAIRINGHEAP_DEBUG)',
+] }
+
+[workspace.lints.clippy]
+missing_safety_doc = "allow"
+# A port keeps the statement structure of the C so the two can be read side
+# by side.  These lints would have it restructured.
+bool_comparison = "allow"
+collapsible_else_if = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
+needless_late_init = "allow"
+needless_return = "allow"
+
+# A backend must never unwind: ereport(ERROR) is a longjmp, and a Rust panic
+# is treated like a failed Assert (see src/backend/crate.rs).
+[profile.dev]
+panic = "abort"
+
+# Used when Postgres is configured without cassert.
+[profile.release]
+panic = "abort"
+debug = true
+
+# Used when Postgres is configured with cassert.  Overflow checks turn any
+# arithmetic whose wrapping behaviour was not written out explicitly into a
+# trap, the same way a failed Assert is.
+[profile.cassert]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

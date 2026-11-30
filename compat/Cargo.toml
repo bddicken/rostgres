@@ -1,0 +1,14 @@
+[package]
+name = "compat"
+description = "Differential compatibility testing: the same input to a pristine Postgres and to this tree, compared at the wire-protocol level"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "compat"
+path = "src/main.rs"
+
+[lints]
+workspace = true

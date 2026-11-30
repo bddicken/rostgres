@@ -1,0 +1,16 @@
+[package]
+name = "be_utils_adt"
+description = "src/backend/utils/adt: built-in data types and their functions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "crate.rs"
+
+[dependencies]
+pg_sys.workspace = true
+
+[lints]
+workspace = true

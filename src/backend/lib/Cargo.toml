@@ -1,0 +1,16 @@
+[package]
+name = "be_lib"
+description = "src/backend/lib: general-purpose data structures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "crate.rs"
+
+[dependencies]
+pg_sys.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,96 @@
+//! The Rust half of the postgres binary.
+//!
+//! This crate has no code of its own beyond the panic handler.  It exists to
+//! pull every ported subsystem crate into one static library, which
+//! src/backend/meson.build links into `postgres` in full, so each
+//! `#[no_mangle]` function takes the place of the C function it replaces.
+//!
+//! Adding a subsystem: create its crate next to the C (Cargo.toml plus
+//! crate.rs), add it to the workspace in the top-level Cargo.toml, and add a
+//! dependency and an `extern crate` line here.
+
+#![no_std]
+
+extern crate be_lib;
+extern crate be_utils_adt;
+
+use core::ffi::{c_char, c_int};
+use core::fmt::Write;
+use core::panic::PanicInfo;
+
+use pg_sys::libc::{abort, getpid};
+use pg_sys::write_stderr;
+
+/// A fixed-size, always NUL-terminated buffer to format into.  Output that
+/// does not fit is truncated.  Allocating is not an option here.
+struct CBuf<const N: usize> {
+    buf: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> CBuf<N> {
+    fn new() -> Self {
+        CBuf {
+            buf: [0; N],
+            len: 0,
+        }
+    }
+
+    fn as_ptr(&self) -> *const c_char {
+        self.buf.as_ptr().cast()
+    }
+}
+
+impl<const N: usize> Write for CBuf<N> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        for &b in s.as_bytes() {
+            if self.len + 1 >= N {
+                break;
+            }
+            /* a NUL inside the message would end it early; show it instead */
+            self.buf[self.len] = if b == 0 { b'?' } else { b };
+            self.len += 1;
+        }
+        Ok(())
+    }
+}
+
+/// A Rust panic in the backend is handled like a failed Assert: report it on
+/// stderr in the format ExceptionalCondition() uses and abort, which makes
+/// the postmaster restart the cluster.
+///
+/// Panics must never unwind.  Frames between here and the nearest PG_TRY are
+/// a mix of C and Rust, and error recovery is done with longjmp().
+#[panic_handler]
+fn panic(info: &PanicInfo) -> ! {
+    let mut message = CBuf::<512>::new();
+    let _ = write!(message, "{}", info.message());
+
+    let mut file = CBuf::<256>::new();
+    let mut line: c_int = 0;
+    if let Some(location) = info.location() {
+        let _ = file.write_str(location.file());
+        line = location.line() as c_int;
+    }
+
+    unsafe {
+        write_stderr(
+            c"TRAP: Rust panic: \"%s\", File: \"%s\", Line: %d, PID: %d\n".as_ptr(),
+            message.as_ptr(),
+            file.as_ptr(),
+            line,
+            getpid(),
+        );
+        abort()
+    }
+}
+
+/// The unwinding "personality" routine.
+///
+/// Nothing in the backend unwinds (every profile sets panic = "abort"), but
+/// the precompiled core library was built with unwinding enabled and its
+/// object files carry a reference to this symbol.  A normal Rust program
+/// gets it from std.  This library has no std, and because it is linked into
+/// postgres in whole, the reference has to resolve.  It is never called.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_eh_personality() {}

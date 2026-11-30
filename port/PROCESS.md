@@ -16,7 +16,9 @@ sub-agents it starts.
    (`Cargo.toml` and `crate.rs`). Commit that on its own.
 3. Start one porter per file, in parallel, each in its own worktree. A file
    over about 2,500 lines is split into groups of functions with one porter
-   each.
+   each. A new worktree starts from the pushed `main`, which may be behind:
+   give each porter the commit to fast-forward to
+   (`git merge --ff-only <commit>`) as its first step.
 4. For each finished port, start a reviewer. Send its findings back to the
    porter, or fix them directly when they are small.
 5. Bring the ports into the main checkout: the `.rs` files and any additions

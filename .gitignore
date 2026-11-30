@@ -48,3 +48,6 @@ lib*.pc
 /build/
 /.oracle/
 /target/
+
+# Oxigres: sub-agent worktrees
+/.claude/worktrees/

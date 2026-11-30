@@ -63,6 +63,10 @@ behaviour is defined, including the ones that look like accidents.
   in `src/pg_sys/build.rs`. Check this for every constant a port uses.
 - The return type of a twin is the type of the C expression, not what looks tidy.
   Callers do arithmetic on it.
+- A macro that expands to a comma-separated argument list (`ALLOCSET_SMALL_SIZES`)
+  has no twin. Write its elements at the call, each with its conversion, under a
+  comment naming the macro, and put the macro's name in `BLOCKLIST`: bindgen
+  evaluates it as a comma expression and emits only the last element.
 
 ## 5. Integers
 

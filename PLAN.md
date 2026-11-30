@@ -174,7 +174,15 @@ Left over from milestone 0:
 
 - The Linux container cannot run the io_uring tests, a shared-memory test and two ecpg tests (`port/BASELINE.md`).
 
-## 8. The loop for each file
+## 8. The work queue
+
+`port/queue.tsv` puts every C file of the server in porting order, in 454 segments of at most five files or about 2,500 lines: 898 files and 1.14 million lines, of which 122 files are large enough to be a segment of their own and get split into groups of functions. Phases A to G are the phases of section 6. `port/PROCESS.md` describes how one segment is worked: parallel porter sub-agents, an independent reviewer per port, then one integration step that runs every test before anything is committed.
+
+Standing instruction (2026-11-30): work down the queue one segment at a time, testing in between, and keep going until it is empty.
+
+Not in the queue yet: the Windows-only and otherwise unbuilt files (73), the generated Snowball stemmers (55, to be regenerated as Rust), the grammar and scanner, and everything outside the server (client programs, libpq, contrib, other procedural languages).
+
+## 9. The loop for each file
 
 1. Claim the file (or a group of functions from a large file) in the ledger.
 2. Check coverage; write missing tests against the C first.
@@ -187,11 +195,11 @@ Left over from milestone 0:
 
 Sessions work in parallel in separate worktrees, one directory per session so they never touch the same files, and merge through a queue that requires the full tier.
 
-## 9. Tracking upstream
+## 10. Tracking upstream
 
 Each 19.x minor release is merged. For a C file that is already ported, the merge conflict is the signal: that upstream patch becomes a porting task against the Rust file. The oracle is bumped to the same release in the same change. Whether to follow Postgres 20 is a decision for later.
 
-## 10. Risks
+## 11. Risks
 
 | Risk | Mitigation |
 |---|---|
@@ -205,7 +213,7 @@ Each 19.x minor release is merged. For a C file that is already ported, the merg
 | Build time and disk (154 GB free here; each worktree has a C build and a Rust target directory) | Per-subsystem crates, shared compile cache, cap on concurrent worktrees. |
 | Testing only on macOS and missing Linux-only code paths | Linux runs are part of the full tier from milestone 0. |
 
-## 11. Open questions
+## 12. Open questions
 
 - CI: where the Linux full and nightly tiers run once a laptop is not enough.
 - Whether the repository will be public, and under what name the binaries ship. The PostgreSQL License and copyright notice stay either way.

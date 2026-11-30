@@ -8,6 +8,8 @@ Read these before changing anything:
 
 - `PLAN.md`: strategy, phases, test layers.
 - `port/RULES.md`: how a C file is translated. Binding for every port.
+- `port/PROCESS.md`: how the work queue (`port/queue.tsv`) is worked, segment by
+  segment, with porter and reviewer sub-agents.
 - `compat/EXEMPTIONS.md`: the only allowed client-visible differences.
 - `port/BASELINE.md`: what pristine Postgres does here; the bar for "passes".
 
@@ -29,6 +31,9 @@ port/tools/pg-test.sh build                # build, install, all upstream tests 
 compat/run-regress.sh                      # oracle vs this tree, wire level (~1 min)
 compat/run-regress.sh boolean strings      # same, selected tests only
 port/tests/pg_sys-checks.sh                # compile-time check tests for pg_sys
+port/tools/queue.py --next                 # the next segment to port
+port/tools/land.py src/backend/lib/foo.c   # switch the build from foo.c to foo.rs
+port/tools/gate.sh                         # every check a segment must pass (~6 min)
 port/tools/ledger.py                       # regenerate port/ledger.tsv
 port/docker/test.sh                        # build and test on Linux
 cargo fmt --all --check && PG_BUILD_DIR=$PWD/build cargo clippy --workspace

@@ -51,4 +51,4 @@ Linux" means exactly these six fail and nothing else:
   investigated.
 
 The io_uring tests matter: that code path is the reason Linux is a required
-platform. Getting them to run is an open item (PLAN.md, section 11).
+platform. Getting them to run is an open item (PLAN.md, section 12).

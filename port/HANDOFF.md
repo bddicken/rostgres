@@ -5,6 +5,59 @@ this after `CLAUDE.md`; it replaces nothing in `PLAN.md`, `port/RULES.md` or
 `port/PROCESS.md`, it only says where things are and what was learned that
 those files do not record.
 
+## What this project is
+
+Oxigres is a rewrite of PostgreSQL in Rust that is meant to be
+indistinguishable from the original: same SQL, same wire protocol, same
+on-disk files, same write-ahead log. The starting point is PostgreSQL 19.0.
+
+The goals, in order:
+
+1. **Full compatibility with 19.0.** A client, a data directory or a replica
+   must not be able to tell the two apart. The agreed scope is client-visible
+   behaviour, the on-disk format and the WAL. The C extension ABI stays
+   working throughout the port, because upstream's own test modules and
+   contrib are C extensions, but it is the one thing that may be given up
+   later. The only client-visible differences allowed are listed in
+   `compat/EXEMPTIONS.md`.
+2. **Proof, not confidence.** Postgres's own test suites are necessary and
+   not sufficient. Every port is also compared directly against the C it
+   replaces, and the whole server is compared against a pristine 19.0 build
+   (the "oracle") at the level of protocol messages. The plan adds heavier
+   differential tests as the port reaches the areas that need them: data
+   directories opened by the other server, replication in both directions,
+   crash recovery.
+3. **Improvements only afterwards.** While the port is under way, a
+   difference from 19.0 is a bug even when the new behaviour looks better.
+   Making the code idiomatic Rust, safer, or faster comes once the C is gone.
+
+How it is done: a port in place. This repository is a fork of Postgres in
+which C files are replaced by Rust files one at a time. The Rust is compiled
+into a static library that Meson links into the `postgres` binary, and a
+ported function keeps its C name and signature, so the remaining C calls it
+without knowing. Every commit is therefore a complete, working Postgres that
+passes the same tests as the one before. The alternative, writing a new
+server from scratch and growing it until it matches, was rejected because it
+has no working, testable state until very late.
+
+The order of work is in `port/queue.tsv`: 454 segments in seven phases, from
+the leaves inward. Phase A is self-contained data types and helpers; then
+catalog, parser and rewriter (B); executor and planner (C); commands,
+connection handling and the postmaster (D); storage, access methods, WAL and
+replication (E); then the last C in the server, such as the grammar, the
+scanner and the code generators, followed by the cleanup that makes the Rust
+idiomatic (F); and finally everything outside the server: `libpq`, which must
+keep its C interface for drivers, `psql`, `pg_dump`, `initdb` and the other
+tools (G). Durability and concurrency come late on purpose: they are where a
+wrong answer is hardest to detect, so they wait until the test machinery is
+strongest. `PLAN.md` section 6 has the phases, and the rest of it the
+reasoning and the test layers.
+
+This is a long project. At about 1.14 million lines of C and the pace so far
+(roughly 9,000 lines per wave of five files), the port is hundreds of waves,
+and the later phases will go slower than phase A because their files are
+larger and more entangled.
+
 ## Where it stands
 
 - Branch `phase-a`, pushed to `origin`. `main` is still milestone 0.
@@ -102,8 +155,14 @@ which the owner asked for:
 5. One signed commit per wave, saying what was ported, what `pg_sys` gained,
    and the test results. Start the next wave's porters while the gate runs.
 
-The main session orchestrates only (Claude Fable); porters and reviewers run
-as Claude Opus 5.5 at high effort, to keep the orchestrator's usage down.
+**Models.** The owner asked for this split, to keep usage of the top model
+down: the main session (Claude Fable) only orchestrates: it picks segments,
+writes the briefs, merges, runs the gate and commits. Every porter, reviewer
+and merge sub-agent runs as **Claude Opus 5.5 at high effort**. In Claude
+Code that means starting each one with the Agent tool's `model: "opus"` and
+`effort: "high"`, and porters also with `isolation: "worktree"`. The
+orchestrator should not read or write ports itself, and should not read a
+sub-agent's transcript; it works from the reports they hand back.
 
 ## What goes wrong, and what to do
 
@@ -182,6 +241,8 @@ becomes the normal case, and `PG_TRY` appears more often. Deciding the
 
 - Work down the queue without asking for a go-ahead per segment; small
   chunks, tested in between; commit after every wave.
+- Sub-agents on Claude Opus 5.5 at high effort; the main session
+  orchestrates only (see "Models" above).
 - Push only when asked.
 - Explain testing jargon the first time it is used.
 - A difference from 19.0 is a bug even when the new behaviour looks better.

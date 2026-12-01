@@ -717,7 +717,7 @@ src/backend/utils/adt/float.c	ported	4447	1792	85.4	64.3			ported in three parts
 src/backend/utils/adt/format_type.c	ported	488	192	77.6	76.4			porter ran C and Rust side by side over a fake catalog of 58 types, all flag values and 17 typmods, no mismatches
 src/backend/utils/adt/formatting.c	ported	7002	2855	84.9	62.7			Ported in three parts, each compared side by side with the 19.0 C in-module (about 65M probes over 6 encodings, 10 collations and 11 lc_numeric/lc_monetary locales, 0 differences; seeded mistakes caught in every part), then as a whole file in a scratch postgres: the numeric, int, float, money, date/time, strings, collation and jsonpath regression files and a to_char/to_number workload byte-identical to the oracle under 6 locale settings.
 src/backend/utils/adt/genfile.c	ported	746	304	81.6	48.6			low upstream branch coverage; porter ran C and Rust side by side on 2,543 calls over real files and directories (no error paths: those were checked by reading); uses struct stat from bindgen, so the Linux run matters
-src/backend/utils/adt/geo_ops.c	c	5713	2647	91.3	71.2			
+src/backend/utils/adt/geo_ops.c	ported	5713	2647	91.3	71.2			geo_ops.c in three parts: side-by-side against the pristine C in the 19.0 oracle, ~2.4G calls of all three parts' tests on the finished file, 0 mismatches apart from part 1's 82 line_in results whose NaN sign follows clang's operand order in the inlined line_construct; a scratch postgres with the Rust matches the oracle byte for byte on the geometric regression files, COPY round trips and GiST/SP-GiST scans at extra_float_digits 0 and 3, except where 19.0 itself varies (gistchoose's random tie-break); 55 of 57 seeded part-3 mistakes caught, 2 equivalent. poly_contain on long self-overlapping polygons takes exponential time (lseg_inside_poly recursion), upstream behaviour, kept.
 src/backend/utils/adt/geo_selfuncs.c	ported	95	12	100.0				
 src/backend/utils/adt/geo_spgist.c	ported	885	356	98.3	87.8			porter ran C and Rust side by side against the real backend objects (not stubs), with NaN, infinities and epsilon-boundary values; no differences
 src/backend/utils/adt/hbafuncs.c	ported	593	271	54.6	37.1			low upstream coverage; not run by the porter beyond compiling: needs a careful line-by-line review against the C
@@ -835,7 +835,7 @@ src/backend/utils/init/globals.c	not-built	170
 src/backend/utils/init/miscinit.c	c	1901	578	81.5	40.9			
 src/backend/utils/init/postinit.c	c	1540	476	89.7	55.6			
 src/backend/utils/init/usercontext.c	c	98	20	100.0	80.0			
-src/backend/utils/mb/conv.c	c	600	283	84.8	68.4			
+src/backend/utils/mb/conv.c	ported	600	283	84.8	68.4			porter compared C and Rust side by side in the 19.0 oracle, the pristine conversion procedures recompiled to call both (all 90 pg_conversion rows that reach conv.c: every code point or every 1- and 2-byte sequence plus the 3- and 4-byte local grids, combined pairs, strings, noise, bad lengths, noError both ways; guarded buffers, results, full errors), 173M calls identical, plus 1.36G comparisons of the statics over all 76 radix trees; a scratch postgres with the port matched 19.0 byte for byte on all 98 conversions, 39 client encodings, COPY ENCODING and conversion.sql; 21 of 22 seeded mistakes caught (the other is unobservable)
 src/backend/utils/mb/mbutils.c	c	1977	661	69.1	43.5			
 src/backend/utils/mb/stringinfo_mb.c	c	86	30	100.0	85.7			
 src/backend/utils/mb/wstrcmp.c	c	47	6	0.0	0.0			

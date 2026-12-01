@@ -867,6 +867,7 @@ unsafe extern "C" {
 
     pub fn strcat(dest: *mut c_char, src: *const c_char) -> *mut c_char;
     pub fn strchr(s: *const c_char, c: c_int) -> *mut c_char;
+    pub fn strrchr(s: *const c_char, c: c_int) -> *mut c_char;
 
     pub fn strcmp(s1: *const c_char, s2: *const c_char) -> c_int;
 

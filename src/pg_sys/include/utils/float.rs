@@ -526,3 +526,27 @@ pub fn float4_ge(val1: float4, val2: float4) -> bool {
 pub fn float8_ge(val1: float8, val2: float8) -> bool {
     crate::libc::isnan(val1) != 0 || (crate::libc::isnan(val2) == 0 && val1 >= val2)
 }
+
+/// ```c
+/// static inline float8
+/// float8_min(const float8 val1, const float8 val2)
+/// {
+///     return float8_lt(val1, val2) ? val1 : val2;
+/// }
+/// ```
+#[inline(always)]
+pub fn float8_min(val1: float8, val2: float8) -> float8 {
+    if float8_lt(val1, val2) { val1 } else { val2 }
+}
+
+/// ```c
+/// static inline float8
+/// float8_max(const float8 val1, const float8 val2)
+/// {
+///     return float8_gt(val1, val2) ? val1 : val2;
+/// }
+/// ```
+#[inline(always)]
+pub fn float8_max(val1: float8, val2: float8) -> float8 {
+    if float8_gt(val1, val2) { val1 } else { val2 }
+}

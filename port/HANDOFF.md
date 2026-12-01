@@ -69,7 +69,7 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `timestamp.c` commit: 121 of 898 C files, 62 of 454 segments, all in phase A
+  the `geo_ops.c` and `conv.c` commit: 123 of 898 C files, 64 of 454 segments, all in phase A
   (`src/backend/lib` and `src/backend/utils/adt`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
@@ -232,7 +232,6 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 
 | Segment | File | Lines | Note |
 |---|---|---|---|
-| A059 | `geo_ops.c` | 5,713 | In flight, three parts. |
 | A062 | `jsonfuncs.c` | 6,096 | In flight, three parts. |
 | A065 | `arrayfuncs.c` | 7,016 | In flight, three parts. |
 | A066 | `selfuncs.c` | 9,251 | In flight, four parts. |
@@ -261,12 +260,10 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`), 3 (`327358c4e0bd`): complete | all three clean; lands after `conv.c`. When it lands, add the evaluation-order open item (below) |
 | `jsonfuncs.c` | `a68fd2b0bd2c` | 1 (`ded473ade767`, to `elements_scalar`), 2 (`107415b74aa5`, to before `sn_object_start`); 3 with its porter | 1 clean, struct layouts checked by probe; 2 clean. `pg_sys` gains the first `errcontext!` twin (`utils/elog.rs`): keep one if another chain adds its own |
 | `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`; taken from its porter's worktree after the session failed; the part 2 porter rechecked it: lint clean, 1.6M cases with 0 differences), 2 (`1b372c17e1c7`, to `arraycontained`); 3 with its porter, which also makes the two fixes the part 1 reviewer asked for (`indx[]` in `array_out` as pointer accesses; the leftover `#[allow]`s) | 1 and 2 clean |
 | `selfuncs.c` | `a68fd2b0bd2c` | 1 (`59723b2e3c96`, to `rowcomparesel`), 2 (`763124458215`, to `estimate_multivariate_ndistinct`; first user of the `SH_LOOKUP`/`SH_DESTROY` twins: about 1.4M runs, clean); 3 with its porter (to `get_actual_variable_endpoint`); 4: the index cost estimators | 1 clean, the new `simplehash` functions included; 2 clean. The part 2 reviewer showed that two seeded mistakes the porter's test missed are real gaps in the test, not equivalent changes: probing the MCV hash table with the build side's hash function, and swapping the arguments of `mcvs_equal`. Both show with a cross-type join whose MCV lists sum to the hash threshold or more (`float4 = float8` with 150 values each; `name = text`; `int4 = int8`). The port is right on both; the last porter must add these cases to the harness and rerun |
 | `numeric.c` | `ef47d75f0b4b` | 1 (`d150f062659c`, to `hash_numeric_extended`); 2 with its porter (to `numeric_pg_lsn`); 3: the aggregates, to `int2int4_sum`; 4: `dump_numeric` to `div_var`; 5: the rest. Parts 1 to 3 call the `*_var` statics of parts 4 and 5 through stubs (27 after part 1). The root `Cargo.toml` gains `cfg(NUMERIC_DEBUG)` | 1 clean, all 27 stub signatures checked |
-| `utils/mb/conv.c` (A074) | `1e004633b326` | whole file (`047bfec96181`): complete | clean; lands after `timestamp.c` |
 | `ruleutils.c` | `63cad4bda50d` | 1 with its porter (to `decompile_column_index_array`; 2: `pg_get_expr` to `get_rtable_name`; 3: `set_deparse_plan` to `get_utility_query_def`; 4: `get_variable` to `get_json_expr_options`; 5: `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end) | |
 | `utils/mb/mbutils.c` (A075) | `0d1623f2301c` | whole file, with its porter | |
 | `utils/hash/dynahash.c`, `pg_crc.c` (A080) | `0d1623f2301c` | both files, one porter | |
@@ -335,6 +332,12 @@ its harness was built.
   supported build compiles. The emulation was tested standalone against
   `i128` (70 million cases by the porter and a reviewer); its big-endian
   field order has never been compiled.
+- Kept from 19.0 in `geo_ops.rs`: `poly_contain` (the recursion in
+  `lseg_inside_poly`) takes exponential time on long self-overlapping
+  polygons; a 215-point polygon against its rotation runs for hours in the C
+  too. And a GiST index build over points with infinite or huge coordinates
+  raises overflow or underflow depending on a random tie-break in
+  `gistchoose`, in 19.0 itself: such a build is not comparable run to run.
 - Not carried over because the platform is not a target and would not
   compile anyway: the `#if defined(_AIX)` block of `dlgamma` (`float.rs`),
   and `HAVE_BUGGY_STRTOF` (`pg_strtof` on Cygwin and MinGW) in float input.

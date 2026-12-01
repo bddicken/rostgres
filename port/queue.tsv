@@ -58,7 +58,7 @@ A055	A	src/backend/utils/adt	1	4447	1	done	float.c
 A056	A	src/backend/utils/adt	1	4851	1	done	jsonpath_exec.c
 A057	A	src/backend/utils/adt	1	5196	1	done	xml.c
 A058	A	src/backend/utils/adt	1	5425	1	done	datetime.c
-A059	A	src/backend/utils/adt	1	5713	0	todo	geo_ops.c
+A059	A	src/backend/utils/adt	1	5713	1	done	geo_ops.c
 A060	A	src/backend/utils/adt	1	5791	1	done	acl.c
 A061	A	src/backend/utils/adt	1	5839	1	done	varlena.c
 A062	A	src/backend/utils/adt	1	6096	0	todo	jsonfuncs.c
@@ -73,7 +73,7 @@ A070	A	src/backend/utils/mb	5	405	0	todo	conversion_procs/utf8_and_euc_jp/utf8_a
 A071	A	src/backend/utils/mb	5	442	0	todo	conversion_procs/utf8_and_sjis/utf8_and_sjis.c conversion_procs/utf8_and_sjis2004/utf8_and_sjis2004.c conversion_procs/utf8_and_uhc/utf8_and_uhc.c stringinfo_mb.c conversion_procs/latin2_and_win1250/latin2_and_win1250.c
 A072	A	src/backend/utils/mb	5	825	0	todo	conversion_procs/utf8_and_cyrillic/utf8_and_cyrillic.c conversion_procs/utf8_and_iso8859_1/utf8_and_iso8859_1.c conversion_procs/utf8_and_win/utf8_and_win.c conversion_procs/utf8_and_iso8859/utf8_and_iso8859.c conversion_procs/euc_tw_and_big5/euc_tw_and_big5.c
 A073	A	src/backend/utils/mb	5	1842	0	todo	conversion_procs/utf8_and_gb18030/utf8_and_gb18030.c conversion_procs/euc_jp_and_sjis/euc_jp_and_sjis.c conversion_procs/euc_tw_and_big5/big5.c conversion_procs/euc2004_sjis2004/euc2004_sjis2004.c conversion_procs/cyrillic/cyrillic.c
-A074	A	src/backend/utils/mb	1	600	0	todo	conv.c
+A074	A	src/backend/utils/mb	1	600	1	done	conv.c
 A075	A	src/backend/utils/mb	1	1977	0	todo	mbutils.c
 A076	A	src/backend/utils/sort	3	1992	0	todo	sortsupport.c sharedtuplestore.c logtape.c
 A077	A	src/backend/utils/sort	1	1680	0	todo	tuplestore.c

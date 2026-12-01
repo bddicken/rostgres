@@ -112,10 +112,14 @@ Every area of the server counts the same: the port will replace all of it.
 
 ### Generated tests
 
-- [ ] G1. Every function and operator in the catalog against boundary values
+- [x] G1. Every function and operator in the catalog against boundary values
   of its argument types.
-- [ ] G2. Every cast in `pg_cast`; every type's text and binary round trip.
-- [ ] G3. Every aggregate under every window frame mode.
+- [x] G2. Every cast in `pg_cast`; every type's text and binary round trip.
+- [x] G3. Every aggregate under every window frame mode.
+- [ ] G5. Put back the 400 generated calls that raise an internal error
+  (XX000) on the oracle (`gen/catalog-excluded.tsv`): the port has to raise
+  the same ones. Also not generated yet: receive functions, array casts,
+  aggregate combine/serialize functions.
 - [ ] G4. Seeded random queries over the shop fixture.
 
 ### More scenario tests
@@ -131,7 +135,7 @@ Every area of the server counts the same: the port will replace all of it.
 - [x] S5. `contrib/data_types`: hstore, ltree, citext, pg_trgm, cube,
   intarray, pgcrypto, btree_gin/gist, unaccent, fuzzystrmatch, seg, isn.
 - [x] S6. `types/full_text_search`, `types/geometric`.
-- [ ] S7. `volume/large_values`: single values near the size limits, very
+- [x] S7. `volume/large_values`: single values near the size limits, very
   wide tables and rows.
 - [ ] S8. Split the tests above 400 statements so a failure points at less.
 - [ ] S9. Page-level checks (`pageinspect`) in the write-heavy tests.
@@ -141,9 +145,9 @@ Every area of the server counts the same: the port will replace all of it.
 
 ### Protocol, needs runner work first
 
-- [ ] P1. Named prepared statements and portals, fetching in pieces.
-- [ ] P2. Pipelining.
-- [ ] P3. Password and SCRAM authentication, `pg_hba.conf` rules.
+- [x] P1. Named prepared statements and portals, fetching in pieces.
+- [x] P2. Pipelining.
+- [x] P3. Password and SCRAM authentication, `pg_hba.conf` rules.
 
 ## Found in pristine PostgreSQL 19.0
 

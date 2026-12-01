@@ -20,6 +20,7 @@
 
 mod client;
 mod cluster;
+mod scram;
 mod script;
 
 use std::collections::BTreeMap;
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use client::{Conn, End};
 use cluster::Cluster;
-use script::{Action, Protocol, Script, Statement, Step};
+use script::{Action, Portal, Protocol, Script, Statement, Step};
 
 use crate::trace;
 
@@ -220,8 +221,9 @@ impl Options {
 #[derive(Default)]
 struct Output {
     lines: Vec<String>,
-    /// SQLSTATEs of the errors the step's own statement raised.
-    errors: Vec<String>,
+    /// SQLSTATEs of the errors the step's own statements raised, each with
+    /// the number of the statement in the step (0 unless it is a pipeline).
+    errors: Vec<(usize, String)>,
 }
 
 /// One server's run of a whole test.
@@ -247,7 +249,109 @@ struct Side<'a> {
 struct InFlight {
     /// What has arrived so far.
     msgs: Vec<client::Msg>,
-    unordered: bool,
+    shape: Shape,
+}
+
+/// A statement of a step as `Shape` knows it: whether its rows are
+/// compared as a set, and for each message it sends, the kinds of message
+/// that end the answer to it.
+type Answered = (bool, Vec<&'static [u8]>);
+
+/// What a step sent, as far as reading the answer needs to know it: which
+/// statement each message answers.  A pipeline sends several statements
+/// and the answers come one after another.  The answer to each message a
+/// statement sends ends with a message of a known kind; an error ends the
+/// statement, and the server skips the rest up to the next Sync.
+#[derive(Clone)]
+struct Shape {
+    /// The statements, in groups that a Sync ends.
+    segments: Vec<Vec<Answered>>,
+}
+
+impl Shape {
+    fn single(unordered: bool) -> Shape {
+        Shape {
+            segments: vec![vec![(unordered, Vec::new())]],
+        }
+    }
+
+    fn pipeline(segments: &[Vec<(usize, Statement)>]) -> Shape {
+        const PARSE: &[u8] = b"1";
+        const BIND: &[u8] = b"2";
+        const CLOSE: &[u8] = b"3";
+        const DESCRIBE: &[u8] = b"Tn";
+        const EXECUTE: &[u8] = b"CIs";
+        let portal = |portal: &Portal| match portal {
+            Portal::Named(_) => vec![DESCRIBE],
+            _ => vec![DESCRIBE, EXECUTE],
+        };
+        let enders = |protocol: &Protocol| match protocol {
+            Protocol::Simple => vec![],
+            Protocol::Extended { portal: p, .. } => {
+                [vec![PARSE, DESCRIBE, BIND], portal(p)].concat()
+            }
+            Protocol::Prepare { .. } => vec![PARSE, DESCRIBE],
+            Protocol::Execute { portal: p, .. } => [vec![BIND], portal(p)].concat(),
+            Protocol::Close { .. } => vec![CLOSE],
+            Protocol::Fetch { .. } => vec![EXECUTE],
+        };
+        Shape {
+            segments: segments
+                .iter()
+                .map(|segment| {
+                    segment
+                        .iter()
+                        .map(|(_, st)| (st.unordered, enders(&st.protocol)))
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+
+    fn unordered(&self) -> impl Iterator<Item = bool> + '_ {
+        self.segments
+            .iter()
+            .flatten()
+            .map(|(unordered, _)| *unordered)
+    }
+
+    /// The number of the statement that each message answers.  An error at
+    /// a Sync, after the last statement before it (a deferred constraint
+    /// checked at commit), counts as that statement's.
+    fn owners(&self, msgs: &[client::Msg]) -> Vec<usize> {
+        let total: usize = self.segments.iter().map(Vec::len).sum();
+        if total <= 1 {
+            return vec![0; msgs.len()];
+        }
+        let mut owners = Vec::with_capacity(msgs.len());
+        /* the segment, the number of its first statement, the statement in
+         * it, and the message of that statement */
+        let (mut segment, mut base, mut k, mut m) = (0, 0, 0, 0);
+        for msg in msgs {
+            let statements: &[Answered] = self.segments.get(segment).map_or(&[], Vec::as_slice);
+            let owner = base + k.min(statements.len().saturating_sub(1));
+            owners.push(owner.min(total - 1));
+            match msg.kind {
+                b'Z' => {
+                    base += statements.len();
+                    segment += 1;
+                    (k, m) = (0, 0);
+                }
+                b'E' => k = statements.len(),
+                kind => {
+                    if let Some((_, enders)) = statements.get(k) {
+                        if enders.get(m).is_some_and(|e| e.contains(&kind)) {
+                            m += 1;
+                            if m == enders.len() {
+                                (k, m) = (k + 1, 0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        owners
+    }
 }
 
 struct Runner<'a> {
@@ -269,6 +373,10 @@ impl Runner<'_> {
     /// One line per message, with what legitimately differs between two
     /// clusters spelled the same: see compat/EXEMPTIONS.md.
     fn render(&self, msg: &client::Msg) -> String {
+        /* the salt of an MD5 password request is random */
+        if msg.kind == b'R' && msg.payload.starts_with(&[0, 0, 0, 5]) {
+            return format!("Authentication 5 <{} bytes>", msg.payload.len() - 4);
+        }
         let mut line = self.mask(trace::render_backend(msg.kind, &msg.payload));
         /* a deadlock report names the processes involved */
         if matches!(msg.kind, b'E' | b'N') {
@@ -318,11 +426,12 @@ impl Runner<'_> {
                 cluster::PORT,
                 script::DEFAULT_USER,
                 script::DEFAULT_DBNAME,
+                None,
                 "runner",
                 self.options.step_timeout,
             )
             .map_err(|e| format!("cannot connect: {e}"))?;
-            self.control = conn;
+            self.control = conn.ok();
         }
         self.control
             .as_mut()
@@ -357,6 +466,7 @@ impl Runner<'_> {
                 &Protocol::Extended {
                     params: vec![Some(text.to_owned())],
                     binary: true,
+                    portal: Portal::All,
                 },
                 None,
             );
@@ -387,13 +497,14 @@ impl Runner<'_> {
             .any(|m| m.kind == b'D' && m.payload.get(6) == Some(&b't')))
     }
 
-    /// Record the complete answer to a statement.
+    /// Record the complete answer to a statement, or to the statements of a
+    /// pipeline.
     fn answer(
         &mut self,
         session: &str,
         mut msgs: Vec<client::Msg>,
         end: End,
-        unordered: bool,
+        shape: &Shape,
         out: &mut Output,
     ) -> Result<(), String> {
         /* A notification from another session arrives when the signal does:
@@ -407,25 +518,26 @@ impl Runner<'_> {
             msgs.extend(ready);
         }
 
+        let owners = shape.owners(&msgs);
         let first = out.lines.len();
-        for msg in &msgs {
+        for (msg, &owner) in msgs.iter().zip(&owners) {
             if msg.kind == b'E' {
-                out.errors
-                    .push(client::field(&msg.payload, b'C').unwrap_or_default());
+                let code = client::field(&msg.payload, b'C').unwrap_or_default();
+                out.errors.push((owner, code));
             }
             out.lines.push(self.render(msg));
         }
-        if unordered {
-            let lines = &mut out.lines[first..];
-            let mut rows: Vec<String> = lines
-                .iter()
-                .filter(|l| l.starts_with("DataRow "))
-                .cloned()
+        for (k, unordered) in shape.unordered().enumerate() {
+            if !unordered {
+                continue;
+            }
+            let at: Vec<usize> = (first..out.lines.len())
+                .filter(|&i| owners[i - first] == k && out.lines[i].starts_with("DataRow "))
                 .collect();
+            let mut rows: Vec<String> = at.iter().map(|&i| out.lines[i].clone()).collect();
             rows.sort();
-            let mut rows = rows.into_iter();
-            for line in lines.iter_mut().filter(|l| l.starts_with("DataRow ")) {
-                *line = rows.next().expect("as many rows as before");
+            for (&i, row) in at.iter().zip(rows) {
+                out.lines[i] = row;
             }
         }
         match end {
@@ -449,94 +561,189 @@ impl Runner<'_> {
         }
     }
 
+    /// Connect the session unless it is connected.  False if that failed:
+    /// the refusal is recorded, and the step goes no further.
+    fn connected(
+        &mut self,
+        session: &str,
+        user: &str,
+        dbname: &str,
+        password: Option<&str>,
+        out: &mut Output,
+    ) -> Result<bool, String> {
+        if self.sessions.contains_key(session) {
+            return Ok(true);
+        }
+        match password {
+            None => out
+                .lines
+                .push(format!("<connect user={user} dbname={dbname}>")),
+            Some(password) => out.lines.push(format!(
+                "<connect user={user} dbname={dbname} password={password}>"
+            )),
+        }
+        let (msgs, conn) = Conn::connect(
+            &self.cluster.root,
+            cluster::PORT,
+            user,
+            dbname,
+            password,
+            session,
+            self.options.step_timeout,
+        )
+        .map_err(|e| format!("cannot connect: {e}"))?;
+        out.lines.extend(msgs.iter().map(|m| self.render(m)));
+        match conn {
+            Ok(conn) => {
+                self.sessions.insert(session.to_owned(), conn);
+                Ok(true)
+            }
+            Err(reason) => {
+                out.lines.push(format!("<{reason}>"));
+                Ok(false)
+            }
+        }
+    }
+
+    /// How a statement is sent under `--protocol`.
+    fn forced(&self, protocol: &Protocol) -> Protocol {
+        let forced = self.options.forced;
+        match protocol {
+            Protocol::Simple if forced == Forced::No => Protocol::Simple,
+            Protocol::Simple => Protocol::Extended {
+                params: Vec::new(),
+                binary: forced == Forced::Binary,
+                portal: Portal::All,
+            },
+            Protocol::Extended {
+                params,
+                binary,
+                portal,
+            } => Protocol::Extended {
+                params: params.clone(),
+                binary: *binary || forced == Forced::Binary,
+                portal: portal.clone(),
+            },
+            Protocol::Execute {
+                name,
+                params,
+                binary,
+                portal,
+            } => Protocol::Execute {
+                name: name.clone(),
+                params: params.clone(),
+                binary: *binary || forced == Forced::Binary,
+                portal: portal.clone(),
+            },
+            other => other.clone(),
+        }
+    }
+
     /// Run a statement on a session, connecting first if need be.
     fn statement(
         &mut self,
         session: &str,
         user: &str,
         dbname: &str,
+        password: Option<&str>,
         st: &Statement,
         out: &mut Output,
     ) -> Result<(), String> {
-        if !self.sessions.contains_key(session) {
-            out.lines
-                .push(format!("<connect user={user} dbname={dbname}>"));
-            let (msgs, conn) = Conn::connect(
-                &self.cluster.root,
-                cluster::PORT,
-                user,
-                dbname,
-                session,
-                self.options.step_timeout,
-            )
-            .map_err(|e| format!("cannot connect: {e}"))?;
-            out.lines.extend(msgs.iter().map(|m| self.render(m)));
-            match conn {
-                Some(conn) => {
-                    self.sessions.insert(session.to_owned(), conn);
-                }
-                None => {
-                    out.lines.push("<connection refused>".into());
-                    return Ok(());
-                }
-            }
+        if !self.connected(session, user, dbname, password, out)? {
+            return Ok(());
         }
-
-        let protocol = match (&st.protocol, self.options.forced) {
-            (Protocol::Simple, Forced::No) => Protocol::Simple,
-            (Protocol::Simple, forced) => Protocol::Extended {
-                params: Vec::new(),
-                binary: forced == Forced::Binary,
-            },
-            (Protocol::Extended { params, binary }, forced) => Protocol::Extended {
-                params: params.clone(),
-                binary: *binary || forced == Forced::Binary,
-            },
-        };
+        let protocol = self.forced(&st.protocol);
         let sql = st.sql.replace("@RUN@", &self.root);
-        if !st.asynchronous {
-            let mut conn = self.sessions.remove(session).expect("connected above");
-            let (msgs, end) = match &protocol {
-                /* --protocol binary: parameters go in binary format too,
-                 * where the runner's connection sees the same types and
-                 * the same encoding as the session */
-                Protocol::Extended { params, .. }
-                    if self.options.forced == Forced::Binary
-                        && !params.is_empty()
-                        && conn.utf8
-                        && dbname == script::DEFAULT_DBNAME =>
-                {
-                    let mut encode = |oid: u32, text: &str| self.encode(oid, text);
-                    conn.run_binary(&sql, params, st.copy_data.as_deref(), &mut encode)
-                }
-                _ => conn.run(&sql, &protocol, st.copy_data.as_deref()),
-            };
-            self.sessions.insert(session.to_owned(), conn);
-            return self.answer(session, msgs, end, st.unordered, out);
+        let shape = Shape::single(st.unordered);
+        if st.asynchronous {
+            let conn = self.sessions.get_mut(session).expect("connected above");
+            conn.start(&sql, &protocol);
+            return self.wait(session, shape, out);
         }
-        let conn = self.sessions.get_mut(session).expect("connected above");
 
-        /* Send it, then go on as soon as it has either finished or come to
-         * rest in a lock queue.  Until one of the two is the case, the next
-         * step could overtake it, and the outcome would depend on timing. */
-        let pid = conn.pid;
-        conn.start(&sql, &protocol);
+        let mut conn = self.sessions.remove(session).expect("connected above");
+        /* --protocol binary: parameters go in binary format too, where the
+         * runner's connection sees the same types and the same encoding as
+         * the session */
+        let binary_params =
+            self.options.forced == Forced::Binary && conn.utf8 && dbname == script::DEFAULT_DBNAME;
+        let (msgs, end) = match &protocol {
+            Protocol::Extended { params, portal, .. } if binary_params && !params.is_empty() => {
+                let mut encode = |oid: u32, text: &str| self.encode(oid, text);
+                conn.run_binary(&sql, params, portal, st.copy_data.as_deref(), &mut encode)
+            }
+            /* the types are known if this connection prepared it */
+            Protocol::Execute { name, params, .. } if binary_params && !params.is_empty() => {
+                let types = conn.types.get(name).cloned().unwrap_or_default();
+                let mut encode = |oid: u32, text: &str| self.encode(oid, text);
+                let values = client::values(params, &types, &mut encode);
+                conn.start_with(&sql, &protocol, Some(values));
+                let mut msgs = Vec::new();
+                let end = conn.finish(&mut msgs, None);
+                (msgs, end)
+            }
+            _ => conn.run(&sql, &protocol, st.copy_data.as_deref()),
+        };
+        conn.remember(&protocol, &msgs);
+        self.sessions.insert(session.to_owned(), conn);
+        self.answer(session, msgs, end, &shape, out)
+    }
+
+    /// Send the statements of a pipeline, connecting first if need be.
+    fn pipeline(
+        &mut self,
+        step: &Step,
+        segments: &[Vec<(usize, Statement)>],
+        asynchronous: bool,
+        out: &mut Output,
+    ) -> Result<(), String> {
+        let session = step.session.as_str();
+        let password = step.password.as_deref();
+        if !self.connected(session, &step.user, &step.dbname, password, out)? {
+            return Ok(());
+        }
+        let sent: Vec<Vec<(String, Protocol)>> = segments
+            .iter()
+            .map(|segment| {
+                segment
+                    .iter()
+                    .map(|(_, st)| {
+                        (
+                            st.sql.replace("@RUN@", &self.root),
+                            self.forced(&st.protocol),
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        let shape = Shape::pipeline(segments);
+        let conn = self.sessions.get_mut(session).expect("connected above");
+        conn.start_pipeline(&sent);
+        if asynchronous {
+            return self.wait(session, shape, out);
+        }
+        let mut msgs = Vec::new();
+        let end = conn.finish(&mut msgs, None);
+        self.answer(session, msgs, end, &shape, out)
+    }
+
+    /// After sending with `--@ async`: go on as soon as what was sent has
+    /// either been answered or come to rest in a lock queue.  Until one of
+    /// the two is the case, the next step could overtake it, and the
+    /// outcome would depend on timing.
+    fn wait(&mut self, session: &str, shape: Shape, out: &mut Output) -> Result<(), String> {
+        let pid = self.sessions.get(session).expect("connected").pid;
         let begun = Instant::now();
         let mut msgs = Vec::new();
         loop {
-            let conn = self.sessions.get_mut(session).expect("connected above");
+            let conn = self.sessions.get_mut(session).expect("connected");
             if let Some(end) = conn.poll(&mut msgs, Duration::from_millis(5)) {
-                return self.answer(session, msgs, end, st.unordered, out);
+                return self.answer(session, msgs, end, &shape, out);
             }
             if self.waiting(pid)? {
                 out.lines.push("<waiting>".into());
-                self.in_flight.insert(
-                    session.to_owned(),
-                    InFlight {
-                        msgs,
-                        unordered: st.unordered,
-                    },
-                );
+                self.in_flight
+                    .insert(session.to_owned(), InFlight { msgs, shape });
                 return Ok(());
             }
             if begun.elapsed() > self.options.step_timeout {
@@ -556,7 +763,7 @@ impl Runner<'_> {
         for st in probe {
             out.lines
                 .push(format!("-- {}", st.sql.lines().next().unwrap_or("")));
-            self.statement(SESSION, script::DEFAULT_USER, dbname, st, out)?;
+            self.statement(SESSION, script::DEFAULT_USER, dbname, None, st, out)?;
         }
         if let Some(conn) = self.sessions.remove(SESSION) {
             if !conn.close() {
@@ -615,6 +822,7 @@ impl Runner<'_> {
             script::PROBE_SESSION,
             script::DEFAULT_USER,
             script::DEFAULT_DBNAME,
+            None,
             &create,
             out,
         )?;
@@ -627,6 +835,9 @@ impl Runner<'_> {
         out.lines.push("-- psql".into());
         let mut psql = self.client("psql", DBNAME);
         psql.args(["--no-psqlrc", "--quiet", "--file"]).arg(&file);
+        /* Index builds by parallel workers leave a row count in pg_class
+         * that depends on how the workers shared the table. */
+        psql.env("PGOPTIONS", "-c max_parallel_maintenance_workers=0");
         let result = psql.output().map_err(|e| format!("cannot run psql: {e}"))?;
         for text in [&result.stdout, &result.stderr] {
             for line in String::from_utf8_lossy(text).lines() {
@@ -651,8 +862,13 @@ impl Runner<'_> {
     fn step(&mut self, step: &Step, out: &mut Output) -> Result<(), String> {
         match &step.action {
             Action::Statement(st) => {
-                self.statement(&step.session, &step.user, &step.dbname, st, out)
+                let password = step.password.as_deref();
+                self.statement(&step.session, &step.user, &step.dbname, password, st, out)
             }
+            Action::Pipeline {
+                segments,
+                asynchronous,
+            } => self.pipeline(step, segments, *asynchronous, out),
             Action::Await(_) => {
                 let Some(in_flight) = self.in_flight.remove(&step.session) else {
                     /* it did not wait: its answer is with the statement */
@@ -664,7 +880,7 @@ impl Runner<'_> {
                     Some(conn) => conn.finish(&mut msgs, None),
                     None => End::Closed,
                 };
-                self.answer(&step.session, msgs, end, in_flight.unordered, out)
+                self.answer(&step.session, msgs, end, &in_flight.shape, out)
             }
             Action::Cancel => {
                 match self.sessions.get(&step.session) {
@@ -756,11 +972,18 @@ fn run_side(
     let mut run = SideRun::default();
     let mut config = script.config.clone();
     config.extend_from_slice(side.extra_config);
-    let started = Cluster::create(side.prefix, side.other_prefix, side.template, root, &config)
-        .and_then(|mut c| {
-            c.start()?;
-            Ok(c)
-        });
+    let started = Cluster::create(
+        side.prefix,
+        side.other_prefix,
+        side.template,
+        root,
+        &config,
+        &script.hba,
+    )
+    .and_then(|mut c| {
+        c.start()?;
+        Ok(c)
+    });
     let cluster = match started {
         Ok(cluster) => cluster,
         Err(e) => {
@@ -974,22 +1197,88 @@ fn difference(a: &[String], b: &[String], indent: &str) -> String {
     text
 }
 
+/// A statement as the transcript and the report show it.
+fn describe_statement(st: &Statement) -> String {
+    let mut text = st.sql.clone();
+    /* a line more; the steps that directives make have no SQL */
+    let mut note = |line: String| {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&line);
+    };
+    let binary = |binary: bool| if binary { ", binary results" } else { "" };
+    let portal = |portal: &Portal| match portal {
+        Portal::All => String::new(),
+        Portal::Rows(rows) => format!("\n-- fetched {rows} rows at a time"),
+        Portal::Named(name) => format!("\n-- bound to portal \"{name}\", not executed"),
+    };
+    match &st.protocol {
+        Protocol::Simple => {}
+        Protocol::Extended {
+            params,
+            binary: b,
+            portal: p,
+        } => note(format!(
+            "-- extended protocol, parameters {params:?}{}{}",
+            binary(*b),
+            portal(p)
+        )),
+        Protocol::Prepare { name, types } if types.is_empty() => {
+            note(format!("-- prepared as statement \"{name}\""))
+        }
+        Protocol::Prepare { name, types } => note(format!(
+            "-- prepared as statement \"{name}\", parameter types {types:?}"
+        )),
+        Protocol::Execute {
+            name,
+            params,
+            binary: b,
+            portal: p,
+        } => note(format!(
+            "-- execute statement \"{name}\", parameters {params:?}{}{}",
+            binary(*b),
+            portal(p)
+        )),
+        Protocol::Close {
+            portal: false,
+            name,
+        } => note(format!("-- close statement \"{name}\"")),
+        Protocol::Close { portal: true, name } => note(format!("-- close portal \"{name}\"")),
+        Protocol::Fetch { portal, rows: 0 } => note(format!("-- execute portal \"{portal}\"")),
+        Protocol::Fetch { portal, rows } => note(format!(
+            "-- execute portal \"{portal}\", at most {rows} rows"
+        )),
+    }
+    if let Some(data) = &st.copy_data {
+        note(format!("-- with {} bytes of COPY data", data.len()));
+    }
+    if st.asynchronous {
+        note("-- sent without waiting for the answer".into());
+    }
+    text
+}
+
 /// A step as the transcript and the report show it.
 fn describe(step: &Step) -> String {
     match &step.action {
-        Action::Statement(st) => {
-            let mut text = st.sql.clone();
-            if let Protocol::Extended { params, binary } = &st.protocol {
-                let _ = write!(
-                    text,
-                    "\n-- extended protocol, parameters {params:?}{}",
-                    if *binary { ", binary results" } else { "" }
-                );
+        Action::Statement(st) => describe_statement(st),
+        Action::Pipeline {
+            segments,
+            asynchronous,
+        } => {
+            let mut text = String::from("-- pipeline");
+            for (i, segment) in segments.iter().enumerate() {
+                if i > 0 {
+                    text.push_str("\n-- Sync");
+                }
+                for (_, st) in segment {
+                    text.push('\n');
+                    text.push_str(&describe_statement(st));
+                }
             }
-            if let Some(data) = &st.copy_data {
-                let _ = write!(text, "\n-- with {} bytes of COPY data", data.len());
-            }
-            if st.asynchronous {
+            text.push_str("\n-- Sync, end of pipeline");
+            if *asynchronous {
                 text.push_str("\n-- sent without waiting for the answer");
             }
             text
@@ -1040,45 +1329,65 @@ fn transcript(script: &Script, run: &SideRun) -> String {
 /// Does the reference server's answer match what the test announced?
 fn announced(index: usize, steps: &[Step], outputs: &[Output]) -> Result<(), String> {
     let step = &steps[index];
-    let at =
-        |step: &Step, index: usize| format!("step {} ({}:{})", index + 1, step.file, step.line);
-    /* Where the statement is, what it should do, and the errors it raised.
-     * The answer to a statement sent with `--@ async` is in two places. */
-    let (at, st, errors) = match &step.action {
+    let at = |step: &Step, index: usize, line: usize| {
+        format!("step {} ({}:{line})", index + 1, step.file)
+    };
+    /* The step that sent the statements, and the errors they raised.  The
+     * answer to what was sent with `--@ async` is in two places. */
+    let (sent, errors) = match &step.action {
         Action::Statement(st) if st.asynchronous => return Ok(()),
-        Action::Statement(st) => (at(step, index), st, outputs[index].errors.clone()),
+        Action::Pipeline {
+            asynchronous: true, ..
+        } => return Ok(()),
+        Action::Statement(_) | Action::Pipeline { .. } => (index, outputs[index].errors.clone()),
         Action::Await(of) => {
-            let Action::Statement(st) = &steps[*of].action else {
-                return Ok(());
-            };
             let mut errors = outputs[*of].errors.clone();
             errors.extend_from_slice(&outputs[index].errors);
-            (at(&steps[*of], *of), st, errors)
+            (*of, errors)
         }
         Action::Snapshot | Action::Final | Action::Restore => {
             return match outputs[index].errors.first() {
                 None => Ok(()),
-                Some(code) => Err(format!(
+                Some((_, code)) => Err(format!(
                     "{}: the state probe raised error {code} on the reference server",
-                    at(step, index)
+                    at(step, index, step.line)
                 )),
             };
         }
         _ => return Ok(()),
     };
-    match (&st.error, errors.first()) {
-        (None, None) => Ok(()),
-        (None, Some(code)) => Err(format!(
-            "{at} raised error {code} on the reference server; if that is intended, put '--@ error {code}' before the statement"
-        )),
-        (Some(_), None) => Err(format!(
-            "{at} is marked '--@ error' but succeeded on the reference server"
-        )),
-        (Some(Some(expected)), Some(code)) if expected != code => Err(format!(
-            "{at} is marked '--@ error {expected}' but the reference server raised {code}"
-        )),
-        (Some(_), Some(_)) => Ok(()),
+    /* each statement, where it is, and what it should do */
+    let statements: Vec<(usize, &Statement)> = match &steps[sent].action {
+        Action::Statement(st) => vec![(steps[sent].line, st)],
+        Action::Pipeline { segments, .. } => {
+            segments.iter().flatten().map(|(l, st)| (*l, st)).collect()
+        }
+        _ => return Ok(()),
+    };
+    for (k, (line, st)) in statements.into_iter().enumerate() {
+        let at = at(&steps[sent], sent, line);
+        let raised = errors.iter().find(|(owner, _)| *owner == k).map(|(_, c)| c);
+        match (&st.error, raised) {
+            (None, None) => {}
+            (None, Some(code)) => {
+                return Err(format!(
+                    "{at} raised error {code} on the reference server; if that is intended, put '--@ error {code}' before the statement"
+                ));
+            }
+            (Some(_), None) => {
+                return Err(format!(
+                    "{at} is marked '--@ error' but succeeded on the reference server"
+                ));
+            }
+            (Some(Some(expected)), Some(code)) if expected != code => {
+                return Err(format!(
+                    "{at} is marked '--@ error {expected}' but the reference server raised {code}"
+                ));
+            }
+            (Some(_), Some(_)) => {}
+        }
     }
+    Ok(())
 }
 
 fn run_test(
@@ -1113,6 +1422,7 @@ fn run_test(
             session: script::PROBE_SESSION.into(),
             user: script::DEFAULT_USER.into(),
             dbname: script::DEFAULT_DBNAME.into(),
+            password: None,
             action,
         });
     };
@@ -1471,6 +1781,44 @@ mod tests {
             ),
             "Process <masked> waits; blocked by process <masked>. Process ids"
         );
+    }
+
+    #[test]
+    fn pipeline_answers_are_attributed() {
+        let st = |protocol| Statement {
+            sql: "x".into(),
+            copy_data: None,
+            protocol,
+            unordered: false,
+            error: None,
+            asynchronous: false,
+        };
+        let extended = || Protocol::Extended {
+            params: vec![],
+            binary: false,
+            portal: Portal::All,
+        };
+        let close = Protocol::Close {
+            portal: false,
+            name: "q".into(),
+        };
+        let segments = vec![
+            vec![(1, st(extended())), (2, st(close)), (3, st(extended()))],
+            vec![(4, st(extended()))],
+        ];
+        /* the third statement fails; the fourth is answered, and then
+         * the commit at the second Sync fails */
+        let msgs: Vec<client::Msg> = b"1tT2TDDC31tn2nEZ1tT2TDCEZ"
+            .iter()
+            .map(|&kind| client::Msg {
+                kind,
+                payload: Vec::new(),
+            })
+            .collect();
+        let owners = Shape::pipeline(&segments).owners(&msgs);
+        let expected: Vec<usize> = [vec![0; 8], vec![1], vec![2; 7], vec![3; 9]].concat();
+        assert_eq!(owners, expected);
+        assert_eq!(Shape::single(false).owners(&msgs), vec![0; msgs.len()]);
     }
 
     #[test]

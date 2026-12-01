@@ -34,6 +34,7 @@ two runs of the same binary, so comparing them would only produce noise.
 | NotificationResponse: process ID of the notifying backend | `render_backend` |
 | Process IDs in the text of a deadlock report (`Process N waits for ...; blocked by process N.`) | `Runner::render` in `compat/src/behavior/mod.rs` |
 | SASL exchange payloads (nonces, proofs) and password messages | `render_backend`, `render_frontend` |
+| The salt in a request for an MD5 password | `compat/src/behavior/mod.rs` |
 | The per-run work directory, wherever it appears in a message | `apply_masks`, `--mask` |
 | Message positions listed in `compat/regress.volatile` (timestamps and statistics counters the regression tests read back) | `compat compare --volatile` |
 | Attribute versions: the number after `pg_attver=` in `pg_attribute.attoptions`. It is the WAL position at which the column was created, and the amount of WAL written before a statement depends on timing: a transaction that writes only its commit record (`NOTIFY`, `pg_current_xact_id()`) commits asynchronously, hint bits for nearby transactions wait until the WAL writer has flushed it, and with data checksums a hint bit set later costs a full-page record that one set earlier did not. Found by the behavior suite comparing the oracle with itself. | `Runner::mask` in `compat/src/behavior/mod.rs`; `compat/behavior/probe.sql` |

@@ -2,7 +2,8 @@
 //!
 //! A test is ordinary SQL.  Each statement becomes one step and is sent to
 //! the server on its own, so that every statement's answer can be compared
-//! and reported separately.  Lines that start with `--@` are directives to
+//! and reported separately; only the statements of a pipeline go together,
+//! as one step.  Lines that start with `--@` are directives to
 //! the runner; to SQL they are comments.  compat/behavior/README.md
 //! describes the directives.
 //!
@@ -17,17 +18,56 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// How a statement is sent.
+/// How a statement is sent.  Each ends with a Sync, except where a
+/// pipeline puts several before one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Protocol {
     /// One Query message.
     Simple,
-    /// Parse, Describe, Bind, Describe, Execute, Sync, with these parameter
-    /// values (in text format) and results in text or binary format.
+    /// Parse (the unnamed statement), Describe, Bind, Describe, Execute,
+    /// Sync, with these parameter values (in text format) and results in
+    /// text or binary format.
     Extended {
         params: Vec<Option<String>>,
         binary: bool,
+        portal: Portal,
     },
+    /// Parse as the named statement, with these parameter types (OIDs, 0
+    /// for the server to infer), and Describe it.  Nothing is executed.
+    Prepare { name: String, types: Vec<u32> },
+    /// Bind the named statement, Describe the portal, Execute.
+    Execute {
+        name: String,
+        params: Vec<Option<String>>,
+        binary: bool,
+        portal: Portal,
+    },
+    /// Close a prepared statement, or with `portal`, a portal.
+    Close { portal: bool, name: String },
+    /// Execute a named portal, at most `rows` rows of it (0: all).
+    Fetch { portal: String, rows: u32 },
+}
+
+/// Where Bind puts a statement, and how much of it is executed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Portal {
+    /// The unnamed portal, executed to the end at once.
+    #[default]
+    All,
+    /// The unnamed portal, executed this many rows at a time to the end.
+    Rows(u32),
+    /// This named portal, left open and not executed: `Protocol::Fetch`
+    /// does that.
+    Named(String),
+}
+
+impl Portal {
+    pub fn name(&self) -> &str {
+        match self {
+            Portal::Named(name) => name,
+            _ => "",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -50,8 +90,15 @@ pub struct Statement {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Statement(Statement),
-    /// Collect the answer to the statement that this step number sent with
-    /// `--@ async`.
+    /// Statements sent back to back by the extended protocol, with a Sync
+    /// after each group, and only then answered.  Each statement has the
+    /// number of the line it starts on.
+    Pipeline {
+        segments: Vec<Vec<(usize, Statement)>>,
+        asynchronous: bool,
+    },
+    /// Collect the answer to the statement or pipeline that this step
+    /// number sent with `--@ async`.
     Await(usize),
     /// Send a cancel request for what the session is doing.
     Cancel,
@@ -81,6 +128,8 @@ pub struct Step {
     pub session: String,
     pub user: String,
     pub dbname: String,
+    /// The password the session logs in with, if the server asks for one.
+    pub password: Option<String>,
     pub action: Action,
 }
 
@@ -89,6 +138,8 @@ pub struct Script {
     pub steps: Vec<Step>,
     /// Lines for postgresql.conf, from `--@ config`.
     pub config: Vec<String>,
+    /// Lines for the top of pg_hba.conf, from `--@ hba`.
+    pub hba: Vec<String>,
     /// `--@ errors unchecked`: the test does not say which of its statements
     /// fail.  For generated tests, which try inputs to see what happens.
     pub errors_unchecked: bool,
@@ -386,6 +437,10 @@ struct Pending {
     extended: bool,
     binary: bool,
     asynchronous: bool,
+    /// `--@ prepare NAME [OID...]`
+    prepare: Option<(String, Vec<u32>)>,
+    rows: Option<u32>,
+    portal: Option<String>,
     line: usize,
 }
 
@@ -397,6 +452,71 @@ impl Pending {
             || self.params.is_some()
             || self.extended
             || self.binary
+            || self.prepare.is_some()
+            || self.rows.is_some()
+            || self.portal.is_some()
+    }
+
+    /// Refuse the modifiers that do not apply to `what`.
+    fn only(&self, what: &str, allowed: &[&str]) -> Result<(), String> {
+        for (name, given) in [
+            ("error", self.error.is_some()),
+            ("unordered", self.unordered),
+            ("bind", self.params.is_some()),
+            ("extended", self.extended),
+            ("binary", self.binary),
+            ("async", self.asynchronous),
+            ("prepare", self.prepare.is_some()),
+            ("rows", self.rows.is_some()),
+            ("portal", self.portal.is_some()),
+        ] {
+            if given && !allowed.contains(&name) {
+                return Err(format!(
+                    "'--@ {name}' (given by line {}) does not apply to {what}",
+                    self.line
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The portal of a statement that is bound: `--@ rows` and `--@ portal`.
+    fn portal(&self) -> Result<Portal, String> {
+        match (self.rows, &self.portal) {
+            (None, None) => Ok(Portal::All),
+            (Some(rows), None) => Ok(Portal::Rows(rows)),
+            (None, Some(name)) => Ok(Portal::Named(name.clone())),
+            (Some(_), Some(_)) => Err(
+                "'--@ rows' runs the unnamed portal to its end, '--@ portal' leaves a named one open: not both"
+                    .into(),
+            ),
+        }
+    }
+}
+
+/// A `--@ pipeline` not yet ended.
+struct OpenPipeline {
+    line: usize,
+    asynchronous: bool,
+    /// The statements so far, in groups that a Sync ends.
+    segments: Vec<Vec<(usize, Statement)>>,
+}
+
+/// Who a session logs in as.
+#[derive(Clone)]
+struct Identity {
+    user: String,
+    dbname: String,
+    password: Option<String>,
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        Identity {
+            user: DEFAULT_USER.into(),
+            dbname: DEFAULT_DBNAME.into(),
+            password: None,
+        }
     }
 }
 
@@ -404,12 +524,13 @@ struct Parser<'a> {
     suite: &'a Path,
     script: Script,
     session: String,
-    /// user and database of each session named so far
-    sessions: BTreeMap<String, (String, String)>,
+    /// user, database and password of each session named so far
+    sessions: BTreeMap<String, Identity>,
     pending: Pending,
     /// Sessions with a statement sent by `--@ async` and not yet awaited,
     /// with the number of the step that sent it.
     in_flight: BTreeMap<String, usize>,
+    pipeline: Option<OpenPipeline>,
     including: Vec<PathBuf>,
 }
 
@@ -461,19 +582,66 @@ fn bind_arguments(text: &str) -> Result<Vec<Option<String>>, String> {
 impl Parser<'_> {
     fn push(&mut self, file: &str, line: usize, session: Option<&str>, action: Action) {
         let session = session.unwrap_or(&self.session).to_owned();
-        let (user, dbname) = self
-            .sessions
-            .get(&session)
-            .cloned()
-            .unwrap_or_else(|| (DEFAULT_USER.into(), DEFAULT_DBNAME.into()));
+        let identity = self.sessions.get(&session).cloned().unwrap_or_default();
         self.script.steps.push(Step {
             file: file.to_owned(),
             line,
             session,
-            user,
-            dbname,
+            user: identity.user,
+            dbname: identity.dbname,
+            password: identity.password,
             action,
         });
+    }
+
+    /// A statement is ready: it becomes a step, or part of the pipeline
+    /// being written.
+    fn statement(&mut self, file: &str, line: usize, st: Statement) -> Result<(), String> {
+        if let Some(pipeline) = &mut self.pipeline {
+            if st.copy_data.is_some() {
+                return Err("COPY FROM STDIN cannot be part of a pipeline".into());
+            }
+            if let Protocol::Extended { portal, .. } | Protocol::Execute { portal, .. } =
+                &st.protocol
+            {
+                if matches!(portal, Portal::Rows(_)) {
+                    return Err("'--@ rows' cannot be used in a pipeline".into());
+                }
+            }
+            pipeline
+                .segments
+                .last_mut()
+                .expect("a pipeline has a segment")
+                .push((line, st));
+            return Ok(());
+        }
+        self.idle(&self.session)?;
+        if st.asynchronous {
+            self.in_flight
+                .insert(self.session.clone(), self.script.steps.len());
+        }
+        self.push(file, line, None, Action::Statement(st));
+        Ok(())
+    }
+
+    /// A step that a directive makes rather than a statement: `--@ execute`,
+    /// `--@ close`, `--@ fetch`.
+    fn directive_step(
+        &mut self,
+        file: &str,
+        line: usize,
+        protocol: Protocol,
+    ) -> Result<(), String> {
+        let pending = std::mem::take(&mut self.pending);
+        let st = Statement {
+            sql: String::new(),
+            copy_data: None,
+            protocol,
+            unordered: pending.unordered,
+            error: pending.error,
+            asynchronous: pending.asynchronous,
+        };
+        self.statement(file, line, st)
     }
 
     /// The session must not have an unanswered `--@ async` statement.
@@ -538,6 +706,24 @@ impl Parser<'_> {
                 Err(format!("'{name}' takes no arguments"))
             }
         };
+        if self.pipeline.is_some()
+            && matches!(
+                name,
+                "session"
+                    | "disconnect"
+                    | "restart"
+                    | "async"
+                    | "await"
+                    | "cancel"
+                    | "snapshot"
+                    | "rows"
+                    | "pipeline"
+            )
+        {
+            return Err(format!(
+                "'{name}' cannot be used inside a pipeline (it is ended by '--@ end pipeline')"
+            ));
+        }
         match name {
             "include" => {
                 self.no_pending(name)?;
@@ -572,18 +758,18 @@ impl Parser<'_> {
                         "the session name '{PROBE_SESSION}' is the runner's"
                     ));
                 }
-                let mut identity = self
-                    .sessions
-                    .get(session)
-                    .cloned()
-                    .unwrap_or_else(|| (DEFAULT_USER.into(), DEFAULT_DBNAME.into()));
+                let mut identity = self.sessions.get(session).cloned().unwrap_or_default();
                 for word in words {
                     match word.split_once('=') {
-                        Some(("user", v)) if !v.is_empty() => identity.0 = v.to_owned(),
-                        Some(("dbname", v)) if !v.is_empty() => identity.1 = v.to_owned(),
+                        Some(("user", v)) if !v.is_empty() => identity.user = v.to_owned(),
+                        Some(("dbname", v)) if !v.is_empty() => identity.dbname = v.to_owned(),
+                        /* `password=` with nothing after it takes it away */
+                        Some(("password", v)) => {
+                            identity.password = (!v.is_empty()).then(|| v.to_owned())
+                        }
                         _ => {
                             return Err(format!(
-                                "session option '{word}': expected user=NAME or dbname=NAME"
+                                "session option '{word}': expected user=NAME, dbname=NAME or password=WORD"
                             ));
                         }
                     }
@@ -669,9 +855,186 @@ impl Parser<'_> {
                 self.pending.binary = true;
                 self.pending.line = line;
             }
+            "prepare" => {
+                let mut words = rest.split_whitespace();
+                let statement = words.next().unwrap_or("");
+                if !valid_name(statement) {
+                    return Err(
+                        "prepare needs a statement name made of letters, digits and _".into(),
+                    );
+                }
+                let types = words
+                    .map(|w| {
+                        w.parse::<u32>()
+                            .map_err(|_| format!("prepare: '{w}' is not a type OID"))
+                    })
+                    .collect::<Result<Vec<u32>, String>>()?;
+                self.pending.prepare = Some((statement.to_owned(), types));
+                self.pending.line = line;
+            }
+            "rows" => {
+                match rest.parse::<u32>() {
+                    Ok(rows) if rows > 0 && rows <= i32::MAX as u32 => {
+                        self.pending.rows = Some(rows)
+                    }
+                    _ => return Err("rows needs a number of rows, at least 1".into()),
+                }
+                self.pending.line = line;
+            }
+            "portal" => {
+                if !valid_name(rest) {
+                    return Err("portal needs a name made of letters, digits and _".into());
+                }
+                self.pending.portal = Some(rest.to_owned());
+                self.pending.line = line;
+            }
+            "execute" => {
+                let (statement, values) = match rest.split_once(char::is_whitespace) {
+                    Some((statement, values)) => (statement, values),
+                    None => (rest, ""),
+                };
+                if !valid_name(statement) {
+                    return Err("execute needs the name of a prepared statement".into());
+                }
+                let params = bind_arguments(values)?;
+                self.pending.only(
+                    "'--@ execute', which takes its parameter values itself",
+                    &["error", "unordered", "binary", "async", "rows", "portal"],
+                )?;
+                let protocol = Protocol::Execute {
+                    name: statement.to_owned(),
+                    params,
+                    binary: self.pending.binary,
+                    portal: self.pending.portal()?,
+                };
+                self.directive_step(file, line, protocol)?;
+            }
+            "close" => {
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                let (portal, target) = match words[..] {
+                    [target] => (false, target),
+                    ["portal", target] => (true, target),
+                    _ => return Err("the forms are 'close NAME' and 'close portal NAME'".into()),
+                };
+                if !valid_name(target) {
+                    return Err("close needs a name made of letters, digits and _".into());
+                }
+                self.pending.only("'--@ close'", &["error"])?;
+                let protocol = Protocol::Close {
+                    portal,
+                    name: target.to_owned(),
+                };
+                self.directive_step(file, line, protocol)?;
+            }
+            "fetch" => {
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                let (portal, rows) = match words[..] {
+                    [portal] => (portal, "0"),
+                    [portal, rows] => (portal, rows),
+                    _ => return Err("the form is 'fetch PORTAL [ROWS]'".into()),
+                };
+                if !valid_name(portal) {
+                    return Err("fetch needs a portal name made of letters, digits and _".into());
+                }
+                let rows = match rows.parse::<u32>() {
+                    Ok(rows) if rows <= i32::MAX as u32 => rows,
+                    _ => return Err(format!("fetch: '{rows}' is not a number of rows")),
+                };
+                self.pending
+                    .only("'--@ fetch'", &["error", "unordered", "async"])?;
+                let protocol = Protocol::Fetch {
+                    portal: portal.to_owned(),
+                    rows,
+                };
+                self.directive_step(file, line, protocol)?;
+            }
+            "pipeline" => {
+                no_arguments()?;
+                self.pending.only("'--@ pipeline'", &["async"])?;
+                self.idle(&self.session)?;
+                let asynchronous = std::mem::take(&mut self.pending).asynchronous;
+                self.pipeline = Some(OpenPipeline {
+                    line,
+                    asynchronous,
+                    segments: vec![Vec::new()],
+                });
+            }
+            "sync" => {
+                no_arguments()?;
+                self.no_pending(name)?;
+                let Some(pipeline) = &mut self.pipeline else {
+                    return Err("sync is only for inside a pipeline".into());
+                };
+                pipeline.segments.push(Vec::new());
+            }
+            "end" => {
+                if rest != "pipeline" {
+                    return Err("the only form is 'end pipeline'".into());
+                }
+                self.no_pending("end pipeline")?;
+                let Some(pipeline) = self.pipeline.take() else {
+                    return Err("end pipeline without '--@ pipeline'".into());
+                };
+                if pipeline.asynchronous {
+                    self.in_flight
+                        .insert(self.session.clone(), self.script.steps.len());
+                }
+                let action = Action::Pipeline {
+                    segments: pipeline.segments,
+                    asynchronous: pipeline.asynchronous,
+                };
+                self.push(file, pipeline.line, None, action);
+            }
+            "hba" => {
+                if rest.is_empty() {
+                    return Err("hba needs a pg_hba.conf line".into());
+                }
+                self.script.hba.push(rest.to_owned());
+            }
             _ => return Err(format!("unknown directive '{name}'")),
         }
         Ok(())
+    }
+
+    /// How a statement of the file is sent, by the modifiers given for it.
+    fn protocol(&self, pending: &Pending, copy_in: bool) -> Result<Protocol, String> {
+        if pending.asynchronous && copy_in {
+            return Err("COPY FROM STDIN cannot be sent with --@ async".into());
+        }
+        if let Some((name, types)) = &pending.prepare {
+            pending.only(
+                "'--@ prepare', which only parses the statement",
+                &["error", "unordered", "async", "extended", "prepare"],
+            )?;
+            if copy_in {
+                return Err("the data of a COPY FROM STDIN goes with an executed statement".into());
+            }
+            return Ok(Protocol::Prepare {
+                name: name.clone(),
+                types: types.clone(),
+            });
+        }
+        let portal = pending.portal()?;
+        if copy_in && portal != Portal::All {
+            return Err(
+                "the data of a COPY FROM STDIN goes with a statement executed at once".into(),
+            );
+        }
+        /* a pipeline is made of extended-protocol messages */
+        if pending.params.is_some()
+            || pending.extended
+            || pending.binary
+            || portal != Portal::All
+            || self.pipeline.is_some()
+        {
+            Ok(Protocol::Extended {
+                params: pending.params.clone().unwrap_or_default(),
+                binary: pending.binary,
+                portal,
+            })
+        } else {
+            Ok(Protocol::Simple)
+        }
     }
 
     fn file(&mut self, path: &Path, shown: &str) -> Result<(), String> {
@@ -722,38 +1085,19 @@ impl Parser<'_> {
                     };
                     self.idle(&self.session).map_err(|e| located(raw.line, e))?;
                     let pending = std::mem::take(&mut self.pending);
-                    if pending.asynchronous {
-                        if copy_data.is_some() {
-                            return Err(located(
-                                raw.line,
-                                "COPY FROM STDIN cannot be sent with --@ async".into(),
-                            ));
-                        }
-                        self.in_flight
-                            .insert(self.session.clone(), self.script.steps.len());
-                    }
-                    let protocol = if pending.params.is_some() || pending.extended || pending.binary
-                    {
-                        Protocol::Extended {
-                            params: pending.params.unwrap_or_default(),
-                            binary: pending.binary,
-                        }
-                    } else {
-                        Protocol::Simple
+                    let protocol = self
+                        .protocol(&pending, copy_data.is_some())
+                        .map_err(|e| located(raw.line, e))?;
+                    let st = Statement {
+                        sql: raw.text,
+                        copy_data,
+                        protocol,
+                        unordered: pending.unordered,
+                        error: pending.error,
+                        asynchronous: pending.asynchronous,
                     };
-                    self.push(
-                        shown,
-                        raw.line,
-                        None,
-                        Action::Statement(Statement {
-                            sql: raw.text,
-                            copy_data,
-                            protocol,
-                            unordered: pending.unordered,
-                            error: pending.error,
-                            asynchronous: pending.asynchronous,
-                        }),
-                    );
+                    self.statement(shown, raw.line, st)
+                        .map_err(|e| located(raw.line, e))?;
                 }
             }
         }
@@ -772,10 +1116,17 @@ pub fn parse(suite: &Path, path: &Path, shown: &str) -> Result<Script, String> {
         sessions: BTreeMap::new(),
         pending: Pending::default(),
         in_flight: BTreeMap::new(),
+        pipeline: None,
         including: Vec::new(),
     };
     parser.file(path, shown)?;
     parser.no_pending("the end of the file")?;
+    if let Some(pipeline) = &parser.pipeline {
+        return Err(format!(
+            "{shown}:{}: the pipeline is not ended ('--@ end pipeline')",
+            pipeline.line
+        ));
+    }
     parser.none_in_flight("the end of the file")?;
     Ok(parser.script)
 }
@@ -863,7 +1214,8 @@ mod tests {
             st.protocol,
             Protocol::Extended {
                 params: vec![Some("1".into()), None, Some("a 'b".into())],
-                binary: false
+                binary: false,
+                portal: Portal::All,
             }
         );
         assert_eq!(
@@ -901,6 +1253,184 @@ mod tests {
         assert!(parse_text("--@ async\nselect 1;\n--@ restart\n").is_err());
         assert!(parse_text("--@ await\n").is_err());
         assert!(parse_text("select 1;\n--@ cancel main\n").is_err());
+    }
+
+    fn protocols(script: &Script) -> Vec<Protocol> {
+        script
+            .steps
+            .iter()
+            .map(|s| match &s.action {
+                Action::Statement(st) => st.protocol.clone(),
+                other => panic!("not a statement: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn prepared_statements_and_portals() {
+        let script = parse_text(
+            "--@ prepare q1 23 0\nselect $1, $2;\n--@ error 08P01\n--@ binary\n--@ rows 2\n--@ execute q1 5 'a b'\n--@ portal c\n--@ execute q1\n--@ unordered\n--@ fetch c 3\n--@ fetch c\n--@ close q1\n--@ close portal c\n--@ portal c\n--@ bind 1\nselect $1;\n--@ rows 1\nselect 2;\n",
+        )
+        .unwrap();
+        assert_eq!(
+            protocols(&script),
+            [
+                Protocol::Prepare {
+                    name: "q1".into(),
+                    types: vec![23, 0]
+                },
+                Protocol::Execute {
+                    name: "q1".into(),
+                    params: vec![Some("5".into()), Some("a b".into())],
+                    binary: true,
+                    portal: Portal::Rows(2),
+                },
+                Protocol::Execute {
+                    name: "q1".into(),
+                    params: vec![],
+                    binary: false,
+                    portal: Portal::Named("c".into()),
+                },
+                Protocol::Fetch {
+                    portal: "c".into(),
+                    rows: 3
+                },
+                Protocol::Fetch {
+                    portal: "c".into(),
+                    rows: 0
+                },
+                Protocol::Close {
+                    portal: false,
+                    name: "q1".into()
+                },
+                Protocol::Close {
+                    portal: true,
+                    name: "c".into()
+                },
+                Protocol::Extended {
+                    params: vec![Some("1".into())],
+                    binary: false,
+                    portal: Portal::Named("c".into()),
+                },
+                Protocol::Extended {
+                    params: vec![],
+                    binary: false,
+                    portal: Portal::Rows(1),
+                },
+            ]
+        );
+        let Action::Statement(st) = &script.steps[1].action else {
+            panic!()
+        };
+        assert_eq!(st.error, Some(Some("08P01".into())));
+        assert_eq!(st.sql, "");
+        assert_eq!(script.steps[1].line, 6);
+        let Action::Statement(st) = &script.steps[3].action else {
+            panic!()
+        };
+        assert!(st.unordered);
+
+        for wrong in [
+            "--@ prepare\nselect 1;\n",
+            "--@ prepare q 'int'\nselect 1;\n",
+            "--@ prepare q\n--@ bind 1\nselect $1;\n",
+            "--@ prepare q\n--@ rows 2\nselect 1;\n",
+            "--@ prepare q\n--@ execute q\n",
+            "--@ rows 0\nselect 1;\n",
+            "--@ rows 2\n--@ portal c\nselect 1;\n",
+            "--@ bind 1\n--@ execute q\n",
+            "--@ execute\n",
+            "--@ close\n",
+            "--@ close statement q c\n",
+            "--@ binary\n--@ fetch c\n",
+            "--@ fetch c x\n",
+            "--@ rows 2\n--@ fetch c 2\n",
+            "--@ async\n--@ close q\n",
+            "--@ rows 2\ncopy t from stdin;\n1\n\\.\n",
+            "--@ prepare q\n",
+        ] {
+            assert!(parse_text(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn pipelines() {
+        let script = parse_text(
+            "--@ prepare q\nselect $1::int;\n--@ async\n--@ pipeline\n--@ error 23505\ninsert into t values (1);\n--@ bind 2\nselect $1;\n--@ sync\n--@ execute q 3\n--@ close q\n--@ end pipeline\n--@ await\n--@ pipeline\n--@ end pipeline\n",
+        )
+        .unwrap();
+        assert_eq!(script.steps.len(), 4);
+        let Action::Pipeline {
+            segments,
+            asynchronous,
+        } = &script.steps[1].action
+        else {
+            panic!()
+        };
+        assert!(asynchronous);
+        assert_eq!(script.steps[1].line, 4);
+        assert_eq!(segments.len(), 2);
+        let (line, first) = &segments[0][0];
+        assert_eq!(*line, 6);
+        assert_eq!(first.error, Some(Some("23505".into())));
+        /* plain statements in a pipeline go by the extended protocol */
+        assert_eq!(
+            first.protocol,
+            Protocol::Extended {
+                params: vec![],
+                binary: false,
+                portal: Portal::All
+            }
+        );
+        assert_eq!(segments[0].len(), 2);
+        assert!(matches!(
+            segments[1][0].1.protocol,
+            Protocol::Execute { .. }
+        ));
+        assert!(matches!(segments[1][1].1.protocol, Protocol::Close { .. }));
+        assert_eq!(script.steps[2].action, Action::Await(1));
+        assert_eq!(
+            script.steps[3].action,
+            Action::Pipeline {
+                segments: vec![vec![]],
+                asynchronous: false
+            }
+        );
+
+        for wrong in [
+            "--@ pipeline\nselect 1;\n",
+            "--@ pipeline\n--@ pipeline\n--@ end pipeline\n--@ end pipeline\n",
+            "--@ sync\n",
+            "--@ end pipeline\n",
+            "--@ pipeline\n--@ end\n",
+            "--@ pipeline\n--@ rows 2\nselect 1;\n--@ end pipeline\n",
+            "--@ pipeline\n--@ session b\n--@ end pipeline\n",
+            "--@ pipeline\n--@ async\nselect 1;\n--@ end pipeline\n",
+            "--@ pipeline\ncopy t from stdin;\n1\n\\.\n--@ end pipeline\n",
+            "--@ pipeline\n--@ error\n--@ end pipeline\n",
+            "--@ error\n--@ pipeline\nselect 1;\n--@ end pipeline\n",
+            "--@ async\n--@ pipeline\nselect 1;\n--@ end pipeline\nselect 2;\n",
+        ] {
+            assert!(parse_text(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn passwords() {
+        let script = parse_text(
+            "--@ hba local all alice scram-sha-256\n--@ session s user=alice password=pw\nselect 1;\n--@ session s password=\nselect 2;\n--@ hba local all bob   password\n",
+        )
+        .unwrap();
+        assert_eq!(
+            script.hba,
+            ["local all alice scram-sha-256", "local all bob   password"]
+        );
+        assert_eq!(script.steps[0].user, "alice");
+        assert_eq!(script.steps[0].password.as_deref(), Some("pw"));
+        assert_eq!(script.steps[1].user, "alice");
+        assert_eq!(script.steps[1].password, None);
+        assert!(parse_text("--@ hba\n").is_err());
+        assert!(parse_text("--@ session s pass=x\n").is_err());
     }
 
     #[test]

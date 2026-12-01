@@ -117,7 +117,7 @@ starting with `--@` are directives:
 | `--@ bind V1 V2 ...` | Send the next statement through the extended protocol with these values for `$1`, `$2`, ... Values are text; `NULL` is a null; quote with `'...'` to include blanks. |
 | `--@ extended` | Send the next statement through the extended protocol, without parameters. |
 | `--@ binary` | Ask for the next statement's results in binary format (implies extended). Can be combined with `bind`. |
-| `--@ session NAME [user=U] [dbname=D]` | Statements from here on go to the session NAME, which is connected when first used. The default session is `main`. The session's `application_name` is its name. |
+| `--@ session NAME [user=U] [dbname=D] [password=P]` | Statements from here on go to the session NAME, which is connected when first used. The default session is `main`. The session's `application_name` is its name. The password, a word without blanks, is given if the server asks for one (cleartext or SCRAM-SHA-256; see "Passwords"); `password=` alone takes it away. |
 | `--@ disconnect [NAME]` | Close a session and wait until its backend has exited. |
 | `--@ restart [fast\|immediate\|smart] [swap]` | Stop the server in that mode and start it again; every session is gone afterwards and reconnects when next used. `fast` and `smart` close the sessions first, so open transactions are rolled back in the ordinary way. `immediate` is a crash: the sessions are still connected and their transactions still open when the server is killed, and it recovers from its WAL. With `swap`, the cluster is started on the *other* server's binaries from then on (until the next `swap`): what one server wrote, the other must open, and after `immediate swap` replay. |
 | `--@ async` | Send the next statement and go on as soon as it has either finished or is waiting for a lock. If it waits, its answer is collected by `--@ await`. |
@@ -126,9 +126,22 @@ starting with `--@` are directives:
 | `--@ snapshot` | Run the state probe here as well as at the end. |
 | `--@ config NAME = VALUE` | A `postgresql.conf` line for this test's cluster, e.g. `max_prepared_transactions = 5`. |
 | `--@ errors unchecked` | For generated tests only: this file does not mark its failing statements, and `--@ error` marks in it are ignored. What each statement does is still compared; what is lost is the check that a statement does what its author meant. |
+| `--@ prepare NAME [OID...]` | Parse the next statement as the prepared statement NAME and Describe it, then Sync. Nothing is executed. The OIDs are parameter types to give in Parse (0: let the server infer it); by default all are inferred. |
+| `--@ execute NAME [V1 V2 ...]` | A step of its own, no statement follows: Bind the prepared statement NAME (made by `--@ prepare` or by SQL `PREPARE`) with these parameter values, written as for `--@ bind`, Describe the portal, Execute, Sync. |
+| `--@ close [portal] NAME` | A step of its own: Close the prepared statement (or the portal) NAME, Sync. |
+| `--@ rows N` | Before a statement or an `--@ execute`: fetch the result N rows at a time. Execute with a row limit of N, again after each PortalSuspended, until the portal is done; then Sync. Implies the extended protocol. |
+| `--@ portal NAME` | Before a statement or an `--@ execute`: Bind into the named portal NAME and Describe it, Sync; do not execute it. |
+| `--@ fetch PORTAL [N]` | A step of its own: Execute the named portal, at most N rows of it (all if N is left out), Sync. |
+| `--@ pipeline` ... `--@ end pipeline` | The statements and `--@ execute`, `--@ close`, `--@ fetch` steps in between are sent back to back by the extended protocol, with one Sync at the end, and only then is the answer read. One step. |
+| `--@ sync` | Inside a pipeline: a Sync here, and the pipeline goes on. |
+| `--@ hba LINE` | A line for the top of this test's `pg_hba.conf`, e.g. `local all alice scram-sha-256`. The cluster listens only on a Unix socket, so the lines are `local` ones. |
 
 The directives for one statement (`error`, `unordered`, `bind`, `extended`,
-`binary`, `async`) can be combined, each on its own line before the statement.
+`binary`, `async`, `prepare`, `rows`, `portal`) can be combined, each on its
+own line before the statement; `error`, `unordered`, `binary`, `async`,
+`rows` and `portal` also before an `--@ execute`, and `error`, `unordered`
+and `async` before an `--@ fetch`. Combinations that make no sense
+(`--@ bind` with `--@ prepare`, `--@ rows` with `--@ portal`) are refused.
 
 ### Statements that wait
 
@@ -197,8 +210,9 @@ directory too, so a connection from inside the server (`postgres_fdw`,
 `dblink`) uses `host=@RUN@ port=5432 user=postgres`. Say the user: left out,
 it is the name of whoever runs the tests.
 
-`tests/smoke/basics.sql` and `tests/smoke/waiting.sql` between them use every
-directive once and are the shortest complete examples.
+`tests/smoke/basics.sql`, `tests/smoke/waiting.sql` and
+`tests/smoke/protocol.sql` between them use every directive once and are the
+shortest complete examples.
 
 A connection that the server refuses (no such database, connection limit,
 `ALLOW_CONNECTIONS false`) is not an error of the statement that needed it:
@@ -208,6 +222,102 @@ statement. A session that is thrown out while connected (`pg_terminate_backend`,
 `DROP DATABASE ... WITH (FORCE)`, a session timeout) is different: its next
 statement is answered with the FATAL error, which needs its `--@ error` mark,
 and the one after that reconnects.
+
+### Prepared statements, portals and pipelines
+
+Drivers rarely send a statement as one Query. They prepare it under a name
+once and execute it many times, fetch large results a few rows at a time,
+and send several statements before reading any answer. Each of these is a
+directive, and each step's transcript shows every message the server
+answered with (ParseComplete, ParameterDescription, BindComplete,
+PortalSuspended, CloseComplete):
+
+```sql
+--@ prepare by_id
+SELECT id, name FROM t WHERE id <= $1 ORDER BY id;
+--@ execute by_id 2
+--@ rows 3
+--@ execute by_id 7
+--@ close by_id
+```
+
+Prepared statements and named portals belong to the session, so they are
+used through the same `--@ session`. Protocol-level statements and SQL
+`PREPARE`, portals and SQL cursors share their namespaces, so `--@ execute`
+runs a statement made by `PREPARE`, and `--@ fetch` reads a cursor made by
+`DECLARE`.
+
+`--@ rows N` fetches a whole result in pieces within one step. The server
+answers only on Flush or Sync, and a Sync outside a transaction block ends
+the transaction and the portal with it, so the runner sends Execute and
+Flush, reads up to PortalSuspended (and sends the next Execute) or the end,
+and sends the Sync last. A named portal (`--@ portal`) outlives its step
+only inside a transaction block; then `--@ fetch` executes a piece of it per
+step, with other statements in between if you like.
+
+A pipeline is one step whose answer is everything up to the last
+ReadyForQuery:
+
+```sql
+--@ pipeline
+--@ bind 1 10
+UPDATE acct SET balance = balance - $2 WHERE id = $1;
+--@ error 23514
+UPDATE acct SET balance = balance - 1000 WHERE id = 2;
+SELECT 'never answered';
+--@ sync
+SELECT count(*) FROM acct;
+--@ end pipeline
+```
+
+Everything up to a Sync is one implicit transaction. After an error the
+server skips everything up to the next Sync, so the statements after it get
+no answer at all and the ones before it are rolled back; after the Sync it
+goes on. `--@ error` goes on the statement that fails: the runner works out
+from the order of the answers which statement each message answers. An
+error at the Sync itself (a deferred constraint checked at commit) counts as
+the last statement's before it. `--@ unordered` and `--@ binary` work per
+statement inside a pipeline; `--@ async` goes before `--@ pipeline` and
+applies to the whole of it. Not allowed inside: `--@ rows`, COPY FROM STDIN,
+and anything that is not a statement or a protocol step (`session`,
+`restart`, `await`, ...).
+
+Under `--protocol extended` and `binary` these steps go as they are, with
+results in binary under `binary`. Parameters of an `--@ execute` go in
+binary when the session prepared the statement with `--@ prepare` (the
+runner then knows their types); parameters inside a pipeline always go as
+text.
+
+### Passwords
+
+Clusters are made with `trust` authentication. `--@ hba` lines go at the
+top of the test's `pg_hba.conf`, below one the runner keeps for itself
+(`local all postgres trust`, for the state probe, pg_dump and the default
+session), and above the ones initdb wrote. A session logs in with the
+`password=` of its `--@ session` line: the runner answers a cleartext
+request and does SCRAM-SHA-256 itself (without channel binding).
+
+```sql
+--@ hba local all alice scram-sha-256
+CREATE ROLE alice LOGIN PASSWORD 'SCRAM-SHA-256$4096:...';
+--@ session a user=alice password=secret
+SELECT current_user, system_user;
+```
+
+A login the server refuses is recorded like any refused connection, with
+the FATAL error, and the statement that wanted it is not run. Where the
+runner gives up itself, the transcript says why: the server asks for a
+password and the session has none, or asks for MD5, which the runner does
+not answer (its salt is masked). The SCRAM messages that carry nonces and
+proofs are recorded as their length only.
+
+A password given in plain text is stored with a random salt, and the state
+probe hashes `pg_authid`. So give roles a verifier made beforehand (SCRAM
+stores one as given; `tests/protocol/authentication.sql` says how its were
+made) or an MD5 hash (`'md5' || md5(password || rolename)`, no salt), and
+before the test ends set any password made from plain text to one of those,
+or to NULL, or drop the role. Compare only the fixed parts of a fresh
+verifier: its mechanism, iteration count and lengths.
 
 ### What makes a good test
 
@@ -239,6 +349,10 @@ and the one after that reconnects.
 - `ANALYZE` reads a random sample once a table has more than 30,000 rows, and
   plans follow the statistics. Keep analyzed tables below that.
 - Autovacuum is off. Run `VACUUM` and `ANALYZE` yourself where they matter.
+- Rows land in a table in the order the query that feeds it produces them,
+  and the state probe compares where every row is. `CREATE TABLE ... AS` and
+  `INSERT ... SELECT` need an `ORDER BY` whenever the feeding plan could be
+  parallel or could read a GiST index.
 - A parallel build of a GIN or BRIN index (`CREATE INDEX`, `REINDEX`,
   `VACUUM FULL`, `CLUSTER`) leaves a `reltuples` in `pg_class` that depends on
   how the workers shared the table. Build those with
@@ -301,7 +415,8 @@ builtin provider do not.
 
 ## Not there yet
 
-- Fetching a portal in pieces, named prepared statements, pipelining.
+- MD5 authentication, SCRAM channel binding, and connections over TCP or
+  SSL.
 - A second look at the data directory itself: page images and WAL records
   compared after a test. The per-test clusters are made for it.
 - More than one server per test: standbys, replication between the two

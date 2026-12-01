@@ -113,13 +113,15 @@ pub struct Cluster {
 }
 
 impl Cluster {
-    /// Copy the template to `root/data` and add the test's settings.
+    /// Copy the template to `root/data` and add the test's settings and
+    /// pg_hba.conf lines.
     pub fn create(
         prefix: &Path,
         other: &Path,
         template: &Path,
         root: &Path,
         config: &[String],
+        hba: &[String],
     ) -> Result<Cluster, String> {
         fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
         let data = root.join("data");
@@ -144,6 +146,23 @@ impl Cluster {
             text.push('\n');
         }
         append(&data.join("postgresql.conf"), &text)?;
+        if !hba.is_empty() {
+            /* The test's lines go first, so that they are the ones that
+             * match; but first of all one for the runner's own connections
+             * (the state probe, pg_dump), whatever the test's say. */
+            let path = data.join("pg_hba.conf");
+            let initdb =
+                fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let mut text = String::from(
+                "# compat behavior suite: the runner's own line, then the test's (--@ hba)\nlocal all postgres trust\n",
+            );
+            for line in hba {
+                text.push_str(line);
+                text.push('\n');
+            }
+            text.push_str(&initdb);
+            fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
         Ok(Cluster {
             root: root.to_owned(),
             prefix: prefix.to_owned(),

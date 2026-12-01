@@ -412,7 +412,9 @@ fn main() {
         // Only Postgres's own headers; system declarations come from libc.rs.
         .args(["--allowlist-file", ".*/src/include/.*"])
         // Prototypes copied from headers that wrapper.h leaves out.
-        .args(["--allowlist-file", ".*/src/pg_sys/extra_decls\\.h"]);
+        .args(["--allowlist-file", ".*/src/pg_sys/extra_decls\\.h"])
+        // The C half of PG_TRY (pg_rust_try.c; see include/utils/elog.rs).
+        .args(["--allowlist-file", ".*/src/pg_sys/pg_rust_try\\.h"]);
     for item in SYSTEM_ALLOWLIST {
         cmd.args(["--allowlist-item", item]);
     }

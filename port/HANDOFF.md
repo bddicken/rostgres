@@ -210,7 +210,7 @@ The queue continues in `src/backend/utils/adt`:
 
 | Segment | File | Lines | Note |
 |---|---|---|---|
-| A041 | `pg_locale.c` | 1,970 | Uses `PG_TRY`/`PG_CATCH` once. There is no Rust form of that yet (errors leave by `longjmp`, and backend Rust holds nothing with a destructor). Either design it now, under `port/RULES.md`, or leave the file for later and say so in the ledger; the queue will keep offering it. |
+| A041 | `pg_locale.c` | 1,970 | Uses `PG_TRY`/`PG_CATCH` once: the first port to use the Rust form (`port/RULES.md`, section 7). |
 | A044 | `array_userfuncs.c` | 2,054 | |
 | A045 | `regexp.c` | 2,082 | |
 | A046 | `jsonb.c` | 2,095 | |
@@ -221,12 +221,16 @@ The queue continues in `src/backend/utils/adt`:
 
 After those the files in `utils/adt` grow (up to `numeric.c`, `formatting.c`,
 `selfuncs.c`, `ruleutils.c` at many thousands of lines each), so splitting
-becomes the normal case, and `PG_TRY` appears more often. Deciding the
-`PG_TRY` question early will unblock the most.
+becomes the normal case, and `PG_TRY` appears more often. Its Rust form
+exists (`port/RULES.md`, section 7); `PG_ENSURE_ERROR_CLEANUP` still needs a
+twin, built the way that section describes, when the first port needs it.
 
 ## Open items
 
-- `PG_TRY`/`PG_CATCH` in Rust: not designed.
+- `PG_TRY` in Rust works through one C function, `src/pg_sys/pg_rust_try.c`,
+  which holds the `sigsetjmp()`. It is not part of the port and goes away in
+  phase F. It was tested only on macOS (arm64); the Linux build compiles the
+  same file.
 - x86-64: never built or tested.
 - Windows and FreeBSD branches are ported as text where the C has them
   (`misc.rs`, `pg_locale_libc.rs`) but call names `pg_sys` does not declare;

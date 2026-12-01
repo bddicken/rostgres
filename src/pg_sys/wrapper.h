@@ -102,6 +102,7 @@
 #include "parser/parse_type.h"
 #include "parser/parsetree.h"
 #include "parser/scansup.h"
+#include "pg_rust_try.h"
 #include "port/pg_bitutils.h"
 #include "port/pg_bswap.h"
 #include "postmaster/syslogger.h"

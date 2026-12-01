@@ -33,8 +33,12 @@
 //!
 //! ereport(ERROR) leaves by longjmp().  No value with a destructor may be
 //! live at a point that can raise an error; see port/RULES.md.
+//!
+//! PG_TRY / PG_CATCH / PG_FINALLY / PG_END_TRY are at the end of this file.
 
-use core::ffi::c_char;
+use core::ffi::*;
+
+use crate::*;
 
 /// `#define TEXTDOMAIN NULL`
 pub const TEXTDOMAIN: *const c_char = core::ptr::null();
@@ -173,3 +177,182 @@ format_function!($
     errhint_internal,
     errcontext_msg
 );
+
+/*
+ * PG_TRY / PG_CATCH / PG_FINALLY / PG_END_TRY
+ *
+ * Rust cannot call sigsetjmp() soundly, so the sigsetjmp() stays in C, in
+ * pg_rust_try() (src/pg_sys/pg_rust_try.c), which runs the real PG_TRY
+ * macros around a call to the body of the TRY block.  Here the body is a
+ * closure; the handler or cleanup code stays inline in the enclosing
+ * function.  C:
+ *
+ *		PG_TRY();
+ *		{
+ *			... body ...
+ *		}
+ *		PG_CATCH();
+ *		{
+ *			... handler ...
+ *		}
+ *		PG_END_TRY();
+ *
+ * Rust:
+ *
+ *		let mut pg_try = PG_TRY(|| {
+ *			... body ...
+ *		});
+ *		if PG_CATCH(&mut pg_try) {
+ *			... handler ...
+ *		}
+ *		PG_END_TRY(pg_try);
+ *
+ * and with PG_FINALLY:
+ *
+ *		let mut pg_try = PG_TRY(|| {
+ *			... body ...
+ *		});
+ *		PG_FINALLY(&mut pg_try);
+ *		{
+ *			... cleanup ...
+ *		}
+ *		PG_END_TRY(pg_try);
+ *
+ * What each step does to PG_exception_stack and error_context_stack is
+ * what the C macros do: both are restored before the handler or cleanup
+ * runs, on either path, and again by PG_END_TRY.  PG_END_TRY re-throws an
+ * error the body raised unless PG_CATCH took it.
+ *
+ * The closure captures the enclosing function's locals by reference.  The
+ * C has to declare "volatile" any local that the body modifies and the
+ * handler reads; the Rust form needs no volatile, provided the rules in
+ * port/RULES.md (section 7) are kept.  The reason is in pg_try_body().
+ */
+
+/// The state of one PG_TRY block: what the C macros keep in their
+/// `_save_exception_stack`, `_save_context_stack` and `_do_rethrow` locals.
+///
+/// Returned by PG_TRY(), and handed to PG_CATCH() or PG_FINALLY() and then
+/// to PG_END_TRY().  It holds two pointers and three flags and has no
+/// destructor.  It is deliberately not `Copy`: PG_END_TRY() takes it by
+/// value, so ending a block twice, or using it after its end, does not
+/// compile.  A block with no PG_END_TRY() at all still compiles;
+/// port/tools/try-audit.py, part of the gate, rejects that.
+#[must_use = "a PG_TRY needs a PG_CATCH or PG_FINALLY and a PG_END_TRY"]
+pub struct PgTry {
+    save_exception_stack: *mut sigjmp_buf,
+    save_context_stack: *mut ErrorContextCallback,
+    /// The body raised an error (the C takes the sigsetjmp() else branch).
+    raised: bool,
+    /// PG_CATCH() was used.
+    catch: bool,
+    /// PG_FINALLY() was used.
+    finally: bool,
+}
+
+/// PG_TRY
+///
+/// Runs `body` with an error handler set up, as the code between PG_TRY()
+/// and PG_CATCH() or PG_FINALLY() runs in C.  On return, on either path,
+/// PG_exception_stack and error_context_stack have the values they had on
+/// entry.  If the body raised an error, it is still the current error, as
+/// it is at the start of a C PG_CATCH() block.
+///
+/// The body is one closure, written in place.  It must not contain
+/// `return`, `?` or a `break` or `continue` out of it, which the C forbids
+/// as well.  An error raised in it reports the enclosing function's name
+/// (its `pg_func!`).
+#[inline(always)]
+pub unsafe fn PG_TRY<F: FnMut()>(mut body: F) -> PgTry {
+    /* the values pg_rust_try() saves too: nothing runs in between */
+    let save_exception_stack = PG_exception_stack;
+    let save_context_stack = error_context_stack;
+    let raised = pg_rust_try(Some(pg_try_body::<F>), (&raw mut body).cast());
+    PgTry {
+        save_exception_stack,
+        save_context_stack,
+        raised,
+        catch: false,
+        finally: false,
+    }
+}
+
+/// Calls the body of a PG_TRY block on behalf of pg_rust_try().
+///
+/// The closure is reached through a raw pointer and called by `&mut`, never
+/// moved and called by value.  This matters.  A closure called by value
+/// receives its captures as function parameters; a captured `&mut` then
+/// carries LLVM's `noalias`, which lets LLVM assume that no function the
+/// body calls can see the captured local.  It may then keep the local in a
+/// register across a call that raises, or delete a store the handler should
+/// see: for `x = 1; may_raise(); x = 2;` it deletes `x = 1`.  Called by
+/// `&mut`, only the pointer to the closure is a parameter; each captured
+/// reference is loaded from the closure, and LLVM must assume that any C
+/// function the body calls can read and write what it points to.  Every
+/// store the body itself makes to a captured local then reaches memory
+/// before the next call, as for a volatile local in C.
+///
+/// That holds only for stores written in the body itself.  Two things undo
+/// it, and port/RULES.md (section 7) forbids both.  A `move` closure writes
+/// to its own copies of the locals, so the handler sees the old values.  And
+/// a `&mut` to a captured local handed to a Rust function or method (written
+/// `&mut x`, or implied by calling a `&mut self` method on it) is a `noalias`
+/// parameter again inside that callee, with the same lost stores.
+unsafe extern "C" fn pg_try_body<F: FnMut()>(arg: *mut c_void) {
+    let body = arg.cast::<F>();
+    (*body)();
+}
+
+/// PG_CATCH
+///
+/// True if the body raised an error; the handler is the block of the `if`
+/// this is the condition of.  The error is then still current: the handler
+/// re-throws it with PG_RE_THROW(), or copies it with CopyErrorData() and
+/// clears it with FlushErrorState(), or aborts the (sub)transaction, as in
+/// C.
+#[inline(always)]
+pub unsafe fn PG_CATCH(pg_try: &mut PgTry) -> bool {
+    Assert!(!pg_try.catch && !pg_try.finally);
+    pg_try.catch = true;
+    pg_try.raised
+}
+
+/// PG_FINALLY
+///
+/// Marks the start of cleanup code that runs whether or not the body
+/// raised an error.  PG_END_TRY() re-throws the error after it.
+#[inline(always)]
+pub unsafe fn PG_FINALLY(pg_try: &mut PgTry) {
+    Assert!(!pg_try.catch && !pg_try.finally);
+    pg_try.finally = true;
+}
+
+/// PG_END_TRY
+///
+/// After the PG_CATCH() handler or PG_FINALLY() cleanup: re-throws the
+/// body's error if PG_CATCH() did not take it, then restores
+/// PG_exception_stack and error_context_stack as the C macro does.
+#[inline(always)]
+pub unsafe fn PG_END_TRY(pg_try: PgTry) {
+    Assert!(pg_try.catch || pg_try.finally);
+    /* the C's _do_rethrow, which only PG_FINALLY sets */
+    if pg_try.raised && !pg_try.catch {
+        PG_RE_THROW();
+    }
+    PG_exception_stack = pg_try.save_exception_stack;
+    error_context_stack = pg_try.save_context_stack;
+}
+
+/// PG_RE_THROW
+///
+/// `#define PG_RE_THROW()  pg_re_throw()`
+///
+/// pg_re_throw() is declared pg_noreturn, but bindgen does not always carry
+/// that over (it does not here, on macOS); the allow keeps this compiling
+/// cleanly whether or not the binding returns `!`.
+#[inline(always)]
+#[allow(unreachable_code)]
+pub unsafe fn PG_RE_THROW() -> ! {
+    pg_re_throw();
+    pg_unreachable()
+}

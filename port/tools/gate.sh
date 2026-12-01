@@ -7,7 +7,8 @@
 #   1. formatting and lints
 #   2. build and install (the link step catches a ported function whose C
 #      file is still in the build, and a deleted C file with no port)
-#   3. no ported file uses a macro constant whose C type bindgen lost
+#   3. no ported file uses a macro constant whose C type bindgen lost, and
+#      every PG_TRY block has the shape port/RULES.md gives
 #   4. wire-level replay of the regression suite against the oracle
 #   5. every upstream test suite        (skipped with --quick)
 #   6. ledger and queue regenerated
@@ -30,6 +31,7 @@ ninja -C build install >build/install.log 2>&1 || { tail -20 build/install.log; 
 
 step "constants whose C type bindgen lost"
 python3 port/tools/const-audit.py
+python3 port/tools/try-audit.py
 
 step "regression replay against the oracle"
 compat/run-regress.sh

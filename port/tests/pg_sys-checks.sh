@@ -107,6 +107,16 @@ check reject "elog(WARNING) does not" \
 check accept "ereturn" \
 	'pub unsafe fn f(ctx: *mut Node) -> c_int { pg_func!(f); ereturn!(ctx, 0, errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), errmsg!("x")); }'
 
+# PG_TRY (the behaviour is tested in a backend; these check the spelling)
+check accept "PG_TRY with PG_CATCH, nested PG_TRY with PG_FINALLY, ereport in the body" \
+	'pub unsafe fn f() { pg_func!(f); let mut n: c_int = 0; let mut pg_try = PG_TRY(|| { let mut pg_try2 = PG_TRY(|| { n = 1; elog!(ERROR, "x"); }); PG_FINALLY(&mut pg_try2); { n += 1; } PG_END_TRY(pg_try2); }); if PG_CATCH(&mut pg_try) { FlushErrorState(); if n == 2 { PG_RE_THROW(); } } PG_END_TRY(pg_try); }'
+check reject "PG_TRY whose result is dropped" \
+	'#[deny(unused_must_use)] pub unsafe fn f() { PG_TRY(|| {}); }'
+check reject "PG_END_TRY twice for one block" \
+	'pub unsafe fn f() { let mut pg_try = PG_TRY(|| {}); if PG_CATCH(&mut pg_try) {} PG_END_TRY(pg_try); PG_END_TRY(pg_try); }'
+check reject "PG_TRY body that yields a value" \
+	'pub unsafe fn f() { let mut pg_try = PG_TRY(|| 1); if PG_CATCH(&mut pg_try) {} PG_END_TRY(pg_try); }'
+
 # Definitions against header declarations
 check accept "definition matches the header" \
 	'#[unsafe(no_mangle)] pub unsafe extern "C" fn pairingheap_free(heap: *mut pairingheap) {} pg_check_decl!(pairingheap_free(_));'

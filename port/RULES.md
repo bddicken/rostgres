@@ -202,6 +202,125 @@ C's rules apply, written out.
   Postgres. Import it by name, `use pg_sys::libc::assert;`, which shadows Rust's
   panicking `assert!`, and give the function a `pg_func!` line.
 
+### `PG_TRY`, `PG_CATCH`, `PG_FINALLY`
+
+`PG_TRY` is built on `sigsetjmp()`, a function that returns twice, and Rust
+cannot call such a function safely. So the `sigsetjmp()` stays in C, in
+`pg_rust_try()` (`src/pg_sys/pg_rust_try.c`), and the body of the TRY block
+becomes a Rust closure that it calls. An error in the body jumps back into that
+C function, which returns to the Rust code as an ordinary call. The handler or
+cleanup code stays inline in the ported function. The twins are in
+`src/pg_sys/include/utils/elog.rs`.
+
+```c
+PG_TRY();
+{
+    body;
+}
+PG_CATCH();
+{
+    handler;
+}
+PG_END_TRY();
+```
+```rust
+let mut pg_try = PG_TRY(|| {
+    body;
+});
+if PG_CATCH(&mut pg_try) {
+    handler;
+}
+PG_END_TRY(pg_try);
+```
+and with `PG_FINALLY`:
+```c
+PG_TRY();
+{
+    body;
+}
+PG_FINALLY();
+{
+    cleanup;
+}
+PG_END_TRY();
+```
+```rust
+let mut pg_try = PG_TRY(|| {
+    body;
+});
+PG_FINALLY(&mut pg_try);
+{
+    cleanup;
+}
+PG_END_TRY(pg_try);
+```
+
+- The C's `PG_TRY(2)` (a suffix for nested blocks) is a second variable,
+  `pg_try2`. A block nested in the body is a `PG_TRY` inside the closure; one
+  nested in a handler or in cleanup code is written inline there.
+- `PG_CATCH(&mut pg_try)` is the whole condition of its `if`, never part of a
+  larger one: it must be called on both paths.
+- Every `PG_TRY` is followed by exactly one `PG_CATCH` or `PG_FINALLY`, and then
+  `PG_END_TRY`, in the same block, as in the C. These have the C macros' effect
+  on `PG_exception_stack` and `error_context_stack` on every path, and
+  `PG_END_TRY` re-throws after a `PG_FINALLY` if the body raised.
+- The handler calls what the C calls: `PG_RE_THROW()` (type `!`),
+  `CopyErrorData()`, `FlushErrorState()`, `FreeErrorData()`, `ReThrowError()`:
+  ```rust
+  if PG_CATCH(&mut pg_try) {
+      MemoryContextSwitchTo(oldcontext);
+      edata = CopyErrorData();
+      FlushErrorState();
+      ...
+  }
+  ```
+- An error raised in the body reports the enclosing function's name: the
+  `pg_func!` at the top of the function covers the closure.
+- Forbidden in the body, as in the C: `return`, `?`, and `break` or `continue`
+  to a loop outside it. In a closure a `return` still compiles, and would quietly
+  end the body as if it had finished. Never write one.
+- The closure captures the function's locals by reference; the handler, the
+  cleanup code and the code after `PG_END_TRY` use them as usual. The C has to
+  declare `volatile` a local that the body changes and that is read after an
+  error; in Rust such a local is an ordinary `let mut`, with no volatile
+  access. That is correct only under the three conditions below, and they
+  apply to every local the body writes, whether or not the C marks it
+  `volatile` (the C is not always marked correctly):
+  - It is declared with an initializer. A closure cannot capture an
+    uninitialized local, so a C local first assigned in the body gets the zero
+    value of section 2.
+  - The closure is never a `move` closure. A `move` closure writes to its own
+    copies of the locals, and the handler sees the old values.
+  - Inside the body, no `&mut` to the local, or to any part of it, reaches a
+    Rust function or method. That covers `&mut x`, `&mut x.field` and
+    `&mut x[i]` as arguments, and also what is not written out: calling a
+    method that takes `&mut self` on it. Use `&raw mut x` (as section 6 says
+    anyway) and write through the pointer. A `&mut` parameter lets LLVM assume
+    that nothing the callee calls can see the local, so it may keep the value
+    in a register across a call that raises, or drop a store, and the handler
+    then reads a stale value. Passing `&raw mut x` to a C function is fine.
+
+  The reason the plain capture is safe is in `pg_try_body()` in `elog.rs`: the
+  closure is called through a pointer, so LLVM must assume any C function the
+  body calls can read and write what it captured, and every store the body
+  itself makes reaches memory before the next call. This was checked in the
+  generated code and in a backend by the author and again by a reviewer;
+  calling the closure by value, a `move` closure, and a `&mut self` method
+  each lost stores.
+- `port/tools/try-audit.py` (part of the gate) rejects what compiles but is
+  wrong: a block with no `PG_END_TRY` (after `PG_FINALLY` that would swallow
+  the error), a `move` closure, a `return` in the body, and any spelling other
+  than the one above. It cannot see a `&mut` handed to a function in the body;
+  the reviewer checks that.
+- `PG_ENSURE_ERROR_CLEANUP` (`storage/ipc.h`) has no twin yet. Built on these,
+  it is `before_shmem_exit(f, arg)`; a `PG_TRY` whose body ends with
+  `cancel_before_shmem_exit(f, arg)`; a `PG_CATCH` that calls
+  `cancel_before_shmem_exit(f, arg)`, `f(0, arg)` and `PG_RE_THROW()`; and
+  `PG_END_TRY`. Write it as a function taking the body closure, next to the C
+  macro's header.
+- None of this exists after phase F (PLAN.md), when errors become Rust
+  unwinding and a TRY block becomes `catch_unwind`.
+
 ## 8. Control flow
 
 - `switch` becomes `match`. A fall-through case becomes an or-pattern or duplicated

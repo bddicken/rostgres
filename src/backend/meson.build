@@ -36,6 +36,10 @@ subdir('utils')
 
 subdir('po', if_found: libintl)
 
+# The C half of the Rust form of PG_TRY, which has to call sigsetjmp() from
+# C.  Not part of the port; it goes away in phase F (see the file).
+backend_sources += files('../pg_sys/pg_rust_try.c')
+
 
 backend_link_args = []
 backend_link_depends = []

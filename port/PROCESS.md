@@ -42,7 +42,8 @@ started on Opus 5.5 at high effort.
    `port/docker/test.sh`.
 
 A file that cannot be ported cleanly yet (it needs something that does not
-exist, such as PG_TRY support) is skipped: say why in the ledger's notes
+exist and is more than a twin a porter can add, such as a Rust form of a C
+construct the rules do not cover) is skipped: say why in the ledger's notes
 column and move on. The queue will keep offering it.
 
 ## Porter: one file
@@ -104,6 +105,11 @@ not edit anything.
   wrap in C and trap in Rust, loop bounds, order of side effects, error
   message text, SQLSTATE and reported function name, NULL handling, and
   layouts of structs declared by hand.
+- In each `PG_TRY` block (RULES.md, section 7): for every local the body
+  writes, no `&mut` to it or to part of it reaches a Rust function or method
+  inside the body, written out or implied by a `&mut self` method call; the
+  closure is not `move`. The gate's `try-audit.py` checks the rest of the
+  block's shape, not this.
 - Review the `pg_sys` twins the port's commit added against the C headers.
 - Report only differences in behaviour where the C's behaviour is defined,
   most serious first, each with file and line, a concrete input that shows

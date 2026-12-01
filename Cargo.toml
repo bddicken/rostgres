@@ -37,6 +37,7 @@ non_upper_case_globals = "allow"
 # None is set by any supported build; see port/RULES.md.
 unexpected_cfgs = { level = "warn", check-cfg = [
     'cfg(ILIST_DEBUG)',
+    'cfg(NOT_USED)',
     'cfg(PAIRINGHEAP_DEBUG)',
 ] }
 

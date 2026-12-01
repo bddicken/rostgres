@@ -53,10 +53,22 @@ pub unsafe fn PG_GETARG_INT32(fcinfo: FunctionCallInfo, n: usize) -> int32 {
     DatumGetInt32(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_UINT16(n) DatumGetUInt16(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_UINT16(fcinfo: FunctionCallInfo, n: usize) -> uint16 {
+    DatumGetUInt16(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_BOOL(n) DatumGetBool(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_BOOL(fcinfo: FunctionCallInfo, n: usize) -> bool {
     DatumGetBool(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_OID(n) DatumGetObjectId(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_OID(fcinfo: FunctionCallInfo, n: usize) -> Oid {
+    DatumGetObjectId(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define PG_GETARG_POINTER(n) DatumGetPointer(PG_GETARG_DATUM(n))`
@@ -69,6 +81,12 @@ pub unsafe fn PG_GETARG_POINTER(fcinfo: FunctionCallInfo, n: usize) -> Pointer {
 #[inline(always)]
 pub unsafe fn PG_GETARG_CSTRING(fcinfo: FunctionCallInfo, n: usize) -> *mut c_char {
     DatumGetCString(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_NAME(n) DatumGetName(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_NAME(fcinfo: FunctionCallInfo, n: usize) -> Name {
+    DatumGetName(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define PG_GETARG_INT64(n) DatumGetInt64(PG_GETARG_DATUM(n))`
@@ -96,6 +114,15 @@ pub unsafe fn PG_GETARG_OID8(fcinfo: FunctionCallInfo, n: usize) -> Oid8 {
 #[inline(always)]
 pub unsafe fn PG_GETARG_TRANSACTIONID(fcinfo: FunctionCallInfo, n: usize) -> TransactionId {
     DatumGetTransactionId(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// ```c
+/// #define PG_DETOAST_DATUM_COPY(datum) \
+///     pg_detoast_datum_copy((varlena *) DatumGetPointer(datum))
+/// ```
+#[inline(always)]
+pub unsafe fn PG_DETOAST_DATUM_COPY(datum: Datum) -> *mut varlena {
+    pg_detoast_datum_copy(DatumGetPointer(datum) as *mut varlena)
 }
 
 /// `#define PG_DETOAST_DATUM_PACKED(datum)`
@@ -128,6 +155,31 @@ pub unsafe fn PG_GETARG_TEXT_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut text
     DatumGetTextPP(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// Support for cleaning up detoasted copies of inputs.  This must only
+/// be used for pass-by-ref datatypes, and normally would only be used
+/// for toastable types.  If the given pointer is different from the
+/// original argument, assume it's a palloc'd detoasted copy, and pfree it.
+/// NOTE: most functions on toastable types do not have to worry about this,
+/// but we currently require that support functions for indexes not leak
+/// memory.
+///
+/// ```c
+/// #define PG_FREE_IF_COPY(ptr,n) \
+///     do { \
+///         if ((ptr) != PG_GETARG_POINTER(n)) \
+///             pfree(ptr); \
+///     } while (0)
+/// ```
+///
+/// The comparison is between a typed pointer and a `void *`; the typed one
+/// is converted.
+#[inline(always)]
+pub unsafe fn PG_FREE_IF_COPY<T>(fcinfo: FunctionCallInfo, ptr: *mut T, n: usize) {
+    if ptr as Pointer != PG_GETARG_POINTER(fcinfo, n) {
+        pfree(ptr as *mut c_void);
+    }
+}
+
 /// `#define PG_RETURN_NULL() do { fcinfo->isnull = true; return (Datum) 0; } while (0)`
 ///
 /// To return a NULL do this.
@@ -146,6 +198,33 @@ pub unsafe fn DirectFunctionCall1(
     arg1: Datum,
 ) -> Datum {
     DirectFunctionCall1Coll(Some(func), InvalidOid, arg1)
+}
+
+/// ```c
+/// #define DirectFunctionCall2(func, arg1, arg2) \
+///     DirectFunctionCall2Coll(func, InvalidOid, arg1, arg2)
+/// ```
+#[inline(always)]
+pub unsafe fn DirectFunctionCall2(
+    func: unsafe extern "C" fn(FunctionCallInfo) -> Datum,
+    arg1: Datum,
+    arg2: Datum,
+) -> Datum {
+    DirectFunctionCall2Coll(Some(func), InvalidOid, arg1, arg2)
+}
+
+/// ```c
+/// #define DirectFunctionCall3(func, arg1, arg2, arg3) \
+///     DirectFunctionCall3Coll(func, InvalidOid, arg1, arg2, arg3)
+/// ```
+#[inline(always)]
+pub unsafe fn DirectFunctionCall3(
+    func: unsafe extern "C" fn(FunctionCallInfo) -> Datum,
+    arg1: Datum,
+    arg2: Datum,
+    arg3: Datum,
+) -> Datum {
+    DirectFunctionCall3Coll(Some(func), InvalidOid, arg1, arg2, arg3)
 }
 
 /// ```c

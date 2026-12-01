@@ -2,7 +2,7 @@
 
 use core::mem::size_of;
 
-use crate::{CurrentMemoryContext, MemoryContext, palloc, palloc0};
+use crate::*;
 
 /// `#define palloc_object(type) ((type *) palloc(sizeof(type)))`
 ///
@@ -16,6 +16,23 @@ pub unsafe fn palloc_object<T>() -> *mut T {
 #[inline(always)]
 pub unsafe fn palloc0_object<T>() -> *mut T {
     palloc0(size_of::<T>()).cast()
+}
+
+/// `#define palloc_array(type, count) ((type *) palloc_mul(sizeof(type), count))`
+///
+/// Allocate space for "count" objects of type "type"
+///
+/// `count` is converted to Size by the call to palloc_mul(); the caller
+/// writes that conversion.
+#[inline(always)]
+pub unsafe fn palloc_array<T>(count: Size) -> *mut T {
+    palloc_mul(size_of::<T>(), count).cast()
+}
+
+/// `#define palloc0_array(type, count) ((type *) palloc0_mul(sizeof(type), count))`
+#[inline(always)]
+pub unsafe fn palloc0_array<T>(count: Size) -> *mut T {
+    palloc0_mul(size_of::<T>(), count).cast()
 }
 
 /// ```c

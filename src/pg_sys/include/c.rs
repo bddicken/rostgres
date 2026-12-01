@@ -30,6 +30,16 @@ pub const fn UINT64CONST(x: uint64) -> uint64 {
     x
 }
 
+/// `#define NameStr(name) ((name).data)`
+///
+/// The C macro takes a NameData lvalue and yields its `data` array, which
+/// then decays to a `char *`.  The twin takes the address of the NameData:
+/// `NameStr(*name)` is written `NameStr(name)`.
+#[inline(always)]
+pub unsafe fn NameStr(name: *const NameData) -> *mut c_char {
+    (&raw const (*name).data).cast::<c_char>().cast_mut()
+}
+
 /// Assert
 ///      Generates a fatal exception if the given condition is false.
 ///

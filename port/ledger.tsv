@@ -728,7 +728,7 @@ src/backend/utils/adt/int8.c	c	1573	703	96.7	74.2
 src/backend/utils/adt/json.c	c	1924	853	93.3	72.5			
 src/backend/utils/adt/jsonb.c	c	2095	1003	89.0	63.8			
 src/backend/utils/adt/jsonb_gin.c	c	1427	624	86.5	63.9			
-src/backend/utils/adt/jsonb_op.c	c	335	183	80.9	60.0			
+src/backend/utils/adt/jsonb_op.c	ported	335	183	80.9	60.0			branch coverage 60%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/jsonb_util.c	c	2116	871	92.0	62.9			
 src/backend/utils/adt/jsonbsubs.c	c	414	140	87.1	62.5			
 src/backend/utils/adt/jsonfuncs.c	c	6096	2709	96.5	75.4			
@@ -746,7 +746,7 @@ src/backend/utils/adt/misc.c	c	1097	471	82.4	56.6
 src/backend/utils/adt/multirangetypes.c	c	3009	1448	93.7	71.4			
 src/backend/utils/adt/multirangetypes_selfuncs.c	c	1336	475	86.3	67.4			
 src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch and the SRF protocol included
-src/backend/utils/adt/name.c	c	355	150	94.0	56.2			
+src/backend/utils/adt/name.c	ported	355	150	94.0	56.2			branch coverage 56%; porter compared C and Rust byte for byte (all 64 bytes of every result) in a standalone harness, outputs identical
 src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
 src/backend/utils/adt/network_gist.c	c	811	309	61.2	52.3			
 src/backend/utils/adt/network_selfuncs.c	c	990	367	8.7	4.9			
@@ -768,7 +768,7 @@ src/backend/utils/adt/pg_ndistinct.c	c	851	303	93.4	75.8
 src/backend/utils/adt/pg_upgrade_support.c	c	483	235	92.8	22.7			
 src/backend/utils/adt/pgstatfuncs.c	c	2367	1091	68.2	48.0			
 src/backend/utils/adt/pseudorandomfuncs.c	c	273	93	93.5	60.9			
-src/backend/utils/adt/pseudotypes.c	c	377	87	21.8	1.2			
+src/backend/utils/adt/pseudotypes.c	ported	377	87	21.8	1.2			low upstream coverage (22% of lines); all 62 functions checked against the preprocessed C (name, message, SQLSTATE, order) and run against the C in a standalone harness, outputs identical
 src/backend/utils/adt/quote.c	ported	135	55	100.0	100.0			
 src/backend/utils/adt/rangetypes.c	c	3210	1543	87.9	67.8			
 src/backend/utils/adt/rangetypes_gist.c	c	1798	713	86.3	75.0			
@@ -785,12 +785,12 @@ src/backend/utils/adt/skipsupport.c	ported	61	18	100.0	100.0
 src/backend/utils/adt/tid.c	c	470	211	83.4	60.5			
 src/backend/utils/adt/timestamp.c	c	7011	3088	77.9	57.2			
 src/backend/utils/adt/trigfuncs.c	ported	84	29	86.2	34.2			low upstream branch coverage; porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
-src/backend/utils/adt/tsginidx.c	c	359	150	86.0	53.2			
+src/backend/utils/adt/tsginidx.c	ported	359	150	86.0	53.2			branch coverage 53%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsgistidx.c	c	813	415	78.6	60.7			
 src/backend/utils/adt/tsquery.c	c	1415	675	74.1	58.0			
 src/backend/utils/adt/tsquery_cleanup.c	c	446	198	76.8	62.9			
 src/backend/utils/adt/tsquery_gist.c	c	277	141	20.6	15.2			
-src/backend/utils/adt/tsquery_op.c	c	359	196	91.8	52.0			
+src/backend/utils/adt/tsquery_op.c	ported	359	196	91.8	52.0			branch coverage 52%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsquery_rewrite.c	c	462	229	90.4	59.2			
 src/backend/utils/adt/tsquery_util.c	c	455	219	98.2	81.1			
 src/backend/utils/adt/tsrank.c	c	1053	539	73.5	50.3			

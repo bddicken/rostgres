@@ -7,6 +7,10 @@
 pub mod pg_bitutils;
 pub mod pg_bswap;
 
+use core::ffi::*;
+
+use crate::*;
+
 /// `#define fprintf pg_fprintf`
 ///
 /// port.h replaces the C library's printf family with the implementations in
@@ -17,4 +21,30 @@ macro_rules! fprintf {
     ($stream:expr, $($args:tt)+) => {
         $crate::__pg_printf!(($crate::pg_fprintf) ($stream) $($args)+)
     };
+}
+
+/// `#define snprintf pg_snprintf`
+///
+/// Used as `snprintf!(str, count, "format", args...)`.  The value is the
+/// `int` that pg_snprintf() returns.
+#[macro_export]
+macro_rules! snprintf {
+    ($str:expr, $count:expr, $($args:tt)+) => {
+        $crate::__pg_printf!(($crate::pg_snprintf) ($str, $count) $($args)+)
+    };
+}
+
+/// `#define qsort(a,b,c,d) pg_qsort(a,b,c,d)`
+///
+/// port.h replaces the C library's qsort() with src/port/qsort.c.  The
+/// arguments are converted as a call to pg_qsort() converts them; the
+/// caller writes the conversions of the two counts to `size_t`.
+#[inline(always)]
+pub unsafe fn qsort<T>(
+    a: *mut T,
+    b: usize,
+    c: usize,
+    d: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
+) {
+    pg_qsort(a as *mut c_void, b, c, Some(d));
 }

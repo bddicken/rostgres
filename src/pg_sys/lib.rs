@@ -42,6 +42,7 @@ mod include {
     pub mod varatt;
 
     pub mod access {
+        pub mod gin;
         pub mod htup_details;
         pub mod multixact;
         pub mod multixact_internal;
@@ -55,6 +56,7 @@ mod include {
     pub mod lib {
         pub mod ilist;
         pub mod pairingheap;
+        pub mod qunique;
     }
     pub mod libpq {
         pub mod pqformat;
@@ -63,17 +65,24 @@ mod include {
         /* src/include/nodes/nodes.h */
         #[allow(clippy::module_inception)]
         pub mod nodes;
+        pub mod pg_list;
+    }
+    pub mod tsearch {
+        pub mod ts_type;
+        pub mod ts_utils;
     }
     pub mod utils {
         pub mod array;
         pub mod dsa;
         pub mod elog;
         pub mod expandeddatum;
+        pub mod jsonb;
         pub mod memutils;
         pub mod palloc;
     }
 }
 
+pub use include::access::gin::*;
 pub use include::access::htup_details::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
@@ -84,16 +93,22 @@ pub use include::fmgr::*;
 pub use include::funcapi::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
+pub use include::lib::qunique::*;
 pub use include::libpq::pqformat::*;
 pub use include::miscadmin::*;
 pub use include::nodes::nodes::*;
+pub use include::nodes::pg_list::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
+pub use include::port::*;
 pub use include::postgres::*;
+pub use include::tsearch::ts_type::*;
+pub use include::tsearch::ts_utils::*;
 pub use include::utils::array::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;
+pub use include::utils::jsonb::*;
 pub use include::utils::memutils::*;
 pub use include::utils::palloc::*;
 pub use include::varatt::*;

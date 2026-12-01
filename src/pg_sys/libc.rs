@@ -49,4 +49,8 @@ unsafe extern "C" {
     pub fn strcpy(dest: *mut c_char, src: *const c_char) -> *mut c_char;
 
     pub fn strlen(s: *const c_char) -> usize;
+
+    pub fn strncmp(s1: *const c_char, s2: *const c_char, n: usize) -> c_int;
+
+    pub fn strncpy(dest: *mut c_char, src: *const c_char, n: usize) -> *mut c_char;
 }

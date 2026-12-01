@@ -29,6 +29,10 @@ const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",
+    // tsearch/ts_type.h
+    "HDRSIZETQ",
+    // tsearch/ts_utils.h
+    "TSQS_SIGLEN",
     // utils/dsa.h
     "InvalidDsaPointer",
     // utils/memutils.h

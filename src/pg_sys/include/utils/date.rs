@@ -11,10 +11,26 @@ pub const DATEVAL_NOBEGIN: DateADT = PG_INT32_MIN as DateADT;
 /// `#define DATEVAL_NOEND ((DateADT) PG_INT32_MAX)`
 pub const DATEVAL_NOEND: DateADT = PG_INT32_MAX as DateADT;
 
+/// `#define DATE_NOBEGIN(j) ((j) = DATEVAL_NOBEGIN)`
+///
+/// The macro assigns to its argument, so the twin takes a pointer to it.
+#[inline(always)]
+pub unsafe fn DATE_NOBEGIN(j: *mut DateADT) {
+    *j = DATEVAL_NOBEGIN;
+}
+
 /// `#define DATE_IS_NOBEGIN(j) ((j) == DATEVAL_NOBEGIN)`
 #[inline(always)]
 pub fn DATE_IS_NOBEGIN(j: DateADT) -> bool {
     j == DATEVAL_NOBEGIN
+}
+
+/// `#define DATE_NOEND(j) ((j) = DATEVAL_NOEND)`
+///
+/// The macro assigns to its argument, so the twin takes a pointer to it.
+#[inline(always)]
+pub unsafe fn DATE_NOEND(j: *mut DateADT) {
+    *j = DATEVAL_NOEND;
 }
 
 /// `#define DATE_IS_NOEND(j) ((j) == DATEVAL_NOEND)`
@@ -82,4 +98,40 @@ pub fn DateADTGetDatum(X: DateADT) -> Datum {
 #[inline(always)]
 pub unsafe fn PG_GETARG_DATEADT(fcinfo: FunctionCallInfo, n: usize) -> DateADT {
     DatumGetDateADT(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// ```c
+/// static inline Datum
+/// TimeADTGetDatum(TimeADT X)
+/// {
+///     return Int64GetDatum(X);
+/// }
+/// ```
+#[inline(always)]
+pub fn TimeADTGetDatum(X: TimeADT) -> Datum {
+    Int64GetDatum(X)
+}
+
+/// ```c
+/// static inline Datum
+/// TimeTzADTPGetDatum(const TimeTzADT *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+#[inline(always)]
+pub fn TimeTzADTPGetDatum(X: *const TimeTzADT) -> Datum {
+    PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_TIMEADT(n) DatumGetTimeADT(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TIMEADT(fcinfo: FunctionCallInfo, n: usize) -> TimeADT {
+    DatumGetTimeADT(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_TIMETZADT_P(n) DatumGetTimeTzADTP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TIMETZADT_P(fcinfo: FunctionCallInfo, n: usize) -> *mut TimeTzADT {
+    DatumGetTimeTzADTP(PG_GETARG_DATUM(fcinfo, n))
 }

@@ -21,6 +21,7 @@ pub mod cash;
 #[path = "char.rs"]
 pub mod char_;
 pub mod cryptohashfuncs;
+pub mod date;
 pub mod datum;
 pub mod dbsize;
 pub mod domains;

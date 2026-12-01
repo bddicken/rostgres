@@ -42,6 +42,9 @@ pub const UCHAR_MAX: c_int = c_uchar::MAX as c_int;
 
 /// `<stdint.h>`: the maximum value of a `size_t`, which has that type.
 pub const SIZE_MAX: usize = usize::MAX;
+/// `<float.h>`: the largest finite `double`.  Every platform Postgres
+/// supports has IEEE 754 binary64 doubles, where it is `c_double::MAX`.
+pub const DBL_MAX: c_double = c_double::MAX;
 
 /// `<time.h>`: `time_t` is a `long` on every 64-bit platform Postgres
 /// supports except Windows (`__darwin_time_t` on macOS, `__time_t` in glibc

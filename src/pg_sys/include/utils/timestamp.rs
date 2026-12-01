@@ -1,5 +1,7 @@
 //! Twins of the macros and inline functions in src/include/utils/timestamp.h.
 
+use core::ffi::*;
+
 use crate::*;
 
 /*
@@ -79,4 +81,10 @@ pub fn IntervalPGetDatum(X: *const Interval) -> Datum {
 #[inline(always)]
 pub unsafe fn PG_GETARG_INTERVAL_P(fcinfo: FunctionCallInfo, n: usize) -> *mut Interval {
     DatumGetIntervalP(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define timestamptz_cmp_internal(dt1,dt2) timestamp_cmp_internal(dt1, dt2)`
+#[inline(always)]
+pub unsafe fn timestamptz_cmp_internal(dt1: TimestampTz, dt2: TimestampTz) -> c_int {
+    timestamp_cmp_internal(dt1, dt2)
 }

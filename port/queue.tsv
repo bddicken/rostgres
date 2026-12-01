@@ -52,7 +52,7 @@ A049	A	src/backend/utils/adt	1	2367	1	done	pgstatfuncs.c
 A050	A	src/backend/utils/adt	1	2917	1	done	tsvector_op.c
 A051	A	src/backend/utils/adt	1	3009	1	done	multirangetypes.c
 A052	A	src/backend/utils/adt	1	3210	1	done	rangetypes.c
-A053	A	src/backend/utils/adt	1	3302	0	todo	date.c
+A053	A	src/backend/utils/adt	1	3302	1	done	date.c
 A054	A	src/backend/utils/adt	1	4209	0	todo	ri_triggers.c
 A055	A	src/backend/utils/adt	1	4447	0	todo	float.c
 A056	A	src/backend/utils/adt	1	4851	0	todo	jsonpath_exec.c

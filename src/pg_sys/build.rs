@@ -50,6 +50,11 @@ const BLOCKLIST: &[&str] = &[
     "sys_fk_relationships",
     // datatype/timestamp.h
     "USECS_PER_SEC",
+    "USECS_PER_DAY",
+    "USECS_PER_HOUR",
+    "USECS_PER_MINUTE",
+    "MIN_TIMESTAMP",
+    "END_TIMESTAMP",
     // portability/instr_time.h: INT64CONST
     "NS_PER_S",
     "NS_PER_MS",

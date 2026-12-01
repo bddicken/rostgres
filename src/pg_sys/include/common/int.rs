@@ -211,6 +211,35 @@ pub unsafe fn pg_mul_s32_overflow(a: int32, b: int32, result: *mut int32) -> boo
     }
 }
 
+/// ```c
+/// static inline bool
+/// pg_neg_s32_overflow(int32 a, int32 *result)
+/// ```
+///
+/// If -a overflows, return true, otherwise store -a into *result.
+///
+/// The builtin computes 0 - a: the negation wrapped to int32, and whether it
+/// wrapped, which is what overflowing_neg() does.
+#[inline(always)]
+pub unsafe fn pg_neg_s32_overflow(a: int32, result: *mut int32) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        let (res, overflow) = a.overflowing_neg();
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        if unlikely(a == PG_INT32_MIN) {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = -a;
+        false
+    }
+}
+
 /*
  * INT64
  */

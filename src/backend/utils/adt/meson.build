@@ -13,7 +13,6 @@ backend_link_with += numeric_backend_lib
 backend_sources += files(
   'acl.c',
   'arrayfuncs.c',
-  'date.c',
   'datetime.c',
   'float.c',
   'formatting.c',

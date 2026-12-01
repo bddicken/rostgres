@@ -60,7 +60,9 @@ larger and more entangled.
 
 ## Where it stands
 
-- Branch `phase-a`, pushed to `origin`. `main` is still milestone 0.
+- `main` and the working branch `phase-a` are the same commit, both pushed to
+  `origin`. New work goes on `phase-a` (or a new branch) and `main` is moved
+  forward when the owner asks for a push.
 - 101 of 898 C files are replaced by Rust, 73,522 of 1,141,238 lines (6.4%),
   42 of the 454 segments in `port/queue.tsv`. All of it is in phase A
   (`src/backend/lib` and `src/backend/utils/adt`); phase A is 30% done by
@@ -90,7 +92,7 @@ tree's own build directory.
    at Homebrew's perl). Docker (OrbStack here) for the Linux check. The
    workspace has no crates.io dependencies, so `cargo --offline` works from
    a fresh clone.
-2. Clone, and check out the branch:
+2. Clone, and check out the working branch:
    ```sh
    git clone https://github.com/bddicken/oxigres.git && cd oxigres
    git checkout phase-a

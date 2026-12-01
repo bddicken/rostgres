@@ -30,6 +30,8 @@ pg_regress_stats.2.be:436
 pg_regress_stats.2.be:448
 pg_regress_stats.2.be:468
 pg_regress_stats.2.be:492
+pg_regress_stats.2.be:508
+pg_regress_stats.2.be:526
 pg_regress_stats.2.be:534
 pg_regress_stats.2.be:566
 pg_regress_stats.2.fe:14
@@ -49,6 +51,7 @@ pg_regress_stats.2.fe:57
 pg_regress_stats.2.fe:126
 pg_regress_stats.2.fe:132
 pg_regress_stats.2.fe:139
+pg_regress_stats.2.fe:148
 pg_regress_stats.2.fe:160
 pg_regress_stats.3.be:24
 pg_regress_stats.3.be:46

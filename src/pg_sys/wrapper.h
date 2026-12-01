@@ -137,6 +137,7 @@
 #include "utils/pg_lsn.h"
 #include "utils/rangetypes.h"
 #include "utils/rel.h"
+#include "utils/selfuncs.h"
 #include "utils/skipsupport.h"
 #include "utils/snapmgr.h"
 #include "utils/sortsupport.h"

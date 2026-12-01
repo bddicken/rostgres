@@ -136,6 +136,7 @@ mod include {
         pub mod pg_lsn;
         pub mod rangetypes;
         pub mod rel;
+        pub mod selfuncs;
         pub mod syscache;
         pub mod timestamp;
         pub mod uuid;
@@ -216,6 +217,7 @@ pub use include::utils::pg_crc::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
+pub use include::utils::selfuncs::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
 pub use include::utils::uuid::*;

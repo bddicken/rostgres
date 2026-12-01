@@ -18,7 +18,7 @@ A015	A	src/backend/utils/adt	3	2124	3	done	xid8funcs.c network_spgist.c windowfu
 A016	A	src/backend/utils/adt	3	2364	3	done	genfile.c array_typanalyze.c network_gist.c
 A017	A	src/backend/utils/adt	3	2476	3	done	uuid.c tsgistidx.c pg_ndistinct.c
 A018	A	src/backend/utils/adt	2	1757	2	done	pg_dependencies.c geo_spgist.c
-A019	A	src/backend/utils/adt	2	1990	0	todo	network_selfuncs.c rangetypes_spgist.c
+A019	A	src/backend/utils/adt	2	1990	2	done	network_selfuncs.c rangetypes_spgist.c
 A020	A	src/backend/utils/adt	2	2046	2	done	lockfuncs.c encode.c
 A021	A	src/backend/utils/adt	2	2099	0	todo	dbsize.c tsrank.c
 A022	A	src/backend/utils/adt	2	2294	0	todo	misc.c oracle_compat.c

@@ -1,5 +1,7 @@
 //! Twins of the macros and inline functions in src/include/utils/rangetypes.h.
 
+use core::ffi::*;
+
 use crate::*;
 
 /*
@@ -16,4 +18,35 @@ use crate::*;
 #[inline(always)]
 pub unsafe fn DatumGetRangeTypeP(X: Datum) -> *mut RangeType {
     PG_DETOAST_DATUM(X) as *mut RangeType
+}
+
+/// Use this macro in preference to fetching rangetypid field directly
+///
+/// `#define RangeTypeGetOid(r)  ((r)->rangetypid)`
+#[inline(always)]
+pub unsafe fn RangeTypeGetOid(r: *const RangeType) -> Oid {
+    (*r).rangetypid
+}
+
+/// `#define RangeIsEmpty(r)  ((range_get_flags(r) & RANGE_EMPTY) != 0)`
+///
+/// The char from range_get_flags is promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn RangeIsEmpty(r: *const RangeType) -> bool {
+    (range_get_flags(r) as c_int & RANGE_EMPTY) != 0
+}
+
+/// ```c
+/// static inline Datum
+/// RangeTypePGetDatum(const RangeType *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+///
+/// `#define PG_RETURN_RANGE_P(x) return RangeTypePGetDatum(x)` is written
+/// `return RangeTypePGetDatum(x)`.
+#[inline(always)]
+pub fn RangeTypePGetDatum(X: *const RangeType) -> Datum {
+    PointerGetDatum(X)
 }

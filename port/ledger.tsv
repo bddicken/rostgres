@@ -749,7 +749,7 @@ src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream co
 src/backend/utils/adt/name.c	ported	355	150	94.0	56.2			branch coverage 56%; porter compared C and Rust byte for byte (all 64 bytes of every result) in a standalone harness, outputs identical
 src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
 src/backend/utils/adt/network_gist.c	ported	811	309	61.2	52.3			low upstream branch coverage; porter ran C and Rust side by side on about 300,000 calls across all support functions, no mismatches
-src/backend/utils/adt/network_selfuncs.c	c	990	367	8.7	4.9			
+src/backend/utils/adt/network_selfuncs.c	ported	990	367	8.7	4.9			upstream tests run only 9% of this file; porter compared C and Rust inside a real server on about 1.86 million comparisons, reaching 96.8% of the C branches, no mismatches
 src/backend/utils/adt/network_spgist.c	ported	714	302	39.7	43.1			low upstream coverage: porter compared C and Rust in a standalone harness, 4 million random calls (config, choose, picksplit, inner and leaf consistent; 1- and 4-byte varlena headers); 99% of the port's branches reached, 8 of 9 seeded mutants caught (the 9th is equivalent)
 src/backend/utils/adt/numeric.c	c	12201	5028	94.7	75.4			
 src/backend/utils/adt/numutils.c	c	1311	541	95.4	87.7			
@@ -773,7 +773,7 @@ src/backend/utils/adt/quote.c	ported	135	55	100.0	100.0
 src/backend/utils/adt/rangetypes.c	c	3210	1543	87.9	67.8			
 src/backend/utils/adt/rangetypes_gist.c	c	1798	713	86.3	75.0			
 src/backend/utils/adt/rangetypes_selfuncs.c	c	1223	442	83.7	58.6			
-src/backend/utils/adt/rangetypes_spgist.c	c	1000	377	87.0	68.6			
+src/backend/utils/adt/rangetypes_spgist.c	ported	1000	377	87.0	68.6			porter compared C and Rust inside a real server over four range types and all strategies, reaching 93% of the C branches, no mismatches
 src/backend/utils/adt/rangetypes_typanalyze.c	ported	427	191	95.3	84.3			
 src/backend/utils/adt/regexp.c	c	2082	834	93.2	73.9			
 src/backend/utils/adt/regproc.c	c	2163	855	82.3	60.4			

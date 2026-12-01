@@ -47,6 +47,12 @@ pub unsafe fn PG_GETARG_DATUM(fcinfo: FunctionCallInfo, n: usize) -> Datum {
     (*arg(fcinfo, n)).value
 }
 
+/// `#define PG_GETARG_INT16(n) DatumGetInt16(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_INT16(fcinfo: FunctionCallInfo, n: usize) -> int16 {
+    DatumGetInt16(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_INT32(n) DatumGetInt32(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_INT32(fcinfo: FunctionCallInfo, n: usize) -> int32 {
@@ -271,6 +277,15 @@ pub unsafe fn DirectFunctionCall3(
     arg3: Datum,
 ) -> Datum {
     DirectFunctionCall3Coll(Some(func), InvalidOid, arg1, arg2, arg3)
+}
+
+/// ```c
+/// #define FunctionCall2(flinfo, arg1, arg2) \
+///     FunctionCall2Coll(flinfo, InvalidOid, arg1, arg2)
+/// ```
+#[inline(always)]
+pub unsafe fn FunctionCall2(flinfo: *mut FmgrInfo, arg1: Datum, arg2: Datum) -> Datum {
+    FunctionCall2Coll(flinfo, InvalidOid, arg1, arg2)
 }
 
 /// ```c

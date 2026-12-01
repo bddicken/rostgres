@@ -28,6 +28,32 @@ pub unsafe fn RangeTypeGetOid(r: *const RangeType) -> Oid {
     (*r).rangetypid
 }
 
+/// ```c
+/// #define RANGE_HAS_LBOUND(flags) (!((flags) & (RANGE_EMPTY | \
+///                                               RANGE_LB_NULL | \
+///                                               RANGE_LB_INF)))
+/// ```
+///
+/// flags is taken as the int it is promoted to; callers pass a char or a
+/// uint8 and write the conversion.  The C's int 0/1 result is only ever
+/// tested, so it is a bool here.
+#[inline(always)]
+pub fn RANGE_HAS_LBOUND(flags: c_int) -> bool {
+    (flags & (RANGE_EMPTY | RANGE_LB_NULL | RANGE_LB_INF)) == 0
+}
+
+/// ```c
+/// #define RANGE_HAS_UBOUND(flags) (!((flags) & (RANGE_EMPTY | \
+///                                               RANGE_UB_NULL | \
+///                                               RANGE_UB_INF)))
+/// ```
+///
+/// As RANGE_HAS_LBOUND.
+#[inline(always)]
+pub fn RANGE_HAS_UBOUND(flags: c_int) -> bool {
+    (flags & (RANGE_EMPTY | RANGE_UB_NULL | RANGE_UB_INF)) == 0
+}
+
 /// `#define RangeIsEmpty(r)  ((range_get_flags(r) & RANGE_EMPTY) != 0)`
 ///
 /// The char from range_get_flags is promoted to int for the `&`.

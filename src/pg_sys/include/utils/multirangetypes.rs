@@ -32,3 +32,24 @@ pub unsafe fn MultirangeIsEmpty(mr: *const MultirangeType) -> bool {
 pub unsafe fn DatumGetMultirangeTypeP(X: Datum) -> *mut MultirangeType {
     PG_DETOAST_DATUM(X) as *mut MultirangeType
 }
+
+/// ```c
+/// static inline Datum
+/// MultirangeTypePGetDatum(const MultirangeType *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+///
+/// `#define PG_RETURN_MULTIRANGE_P(x) return MultirangeTypePGetDatum(x)` is
+/// written `return MultirangeTypePGetDatum(x)`.
+#[inline(always)]
+pub fn MultirangeTypePGetDatum(X: *const MultirangeType) -> Datum {
+    PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_MULTIRANGE_P(n) DatumGetMultirangeTypeP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_MULTIRANGE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut MultirangeType {
+    DatumGetMultirangeTypeP(PG_GETARG_DATUM(fcinfo, n))
+}

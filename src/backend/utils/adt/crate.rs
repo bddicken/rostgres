@@ -54,6 +54,7 @@ pub mod mac;
 pub mod mac8;
 pub mod mcxtfuncs;
 pub mod misc;
+pub mod multirangetypes;
 pub mod multirangetypes_selfuncs;
 pub mod multixactfuncs;
 pub mod name;

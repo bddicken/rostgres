@@ -144,6 +144,73 @@ pub unsafe fn typalign_to_alignby(typalign: c_char) -> uint8 {
     alignby
 }
 
+/// att_align_pointer performs the same calculation as att_align_datum,
+/// but is used when walking a tuple.  attptr is the current actual data
+/// pointer; when accessing a varlena field we have to "peek" to see if we
+/// are looking at a pad byte or the first byte of a 1-byte-header datum.
+/// (A zero byte must be either a pad byte, or the first byte of a correctly
+/// aligned 4-byte length word; in either case we can align safely.  A non-zero
+/// byte must be either a 1-byte length word, or the first byte of a correctly
+/// aligned 4-byte length word; in either case we need not align.)
+///
+/// Note: some callers pass a "char *" pointer for cur_offset.  This is
+/// a bit of a hack but should work all right as long as uintptr_t is the
+/// correct width.
+///
+/// ```c
+/// #define att_align_pointer(cur_offset, attalign, attlen, attptr) \
+/// ( \
+///     ((attlen) == -1 && VARATT_NOT_PAD_BYTE(attptr)) ? \
+///     (uintptr_t) (cur_offset) : \
+///     att_align_nominal(cur_offset, attalign) \
+/// )
+/// ```
+///
+/// Both arms are uintptr_t, so cur_offset is taken as one and the caller
+/// writes the conversion (for a pointer, its address, put back with
+/// `with_addr`).  attlen is taken as an int: callers pass an int16 or an
+/// int, and the macro only compares it.
+#[inline(always)]
+pub unsafe fn att_align_pointer<T>(
+    cur_offset: usize,
+    attalign: c_char,
+    attlen: c_int,
+    attptr: *const T,
+) -> usize {
+    if attlen == -1 && VARATT_NOT_PAD_BYTE(attptr) {
+        cur_offset
+    } else {
+        att_align_nominal(cur_offset, attalign)
+    }
+}
+
+/// att_align_nominal aligns the given offset as needed for a datum of alignment
+/// requirement attalign, ignoring any consideration of packed varlena datums.
+/// There are three main use cases for using this macro directly:
+///  * we know that the att in question is not varlena (attlen != -1);
+///    in this case it is cheaper than the above macros and just as good.
+///  * we need to estimate alignment padding cost abstractly, ie without
+///    reference to a real tuple.  We must assume the worst case that
+///    all varlenas are aligned.
+///  * within arrays and multiranges, we unconditionally align varlenas (XXX this
+///    should be revisited, probably).
+///
+/// In performance-critical loops, avoid using this macro; instead use
+/// att_nominal_alignby with a pre-computed alignby value.
+///
+/// ```c
+/// #define att_align_nominal(cur_offset, attalign) \
+///     att_nominal_alignby(cur_offset, typalign_to_alignby(attalign))
+/// ```
+///
+/// As att_nominal_alignby: the result is a uintptr_t and the caller writes
+/// the conversion of cur_offset to it.  The uint8 alignment is converted to
+/// uintptr_t, as TYPEALIGN does.
+#[inline(always)]
+pub unsafe fn att_align_nominal(cur_offset: usize, attalign: c_char) -> usize {
+    att_nominal_alignby(cur_offset, typalign_to_alignby(attalign) as usize)
+}
+
 /// Similar to att_align_nominal, but accepts a number of bytes, typically from
 /// CompactAttribute.attalignby to align the offset by.
 ///

@@ -130,7 +130,7 @@ Every area of the server counts the same: the port will replace all of it.
   `queries/explain_formats`, and `COPY ... FREEZE`.
 - [x] S5. `contrib/data_types`: hstore, ltree, citext, pg_trgm, cube,
   intarray, pgcrypto, btree_gin/gist, unaccent, fuzzystrmatch, seg, isn.
-- [ ] S6. `types/full_text_search`, `types/geometric`.
+- [x] S6. `types/full_text_search`, `types/geometric`.
 - [ ] S7. `volume/large_values`: single values near the size limits, very
   wide tables and rows.
 - [ ] S8. Split the tests above 400 statements so a failure points at less.

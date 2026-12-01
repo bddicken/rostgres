@@ -4,6 +4,30 @@ use core::ffi::*;
 
 use crate::*;
 
+/// ExecEvalExpr
+///
+/// Evaluate expression identified by "state" in the execution context
+/// given by "econtext".  *isNull is set to the is-null flag for the result,
+/// and the Datum value is the function result.
+///
+/// ```c
+/// static inline Datum
+/// ExecEvalExpr(ExprState *state,
+///              ExprContext *econtext,
+///              bool *isNull)
+/// {
+///     return state->evalfunc(state, econtext, isNull);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecEvalExpr(
+    state: *mut ExprState,
+    econtext: *mut ExprContext,
+    isNull: *mut bool,
+) -> Datum {
+    (*state).evalfunc.unwrap_unchecked()(state, econtext, isNull)
+}
+
 /// ExecEvalExprSwitchContext
 ///
 /// Same as ExecEvalExpr, but get into the right allocation context explicitly.

@@ -17,7 +17,6 @@ backend_sources += files(
   'formatting.c',
   'geo_ops.c',
   'jsonfuncs.c',
-  'jsonpath_exec.c',
   'ri_triggers.c',
   'ruleutils.c',
   'selfuncs.c',

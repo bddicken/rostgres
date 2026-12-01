@@ -33,6 +33,24 @@ pub unsafe fn PG_GETARG_JSONPATH_P(fcinfo: FunctionCallInfo, x: usize) -> *mut J
     DatumGetJsonPathP(PG_GETARG_DATUM(fcinfo, x))
 }
 
+/// ```c
+/// static inline JsonPath *
+/// DatumGetJsonPathPCopy(Datum d)
+/// {
+///     return (JsonPath *) PG_DETOAST_DATUM_COPY(d);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn DatumGetJsonPathPCopy(d: Datum) -> *mut JsonPath {
+    PG_DETOAST_DATUM_COPY(d) as *mut JsonPath
+}
+
+/// `#define PG_GETARG_JSONPATH_P_COPY(x) DatumGetJsonPathPCopy(PG_GETARG_DATUM(x))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_JSONPATH_P_COPY(fcinfo: FunctionCallInfo, x: usize) -> *mut JsonPath {
+    DatumGetJsonPathPCopy(PG_GETARG_DATUM(fcinfo, x))
+}
+
 /// `#define jspIsScalar(type) ((type) >= jpiNull && (type) <= jpiBool)`
 ///
 /// JsonPathItemType is an unsigned enum here, as bindgen declares it; the

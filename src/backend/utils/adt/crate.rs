@@ -47,6 +47,7 @@ pub mod jsonb_op;
 pub mod jsonb_util;
 pub mod jsonbsubs;
 pub mod jsonpath;
+pub mod jsonpath_exec;
 pub mod levenshtein;
 pub mod like;
 pub mod like_match;

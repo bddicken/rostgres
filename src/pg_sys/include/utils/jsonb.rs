@@ -40,6 +40,24 @@ pub unsafe fn PG_GETARG_JSONB_P(fcinfo: FunctionCallInfo, x: usize) -> *mut Json
     DatumGetJsonbP(PG_GETARG_DATUM(fcinfo, x))
 }
 
+/// ```c
+/// static inline Jsonb *
+/// DatumGetJsonbPCopy(Datum d)
+/// {
+///     return (Jsonb *) PG_DETOAST_DATUM_COPY(d);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn DatumGetJsonbPCopy(d: Datum) -> *mut Jsonb {
+    PG_DETOAST_DATUM_COPY(d) as *mut Jsonb
+}
+
+/// `#define PG_GETARG_JSONB_P_COPY(x) DatumGetJsonbPCopy(PG_GETARG_DATUM(x))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_JSONB_P_COPY(fcinfo: FunctionCallInfo, x: usize) -> *mut Jsonb {
+    DatumGetJsonbPCopy(PG_GETARG_DATUM(fcinfo, x))
+}
+
 /// `#define JENTRY_HAS_OFF 0x80000000`
 ///
 /// The literal does not fit an int, so in C it is an unsigned int.  Bindgen

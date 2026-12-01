@@ -1,9 +1,9 @@
 //! Twins of the inline functions in src/include/libpq/pqformat.h.
 
-use core::ffi::c_int;
+use core::ffi::*;
 use core::mem::size_of;
 
-use crate::{Assert, StringInfo, StringInfoData, enlargeStringInfo, uint8};
+use crate::*;
 
 /// Append a int8 to a StringInfo buffer, which already has enough space
 /// preallocated.
@@ -29,11 +29,34 @@ pub unsafe fn pq_writeint8(buf: *mut StringInfoData, i: uint8) {
     (*buf).len = ((*buf).len as usize).wrapping_add(size_of::<uint8>()) as c_int;
 }
 
+/// Append a [u]int64 to a StringInfo buffer, which already has enough space
+/// preallocated.
+#[inline(always)]
+pub unsafe fn pq_writeint64(buf: *mut StringInfoData, i: uint64) {
+    let ni: uint64 = pg_hton64(i);
+
+    Assert!((*buf).len + size_of::<uint64>() as c_int <= (*buf).maxlen);
+    core::ptr::copy_nonoverlapping(
+        (&raw const ni).cast::<u8>(),
+        (*buf).data.cast::<u8>().offset((*buf).len as isize),
+        size_of::<uint64>(),
+    );
+    /* int += size_t is computed as size_t and converted back */
+    (*buf).len = ((*buf).len as usize).wrapping_add(size_of::<uint64>()) as c_int;
+}
+
 /// append a binary [u]int8 to a StringInfo buffer
 #[inline(always)]
 pub unsafe fn pq_sendint8(buf: StringInfo, i: uint8) {
     enlargeStringInfo(buf, size_of::<uint8>() as c_int);
     pq_writeint8(buf, i);
+}
+
+/// append a binary [u]int64 to a StringInfo buffer
+#[inline(always)]
+pub unsafe fn pq_sendint64(buf: StringInfo, i: uint64) {
+    enlargeStringInfo(buf, size_of::<uint64>() as c_int);
+    pq_writeint64(buf, i);
 }
 
 /// append a binary byte to a StringInfo buffer

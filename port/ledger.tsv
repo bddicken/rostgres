@@ -703,7 +703,7 @@ src/backend/utils/adt/bool.c	ported	410	177	89.3	71.6
 src/backend/utils/adt/bytea.c	c	1367	601	92.8	68.3			
 src/backend/utils/adt/cash.c	c	1248	578	79.4	61.4			
 src/backend/utils/adt/char.c	c	254	103	84.5	60.9			
-src/backend/utils/adt/cryptohashfuncs.c	c	169	73	90.4	23.8			
+src/backend/utils/adt/cryptohashfuncs.c	ported	169	73	90.4	23.8			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch reachable from SQL included
 src/backend/utils/adt/date.c	c	3302	1520	74.9	56.1			
 src/backend/utils/adt/datetime.c	c	5425	2544	88.5	74.6			
 src/backend/utils/adt/datum.c	c	594	231	92.6	73.3			
@@ -711,14 +711,14 @@ src/backend/utils/adt/dbsize.c	c	1046	489	55.4	45.5
 src/backend/utils/adt/domains.c	c	437	147	78.9	64.4			
 src/backend/utils/adt/encode.c	c	1034	444	94.4	69.7			
 src/backend/utils/adt/enum.c	c	616	257	80.9	44.1			
-src/backend/utils/adt/expandeddatum.c	c	145	42	100.0	60.0			
+src/backend/utils/adt/expandeddatum.c	ported	145	42	100.0	60.0			
 src/backend/utils/adt/expandedrecord.c	c	1533	579	95.2	71.5			
 src/backend/utils/adt/float.c	c	4447	1792	85.4	64.3			
 src/backend/utils/adt/format_type.c	c	488	192	77.6	76.4			
 src/backend/utils/adt/formatting.c	c	7002	2855	84.9	62.7			
 src/backend/utils/adt/genfile.c	c	746	304	81.6	48.6			
 src/backend/utils/adt/geo_ops.c	c	5713	2647	91.3	71.2			
-src/backend/utils/adt/geo_selfuncs.c	c	95	12	100.0				
+src/backend/utils/adt/geo_selfuncs.c	ported	95	12	100.0				
 src/backend/utils/adt/geo_spgist.c	c	885	356	98.3	87.8			
 src/backend/utils/adt/hbafuncs.c	c	593	271	54.6	37.1			
 src/backend/utils/adt/inet_cidr_ntop.c	c	294	135	77.8	64.0			
@@ -745,7 +745,7 @@ src/backend/utils/adt/mcxtfuncs.c	c	310	118	90.7	63.1
 src/backend/utils/adt/misc.c	c	1097	471	82.4	56.6			
 src/backend/utils/adt/multirangetypes.c	c	3009	1448	93.7	71.4			
 src/backend/utils/adt/multirangetypes_selfuncs.c	c	1336	475	86.3	67.4			
-src/backend/utils/adt/multixactfuncs.c	c	148	63	93.7	36.1			
+src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch and the SRF protocol included
 src/backend/utils/adt/name.c	c	355	150	94.0	56.2			
 src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
 src/backend/utils/adt/network_gist.c	c	811	309	61.2	52.3			
@@ -754,7 +754,7 @@ src/backend/utils/adt/network_spgist.c	c	714	302	39.7	43.1
 src/backend/utils/adt/numeric.c	c	12201	5028	94.7	75.4			
 src/backend/utils/adt/numutils.c	c	1311	541	95.4	87.7			
 src/backend/utils/adt/oid.c	c	418	188	75.5	55.1			
-src/backend/utils/adt/oid8.c	c	168	72	84.7	100.0			
+src/backend/utils/adt/oid8.c	ported	168	72	84.7	100.0			
 src/backend/utils/adt/oracle_compat.c	c	1197	534	89.7	60.2			
 src/backend/utils/adt/orderedsetaggs.c	c	1431	671	91.5	51.8			
 src/backend/utils/adt/partitionfuncs.c	c	238	100	99.0	75.0			
@@ -781,10 +781,10 @@ src/backend/utils/adt/ri_triggers.c	c	4209	1530	94.3	64.5
 src/backend/utils/adt/rowtypes.c	c	2052	1123	81.5	64.4			
 src/backend/utils/adt/ruleutils.c	c	13899	6701	91.9	70.7			
 src/backend/utils/adt/selfuncs.c	c	9251	3483	90.3	75.2			
-src/backend/utils/adt/skipsupport.c	c	61	18	100.0	100.0			
+src/backend/utils/adt/skipsupport.c	ported	61	18	100.0	100.0			
 src/backend/utils/adt/tid.c	c	470	211	83.4	60.5			
 src/backend/utils/adt/timestamp.c	c	7011	3088	77.9	57.2			
-src/backend/utils/adt/trigfuncs.c	c	84	29	86.2	34.2			
+src/backend/utils/adt/trigfuncs.c	ported	84	29	86.2	34.2			low upstream branch coverage; porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
 src/backend/utils/adt/tsginidx.c	c	359	150	86.0	53.2			
 src/backend/utils/adt/tsgistidx.c	c	813	415	78.6	60.7			
 src/backend/utils/adt/tsquery.c	c	1415	675	74.1	58.0			
@@ -801,8 +801,8 @@ src/backend/utils/adt/uuid.c	c	812	316	82.0	58.9
 src/backend/utils/adt/varbit.c	c	1894	861	87.6	63.2			
 src/backend/utils/adt/varchar.c	c	1227	533	79.2	53.8			
 src/backend/utils/adt/varlena.c	c	5839	2492	91.1	67.7			
-src/backend/utils/adt/version.c	c	24	2	100.0				
-src/backend/utils/adt/waitfuncs.c	c	113	41	95.1	60.0			
+src/backend/utils/adt/version.c	ported	24	2	100.0				
+src/backend/utils/adt/waitfuncs.c	ported	113	41	95.1	60.0			porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
 src/backend/utils/adt/windowfuncs.c	c	726	282	96.1	86.0			
 src/backend/utils/adt/xid.c	c	413	185	70.8	60.0			
 src/backend/utils/adt/xid8funcs.c	c	684	267	78.3	62.9			

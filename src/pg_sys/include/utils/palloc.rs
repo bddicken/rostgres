@@ -29,3 +29,15 @@ pub unsafe fn MemoryContextSwitchTo(context: MemoryContext) -> MemoryContext {
     CurrentMemoryContext = context;
     old
 }
+
+/// `extern char *psprintf(const char *fmt, ...) pg_attribute_printf(1, 2);`
+///
+/// sprintf into a palloc'd buffer.  The function is in psprintf.c; this is
+/// its call with the arguments checked against the format at compile time,
+/// which is what pg_attribute_printf gives the C (see printf.rs).
+#[macro_export]
+macro_rules! psprintf {
+    ($($args:tt)+) => {
+        $crate::__pg_printf!(($crate::psprintf) () $($args)+)
+    };
+}

@@ -1,0 +1,98 @@
+//! Twins of the macros in src/include/utils/array.h.
+
+use core::ffi::*;
+use core::mem::size_of;
+
+use crate::*;
+
+/* fmgr macros for regular varlena array objects */
+
+/// `#define DatumGetArrayTypeP(X) ((ArrayType *) PG_DETOAST_DATUM(X))`
+#[inline(always)]
+pub unsafe fn DatumGetArrayTypeP(X: Datum) -> *mut ArrayType {
+    PG_DETOAST_DATUM(X) as *mut ArrayType
+}
+
+/// `#define PG_GETARG_ARRAYTYPE_P(n) DatumGetArrayTypeP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_ARRAYTYPE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut ArrayType {
+    DatumGetArrayTypeP(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/*
+ * Access macros for varlena array header fields.
+ *
+ * ARR_DIMS returns a pointer to an array of array dimensions (number of
+ * elements along the various array axes).
+ */
+
+/// `#define ARR_NDIM(a) ((a)->ndim)`
+#[inline(always)]
+pub unsafe fn ARR_NDIM(a: *const ArrayType) -> c_int {
+    (*a).ndim
+}
+
+/// `#define ARR_HASNULL(a) ((a)->dataoffset != 0)`
+#[inline(always)]
+pub unsafe fn ARR_HASNULL(a: *const ArrayType) -> bool {
+    (*a).dataoffset != 0
+}
+
+/// `#define ARR_ELEMTYPE(a) ((a)->elemtype)`
+#[inline(always)]
+pub unsafe fn ARR_ELEMTYPE(a: *const ArrayType) -> Oid {
+    (*a).elemtype
+}
+
+/// ```c
+/// #define ARR_DIMS(a) \
+///     ((int *) (((char *) (a)) + sizeof(ArrayType)))
+/// ```
+#[inline(always)]
+pub unsafe fn ARR_DIMS(a: *const ArrayType) -> *mut c_int {
+    (a as *mut c_char).add(size_of::<ArrayType>()) as *mut c_int
+}
+
+/// The total array header size (in bytes) for an array with the specified
+/// number of dimensions and total number of items.
+///
+/// ```c
+/// #define ARR_OVERHEAD_NONULLS(ndims) \
+///     MAXALIGN(sizeof(ArrayType) + 2 * sizeof(int) * (ndims))
+/// ```
+///
+/// ndims is an int.  The multiplication by a size_t converts it to size_t,
+/// and the whole sum is computed in that type, wrapping.
+#[inline(always)]
+pub fn ARR_OVERHEAD_NONULLS(ndims: c_int) -> usize {
+    MAXALIGN(
+        size_of::<ArrayType>().wrapping_add((2 * size_of::<c_int>()).wrapping_mul(ndims as usize)),
+    )
+}
+
+/// ```c
+/// #define ARR_DATA_OFFSET(a) \
+///     (ARR_HASNULL(a) ? (a)->dataoffset : ARR_OVERHEAD_NONULLS(ARR_NDIM(a)))
+/// ```
+///
+/// The two arms are an int32 and a uintptr_t, so the result is a uintptr_t:
+/// dataoffset is converted, with sign extension.
+#[inline(always)]
+pub unsafe fn ARR_DATA_OFFSET(a: *const ArrayType) -> usize {
+    if ARR_HASNULL(a) {
+        (*a).dataoffset as usize
+    } else {
+        ARR_OVERHEAD_NONULLS(ARR_NDIM(a))
+    }
+}
+
+/// Returns a pointer to the actual array data.
+///
+/// ```c
+/// #define ARR_DATA_PTR(a) \
+///     (((char *) (a)) + ARR_DATA_OFFSET(a))
+/// ```
+#[inline(always)]
+pub unsafe fn ARR_DATA_PTR(a: *const ArrayType) -> *mut c_char {
+    (a as *mut c_char).add(ARR_DATA_OFFSET(a))
+}

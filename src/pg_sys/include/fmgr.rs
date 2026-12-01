@@ -7,13 +7,9 @@
 //! The PG_RETURN_xxx() macros have no twins except PG_RETURN_NULL.  Write
 //! `return BoolGetDatum(x);` and so on.
 
-use core::ffi::c_char;
+use core::ffi::*;
 
-use crate::{
-    Datum, DatumGetBool, DatumGetCString, DatumGetInt32, DatumGetInt64, DatumGetPointer,
-    DirectFunctionCall1Coll, FunctionCallInfo, InvalidOid, NullableDatum, Oid, Pointer, int32,
-    int64, pg_detoast_datum_packed, text, varlena,
-};
+use crate::*;
 
 /// `#define PG_GET_COLLATION() (fcinfo->fncollation)`
 #[inline(always)]
@@ -81,16 +77,49 @@ pub unsafe fn PG_GETARG_INT64(fcinfo: FunctionCallInfo, n: usize) -> int64 {
     DatumGetInt64(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// ```c
+/// #define PG_DETOAST_DATUM(datum) \
+///     pg_detoast_datum((varlena *) DatumGetPointer(datum))
+/// ```
+#[inline(always)]
+pub unsafe fn PG_DETOAST_DATUM(datum: Datum) -> *mut varlena {
+    pg_detoast_datum(DatumGetPointer(datum) as *mut varlena)
+}
+
+/// `#define PG_GETARG_OID8(n) DatumGetObjectId8(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_OID8(fcinfo: FunctionCallInfo, n: usize) -> Oid8 {
+    DatumGetObjectId8(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_TRANSACTIONID(n) DatumGetTransactionId(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TRANSACTIONID(fcinfo: FunctionCallInfo, n: usize) -> TransactionId {
+    DatumGetTransactionId(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_DETOAST_DATUM_PACKED(datum)`
 #[inline(always)]
 pub unsafe fn PG_DETOAST_DATUM_PACKED(datum: Datum) -> *mut varlena {
     pg_detoast_datum_packed(DatumGetPointer(datum) as *mut varlena)
 }
 
+/// `#define DatumGetByteaPP(X) ((bytea *) PG_DETOAST_DATUM_PACKED(X))`
+#[inline(always)]
+pub unsafe fn DatumGetByteaPP(X: Datum) -> *mut bytea {
+    PG_DETOAST_DATUM_PACKED(X)
+}
+
 /// `#define DatumGetTextPP(X) ((text *) PG_DETOAST_DATUM_PACKED(X))`
 #[inline(always)]
 pub unsafe fn DatumGetTextPP(X: Datum) -> *mut text {
     PG_DETOAST_DATUM_PACKED(X)
+}
+
+/// `#define PG_GETARG_BYTEA_PP(n) DatumGetByteaPP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_BYTEA_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut bytea {
+    DatumGetByteaPP(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define PG_GETARG_TEXT_PP(n) DatumGetTextPP(PG_GETARG_DATUM(n))`
@@ -117,4 +146,13 @@ pub unsafe fn DirectFunctionCall1(
     arg1: Datum,
 ) -> Datum {
     DirectFunctionCall1Coll(Some(func), InvalidOid, arg1)
+}
+
+/// ```c
+/// #define OidFunctionCall1(functionId, arg1) \
+///     OidFunctionCall1Coll(functionId, InvalidOid, arg1)
+/// ```
+#[inline(always)]
+pub unsafe fn OidFunctionCall1(functionId: Oid, arg1: Datum) -> Datum {
+    OidFunctionCall1Coll(functionId, InvalidOid, arg1)
 }

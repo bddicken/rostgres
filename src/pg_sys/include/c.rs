@@ -7,6 +7,12 @@ use crate::*;
 /// `#define InvalidOid ((Oid) 0)`
 pub const InvalidOid: Oid = 0;
 
+/// `#define OidIsValid(objectId)  ((bool) ((objectId) != InvalidOid))`
+#[inline(always)]
+pub fn OidIsValid(objectId: Oid) -> bool {
+    objectId != InvalidOid
+}
+
 /// Historical names for limits in <stdint.h>.
 ///
 /// `#define PG_UINT32_MAX UINT32_MAX`

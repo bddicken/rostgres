@@ -1,6 +1,6 @@
 /*-------------------------------------------------------------------------
  *
- * geo_selfuncs.c
+ * geo_selfuncs.rs
  *	  Selectivity routines registered in the operator catalog in the
  *	  "oprrest" and "oprjoin" attributes.
  *
@@ -9,17 +9,24 @@
  *
  *
  * IDENTIFICATION
- *	  src/backend/utils/adt/geo_selfuncs.c
+ *	  src/backend/utils/adt/geo_selfuncs.rs
+ *
+ * Ported from geo_selfuncs.c.
  *
  *	XXX These are totally bogus.  Perhaps someone will make them do
  *	something reasonable, someday.
  *
  *-------------------------------------------------------------------------
  */
-#include "postgres.h"
 
-#include "utils/fmgrprotos.h"
+use pg_sys::*;
 
+pg_check_decl!(areasel(_));
+pg_check_decl!(areajoinsel(_));
+pg_check_decl!(positionsel(_));
+pg_check_decl!(positionjoinsel(_));
+pg_check_decl!(contsel(_));
+pg_check_decl!(contjoinsel(_));
 
 /*
  *	Selectivity functions for geometric operators.  These are bogus -- unless
@@ -39,21 +46,20 @@
  *	realistic numbers here, it hardly matters...
  */
 
-
 /*
  * Selectivity for operators that depend on area, such as "overlap".
  */
 
-Datum
-areasel(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_FLOAT8(0.005);
+#[unsafe(no_mangle)]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn areasel(fcinfo: FunctionCallInfo) -> Datum {
+    Float8GetDatum(0.005)
 }
 
-Datum
-areajoinsel(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_FLOAT8(0.005);
+#[unsafe(no_mangle)]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn areajoinsel(fcinfo: FunctionCallInfo) -> Datum {
+    Float8GetDatum(0.005)
 }
 
 /*
@@ -63,16 +69,16 @@ areajoinsel(PG_FUNCTION_ARGS)
  * a given box?
  */
 
-Datum
-positionsel(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_FLOAT8(0.1);
+#[unsafe(no_mangle)]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn positionsel(fcinfo: FunctionCallInfo) -> Datum {
+    Float8GetDatum(0.1)
 }
 
-Datum
-positionjoinsel(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_FLOAT8(0.1);
+#[unsafe(no_mangle)]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn positionjoinsel(fcinfo: FunctionCallInfo) -> Datum {
+    Float8GetDatum(0.1)
 }
 
 /*
@@ -82,14 +88,14 @@ positionjoinsel(PG_FUNCTION_ARGS)
  * estimate than areasel does.
  */
 
-Datum
-contsel(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_FLOAT8(0.001);
+#[unsafe(no_mangle)]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn contsel(fcinfo: FunctionCallInfo) -> Datum {
+    Float8GetDatum(0.001)
 }
 
-Datum
-contjoinsel(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_FLOAT8(0.001);
+#[unsafe(no_mangle)]
+#[allow(unused_variables)]
+pub unsafe extern "C" fn contjoinsel(fcinfo: FunctionCallInfo) -> Datum {
+    Float8GetDatum(0.001)
 }

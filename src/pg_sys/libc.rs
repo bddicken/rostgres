@@ -34,6 +34,8 @@ unsafe extern "C" {
 
     pub fn memcpy(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;
 
+    pub fn memset(s: *mut c_void, c: c_int, n: usize) -> *mut c_void;
+
     /// `<stdio.h>`: the standard error stream.  A macro for `__stderrp` on
     /// macOS and FreeBSD, a variable of this name in glibc and musl.
     #[cfg_attr(

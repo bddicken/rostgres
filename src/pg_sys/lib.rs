@@ -35,11 +35,20 @@ pub mod printf;
 mod include {
     pub mod c;
     pub mod fmgr;
+    pub mod funcapi;
     pub mod miscadmin;
     pub mod port;
     pub mod postgres;
     pub mod varatt;
 
+    pub mod access {
+        pub mod htup_details;
+        pub mod multixact;
+        pub mod multixact_internal;
+    }
+    pub mod commands {
+        pub mod trigger;
+    }
     pub mod common {
         pub mod hashfn;
     }
@@ -50,25 +59,41 @@ mod include {
     pub mod libpq {
         pub mod pqformat;
     }
+    pub mod nodes {
+        /* src/include/nodes/nodes.h */
+        #[allow(clippy::module_inception)]
+        pub mod nodes;
+    }
     pub mod utils {
+        pub mod array;
         pub mod dsa;
         pub mod elog;
+        pub mod expandeddatum;
         pub mod memutils;
         pub mod palloc;
     }
 }
 
+pub use include::access::htup_details::*;
+pub use include::access::multixact::*;
+pub use include::access::multixact_internal::*;
 pub use include::c::*;
+pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
 pub use include::fmgr::*;
+pub use include::funcapi::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::libpq::pqformat::*;
 pub use include::miscadmin::*;
+pub use include::nodes::nodes::*;
 pub use include::port::pg_bitutils::*;
+pub use include::port::pg_bswap::*;
 pub use include::postgres::*;
+pub use include::utils::array::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
+pub use include::utils::expandeddatum::*;
 pub use include::utils::memutils::*;
 pub use include::utils::palloc::*;
 pub use include::varatt::*;

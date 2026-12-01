@@ -8,4 +8,13 @@
 
 #[path = "bool.rs"]
 pub mod bool_;
+pub mod cryptohashfuncs;
+pub mod expandeddatum;
+pub mod geo_selfuncs;
+pub mod multixactfuncs;
+pub mod oid8;
 pub mod quote;
+pub mod skipsupport;
+pub mod trigfuncs;
+pub mod version;
+pub mod waitfuncs;

@@ -5,6 +5,7 @@
 //! its children share a name the way port.h and port/ do in C.
 
 pub mod pg_bitutils;
+pub mod pg_bswap;
 
 /// `#define fprintf pg_fprintf`
 ///

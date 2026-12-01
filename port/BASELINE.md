@@ -40,8 +40,12 @@ Things to know when reproducing:
 
 Two more tests run here than on the first machine: installing `IPC::Run` with
 `cpan` also installed `IO::Pty`, so `psql/010_tab_completion` and
-`psql/030_pager` no longer skip. The other 18 skips are the same. Docker is
-not installed on this machine, so the Linux check has not been run here.
+`psql/030_pager` no longer skip. The other 18 skips are the same.
+
+Linux on this machine runs under colima (`brew install colima docker`,
+`colima start --cpu 4 --memory 6`) instead of OrbStack. Pristine 19.0 in the
+container, 4 processes, about 5 minutes: 372 OK, 6 failed, 20 skipped, the
+same six failures as listed below.
 
 ## Linux arm64 in Docker (Debian trixie, clang 19, `port/docker`), 2026-11-30
 

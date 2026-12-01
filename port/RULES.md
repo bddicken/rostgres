@@ -149,6 +149,15 @@ C's rules apply, written out.
   overflow traps instead of silently diverging from the C.
 - `char` is `c_char`, whose signedness differs by platform, as in C. Compare against
   `b'x' as c_char`. Pass to `isspace()` and friends as `c as c_uchar as c_int`.
+- `int128` is 8-byte aligned in Postgres (`c.h` gives the typedef
+  `pg_attribute_aligned(MAXIMUM_ALIGNOF)`), but the bindings' `int128`/`INT128` is
+  Rust's `i128`, which needs 16, and `palloc` guarantees only 8. An `INT128` local
+  or by-value argument is fine. A Rust struct that mirrors a C struct with an
+  `int128` field is `#[repr(C, packed(8))]`, which gives the C's layout exactly
+  (`Int128AggState` in `numeric.rs`); its `int128` fields are copied by value or
+  passed as `&raw mut` to the `common/int128.rs` twins, never borrowed (the
+  compiler rejects the borrow). A twin that takes `*mut INT128` or
+  `*const INT128` reads and writes it with `read_unaligned`/`write_unaligned`.
 
 ### Floating point
 

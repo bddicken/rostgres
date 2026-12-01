@@ -101,3 +101,73 @@ pub unsafe fn table_beginscan_tid(rel: Relation, snapshot: Snapshot) -> TableSca
 pub unsafe fn table_endscan(scan: TableScanDesc) {
     (*(*(*scan).rs_rd).rd_tableam).scan_end.unwrap_unchecked()(scan);
 }
+
+/// Return true iff tuple in slot satisfies the snapshot.
+///
+/// This assumes the slot's tuple is valid, and of the appropriate type for the
+/// AM.
+///
+/// Some AMs might modify the data underlying the tuple as a side-effect. If so
+/// they ought to mark the relevant buffer dirty.
+///
+/// ```c
+/// static inline bool
+/// table_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot,
+///                                Snapshot snapshot)
+/// {
+///     return rel->rd_tableam->tuple_satisfies_snapshot(rel, slot, snapshot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_tuple_satisfies_snapshot(
+    rel: Relation,
+    slot: *mut TupleTableSlot,
+    snapshot: Snapshot,
+) -> bool {
+    (*(*rel).rd_tableam)
+        .tuple_satisfies_snapshot
+        .unwrap_unchecked()(rel, slot, snapshot)
+}
+
+/// Lock a tuple in the specified mode.
+///
+/// See the C header for the full description of the parameters and of the
+/// TM_Result values (src/include/access/tableam.h).
+///
+/// ```c
+/// static inline TM_Result
+/// table_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot,
+///                  TupleTableSlot *slot, CommandId cid, LockTupleMode mode,
+///                  LockWaitPolicy wait_policy, uint8 flags,
+///                  TM_FailureData *tmfd)
+/// {
+///     return rel->rd_tableam->tuple_lock(rel, tid, snapshot, slot,
+///                                        cid, mode, wait_policy,
+///                                        flags, tmfd);
+/// }
+/// ```
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn table_tuple_lock(
+    rel: Relation,
+    tid: ItemPointer,
+    snapshot: Snapshot,
+    slot: *mut TupleTableSlot,
+    cid: CommandId,
+    mode: LockTupleMode,
+    wait_policy: LockWaitPolicy,
+    flags: uint8,
+    tmfd: *mut TM_FailureData,
+) -> TM_Result {
+    (*(*rel).rd_tableam).tuple_lock.unwrap_unchecked()(
+        rel,
+        tid,
+        snapshot,
+        slot,
+        cid,
+        mode,
+        wait_policy,
+        flags,
+        tmfd,
+    )
+}

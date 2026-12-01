@@ -265,6 +265,8 @@ const CONFIG_CFGS: &[&str] = &[
     // where the C library has none
     "HAVE_MBSTOWCS_L",
     "HAVE_WCSTOMBS_L",
+    // utils/injection_point.h: INJECTION_POINT() and friends
+    "USE_INJECTION_POINTS",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

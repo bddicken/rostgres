@@ -67,7 +67,7 @@ Updated 2026-12-01, during work on the second development machine.
   owner asks.
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  `d00d565dfa`: 114 of 898 C files, 55 of 454 segments, all in phase A
+  the `ri_triggers.c` commit: 115 of 898 C files, 56 of 454 segments, all in phase A
   (`src/backend/lib` and `src/backend/utils/adt`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
@@ -227,11 +227,10 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 
 | Segment | File | Lines | Note |
 |---|---|---|---|
-| A054 | `ri_triggers.c` | 4,209 | In flight, three parts. |
 | A057 | `xml.c` | 5,196 | In flight, three parts. libxml2 is bound in `pg_sys`. |
 | A058 | `datetime.c` | 5,425 | In flight, three parts. |
-| A059 | `geo_ops.c` | 5,713 | |
-| A060 | `acl.c` | 5,791 | |
+| A059 | `geo_ops.c` | 5,713 | In flight, three parts. |
+| A060 | `acl.c` | 5,791 | In flight, three parts. |
 | A061 | `varlena.c` | 5,839 | |
 | A062 | `jsonfuncs.c` | 6,096 | |
 | A063 | `formatting.c` | 7,002 | |
@@ -253,9 +252,10 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `ri_triggers.c` | `e5320efb93e1` | 1 (`2ec1d7b578d6`), 2 (`fe729d3c0ab4`); 3 with its porter | 1 and 2 clean |
-| `xml.c` | `1c6215c13f09` | 1 (`238f0a920d84`), 2 (`b34edfee21ba`); 3 with its porter | 1 clean (its one finding is fixed by part 3's porter); 2 with its reviewer |
-| `datetime.c` | `fe73b8ac59e4` | 1 (`effb70c3dba7`); 2 with its porter | 1 not started |
+| `xml.c` | `1c6215c13f09` | 1 (`238f0a920d84`), 2 (`b34edfee21ba`); 3 with its porter | 1 clean (its one finding is fixed by part 3's porter); 2 clean |
+| `datetime.c` | `fe73b8ac59e4` | 1 (`effb70c3dba7`); 2 with its porter | 1 clean; at the merge, make the plain `-` in `date2j(...) - UNIX_EPOCH_JDATE` a `wrapping_sub` |
+| `geo_ops.c` | `41ddac2314a3` | 1 with its porter | |
+| `acl.c` | `c1db65c8f253` | 1 with its porter | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

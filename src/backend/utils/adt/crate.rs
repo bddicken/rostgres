@@ -90,6 +90,7 @@ pub mod rangetypes_spgist;
 pub mod rangetypes_typanalyze;
 pub mod regexp;
 pub mod regproc;
+pub mod ri_triggers;
 pub mod rowtypes;
 pub mod skipsupport;
 pub mod tid;

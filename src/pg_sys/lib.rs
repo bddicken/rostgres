@@ -58,6 +58,7 @@ mod include {
         pub mod transam;
         pub mod tupdesc;
         pub mod tupmacs;
+        pub mod xact;
         pub mod xlogdefs;
     }
     pub mod catalog {
@@ -159,6 +160,7 @@ mod include {
         pub mod float;
         pub mod geo_decls;
         pub mod inet;
+        pub mod injection_point;
         pub mod jsonb;
         pub mod jsonfuncs;
         pub mod jsonpath;
@@ -174,6 +176,8 @@ mod include {
         pub mod rel;
         pub mod relcache;
         pub mod selfuncs;
+        pub mod snapmgr;
+        pub mod snapshot;
         pub mod syscache;
         pub mod timestamp;
         pub mod uuid;
@@ -193,6 +197,7 @@ pub use include::access::tableam::*;
 pub use include::access::transam::*;
 pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
+pub use include::access::xact::*;
 pub use include::access::xlogdefs::*;
 pub use include::c::*;
 pub use include::catalog::namespace::*;
@@ -262,6 +267,7 @@ pub use include::utils::expandedrecord::*;
 pub use include::utils::float::*;
 pub use include::utils::geo_decls::*;
 pub use include::utils::inet::*;
+pub use include::utils::injection_point::*;
 pub use include::utils::jsonb::*;
 pub use include::utils::jsonfuncs::*;
 pub use include::utils::jsonpath::*;
@@ -278,6 +284,8 @@ pub use include::utils::rel::*;
 #[allow(unused_imports)]
 pub use include::utils::relcache::*;
 pub use include::utils::selfuncs::*;
+pub use include::utils::snapmgr::*;
+pub use include::utils::snapshot::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
 pub use include::utils::uuid::*;

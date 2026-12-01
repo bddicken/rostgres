@@ -40,6 +40,36 @@ pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: c_int) {
     }
 }
 
+/// slot_attisnull
+///
+/// Detect whether an attribute of the slot is null, without actually fetching
+/// it.
+///
+/// ```c
+/// static inline bool
+/// slot_attisnull(TupleTableSlot *slot, int attnum)
+/// {
+///     Assert(attnum > 0);
+///
+///     if (attnum > slot->tts_nvalid)
+///         slot_getsomeattrs(slot, attnum);
+///
+///     return slot->tts_isnull[attnum - 1];
+/// }
+/// ```
+///
+/// tts_nvalid is an AttrNumber (int16), promoted to int for the comparison.
+#[inline(always)]
+pub unsafe fn slot_attisnull(slot: *mut TupleTableSlot, attnum: c_int) -> bool {
+    Assert!(attnum > 0);
+
+    if attnum > (*slot).tts_nvalid as c_int {
+        slot_getsomeattrs(slot, attnum);
+    }
+
+    *(*slot).tts_isnull.offset((attnum - 1) as isize)
+}
+
 /// slot_getattr - fetch one attribute of the slot's contents.
 ///
 /// ```c
@@ -86,4 +116,24 @@ pub unsafe fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot {
     (*(*slot).tts_ops).clear.unwrap_unchecked()(slot);
 
     slot
+}
+
+/// slot_is_current_xact_tuple - check if the slot's current tuple is created
+///                              by the current transaction.
+///
+///  If the slot does not contain a storage tuple, this will throw an error.
+///  Hence before calling this function, callers should make sure that the
+///  slot type supports storage tuples and that there is currently one inside
+///  the slot.
+///
+/// ```c
+/// static inline bool
+/// slot_is_current_xact_tuple(TupleTableSlot *slot)
+/// {
+///     return slot->tts_ops->is_current_xact_tuple(slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slot_is_current_xact_tuple(slot: *mut TupleTableSlot) -> bool {
+    (*(*slot).tts_ops).is_current_xact_tuple.unwrap_unchecked()(slot)
 }

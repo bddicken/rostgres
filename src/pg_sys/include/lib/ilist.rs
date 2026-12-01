@@ -4,8 +4,7 @@
 //! developer-only compile-time option that no supported configuration sets;
 //! with it, slist_check() and friends are real functions in ilist.c.
 
-#[cfg(not(ILIST_DEBUG))]
-use crate::slist_head;
+use crate::*;
 
 /// `#define slist_check(head) ((void) (head))`
 ///
@@ -13,3 +12,316 @@ use crate::slist_head;
 #[cfg(not(ILIST_DEBUG))]
 #[inline(always)]
 pub fn slist_check(_head: *const slist_head) {}
+
+/// `#define dlist_member_check(head, node) ((void) (head))`
+#[cfg(not(ILIST_DEBUG))]
+#[inline(always)]
+pub fn dlist_member_check(_head: *const dlist_head, _node: *const dlist_node) {}
+
+/// `#define dlist_check(head) ((void) (head))`
+#[cfg(not(ILIST_DEBUG))]
+#[inline(always)]
+pub fn dlist_check(_head: *const dlist_head) {}
+
+/* doubly linked list implementation */
+
+/// Initialize a doubly linked list.
+/// Previous state will be thrown away without any cleanup.
+///
+/// ```c
+/// static inline void
+/// dlist_init(dlist_head *head)
+/// {
+///     head->head.next = head->head.prev = &head->head;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_init(head: *mut dlist_head) {
+    (*head).head.prev = &raw mut (*head).head;
+    (*head).head.next = (*head).head.prev;
+}
+
+/// Is the list empty?
+///
+/// An empty list has either its first 'next' pointer set to NULL, or to itself.
+///
+/// ```c
+/// static inline bool
+/// dlist_is_empty(const dlist_head *head)
+/// {
+///     dlist_check(head);
+///
+///     return head->head.next == NULL || head->head.next == &(head->head);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_is_empty(head: *const dlist_head) -> bool {
+    dlist_check(head);
+
+    (*head).head.next.is_null() || (*head).head.next.cast_const() == &raw const (*head).head
+}
+
+/// Insert a node at the end of the list.
+///
+/// ```c
+/// static inline void
+/// dlist_push_tail(dlist_head *head, dlist_node *node)
+/// {
+///     if (head->head.next == NULL)    /* convert NULL header to circular */
+///         dlist_init(head);
+///
+///     node->next = &head->head;
+///     node->prev = head->head.prev;
+///     node->prev->next = node;
+///     head->head.prev = node;
+///
+///     dlist_check(head);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_push_tail(head: *mut dlist_head, node: *mut dlist_node) {
+    if (*head).head.next.is_null() {
+        /* convert NULL header to circular */
+        dlist_init(head);
+    }
+
+    (*node).next = &raw mut (*head).head;
+    (*node).prev = (*head).head.prev;
+    (*(*node).prev).next = node;
+    (*head).head.prev = node;
+
+    dlist_check(head);
+}
+
+/// Delete 'node' from its list (it must be in one).
+///
+/// ```c
+/// static inline void
+/// dlist_delete(dlist_node *node)
+/// {
+///     node->prev->next = node->next;
+///     node->next->prev = node->prev;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_delete(node: *mut dlist_node) {
+    (*(*node).prev).next = (*node).next;
+    (*(*node).next).prev = (*node).prev;
+}
+
+/// Same as dlist_delete, but performs checks in ILIST_DEBUG builds to ensure
+/// that 'node' belongs to 'head'.
+///
+/// ```c
+/// static inline void
+/// dlist_delete_from(dlist_head *head, dlist_node *node)
+/// {
+///     dlist_member_check(head, node);
+///     dlist_delete(node);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_delete_from(head: *mut dlist_head, node: *mut dlist_node) {
+    dlist_member_check(head, node);
+    dlist_delete(node);
+}
+
+/// Return the containing struct of 'type' where 'membername' is the dlist_node
+/// pointed at by 'ptr'.
+///
+/// This is used to convert a dlist_node * back to its containing struct.
+///
+/// ```c
+/// #define dlist_container(type, membername, ptr) \
+///     (StaticAssertVariableIsOfTypeMacro(ptr, dlist_node *), \
+///      StaticAssertVariableIsOfTypeMacro(((type *) NULL)->membername, dlist_node), \
+///      ((type *) ((char *) (ptr) - offsetof(type, membername))))
+/// ```
+///
+/// A macro, since it takes a type and a field name, which a function cannot.
+/// The two static assertions become a typed binding of `ptr` and a typed
+/// binding of the field's address in the result.
+#[macro_export]
+macro_rules! dlist_container {
+    ($type:ty, $membername:ident, $ptr:expr) => {{
+        let __ptr: *mut $crate::dlist_node = $ptr;
+        let __container: *mut $type = (__ptr as *mut ::core::ffi::c_char)
+            .wrapping_sub(::core::mem::offset_of!($type, $membername))
+            .cast::<$type>();
+        let _: *mut $crate::dlist_node = &raw mut (*__container).$membername;
+        __container
+    }};
+}
+
+/// Iterate through the list pointed at by 'lhead' storing the state in 'iter'.
+///
+/// Access the current element with iter.cur.
+///
+/// Iterations using this are only allowed to change the list at the current
+/// point of iteration. It is fine to delete the current node, but it is *not*
+/// fine to insert or delete adjacent nodes.
+///
+/// ```c
+/// #define dlist_foreach_modify(iter, lhead) \
+///     for (StaticAssertVariableIsOfTypeMacro(iter, dlist_mutable_iter), \
+///          StaticAssertVariableIsOfTypeMacro(lhead, dlist_head *), \
+///          (iter).end = &(lhead)->head, \
+///          (iter).cur = (iter).end->next ? (iter).end->next : (iter).end, \
+///          (iter).next = (iter).cur->next; \
+///          (iter).cur != (iter).end; \
+///          (iter).cur = (iter).next, (iter).next = (iter).cur->next)
+/// ```
+///
+/// The C macro is the head of a `for` statement.  As with foreach!, the twin
+/// takes the loop body as its last argument, and does the step at the top of
+/// every iteration but the first, so that a `continue` in the body still runs
+/// it.  `iter` names a `dlist_mutable_iter` variable of the caller's.
+#[macro_export]
+macro_rules! dlist_foreach_modify {
+    ($iter:ident, $lhead:expr, $body:block) => {{
+        let __lhead: *mut $crate::dlist_head = $lhead;
+        let mut __first: bool = true;
+        $iter.end = &raw mut (*__lhead).head;
+        $iter.cur = if !(*$iter.end).next.is_null() {
+            (*$iter.end).next
+        } else {
+            $iter.end
+        };
+        $iter.next = (*$iter.cur).next;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                $iter.cur = $iter.next;
+                $iter.next = (*$iter.cur).next;
+            }
+            __first = false;
+            if $iter.cur == $iter.end {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/* doubly-linked count list implementation */
+
+/// dclist_init
+///     Initialize a doubly linked count list.
+///
+/// Previous state will be thrown away without any cleanup.
+///
+/// ```c
+/// static inline void
+/// dclist_init(dclist_head *head)
+/// {
+///     dlist_init(&head->dlist);
+///     head->count = 0;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_init(head: *mut dclist_head) {
+    dlist_init(&raw mut (*head).dlist);
+    (*head).count = 0;
+}
+
+/// dclist_push_tail
+///     Insert a node at the end of the list.
+///
+/// ```c
+/// static inline void
+/// dclist_push_tail(dclist_head *head, dlist_node *node)
+/// {
+///     if (head->dlist.head.next == NULL)  /* convert NULL header to circular */
+///         dclist_init(head);
+///
+///     dlist_push_tail(&head->dlist, node);
+///     head->count++;
+///
+///     Assert(head->count > 0);    /* count overflow check */
+/// }
+/// ```
+///
+/// count is a uint32; the C increment wraps, which the Assert then catches.
+#[inline(always)]
+pub unsafe fn dclist_push_tail(head: *mut dclist_head, node: *mut dlist_node) {
+    if (*head).dlist.head.next.is_null() {
+        /* convert NULL header to circular */
+        dclist_init(head);
+    }
+
+    dlist_push_tail(&raw mut (*head).dlist, node);
+    (*head).count = (*head).count.wrapping_add(1);
+
+    Assert!((*head).count > 0); /* count overflow check */
+}
+
+/// dclist_delete_from
+///     Deletes 'node' from 'head'.
+///
+/// Caution: 'node' must be a member of 'head'.
+///
+/// ```c
+/// static inline void
+/// dclist_delete_from(dclist_head *head, dlist_node *node)
+/// {
+///     Assert(head->count > 0);
+///
+///     dlist_delete_from(&head->dlist, node);
+///     head->count--;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_delete_from(head: *mut dclist_head, node: *mut dlist_node) {
+    Assert!((*head).count > 0);
+
+    dlist_delete_from(&raw mut (*head).dlist, node);
+    (*head).count = (*head).count.wrapping_sub(1);
+}
+
+/// dclist_count
+///     Returns the stored number of entries in 'head'
+///
+/// ```c
+/// static inline uint32
+/// dclist_count(const dclist_head *head)
+/// {
+///     Assert(dlist_is_empty(&head->dlist) == (head->count == 0));
+///
+///     return head->count;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_count(head: *const dclist_head) -> uint32 {
+    Assert!(dlist_is_empty(&raw const (*head).dlist) == ((*head).count == 0));
+
+    (*head).count
+}
+
+/// Return the containing struct of 'type' where 'membername' is the dlist_node
+/// pointed at by 'ptr'.
+///
+/// This is used to convert a dlist_node * back to its containing struct.
+///
+/// Note: This is effectively just the same as dlist_container, so reuse that.
+///
+/// ```c
+/// #define dclist_container(type, membername, ptr) \
+///         dlist_container(type, membername, ptr)
+/// ```
+#[macro_export]
+macro_rules! dclist_container {
+    ($type:ty, $membername:ident, $ptr:expr) => {
+        $crate::dlist_container!($type, $membername, $ptr)
+    };
+}
+
+/// ```c
+/// #define dclist_foreach_modify(iter, lhead) \
+///     dlist_foreach_modify(iter, &((lhead)->dlist))
+/// ```
+#[macro_export]
+macro_rules! dclist_foreach_modify {
+    ($iter:ident, $lhead:expr, $body:block) => {
+        $crate::dlist_foreach_modify!($iter, &raw mut (*$lhead).dlist, $body)
+    };
+}

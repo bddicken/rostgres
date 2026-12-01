@@ -56,3 +56,21 @@ pub fn TRIGGER_FIRED_FOR_ROW(event: TriggerEvent) -> TriggerEvent {
 pub fn TRIGGER_FIRED_BEFORE(event: TriggerEvent) -> bool {
     (event & TRIGGER_EVENT_TIMINGMASK as TriggerEvent) == TRIGGER_EVENT_BEFORE as TriggerEvent
 }
+
+/// ```c
+/// #define TRIGGER_FIRED_BY_DELETE(event) \
+///     (((event) & TRIGGER_EVENT_OPMASK) == TRIGGER_EVENT_DELETE)
+/// ```
+#[inline(always)]
+pub fn TRIGGER_FIRED_BY_DELETE(event: TriggerEvent) -> bool {
+    (event & TRIGGER_EVENT_OPMASK as TriggerEvent) == TRIGGER_EVENT_DELETE as TriggerEvent
+}
+
+/// ```c
+/// #define TRIGGER_FIRED_AFTER(event) \
+///     (((event) & TRIGGER_EVENT_TIMINGMASK) == TRIGGER_EVENT_AFTER)
+/// ```
+#[inline(always)]
+pub fn TRIGGER_FIRED_AFTER(event: TriggerEvent) -> bool {
+    (event & TRIGGER_EVENT_TIMINGMASK as TriggerEvent) == TRIGGER_EVENT_AFTER as TriggerEvent
+}

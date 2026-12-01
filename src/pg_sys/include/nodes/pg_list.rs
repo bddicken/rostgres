@@ -343,6 +343,35 @@ macro_rules! forboth {
     }};
 }
 
+/// foreach_delete_current -
+///    delete the current list element from the List associated with a
+///    surrounding foreach() or foreach_*() loop, returning the new List
+///    pointer; pass the name of the iterator variable.
+///
+/// This is similar to list_delete_cell(), but it also adjusts the loop's state
+/// so that no list elements will be missed.  Do not delete elements from an
+/// active foreach or foreach_* loop's list in any other way!
+///
+/// ```c
+/// #define foreach_delete_current(lst, var_or_cell) \
+///     ((List *) (var_or_cell##__state.l = list_delete_nth_cell(lst, var_or_cell##__state.i--)))
+/// ```
+///
+/// As for foreach_current_index!, the caller writes out the state variable's
+/// name: `foreach_delete_current(plans, lc)` becomes
+/// `foreach_delete_current!(plans, lc__state)`, inside a foreach! given that
+/// name.  The post-decrement passes the old index and lowers it before the
+/// call, as the C's sequence point before a function call does.
+#[macro_export]
+macro_rules! foreach_delete_current {
+    ($lst:expr, $state:ident) => {{
+        let __i: ::core::ffi::c_int = $state.i;
+        $state.i -= 1;
+        $state.l = $crate::list_delete_nth_cell($lst, __i);
+        $state.l as *mut $crate::List
+    }};
+}
+
 /// foreach_current_index -
 ///    get the zero-based list index of a surrounding foreach() or foreach_*()
 ///    loop's current element; pass the name of the iterator variable.

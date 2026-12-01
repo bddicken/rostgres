@@ -1,0 +1,18 @@
+//! Twins of the macros in src/include/access/xact.h.
+
+use crate::*;
+
+/// We implement three isolation levels internally.
+/// The weakest uses one snapshot per statement;
+/// the two stronger levels use one snapshot per database transaction.
+/// Serializable uses predicate locks in addition to the snapshot.
+/// These macros can be used to determine which implementation to use
+/// depending on the prevailing serialization level.
+///
+/// `#define IsolationUsesXactSnapshot() (XactIsoLevel >= XACT_REPEATABLE_READ)`
+///
+/// XactIsoLevel and XACT_REPEATABLE_READ are both ints.
+#[inline(always)]
+pub unsafe fn IsolationUsesXactSnapshot() -> bool {
+    XactIsoLevel >= XACT_REPEATABLE_READ
+}

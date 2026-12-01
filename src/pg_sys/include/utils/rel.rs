@@ -62,3 +62,12 @@ pub unsafe fn RelationGetNamespace(relation: Relation) -> Oid {
 pub unsafe fn RelationIsPermanent(relation: Relation) -> bool {
     (*(*relation).rd_rel).relpersistence == RELPERSISTENCE_PERMANENT as c_char
 }
+
+/// RelationGetForm
+///      Returns pg_class tuple for a relation.
+///
+/// `#define RelationGetForm(relation) ((relation)->rd_rel)`
+#[inline(always)]
+pub unsafe fn RelationGetForm(relation: Relation) -> Form_pg_class {
+    (*relation).rd_rel
+}

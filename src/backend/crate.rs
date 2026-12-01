@@ -11,13 +11,26 @@
 
 #![no_std]
 
+extern crate be_catalog;
 extern crate be_lib;
+extern crate be_nodes;
+extern crate be_parser;
 extern crate be_regex;
+extern crate be_rewrite;
 extern crate be_tsearch;
+extern crate be_utils_activity;
 extern crate be_utils_adt;
+extern crate be_utils_cache;
+extern crate be_utils_error;
+extern crate be_utils_fmgr;
 extern crate be_utils_hash;
+extern crate be_utils_init;
 extern crate be_utils_mb;
+extern crate be_utils_misc;
+extern crate be_utils_mmgr;
+extern crate be_utils_resowner;
 extern crate be_utils_sort;
+extern crate be_utils_time;
 
 use core::ffi::{c_char, c_int};
 use core::fmt::Write;

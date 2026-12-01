@@ -19,6 +19,19 @@ be_tsearch.workspace = true
 be_utils_hash.workspace = true
 be_utils_mb.workspace = true
 be_utils_sort.workspace = true
+be_catalog.workspace = true
+be_nodes.workspace = true
+be_parser.workspace = true
+be_rewrite.workspace = true
+be_utils_activity.workspace = true
+be_utils_cache.workspace = true
+be_utils_error.workspace = true
+be_utils_fmgr.workspace = true
+be_utils_init.workspace = true
+be_utils_misc.workspace = true
+be_utils_mmgr.workspace = true
+be_utils_resowner.workspace = true
+be_utils_time.workspace = true
 
 [lints]
 workspace = true

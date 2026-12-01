@@ -9,13 +9,26 @@ resolver = "3"
 members = [
     "compat",
     "src/backend",
+    "src/backend/catalog",
     "src/backend/lib",
+    "src/backend/nodes",
+    "src/backend/parser",
     "src/backend/regex",
+    "src/backend/rewrite",
     "src/backend/tsearch",
+    "src/backend/utils/activity",
     "src/backend/utils/adt",
+    "src/backend/utils/cache",
+    "src/backend/utils/error",
+    "src/backend/utils/fmgr",
     "src/backend/utils/hash",
+    "src/backend/utils/init",
     "src/backend/utils/mb",
+    "src/backend/utils/misc",
+    "src/backend/utils/mmgr",
+    "src/backend/utils/resowner",
     "src/backend/utils/sort",
+    "src/backend/utils/time",
     "src/pg_sys",
 ]
 
@@ -34,6 +47,19 @@ be_tsearch = { path = "src/backend/tsearch" }
 be_utils_hash = { path = "src/backend/utils/hash" }
 be_utils_mb = { path = "src/backend/utils/mb" }
 be_utils_sort = { path = "src/backend/utils/sort" }
+be_catalog = { path = "src/backend/catalog" }
+be_nodes = { path = "src/backend/nodes" }
+be_parser = { path = "src/backend/parser" }
+be_rewrite = { path = "src/backend/rewrite" }
+be_utils_activity = { path = "src/backend/utils/activity" }
+be_utils_cache = { path = "src/backend/utils/cache" }
+be_utils_error = { path = "src/backend/utils/error" }
+be_utils_fmgr = { path = "src/backend/utils/fmgr" }
+be_utils_init = { path = "src/backend/utils/init" }
+be_utils_misc = { path = "src/backend/utils/misc" }
+be_utils_mmgr = { path = "src/backend/utils/mmgr" }
+be_utils_resowner = { path = "src/backend/utils/resowner" }
+be_utils_time = { path = "src/backend/utils/time" }
 
 [workspace.lints.rust]
 # The port is C-shaped: nearly every statement in a ported function is an

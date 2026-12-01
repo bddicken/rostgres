@@ -3,7 +3,28 @@
 version = 4
 
 [[package]]
+name = "be_catalog"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_lib"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_nodes"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_parser"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -17,7 +38,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_rewrite"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_tsearch"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_activity"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -31,7 +66,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_utils_cache"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_error"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_fmgr"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_utils_hash"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_init"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -45,7 +108,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_utils_misc"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_mmgr"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_resowner"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_utils_sort"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_time"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -59,13 +150,26 @@ version = "19.0.0"
 name = "oxigres_backend"
 version = "19.0.0"
 dependencies = [
+ "be_catalog",
  "be_lib",
+ "be_nodes",
+ "be_parser",
  "be_regex",
+ "be_rewrite",
  "be_tsearch",
+ "be_utils_activity",
  "be_utils_adt",
+ "be_utils_cache",
+ "be_utils_error",
+ "be_utils_fmgr",
  "be_utils_hash",
+ "be_utils_init",
  "be_utils_mb",
+ "be_utils_misc",
+ "be_utils_mmgr",
+ "be_utils_resowner",
  "be_utils_sort",
+ "be_utils_time",
  "pg_sys",
 ]
 

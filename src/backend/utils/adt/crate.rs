@@ -98,6 +98,7 @@ pub mod regexp;
 pub mod regproc;
 pub mod ri_triggers;
 pub mod rowtypes;
+pub mod selfuncs;
 pub mod skipsupport;
 pub mod tid;
 pub mod timestamp;

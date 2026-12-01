@@ -12,7 +12,6 @@ backend_link_with += numeric_backend_lib
 
 backend_sources += files(
   'ruleutils.c',
-  'selfuncs.c',
 )
 
 

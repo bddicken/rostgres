@@ -31,3 +31,92 @@ pub unsafe fn is_opclause<T>(clause: *const T) -> bool {
 pub unsafe fn is_funcclause<T>(clause: *const T) -> bool {
     !clause.is_null() && IsA(clause as *const c_void, T_FuncExpr)
 }
+
+/// Extract left arg of a binary opclause, or only arg of a unary opclause
+///
+/// ```c
+/// static inline Node *
+/// get_leftop(const void *clause)
+/// {
+///     const OpExpr *expr = (const OpExpr *) clause;
+///
+///     if (expr->args != NIL)
+///         return (Node *) linitial(expr->args);
+///     else
+///         return NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn get_leftop<T>(clause: *const T) -> *mut Node {
+    let expr: *const OpExpr = clause as *const OpExpr;
+
+    if !(*expr).args.is_null() {
+        *linitial((*expr).args) as *mut Node
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
+/// Extract right arg of a binary opclause (NULL if it's a unary opclause)
+///
+/// ```c
+/// static inline Node *
+/// get_rightop(const void *clause)
+/// {
+///     const OpExpr *expr = (const OpExpr *) clause;
+///
+///     if (list_length(expr->args) >= 2)
+///         return (Node *) lsecond(expr->args);
+///     else
+///         return NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn get_rightop<T>(clause: *const T) -> *mut Node {
+    let expr: *const OpExpr = clause as *const OpExpr;
+
+    if list_length((*expr).args) >= 2 {
+        *lsecond((*expr).args) as *mut Node
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
+/// ```c
+/// #define expression_tree_walker(n, w, c) \
+///     expression_tree_walker_impl(n, (tree_walker_callback) (w), c)
+/// ```
+///
+/// The cast lets a walker declare its context parameter with its own pointer
+/// type; the twin is generic in that type for the same reason.
+#[inline(always)]
+pub unsafe fn expression_tree_walker<C>(
+    n: *mut Node,
+    w: unsafe extern "C" fn(*mut Node, *mut C) -> bool,
+    c: *mut C,
+) -> bool {
+    expression_tree_walker_impl(
+        n,
+        core::mem::transmute::<*const (), tree_walker_callback>(w as *const ()),
+        c as *mut c_void,
+    )
+}
+
+/// ```c
+/// #define expression_tree_mutator(n, m, c) \
+///     expression_tree_mutator_impl(n, (tree_mutator_callback) (m), c)
+/// ```
+///
+/// Generic in the context's pointer type, as the walker's twin is.
+#[inline(always)]
+pub unsafe fn expression_tree_mutator<C>(
+    n: *mut Node,
+    m: unsafe extern "C" fn(*mut Node, *mut C) -> *mut Node,
+    c: *mut C,
+) -> *mut Node {
+    expression_tree_mutator_impl(
+        n,
+        core::mem::transmute::<*const (), tree_mutator_callback>(m as *const ()),
+        c as *mut c_void,
+    )
+}

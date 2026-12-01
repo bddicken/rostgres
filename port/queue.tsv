@@ -65,7 +65,7 @@ A062	A	src/backend/utils/adt	1	6096	1	done	jsonfuncs.c
 A063	A	src/backend/utils/adt	1	7002	1	done	formatting.c
 A064	A	src/backend/utils/adt	1	7011	1	done	timestamp.c
 A065	A	src/backend/utils/adt	1	7016	1	done	arrayfuncs.c
-A066	A	src/backend/utils/adt	1	9251	0	todo	selfuncs.c
+A066	A	src/backend/utils/adt	1	9251	1	done	selfuncs.c
 A067	A	src/backend/utils/adt	1	12201	0	todo	numeric.c
 A068	A	src/backend/utils/adt	1	13899	0	todo	ruleutils.c
 A069	A	src/backend/utils/mb	5	367	0	todo	wstrcmp.c wstrncmp.c conversion_procs/utf8_and_big5/utf8_and_big5.c conversion_procs/utf8_and_euc2004/utf8_and_euc2004.c conversion_procs/utf8_and_euc_cn/utf8_and_euc_cn.c

@@ -22,14 +22,14 @@
 //! }
 //! ```
 //!
-//! Only what ported files use so far is here: SH_CREATE, SH_GROW and
-//! SH_INSERT with the internal helpers they call, for a table that
-//! allocates in a memory context (no SH_RAW_ALLOCATOR, no
+//! Only what ported files use so far is here: SH_CREATE, SH_DESTROY,
+//! SH_GROW, SH_INSERT and SH_LOOKUP with the internal helpers they call,
+//! for a table that allocates in a memory context (no SH_RAW_ALLOCATOR, no
 //! SH_USE_NONDEFAULT_ALLOCATOR) and whose element's status member is a
-//! `char`.  The rest of the header (SH_DESTROY, SH_RESET, SH_LOOKUP,
-//! SH_DELETE, the iterators, SH_ESTIMATE_SPACE, SH_STAT) and the other
-//! configurations are to be added, carried over the same way, by the first
-//! port that needs them.
+//! `char`.  The rest of the header (SH_RESET, SH_INSERT_HASH,
+//! SH_LOOKUP_HASH, SH_DELETE, the iterators, SH_ESTIMATE_SPACE, SH_STAT)
+//! and the other configurations are to be added, carried over the same
+//! way, by the first port that needs them.
 //!
 //! Limits of what is here, found in review.  A port whose instantiation
 //! runs into one must extend this file first, not work around it:
@@ -353,6 +353,12 @@ pub unsafe fn SH_CREATE<P: SimpleHash>(
     tb
 }
 
+/* destroy a previously created hash table */
+pub unsafe fn SH_DESTROY<P: SimpleHash>(tb: *mut SH_TYPE<P>) {
+    SH_FREE(tb, (*tb).data.cast::<c_void>());
+    pfree(tb.cast::<c_void>());
+}
+
 /// Grow a hash table to at least `newsize` buckets.
 ///
 /// Usually this will automatically be called by insertions/deletions, when
@@ -661,4 +667,50 @@ pub unsafe fn SH_INSERT<P: SimpleHash>(
     let hash: uint32 = P::SH_HASH_KEY(tb, key);
 
     SH_INSERT_HASH_INTERNAL(tb, key, hash, found)
+}
+
+/// This is a separate static inline function, so it can be reliably be inlined
+/// into its wrapper functions even if SH_SCOPE is extern.
+#[inline(always)]
+pub unsafe fn SH_LOOKUP_HASH_INTERNAL<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    key: P::SH_KEY_TYPE,
+    hash: uint32,
+) -> *mut P::SH_ELEMENT_TYPE {
+    let startelem: uint32 = SH_INITIAL_BUCKET(tb, hash);
+    let mut curelem: uint32 = startelem;
+
+    loop {
+        let entry: *mut P::SH_ELEMENT_TYPE = (*tb).data.add(curelem as usize);
+
+        if sh_status::<P>(entry) == SH_STATUS_EMPTY {
+            return core::ptr::null_mut();
+        }
+
+        Assert!(sh_status::<P>(entry) == SH_STATUS_IN_USE);
+
+        if SH_COMPARE_KEYS(tb, hash, key, entry) {
+            return entry;
+        }
+
+        /*
+         * TODO: we could stop search based on distance. If the current
+         * buckets's distance-from-optimal is smaller than what we've skipped
+         * already, the entry doesn't exist. Probably only do so if
+         * SH_STORE_HASH is defined, to avoid re-computing hashes?
+         */
+
+        curelem = SH_NEXT(tb, curelem, startelem);
+    }
+}
+
+/// Lookup entry in hash table.  Returns NULL if key not present.
+#[inline(always)]
+pub unsafe fn SH_LOOKUP<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    key: P::SH_KEY_TYPE,
+) -> *mut P::SH_ELEMENT_TYPE {
+    let hash: uint32 = P::SH_HASH_KEY(tb, key);
+
+    SH_LOOKUP_HASH_INTERNAL(tb, key, hash)
 }

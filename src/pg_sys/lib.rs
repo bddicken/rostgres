@@ -54,6 +54,8 @@ mod include {
     pub mod windowapi;
 
     pub mod access {
+        pub mod attnum;
+        pub mod brin_page;
         pub mod detoast;
         pub mod gin;
         pub mod gist;
@@ -63,10 +65,12 @@ mod include {
         pub mod itup;
         pub mod multixact;
         pub mod multixact_internal;
+        pub mod stratnum;
         pub mod tableam;
         pub mod transam;
         pub mod tupdesc;
         pub mod tupmacs;
+        pub mod visibilitymap;
         pub mod xact;
         pub mod xlogdefs;
     }
@@ -119,12 +123,14 @@ mod include {
         pub mod pg_wchar;
     }
     pub mod nodes {
+        pub mod bitmapset;
         pub mod memnodes;
         /* src/include/nodes/nodes.h */
         pub mod miscnodes;
         pub mod nodeFuncs;
         #[allow(clippy::module_inception)]
         pub mod nodes;
+        pub mod pathnodes;
         pub mod pg_list;
         pub mod primnodes;
         pub mod value;
@@ -216,6 +222,8 @@ mod include {
     }
 }
 
+pub use include::access::attnum::*;
+pub use include::access::brin_page::*;
 pub use include::access::detoast::*;
 pub use include::access::gin::*;
 pub use include::access::gist::*;
@@ -225,10 +233,12 @@ pub use include::access::htup_details::*;
 pub use include::access::itup::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
+pub use include::access::stratnum::*;
 pub use include::access::tableam::*;
 pub use include::access::transam::*;
 pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
+pub use include::access::visibilitymap::*;
 pub use include::access::xact::*;
 pub use include::access::xlogdefs::*;
 pub use include::c::*;
@@ -264,10 +274,12 @@ pub use include::libxml::globals::*;
 pub use include::libxml::xmlversion::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
+pub use include::nodes::bitmapset::*;
 pub use include::nodes::memnodes::*;
 pub use include::nodes::miscnodes::*;
 pub use include::nodes::nodeFuncs::*;
 pub use include::nodes::nodes::*;
+pub use include::nodes::pathnodes::*;
 pub use include::nodes::pg_list::*;
 pub use include::nodes::primnodes::*;
 pub use include::nodes::value::*;

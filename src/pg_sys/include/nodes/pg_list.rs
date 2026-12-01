@@ -24,6 +24,24 @@ pub unsafe fn list_length(l: *const List) -> c_int {
     if !l.is_null() { (*l).length } else { 0 }
 }
 
+/// Fetch address of list's first cell; NULL if empty list
+///
+/// ```c
+/// static inline ListCell *
+/// list_head(const List *l)
+/// {
+///     return l ? &l->elements[0] : NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn list_head(l: *const List) -> *mut ListCell {
+    if !l.is_null() {
+        (*l).elements.offset(0)
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
 /*
  * Macros to access the data values within List cells.
  *
@@ -307,6 +325,70 @@ macro_rules! foreach {
     };
 }
 
+/// for_each_from -
+///    Like foreach(), but start from the N'th (zero-based) list element,
+///    not necessarily the first one.
+///
+/// It's okay for N to exceed the list length, but not for it to be negative.
+///
+/// The caveats for foreach() apply equally here.
+///
+/// ```c
+/// #define for_each_from(cell, lst, N) \
+///     for (ForEachState cell##__state = for_each_from_setup(lst, N); \
+///          (cell##__state.l != NIL && \
+///           cell##__state.i < cell##__state.l->length) ? \
+///          (cell = &cell##__state.l->elements[cell##__state.i], true) : \
+///          (cell = NULL, false); \
+///          cell##__state.i++)
+/// ```
+///
+/// As for foreach!, the twin takes the loop body as its last argument, the
+/// step is done at the top of every iteration but the first, and the state
+/// variable can be named by an extra argument before the body.
+#[macro_export]
+macro_rules! for_each_from {
+    ($cell:ident, $lst:expr, $n:expr, $state:ident, $body:block) => {{
+        let mut $state = $crate::for_each_from_setup($lst, $n);
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                $state.i += 1;
+            }
+            __first = false;
+            if !$state.l.is_null() && $state.i < (*$state.l).length {
+                $cell = (*$state.l).elements.offset($state.i as isize);
+            } else {
+                $cell = ::core::ptr::null_mut();
+                break;
+            }
+            $body
+        }
+    }};
+    ($cell:ident, $lst:expr, $n:expr, $body:block) => {
+        $crate::for_each_from!($cell, $lst, $n, __state, $body)
+    };
+}
+
+/// ```c
+/// static inline ForEachState
+/// for_each_from_setup(const List *lst, int N)
+/// {
+///     ForEachState r = {lst, N};
+///
+///     Assert(N >= 0);
+///     return r;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn for_each_from_setup(lst: *const List, N: c_int) -> ForEachState {
+    let r: ForEachState = ForEachState { l: lst, i: N };
+
+    Assert!(N >= 0);
+    r
+}
+
 /// forboth -
 ///    a convenience macro for advancing through two linked lists
 ///    simultaneously.  This macro loops through both lists at the same
@@ -520,4 +602,34 @@ macro_rules! foreach_internal {
             $body
         }
     }};
+}
+
+/// lnext
+///     Get the address of the next cell after "c" within list "l", or NULL
+///     if there is no next cell.
+///
+/// ```c
+/// static inline ListCell *
+/// lnext(const List *l, const ListCell *c)
+/// {
+///     Assert(c >= &l->elements[0] && c < &l->elements[l->length]);
+///     c++;
+///     if (c < &l->elements[l->length])
+///         return (ListCell *) c;
+///     else
+///         return NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn lnext(l: *const List, mut c: *const ListCell) -> *mut ListCell {
+    Assert!(
+        c >= (*l).elements.offset(0).cast_const()
+            && c < (*l).elements.offset((*l).length as isize).cast_const()
+    );
+    c = c.add(1);
+    if c < (*l).elements.offset((*l).length as isize).cast_const() {
+        c as *mut ListCell
+    } else {
+        core::ptr::null_mut()
+    }
 }

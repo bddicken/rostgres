@@ -51,3 +51,19 @@ pub unsafe fn INTERVAL_IS_NOEND(i: *const Interval) -> bool {
 pub unsafe fn INTERVAL_NOT_FINITE(i: *const Interval) -> bool {
     INTERVAL_IS_NOBEGIN(i) || INTERVAL_IS_NOEND(i)
 }
+
+/// Range-check a date (given in Postgres, not Julian, numbering)
+///
+/// ```c
+/// #define IS_VALID_DATE(d) \
+///     ((DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) <= (d) && \
+///      (d) < (DATE_END_JULIAN - POSTGRES_EPOCH_JDATE))
+/// ```
+///
+/// The constants are int; this twin is for a DateADT (int32) d, so the
+/// comparisons are made in int.
+#[inline(always)]
+pub fn IS_VALID_DATE(d: DateADT) -> bool {
+    (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) <= d
+        && d < (DATE_END_JULIAN - POSTGRES_EPOCH_JDATE)
+}

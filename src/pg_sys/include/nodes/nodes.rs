@@ -90,3 +90,22 @@ pub unsafe fn newNode(size: usize, tag: NodeTag) -> *mut Node {
 pub unsafe fn makeNode<T>(tag: NodeTag) -> *mut T {
     newNode(core::mem::size_of::<T>(), tag) as *mut T
 }
+
+/// cast result back to argument type, if supported by compiler
+///
+/// ```c
+/// #ifdef HAVE_TYPEOF_UNQUAL
+/// #define copyObject(obj) ((typeof_unqual(*(obj)) *) copyObjectImpl(obj))
+/// #else
+/// #define copyObject(obj) copyObjectImpl(obj)
+/// #endif
+/// ```
+///
+/// The two branches differ only in the C type of the result: without
+/// typeof_unqual the `void *` is converted to the type of whatever it is
+/// assigned to.  The generic twin returns a pointer of the argument's type,
+/// which is what both branches give the caller, so it needs no cfg.
+#[inline(always)]
+pub unsafe fn copyObject<T>(obj: *const T) -> *mut T {
+    copyObjectImpl(obj as *const core::ffi::c_void) as *mut T
+}

@@ -80,6 +80,7 @@ pub mod pgstatfuncs;
 pub mod pseudorandomfuncs;
 pub mod pseudotypes;
 pub mod quote;
+pub mod rangetypes;
 pub mod rangetypes_gist;
 pub mod rangetypes_selfuncs;
 pub mod rangetypes_spgist;

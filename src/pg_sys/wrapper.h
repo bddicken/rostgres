@@ -101,6 +101,8 @@
 #include "nodes/subscripting.h"
 #include "nodes/supportnodes.h"
 #include "nodes/value.h"
+#include "optimizer/clauses.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_expr.h"

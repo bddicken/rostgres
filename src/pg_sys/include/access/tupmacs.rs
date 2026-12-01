@@ -277,3 +277,87 @@ pub unsafe fn att_addlength_pointer<T>(cur_offset: Size, attlen: c_int, attptr: 
         cur_offset.wrapping_add(strlen(attptr as *const c_char).wrapping_add(1))
     }
 }
+
+/// att_align_datum aligns the given offset as needed for a datum of alignment
+/// requirement attalign and typlen attlen.  attdatum is the Datum variable
+/// we intend to pack into a tuple (it's only accessed if we are dealing with
+/// a varlena type).  Note that this assumes the Datum will be stored as-is;
+/// callers that are intending to convert non-short varlena datums to short
+/// format have to account for that themselves.
+///
+/// ```c
+/// #define att_align_datum(cur_offset, attalign, attlen, attdatum) \
+/// ( \
+///     ((attlen) == -1 && VARATT_IS_SHORT(DatumGetPointer(attdatum))) ? \
+///     (uintptr_t) (cur_offset) : \
+///     att_align_nominal(cur_offset, attalign) \
+/// )
+/// ```
+///
+/// Both arms are uintptr_t, so cur_offset is taken as one and the caller
+/// writes the conversion.  attlen is taken as an int: callers pass an int16
+/// or an int, and the macro only compares it.
+#[inline(always)]
+pub unsafe fn att_align_datum(
+    cur_offset: usize,
+    attalign: c_char,
+    attlen: c_int,
+    attdatum: Datum,
+) -> usize {
+    if attlen == -1 && VARATT_IS_SHORT(DatumGetPointer(attdatum)) {
+        cur_offset
+    } else {
+        att_align_nominal(cur_offset, attalign)
+    }
+}
+
+/// store_att_byval is a partial inverse of fetch_att: store a given Datum
+/// value into a tuple data area at the specified address.  However, it only
+/// handles the byval case, because in typical usage the caller needs to
+/// distinguish by-val and by-ref cases anyway, and so a do-it-all function
+/// wouldn't be convenient.
+///
+/// ```c
+/// static inline void
+/// store_att_byval(void *T, Datum newdatum, int attlen)
+/// {
+///     switch (attlen)
+///     {
+///         case sizeof(char):
+///             *(char *) T = DatumGetChar(newdatum);
+///             break;
+///         case sizeof(int16):
+///             *(int16 *) T = DatumGetInt16(newdatum);
+///             break;
+///         case sizeof(int32):
+///             *(int32 *) T = DatumGetInt32(newdatum);
+///             break;
+///         case sizeof(int64):
+///             *(int64 *) T = DatumGetInt64(newdatum);
+///             break;
+///         default:
+///             elog(ERROR, "unsupported byval length: %d", attlen);
+///     }
+/// }
+/// ```
+///
+/// The case labels are size_t constants converted to the int of the switch
+/// (sizes checked next to fetch_att).
+/// The caller aligns T, as in C.
+#[inline(always)]
+pub unsafe fn store_att_byval<P>(T: *mut P, newdatum: Datum, attlen: c_int) {
+    crate::pg_func!(store_att_byval);
+    match attlen {
+        1 => *(T as *mut c_char) = DatumGetChar(newdatum),
+        2 => *(T as *mut int16) = DatumGetInt16(newdatum),
+        4 => *(T as *mut int32) = DatumGetInt32(newdatum),
+        8 => *(T as *mut int64) = DatumGetInt64(newdatum),
+        _ => {
+            /* elog(ERROR, ...); see typalign_to_alignby for the form */
+            crate::ereport!(
+                ERROR,
+                crate::__pg_printf!((crate::errmsg_internal) () "unsupported byval length: %d", attlen)
+            );
+        }
+    }
+}

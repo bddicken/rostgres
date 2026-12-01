@@ -25,6 +25,23 @@ started on Opus 5.5 at high effort.
    behind, so give each porter the tree to start from: stage everything here
    (`git add -A`), take `git write-tree`, and have the porter run
    `git read-tree -u --reset <tree>` as its first step.
+   **A file in parts.** The parts are ported one after the other, not in
+   parallel: the first porter takes the top of the file through a named
+   function, creates the `.rs` with every file-level definition, and ends it
+   with a `PORT IN PROGRESS` comment; the next porter starts from the tree
+   the previous one handed back and continues; the last removes every
+   `PORT IN PROGRESS` marker and writes the ledger note. A part calls an
+   exported function of a later part through `pg_sys`, as if it were in
+   another file. For a `static` function of a later part it leaves a stub
+   (`pg_unreachable()` under a `PORT IN PROGRESS` comment) that the later
+   porter replaces. A partial file cannot stand in for the C, so its porter
+   tests it the other way round: the server keeps the C file, and the part
+   is loaded as a module with its exported functions renamed `r_`. The last
+   porter also runs the usual whole-file test and reruns the earlier parts'
+   comparisons. Each part gets its own reviewer, from that part's tree.
+   Nothing of the file is brought into the main checkout until the last
+   part is back: then `take.py <the first part's base tree> <the last
+   part's tree>`.
 4. For each finished port, start a reviewer. Send its findings back to the
    porter, or fix them directly when they are small.
 5. Bring each port into the main checkout:

@@ -51,6 +51,7 @@ pub mod jsonb_gin;
 pub mod jsonb_op;
 pub mod jsonb_util;
 pub mod jsonbsubs;
+pub mod jsonfuncs;
 pub mod jsonpath;
 pub mod jsonpath_exec;
 pub mod levenshtein;

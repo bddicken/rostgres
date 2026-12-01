@@ -11,7 +11,6 @@ numeric_backend_lib = static_library('numeric_backend_lib',
 backend_link_with += numeric_backend_lib
 
 backend_sources += files(
-  'jsonfuncs.c',
   'ruleutils.c',
   'selfuncs.c',
 )

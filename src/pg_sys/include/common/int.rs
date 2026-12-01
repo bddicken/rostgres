@@ -240,6 +240,22 @@ pub unsafe fn pg_neg_s32_overflow(a: int32, result: *mut int32) -> bool {
     }
 }
 
+/// ```c
+/// static inline uint32
+/// pg_abs_s32(int32 a)
+/// {
+///     return (uint32) i64abs((int64) a);
+/// }
+/// ```
+///
+/// This first widens the argument from int32 to int64 for use with
+/// i64abs().  The result is then narrowed from int64 to uint32.  This
+/// prevents any possibility of overflow.
+#[inline(always)]
+pub unsafe fn pg_abs_s32(a: int32) -> uint32 {
+    i64abs(a as int64) as uint32
+}
+
 /*
  * INT64
  */

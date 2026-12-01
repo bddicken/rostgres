@@ -178,6 +178,18 @@ format_function!($
     errcontext_msg
 );
 
+/// `#define errcontext set_errcontext_domain(TEXTDOMAIN), errcontext_msg`
+///
+/// A comma expression in C: its value is errcontext_msg()'s.  The format is
+/// checked as errcontext_msg!'s is.
+#[macro_export]
+macro_rules! errcontext {
+    ($($args:tt)+) => {{
+        $crate::set_errcontext_domain($crate::TEXTDOMAIN);
+        $crate::errcontext_msg!($($args)+)
+    }};
+}
+
 /*
  * PG_TRY / PG_CATCH / PG_FINALLY / PG_END_TRY
  *

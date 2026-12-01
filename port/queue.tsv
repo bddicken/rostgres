@@ -61,7 +61,7 @@ A058	A	src/backend/utils/adt	1	5425	1	done	datetime.c
 A059	A	src/backend/utils/adt	1	5713	1	done	geo_ops.c
 A060	A	src/backend/utils/adt	1	5791	1	done	acl.c
 A061	A	src/backend/utils/adt	1	5839	1	done	varlena.c
-A062	A	src/backend/utils/adt	1	6096	0	todo	jsonfuncs.c
+A062	A	src/backend/utils/adt	1	6096	1	done	jsonfuncs.c
 A063	A	src/backend/utils/adt	1	7002	1	done	formatting.c
 A064	A	src/backend/utils/adt	1	7011	1	done	timestamp.c
 A065	A	src/backend/utils/adt	1	7016	1	done	arrayfuncs.c

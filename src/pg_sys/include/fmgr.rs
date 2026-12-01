@@ -358,6 +358,21 @@ pub unsafe fn DirectFunctionCall3(
 }
 
 /// ```c
+/// #define DirectFunctionCall4(func, arg1, arg2, arg3, arg4) \
+///     DirectFunctionCall4Coll(func, InvalidOid, arg1, arg2, arg3, arg4)
+/// ```
+#[inline(always)]
+pub unsafe fn DirectFunctionCall4(
+    func: unsafe extern "C" fn(FunctionCallInfo) -> Datum,
+    arg1: Datum,
+    arg2: Datum,
+    arg3: Datum,
+    arg4: Datum,
+) -> Datum {
+    DirectFunctionCall4Coll(Some(func), InvalidOid, arg1, arg2, arg3, arg4)
+}
+
+/// ```c
 /// #define DirectFunctionCall5(func, arg1, arg2, arg3, arg4, arg5) \
 ///     DirectFunctionCall5Coll(func, InvalidOid, arg1, arg2, arg3, arg4, arg5)
 /// ```

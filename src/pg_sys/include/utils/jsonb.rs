@@ -20,6 +20,12 @@ pub unsafe fn JB_ROOT_IS_OBJECT<T>(jbp_: *const T) -> bool {
     (*(VARDATA(jbp_) as *mut uint32) & JB_FOBJECT as uint32) != 0
 }
 
+/// `#define JB_ROOT_IS_ARRAY(jbp_) ((*(uint32 *) VARDATA(jbp_) & JB_FARRAY) != 0)`
+#[inline(always)]
+pub unsafe fn JB_ROOT_IS_ARRAY<T>(jbp_: *const T) -> bool {
+    (*(VARDATA(jbp_) as *mut uint32) & JB_FARRAY as uint32) != 0
+}
+
 /* Convenience macros */
 
 /// ```c

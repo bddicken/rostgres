@@ -70,7 +70,9 @@ pub unsafe fn TupleDescCompactAttr(tupdesc: TupleDesc, i: c_int) -> *mut Compact
         .cast::<CompactAttribute>()
         .offset(i as isize);
 
-    if ASSERT_CHECKING {
+    /* a cfg, not `if ASSERT_CHECKING`: the header declares the function only then */
+    #[cfg(USE_ASSERT_CHECKING)]
+    {
         /* Check that the CompactAttribute is correctly populated */
         verify_compact_attribute(tupdesc, i);
     }

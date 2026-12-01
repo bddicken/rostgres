@@ -43,6 +43,10 @@ pub fn gettext(x: *const c_char) -> *mut c_char {
 ///
 /// `#define PG_UINT32_MAX UINT32_MAX`
 pub const PG_UINT32_MAX: uint32 = 0xffffffff;
+/// `#define PG_UINT64_MAX UINT64_MAX`
+///
+/// Bindgen makes it an `i32` of value -1.
+pub const PG_UINT64_MAX: uint64 = 0xffffffffffffffff;
 /// 64-bit integers
 ///
 /// `#define UINT64CONST(x) UINT64_C(x)`

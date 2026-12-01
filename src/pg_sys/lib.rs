@@ -91,6 +91,7 @@ mod include {
         pub mod ilist;
         pub mod pairingheap;
         pub mod qunique;
+        pub mod simplehash;
         pub mod stringinfo;
     }
     pub mod libpq {
@@ -166,10 +167,12 @@ mod include {
         pub mod numeric;
         pub mod palloc;
         pub mod pg_crc;
+        pub mod pg_locale_c;
         pub mod pg_lsn;
         pub mod pgstat_kind;
         pub mod rangetypes;
         pub mod rel;
+        pub mod relcache;
         pub mod selfuncs;
         pub mod syscache;
         pub mod timestamp;
@@ -212,6 +215,7 @@ pub use include::funcapi::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::lib::qunique::*;
+pub use include::lib::simplehash::*;
 pub use include::lib::stringinfo::*;
 pub use include::libpq::pqformat::*;
 pub use include::mb::pg_wchar::*;
@@ -266,10 +270,13 @@ pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
 pub use include::utils::pg_crc::*;
+pub use include::utils::pg_locale_c::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::pgstat_kind::*;
 pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
+#[allow(unused_imports)]
+pub use include::utils::relcache::*;
 pub use include::utils::selfuncs::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;

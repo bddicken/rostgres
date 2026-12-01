@@ -331,7 +331,15 @@ PG_END_TRY(pg_try);
   repeated before every `continue`.
 - `goto label` backwards to retry becomes a labelled `loop` with `continue 'label`
   where the C jumps and a `break` at the end of the body. Calls keep their order.
-- `#ifdef USE_ASSERT_CHECKING` becomes `if ASSERT_CHECKING { ... }`.
+- `#ifdef USE_ASSERT_CHECKING` becomes `if ASSERT_CHECKING { ... }`. The
+  exception is a block that names something the headers declare only in
+  assert-enabled builds (`verify_compact_attribute`): the name does not exist
+  in the other build's bindings, so the block goes under
+  `#[cfg(USE_ASSERT_CHECKING)]`, which is one of the `CONFIG_CFGS`. Where a
+  header gives a function an empty inline body for builds without assertions
+  (`AssertCouldGetRelation`), the twin is that empty function under
+  `#[cfg(not(USE_ASSERT_CHECKING))]`, and callers call it unconditionally, as
+  the C does.
 - Code under a developer-only `#ifdef` that no supported build defines
   (`ILIST_DEBUG`, `PAIRINGHEAP_DEBUG`) is ported under a `#[cfg(NAME)]` of the same
   name, registered in the root `Cargo.toml`. Compile it once with

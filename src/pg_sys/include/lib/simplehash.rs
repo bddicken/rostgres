@@ -1,0 +1,664 @@
+//! Twin of src/include/lib/simplehash.h.
+//!
+//! The header is a template: a C file #defines SH_PREFIX, SH_ELEMENT_TYPE,
+//! SH_KEY_TYPE and the rest, includes the header, and gets a hash table type
+//! and its functions, named `<prefix>_hash`, `<prefix>_insert` and so on.
+//! Here the template is a set of generic functions, one per function of the
+//! header, named as the header names them before SH_MAKE_NAME pastes the
+//! prefix on (`SH_CREATE`, `SH_INSERT`, ...).  The parameters of an
+//! instantiation are an implementation of [`SimpleHash`] on a type named
+//! after SH_PREFIX; the file that instantiates the template writes, for each
+//! function it calls, a private function with the C's name that calls the
+//! generic one:
+//!
+//! ```ignore
+//! struct collation_cache;    /* SH_PREFIX */
+//! impl SimpleHash for collation_cache { ... }
+//! type collation_cache_hash = SH_TYPE<collation_cache>;
+//!
+//! unsafe fn collation_cache_insert(tb: *mut collation_cache_hash, key: Oid,
+//!                                  found: *mut bool) -> *mut collation_cache_entry {
+//!     SH_INSERT(tb, key, found)
+//! }
+//! ```
+//!
+//! Only what ported files use so far is here: SH_CREATE, SH_GROW and
+//! SH_INSERT with the internal helpers they call, for a table that
+//! allocates in a memory context (no SH_RAW_ALLOCATOR, no
+//! SH_USE_NONDEFAULT_ALLOCATOR) and whose element's status member is a
+//! `char`.  The rest of the header (SH_DESTROY, SH_RESET, SH_LOOKUP,
+//! SH_DELETE, the iterators, SH_ESTIMATE_SPACE, SH_STAT) and the other
+//! configurations are to be added, carried over the same way, by the first
+//! port that needs them.
+//!
+//! Limits of what is here, found in review.  A port whose instantiation
+//! runs into one must extend this file first, not work around it:
+//!
+//! * SH_USE_NONDEFAULT_ALLOCATOR (tidbitmap.c) is a silent trap.
+//!   SH_ALLOCATE and SH_FREE are free functions here, not part of the
+//!   trait: a port that defines its own `<prefix>_allocate` and
+//!   `<prefix>_free` would compile, and SH_CREATE and SH_GROW would still
+//!   call the memory-context allocator.  They must become trait methods
+//!   with defaults before such a file is ported.
+//! * SH_RAW_ALLOCATOR cannot be expressed: the table always has `ctx` and
+//!   its header is allocated with MemoryContextAllocZero.
+//! * The status member must be a `char`.  TupleHashEntryData.status
+//!   (execGrouping.c) is a uint32; do not reach it by casting the pointer.
+//! * A table declared in a header with SH_SCOPE extern and SH_DECLARE
+//!   (tuplehash in execnodes.h) is used by C code through bindgen's
+//!   `<prefix>_hash` type and the `<prefix>_*` symbols.  SH_TYPE<P> has the
+//!   same layout but is a distinct type, so such an instantiation needs
+//!   exported wrappers that take the bindgen types.
+//! * The function names reported in errors are typed by hand in the trait
+//!   (the `*_NAME` constants); nothing checks them against the prefix.
+//!   SH_ESTIMATE_SPACE and SH_STAT will need more of them.  The FRONTEND
+//!   variant (pg_fatal) is not covered.
+
+use core::ffi::*;
+
+use crate::libc::{SIZE_MAX, memcpy};
+use crate::*;
+
+/// The parameters of one instantiation of the template: the macros the C
+/// file #defines before including simplehash.h.
+///
+/// SH_PREFIX is the type this is implemented on.  SH_SCOPE, SH_DECLARE and
+/// SH_DEFINE have no counterpart: the generic functions exist once, and
+/// Rust inlines them as it sees fit.
+#[allow(non_snake_case)]
+pub trait SimpleHash: Sized {
+    /// SH_ELEMENT_TYPE: the type of the contained elements.  It must have a
+    /// `char` member for the status ([`SimpleHash::SH_STATUS_MEMBER`]).
+    type SH_ELEMENT_TYPE;
+    /// SH_KEY_TYPE: the type of the hashtable's key.
+    type SH_KEY_TYPE: Copy;
+
+    /// Whether SH_STORE_HASH is defined: the hash is stored in the
+    /// elements, at [`SimpleHash::SH_GET_HASH`].
+    const SH_STORE_HASH: bool;
+
+    /// SH_FILLFACTOR, if the C file defines it.
+    const SH_FILLFACTOR: f64 = 0.9;
+    /// SH_GROW_MAX_DIB, if the C file defines it.
+    const SH_GROW_MAX_DIB: c_int = 25;
+    /// SH_GROW_MAX_MOVE, if the C file defines it.
+    const SH_GROW_MAX_MOVE: c_int = 150;
+    /// SH_GROW_MIN_FILLFACTOR, if the C file defines it.
+    const SH_GROW_MIN_FILLFACTOR: f64 = 0.1;
+
+    /// The `__func__` of the functions that report errors, which SH_MAKE_NAME
+    /// gives the prefix: `"<prefix>_compute_size"` and
+    /// `"<prefix>_insert_hash_internal"`.
+    const SH_COMPUTE_SIZE_NAME: &'static CStr;
+    const SH_INSERT_HASH_INTERNAL_NAME: &'static CStr;
+
+    /// `&a->SH_KEY`
+    unsafe fn SH_KEY(a: *mut Self::SH_ELEMENT_TYPE) -> *mut Self::SH_KEY_TYPE;
+    /// `&a->status`
+    unsafe fn SH_STATUS_MEMBER(a: *mut Self::SH_ELEMENT_TYPE) -> *mut c_char;
+    /// SH_HASH_KEY(tb, key): generate hash for the key
+    unsafe fn SH_HASH_KEY(tb: *mut SH_TYPE<Self>, key: Self::SH_KEY_TYPE) -> uint32;
+    /// SH_EQUAL(tb, a, b): compare two table keys
+    unsafe fn SH_EQUAL(tb: *mut SH_TYPE<Self>, a: Self::SH_KEY_TYPE, b: Self::SH_KEY_TYPE) -> bool;
+    /// SH_GET_HASH(tb, a), as an lvalue: the field to store the hash in.
+    /// Called only if SH_STORE_HASH.
+    unsafe fn SH_GET_HASH(tb: *mut SH_TYPE<Self>, a: *mut Self::SH_ELEMENT_TYPE) -> *mut uint32;
+}
+
+/// `<prefix>_hash`
+#[repr(C)]
+pub struct SH_TYPE<P: SimpleHash> {
+    /*
+     * Size of data / bucket array, 64 bits to handle UINT32_MAX sized hash
+     * tables.  Note that the maximum number of elements is lower
+     * (SH_MAX_FILLFACTOR)
+     */
+    pub size: uint64,
+
+    /* how many elements have valid contents */
+    pub members: uint32,
+
+    /* mask for bucket and size calculations, based on size */
+    pub sizemask: uint32,
+
+    /* boundary after which to grow hashtable */
+    pub grow_threshold: uint32,
+
+    /* hash buckets */
+    pub data: *mut P::SH_ELEMENT_TYPE,
+
+    /* #ifndef SH_RAW_ALLOCATOR */
+    /* memory context to use for allocations */
+    pub ctx: MemoryContext,
+    /* #endif */
+
+    /* user defined data, useful for callbacks */
+    pub private_data: *mut c_void,
+}
+
+/// `<prefix>_status`.  The constants of a C enum have type `int`.
+pub type SH_STATUS = c_int;
+pub const SH_STATUS_EMPTY: SH_STATUS = 0x00;
+pub const SH_STATUS_IN_USE: SH_STATUS = 0x01;
+
+/* max data array size,we allow up to PG_UINT32_MAX buckets, including 0 */
+pub const SH_MAX_SIZE: uint64 = (PG_UINT32_MAX as uint64) + 1;
+
+/* increase fillfactor if we otherwise would error out */
+pub const SH_MAX_FILLFACTOR: f64 = 0.98;
+
+/// `entry->status`, promoted to `int` as the C's comparisons promote it.
+#[inline(always)]
+unsafe fn sh_status<P: SimpleHash>(entry: *mut P::SH_ELEMENT_TYPE) -> c_int {
+    *P::SH_STATUS_MEMBER(entry) as c_int
+}
+
+/// `entry->status = status`
+#[inline(always)]
+unsafe fn sh_set_status<P: SimpleHash>(entry: *mut P::SH_ELEMENT_TYPE, status: SH_STATUS) {
+    *P::SH_STATUS_MEMBER(entry) = status as c_char;
+}
+
+/// SH_COMPARE_KEYS(tb, ahash, akey, b)
+#[inline(always)]
+unsafe fn SH_COMPARE_KEYS<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    ahash: uint32,
+    akey: P::SH_KEY_TYPE,
+    b: *mut P::SH_ELEMENT_TYPE,
+) -> bool {
+    if P::SH_STORE_HASH {
+        ahash == *P::SH_GET_HASH(tb, b) && P::SH_EQUAL(tb, *P::SH_KEY(b), akey)
+    } else {
+        P::SH_EQUAL(tb, *P::SH_KEY(b), akey)
+    }
+}
+
+/// `#define sh_error(...) elog(ERROR, __VA_ARGS__)` (the backend branch),
+/// reported as from the function `funcname`.
+///
+/// elog() takes the function name from `__func__`, which in the template is
+/// the name with the prefix pasted on; pg_func! cannot name it in a generic
+/// function, so this does what elog! does with the name given.  The message
+/// has no format directives.
+#[cold]
+#[inline(never)]
+unsafe fn sh_error(funcname: &'static CStr, msg: &'static CStr, lineno: u32) -> ! {
+    if errstart_cold(ERROR, TEXTDOMAIN) {
+        errmsg_internal(msg.as_ptr());
+        errfinish(__pg_file!(), lineno as c_int, funcname.as_ptr());
+    }
+    pg_unreachable()
+}
+
+/// Compute allocation size for hashtable. Result can be passed to
+/// SH_UPDATE_PARAMETERS.  (Keep SH_ESTIMATE_SPACE in sync with this!)
+#[inline(always)]
+pub unsafe fn SH_COMPUTE_SIZE<P: SimpleHash>(newsize: uint64) -> uint64 {
+    let mut size: uint64;
+
+    /* supporting zero sized hashes would complicate matters */
+    size = if newsize > 2 { newsize } else { 2 };
+
+    /* round up size to the next power of 2, that's how bucketing works */
+    size = pg_nextpower2_64(size);
+    Assert!(size <= SH_MAX_SIZE);
+
+    /*
+     * Verify that allocation of ->data is possible on this platform, without
+     * overflowing Size.
+     */
+    if unlikely(
+        ((size_of::<P::SH_ELEMENT_TYPE>() as uint64).wrapping_mul(size))
+            >= (SIZE_MAX / 2) as uint64,
+    ) {
+        sh_error(P::SH_COMPUTE_SIZE_NAME, c"hash table too large", line!());
+    }
+
+    size
+}
+
+/// Update sizing parameters for hashtable. Called when creating and growing
+/// the hashtable.
+#[inline(always)]
+pub unsafe fn SH_UPDATE_PARAMETERS<P: SimpleHash>(tb: *mut SH_TYPE<P>, newsize: uint64) {
+    let size: uint64 = SH_COMPUTE_SIZE::<P>(newsize);
+
+    /* now set size */
+    (*tb).size = size;
+    (*tb).sizemask = (size - 1) as uint32;
+
+    /*
+     * Compute the next threshold at which we need to grow the hash table
+     * again.
+     */
+    if (*tb).size == SH_MAX_SIZE {
+        (*tb).grow_threshold = (((*tb).size as f64) * SH_MAX_FILLFACTOR) as uint32;
+    } else {
+        (*tb).grow_threshold = (((*tb).size as f64) * P::SH_FILLFACTOR) as uint32;
+    }
+}
+
+/* return the optimal bucket for the hash */
+#[inline(always)]
+pub unsafe fn SH_INITIAL_BUCKET<P: SimpleHash>(tb: *mut SH_TYPE<P>, hash: uint32) -> uint32 {
+    hash & (*tb).sizemask
+}
+
+/* return next bucket after the current, handling wraparound */
+#[inline(always)]
+#[allow(unused_variables)]
+pub unsafe fn SH_NEXT<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    mut curelem: uint32,
+    startelem: uint32,
+) -> uint32 {
+    curelem = curelem.wrapping_add(1) & (*tb).sizemask;
+
+    Assert!(curelem != startelem);
+
+    curelem
+}
+
+/* return bucket before the current, handling wraparound */
+#[inline(always)]
+#[allow(unused_variables)]
+pub unsafe fn SH_PREV<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    mut curelem: uint32,
+    startelem: uint32,
+) -> uint32 {
+    curelem = curelem.wrapping_sub(1) & (*tb).sizemask;
+
+    Assert!(curelem != startelem);
+
+    curelem
+}
+
+/* return distance between bucket and its optimal position */
+#[inline(always)]
+pub unsafe fn SH_DISTANCE_FROM_OPTIMAL<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    optimal: uint32,
+    bucket: uint32,
+) -> uint32 {
+    if optimal <= bucket {
+        bucket - optimal
+    } else {
+        ((*tb).size.wrapping_add(bucket as uint64)).wrapping_sub(optimal as uint64) as uint32
+    }
+}
+
+#[inline(always)]
+pub unsafe fn SH_ENTRY_HASH<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    entry: *mut P::SH_ELEMENT_TYPE,
+) -> uint32 {
+    if P::SH_STORE_HASH {
+        *P::SH_GET_HASH(tb, entry)
+    } else {
+        P::SH_HASH_KEY(tb, *P::SH_KEY(entry))
+    }
+}
+
+/* default memory allocator function */
+#[inline(always)]
+pub unsafe fn SH_ALLOCATE<P: SimpleHash>(type_: *mut SH_TYPE<P>, size: Size) -> *mut c_void {
+    MemoryContextAllocExtended((*type_).ctx, size, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO)
+}
+
+/* default memory free function */
+#[inline(always)]
+#[allow(unused_variables)]
+pub unsafe fn SH_FREE<P: SimpleHash>(type_: *mut SH_TYPE<P>, pointer: *mut c_void) {
+    pfree(pointer);
+}
+
+/// Create a hash table with enough space for `nelements` distinct members.
+/// Memory for the hash table is allocated from the passed-in context.  If
+/// desired, the array of elements can be allocated using a passed-in allocator;
+/// this could be useful in order to place the array of elements in a shared
+/// memory, or in a context that will outlive the rest of the hash table.
+/// Memory other than for the array of elements will still be allocated from
+/// the passed-in context.
+pub unsafe fn SH_CREATE<P: SimpleHash>(
+    ctx: MemoryContext,
+    nelements: uint32,
+    private_data: *mut c_void,
+) -> *mut SH_TYPE<P> {
+    let tb: *mut SH_TYPE<P>;
+    let mut size: uint64;
+
+    tb = MemoryContextAllocZero(ctx, size_of::<SH_TYPE<P>>()).cast::<SH_TYPE<P>>();
+    (*tb).ctx = ctx;
+    (*tb).private_data = private_data;
+
+    /* increase nelements by fillfactor, want to store nelements elements */
+    size = {
+        let x = SH_MAX_SIZE as f64;
+        let y = (nelements as f64) / P::SH_FILLFACTOR;
+        /* Min(x, y) */
+        (if x < y { x } else { y }) as uint64
+    };
+
+    size = SH_COMPUTE_SIZE::<P>(size);
+
+    (*tb).data = SH_ALLOCATE(
+        tb,
+        (size_of::<P::SH_ELEMENT_TYPE>() as uint64).wrapping_mul(size) as Size,
+    )
+    .cast::<P::SH_ELEMENT_TYPE>();
+
+    SH_UPDATE_PARAMETERS(tb, size);
+    tb
+}
+
+/// Grow a hash table to at least `newsize` buckets.
+///
+/// Usually this will automatically be called by insertions/deletions, when
+/// necessary. But resizing to the exact input size can be advantageous
+/// performance-wise, when known at some point.
+pub unsafe fn SH_GROW<P: SimpleHash>(tb: *mut SH_TYPE<P>, mut newsize: uint64) {
+    let oldsize: uint64 = (*tb).size;
+    let olddata: *mut P::SH_ELEMENT_TYPE = (*tb).data;
+    let newdata: *mut P::SH_ELEMENT_TYPE;
+    let mut i: uint32;
+    let mut startelem: uint32 = 0;
+    let mut copyelem: uint32;
+
+    Assert!(oldsize == pg_nextpower2_64(oldsize));
+    Assert!(oldsize != SH_MAX_SIZE);
+    Assert!(oldsize < newsize);
+
+    newsize = SH_COMPUTE_SIZE::<P>(newsize);
+
+    (*tb).data = SH_ALLOCATE(
+        tb,
+        (size_of::<P::SH_ELEMENT_TYPE>() as uint64).wrapping_mul(newsize) as Size,
+    )
+    .cast::<P::SH_ELEMENT_TYPE>();
+
+    /*
+     * Update parameters for new table after allocation succeeds to avoid
+     * inconsistent state on OOM.
+     */
+    SH_UPDATE_PARAMETERS(tb, newsize);
+
+    newdata = (*tb).data;
+
+    /*
+     * Copy entries from the old data to newdata. We theoretically could use
+     * SH_INSERT here, to avoid code duplication, but that's more general than
+     * we need. We neither want tb->members increased, nor do we need to do
+     * deal with deleted elements, nor do we need to compare keys. So a
+     * special-cased implementation is lot faster. As resizing can be time
+     * consuming and frequent, that's worthwhile to optimize.
+     *
+     * To be able to simply move entries over, we have to start not at the
+     * first bucket (i.e olddata[0]), but find the first bucket that's either
+     * empty, or is occupied by an entry at its optimal position. Such a
+     * bucket has to exist in any table with a load factor under 1, as not all
+     * buckets are occupied, i.e. there always has to be an empty bucket.  By
+     * starting at such a bucket we can move the entries to the larger table,
+     * without having to deal with conflicts.
+     */
+
+    /* search for the first element in the hash that's not wrapped around */
+    i = 0;
+    while (i as uint64) < oldsize {
+        let oldentry: *mut P::SH_ELEMENT_TYPE = olddata.add(i as usize);
+        let hash: uint32;
+        let optimal: uint32;
+
+        if sh_status::<P>(oldentry) != SH_STATUS_IN_USE {
+            startelem = i;
+            break;
+        }
+
+        hash = SH_ENTRY_HASH(tb, oldentry);
+        optimal = SH_INITIAL_BUCKET(tb, hash);
+
+        if optimal == i {
+            startelem = i;
+            break;
+        }
+        i += 1;
+    }
+
+    /* and copy all elements in the old table */
+    copyelem = startelem;
+    i = 0;
+    while (i as uint64) < oldsize {
+        let oldentry: *mut P::SH_ELEMENT_TYPE = olddata.add(copyelem as usize);
+
+        if sh_status::<P>(oldentry) == SH_STATUS_IN_USE {
+            let hash: uint32;
+            let startelem2: uint32;
+            let mut curelem: uint32;
+            let mut newentry: *mut P::SH_ELEMENT_TYPE;
+
+            hash = SH_ENTRY_HASH(tb, oldentry);
+            startelem2 = SH_INITIAL_BUCKET(tb, hash);
+            curelem = startelem2;
+
+            /* find empty element to put data into */
+            loop {
+                newentry = newdata.add(curelem as usize);
+
+                if sh_status::<P>(newentry) == SH_STATUS_EMPTY {
+                    break;
+                }
+
+                curelem = SH_NEXT(tb, curelem, startelem2);
+            }
+
+            /* copy entry to new slot */
+            memcpy(
+                newentry.cast::<c_void>(),
+                oldentry.cast::<c_void>(),
+                size_of::<P::SH_ELEMENT_TYPE>(),
+            );
+        }
+
+        /* can't use SH_NEXT here, would use new size */
+        copyelem += 1;
+        if (copyelem as uint64) >= oldsize {
+            copyelem = 0;
+        }
+        i += 1;
+    }
+
+    SH_FREE(tb, olddata.cast::<c_void>());
+}
+
+/// This is a separate static inline function, so it can be reliably be inlined
+/// into its wrapper functions even if SH_SCOPE is extern.
+///
+/// The C initializes `lastentry` to `entry`, a value the loop that follows
+/// always replaces; the initializer is kept, hence the allow.
+#[inline(always)]
+#[allow(unused_assignments)]
+pub unsafe fn SH_INSERT_HASH_INTERNAL<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    key: P::SH_KEY_TYPE,
+    hash: uint32,
+    found: *mut bool,
+) -> *mut P::SH_ELEMENT_TYPE {
+    let mut startelem: uint32;
+    let mut curelem: uint32;
+    let mut data: *mut P::SH_ELEMENT_TYPE;
+    let mut insertdist: uint32;
+
+    /* restart: */
+    'restart: loop {
+        insertdist = 0;
+
+        /*
+         * We do the grow check even if the key is actually present, to avoid
+         * doing the check inside the loop. This also lets us avoid having to
+         * re-find our position in the hashtable after resizing.
+         *
+         * Note that this also reached when resizing the table due to
+         * SH_GROW_MAX_DIB / SH_GROW_MAX_MOVE.
+         */
+        if unlikely((*tb).members >= (*tb).grow_threshold) {
+            if unlikely((*tb).size == SH_MAX_SIZE) {
+                sh_error(
+                    P::SH_INSERT_HASH_INTERNAL_NAME,
+                    c"hash table size exceeded",
+                    line!(),
+                );
+            }
+
+            /*
+             * When optimizing, it can be very useful to print these out.
+             */
+            /* SH_STAT(tb); */
+            SH_GROW(tb, (*tb).size.wrapping_mul(2));
+            /* SH_STAT(tb); */
+        }
+
+        /* perform insert, start bucket search at optimal location */
+        data = (*tb).data;
+        startelem = SH_INITIAL_BUCKET(tb, hash);
+        curelem = startelem;
+        loop {
+            let curdist: uint32;
+            let curhash: uint32;
+            let curoptimal: uint32;
+            let entry: *mut P::SH_ELEMENT_TYPE = data.add(curelem as usize);
+
+            /* any empty bucket can directly be used */
+            if sh_status::<P>(entry) == SH_STATUS_EMPTY {
+                (*tb).members += 1;
+                *P::SH_KEY(entry) = key;
+                if P::SH_STORE_HASH {
+                    *P::SH_GET_HASH(tb, entry) = hash;
+                }
+                sh_set_status::<P>(entry, SH_STATUS_IN_USE);
+                *found = false;
+                return entry;
+            }
+
+            /*
+             * If the bucket is not empty, we either found a match (in which case
+             * we're done), or we have to decide whether to skip over or move the
+             * colliding entry. When the colliding element's distance to its
+             * optimal position is smaller than the to-be-inserted entry's, we
+             * shift the colliding entry (and its followers) forward by one.
+             */
+
+            if SH_COMPARE_KEYS(tb, hash, key, entry) {
+                Assert!(sh_status::<P>(entry) == SH_STATUS_IN_USE);
+                *found = true;
+                return entry;
+            }
+
+            curhash = SH_ENTRY_HASH(tb, entry);
+            curoptimal = SH_INITIAL_BUCKET(tb, curhash);
+            curdist = SH_DISTANCE_FROM_OPTIMAL(tb, curoptimal, curelem);
+
+            if insertdist > curdist {
+                let mut lastentry: *mut P::SH_ELEMENT_TYPE = entry;
+                let mut emptyelem: uint32 = curelem;
+                let mut moveelem: uint32;
+                let mut emptydist: int32 = 0;
+
+                /* find next empty bucket */
+                loop {
+                    let emptyentry: *mut P::SH_ELEMENT_TYPE;
+
+                    emptyelem = SH_NEXT(tb, emptyelem, startelem);
+                    emptyentry = data.add(emptyelem as usize);
+
+                    if sh_status::<P>(emptyentry) == SH_STATUS_EMPTY {
+                        lastentry = emptyentry;
+                        break;
+                    }
+
+                    /*
+                     * To avoid negative consequences from overly imbalanced
+                     * hashtables, grow the hashtable if collisions would require
+                     * us to move a lot of entries.  The most likely cause of such
+                     * imbalance is filling a (currently) small table, from a
+                     * currently big one, in hash-table order.  Don't grow if the
+                     * hashtable would be too empty, to prevent quick space
+                     * explosion for some weird edge cases.
+                     */
+                    emptydist += 1;
+                    if unlikely(emptydist > P::SH_GROW_MAX_MOVE)
+                        && (((*tb).members as f64) / ((*tb).size as f64))
+                            >= P::SH_GROW_MIN_FILLFACTOR
+                    {
+                        (*tb).grow_threshold = 0;
+                        continue 'restart;
+                    }
+                }
+
+                /* shift forward, starting at last occupied element */
+
+                /*
+                 * TODO: This could be optimized to be one memcpy in many cases,
+                 * excepting wrapping around at the end of ->data. Hasn't shown up
+                 * in profiles so far though.
+                 */
+                moveelem = emptyelem;
+                while moveelem != curelem {
+                    let moveentry: *mut P::SH_ELEMENT_TYPE;
+
+                    moveelem = SH_PREV(tb, moveelem, startelem);
+                    moveentry = data.add(moveelem as usize);
+
+                    memcpy(
+                        lastentry.cast::<c_void>(),
+                        moveentry.cast::<c_void>(),
+                        size_of::<P::SH_ELEMENT_TYPE>(),
+                    );
+                    lastentry = moveentry;
+                }
+
+                /* and fill the now empty spot */
+                (*tb).members += 1;
+
+                *P::SH_KEY(entry) = key;
+                if P::SH_STORE_HASH {
+                    *P::SH_GET_HASH(tb, entry) = hash;
+                }
+                sh_set_status::<P>(entry, SH_STATUS_IN_USE);
+                *found = false;
+                return entry;
+            }
+
+            curelem = SH_NEXT(tb, curelem, startelem);
+            insertdist += 1;
+
+            /*
+             * To avoid negative consequences from overly imbalanced hashtables,
+             * grow the hashtable if collisions lead to large runs. The most
+             * likely cause of such imbalance is filling a (currently) small
+             * table, from a currently big one, in hash-table order.  Don't grow
+             * if the hashtable would be too empty, to prevent quick space
+             * explosion for some weird edge cases.
+             */
+            if unlikely(insertdist > P::SH_GROW_MAX_DIB as uint32)
+                && (((*tb).members as f64) / ((*tb).size as f64)) >= P::SH_GROW_MIN_FILLFACTOR
+            {
+                (*tb).grow_threshold = 0;
+                continue 'restart;
+            }
+        }
+    }
+}
+
+/// Insert the key into the hash-table, set *found to true if the key already
+/// exists, false otherwise. Returns the hash-table entry in either case.
+#[inline(always)]
+pub unsafe fn SH_INSERT<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    key: P::SH_KEY_TYPE,
+    found: *mut bool,
+) -> *mut P::SH_ELEMENT_TYPE {
+    let hash: uint32 = P::SH_HASH_KEY(tb, key);
+
+    SH_INSERT_HASH_INTERNAL(tb, key, hash, found)
+}

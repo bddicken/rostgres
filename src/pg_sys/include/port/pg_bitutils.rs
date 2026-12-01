@@ -132,3 +132,24 @@ pub unsafe fn pg_popcount(mut buf: *const c_char, mut bytes: c_int) -> uint64 {
 pub fn pg_rotate_left32(word: uint32, n: c_int) -> uint32 {
     (word << n) | (word >> (32 - n))
 }
+
+/// pg_nextpower2_64
+///      Returns the next higher power of 2 above 'num', or 'num' if it's
+///      already a power of 2.
+///
+/// 'num' mustn't be 0 or be above PG_UINT64_MAX / 2  + 1.
+#[inline(always)]
+pub unsafe fn pg_nextpower2_64(num: uint64) -> uint64 {
+    Assert!(num > 0 && num <= PG_UINT64_MAX / 2 + 1);
+
+    /*
+     * A power 2 number has only 1 bit set.  Subtracting 1 from such a number
+     * will turn on all previous bits resulting in no common bits being set
+     * between num and num-1.
+     */
+    if (num & (num - 1)) == 0 {
+        return num; /* already power 2 */
+    }
+
+    (1 as uint64) << (pg_leftmost_one_pos64(num) + 1)
+}

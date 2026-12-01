@@ -21,7 +21,6 @@ backend_sources += files(
   'jsonfuncs.c',
   'jsonpath_exec.c',
   'multirangetypes.c',
-  'pg_locale.c',
   'rangetypes.c',
   'ri_triggers.c',
   'ruleutils.c',

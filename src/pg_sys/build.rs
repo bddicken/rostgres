@@ -40,6 +40,7 @@ const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",
+    "PG_UINT64_MAX",
     "SIZE_T_ALIGN_MASK",
     // common/relpath.h
     "InvalidRelFileNumber",
@@ -98,6 +99,10 @@ const BLOCKLIST: &[&str] = &[
     "JENTRY_HAS_OFF",
     // utils/memutils.h
     "MaxAllocSize",
+    // utils/pg_locale_c.h: a static const array, which bindgen would turn
+    // into a reference to an external symbol that does not exist.  Its twin
+    // is in include/utils/pg_locale_c.rs.
+    "pg_char_properties",
     // Each of these expands to three comma-separated arguments.  Bindgen
     // evaluates that as a comma expression and emits the last one as the
     // value.  See AllocSetContextCreate in include/utils/memutils.rs.
@@ -195,6 +200,31 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "towupper_l",
     // glibc only: <gnu/libc-version.h>
     "gnu_get_libc_version",
+    // utils/adt/pg_locale.c.  <locale.h> from c.h: the LC_ categories,
+    // whose values differ by platform (LC_CTYPE is 2 on macOS, 0 in
+    // glibc), and LC_ALL_MASK.  <time.h>: struct tm, whose fields after
+    // tm_isdst differ by platform, and time(), gmtime_r() and strftime_l()
+    // (in <xlocale/_time.h> on macOS).  <stdlib.h>, <string.h>: setenv(),
+    // strdup(), free() and strlcpy() (where the C library has none, port.h
+    // declares the src/port one, which this pattern matches as well).
+    "setlocale",
+    "LC_COLLATE",
+    "LC_CTYPE",
+    "LC_MESSAGES",
+    "LC_MONETARY",
+    "LC_NUMERIC",
+    "LC_TIME",
+    "LC_ALL_MASK",
+    "tm",
+    "time",
+    "gmtime_r",
+    "strftime_l",
+    "setenv",
+    "strdup",
+    "free",
+    "strlcpy",
+    // <libintl.h>, under ENABLE_NLS (see gettext above)
+    "textdomain",
     // macOS only: what the inline functions above call, from <runetype.h>
     // and <xlocale/_ctype.h>
     "_DefaultRuneLocale",
@@ -210,6 +240,10 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
 /// pg_config.h defines it: `#if defined(X) || defined(Y)` in the header is
 /// `#[cfg(any(X, Y))]` in the twin.
 const CONFIG_CFGS: &[&str] = &[
+    // Headers that declare a function only in assert-enabled builds
+    // (access/tupdesc.h: verify_compact_attribute; utils/relcache.h:
+    // AssertCouldGetRelation).  Everything else follows ASSERT_CHECKING.
+    "USE_ASSERT_CHECKING",
     // c.h: gettext() and _()
     "ENABLE_NLS",
     // common/int.h
@@ -280,7 +314,10 @@ const ICU_FUNCTIONS: &[&str] = &[
     "uiter_setUTF8",
     // unicode/uloc.h
     "uloc_canonicalize",
+    "uloc_countAvailable",
+    "uloc_getAvailable",
     "uloc_getLanguage",
+    "uloc_toLanguageTag",
     // unicode/ustring.h
     "u_strFoldCase",
     "u_strToLower",
@@ -303,6 +340,9 @@ const ICU_ALLOWLIST: &[&str] = &[
     // unicode/stringoptions.h
     "U_FOLD_CASE_DEFAULT",
     "U_FOLD_CASE_EXCLUDE_SPECIAL_I",
+    // unicode/uchar.h: a string literal, which bindgen makes a byte array
+    // with the terminating NUL
+    "U_UNICODE_VERSION",
     // unicode/uloc.h
     "ULOC_LANG_CAPACITY",
     // unicode/uvernum.h

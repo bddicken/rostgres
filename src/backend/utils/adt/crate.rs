@@ -68,6 +68,7 @@ pub mod oracle_compat;
 pub mod orderedsetaggs;
 pub mod partitionfuncs;
 pub mod pg_dependencies;
+pub mod pg_locale;
 pub mod pg_locale_builtin;
 pub mod pg_locale_icu;
 pub mod pg_locale_libc;

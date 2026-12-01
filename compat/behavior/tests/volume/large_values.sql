@@ -1,3 +1,6 @@
+-- Under tiny shared_buffers the buffer counts that EXPLAIN (BUFFERS) shows
+-- here depend on what happened to be evicted.
+--@ not under smallbuf
 -- Volume: big and awkward single things.  large_data.sql is about many rows;
 -- this test is about one value, one row, one statement or one nesting that
 -- is as large as PostgreSQL allows.  Each limit is approached from below

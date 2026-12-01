@@ -17,7 +17,9 @@ conf work_mem = 64kB
 conf hash_mem_multiplier = 1
 conf maintenance_work_mem = 1MB
 
-# Pages are evicted and read back all the time.
+# Pages are evicted and read back all the time.  Known to be less steady
+# than the others: in one run a soak test placed rows of one table
+# differently on the two servers; see compat/behavior/TODO.md.
 [smallbuf]
 conf shared_buffers = 2MB
 

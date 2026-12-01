@@ -157,7 +157,7 @@ INSERT INTO readings (device_id, ts, value, value_m) VALUES (1, '2025-04-15 00:1
 
 SELECT tableoid::regclass AS part, count(*), min(ts), max(ts), min(id), max(id),
        sum(value), count(*) FILTER (WHERE spike) AS spikes, count(*) FILTER (WHERE quality > 0) AS flagged
-FROM readings GROUP BY tableoid ORDER BY min(ts);
+FROM readings GROUP BY tableoid ORDER BY min(ts), 1;
 
 SELECT pg_get_serial_sequence('readings', 'id') AS seq,
        (SELECT last_value FROM readings_id_seq) AS last_value,
@@ -506,10 +506,12 @@ SELECT ts, count(*) FROM readings WHERE device_id <= 2 GROUP BY ts;
 EXPLAIN (COSTS OFF)
 SELECT device_id, count(*), sum(value) FROM readings GROUP BY device_id;
 CREATE TABLE per_device_pw AS
-SELECT device_id, count(*) AS n, sum(value) AS total, max(value) AS peak FROM readings GROUP BY device_id;
+SELECT device_id, count(*) AS n, sum(value) AS total, max(value) AS peak FROM readings GROUP BY device_id
+ORDER BY device_id;
 RESET enable_partitionwise_aggregate;
 CREATE TABLE per_device AS
-SELECT device_id, count(*) AS n, sum(value) AS total, max(value) AS peak FROM readings GROUP BY device_id;
+SELECT device_id, count(*) AS n, sum(value) AS total, max(value) AS peak FROM readings GROUP BY device_id
+ORDER BY device_id;
 SELECT (SELECT count(*) FROM (TABLE per_device EXCEPT TABLE per_device_pw) x) AS only_plain,
        (SELECT count(*) FROM (TABLE per_device_pw EXCEPT TABLE per_device) x) AS only_pw,
        (SELECT sum(n) FROM per_device) AS rows, (SELECT sum(total) FROM per_device) AS total;

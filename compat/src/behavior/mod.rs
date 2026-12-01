@@ -518,6 +518,22 @@ impl Runner<'_> {
             msgs.extend(ready);
         }
 
+        /* A notice that a parallel worker raised travels to the leader on
+         * its own, and arrives before or after the rows the leader is
+         * sending at that moment.  Put it before them. */
+        for i in 0..msgs.len() {
+            let from_worker = msgs[i].kind == b'N'
+                && client::field(&msgs[i].payload, b'W')
+                    .is_some_and(|context| context.contains("parallel worker"));
+            if from_worker {
+                let mut at = i;
+                while at > 0 && msgs[at - 1].kind == b'D' {
+                    msgs.swap(at, at - 1);
+                    at -= 1;
+                }
+            }
+        }
+
         let owners = shape.owners(&msgs);
         let first = out.lines.len();
         for (msg, &owner) in msgs.iter().zip(&owners) {
@@ -1049,6 +1065,8 @@ enum Verdict {
     /// The test or the reference run is at fault; nothing was learned
     /// about the server under test.
     Invalid,
+    /// The test says it is not for the variant being run.
+    Skipped,
 }
 
 struct TestResult {
@@ -1414,6 +1432,12 @@ fn run_test(
             return result;
         }
     };
+    if let Some(variant) = &options.variant {
+        if script.not_under.contains(variant) {
+            result.verdict = Verdict::Skipped;
+            return result;
+        }
+    }
     let last = script.steps.last().cloned();
     let mut closing = |action| {
         script.steps.push(Step {
@@ -1687,7 +1711,7 @@ pub fn run(options: &Options) -> Result<bool, String> {
     let width = tests.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
     let next = AtomicUsize::new(0);
     let (sender, receiver) = mpsc::channel::<TestResult>();
-    let mut counts = [0usize; 3];
+    let mut counts = [0usize; 4];
     let mut steps = 0usize;
     thread::scope(|scope| {
         for _ in 0..options.jobs.min(tests.len()) {
@@ -1712,6 +1736,7 @@ pub fn run(options: &Options) -> Result<bool, String> {
                 Verdict::Same => "ok",
                 Verdict::Different => "DIFFERENT",
                 Verdict::Invalid => "INVALID",
+                Verdict::Skipped => "skipped",
             };
             println!(
                 "{label:<9} {:<width$}  {:>5} steps {:>6.1}s",
@@ -1729,11 +1754,15 @@ pub fn run(options: &Options) -> Result<bool, String> {
         println!("work directory kept: {}", work.display());
     }
     println!(
-        "behavior: {} tests, {steps} steps: {} identical, {} different, {} invalid ({:.1}s)",
+        "behavior: {} tests, {steps} steps: {} identical, {} different, {} invalid{} ({:.1}s)",
         tests.len(),
         counts[Verdict::Same as usize],
         counts[Verdict::Different as usize],
         counts[Verdict::Invalid as usize],
+        match counts[Verdict::Skipped as usize] {
+            0 => String::new(),
+            n => format!(", {n} skipped"),
+        },
         begun.elapsed().as_secs_f64()
     );
     Ok(counts[Verdict::Different as usize] == 0 && counts[Verdict::Invalid as usize] == 0)

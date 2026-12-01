@@ -143,6 +143,10 @@ pub struct Script {
     /// `--@ errors unchecked`: the test does not say which of its statements
     /// fail.  For generated tests, which try inputs to see what happens.
     pub errors_unchecked: bool,
+    /// `--@ not under NAME...`: variants this test is not run under, because
+    /// under those settings it cannot give the same answers twice, or takes
+    /// too long.
+    pub not_under: Vec<String>,
 }
 
 pub const DEFAULT_SESSION: &str = "main";
@@ -740,6 +744,13 @@ impl Parser<'_> {
                 }
                 self.script.config.push(rest.to_owned());
             }
+            "not" => match rest.strip_prefix("under ") {
+                Some(names) => self
+                    .script
+                    .not_under
+                    .extend(names.split_whitespace().map(str::to_owned)),
+                None => return Err("the only form is 'not under VARIANT...'".into()),
+            },
             "errors" => {
                 if rest != "unchecked" {
                     return Err("the only form is 'errors unchecked'".into());

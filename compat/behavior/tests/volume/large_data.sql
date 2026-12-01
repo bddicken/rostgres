@@ -1,3 +1,5 @@
+-- Without index scans one statement here takes longer than a step may.
+--@ not under noindex
 -- Volume: tables of a few hundred thousand rows and values of megabytes.
 -- The data is computed (generate_series, md5, and random() after setseed),
 -- loaded, indexed in every way, and analyzed with a sample that covers each

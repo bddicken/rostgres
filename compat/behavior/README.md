@@ -125,6 +125,7 @@ starting with `--@` are directives:
 | `--@ cancel [NAME]` | Send a cancel request, as a client does over a second connection, for the session's `--@ async` statement. |
 | `--@ snapshot` | Run the state probe here as well as at the end. |
 | `--@ config NAME = VALUE` | A `postgresql.conf` line for this test's cluster, e.g. `max_prepared_transactions = 5`. |
+| `--@ not under VARIANT...` | Do not run this test under those settings variants (see "The same tests, other ways"). For a test that looks at something the variant makes vary, or that becomes too slow. Say why in a comment. |
 | `--@ errors unchecked` | For generated tests only: this file does not mark its failing statements, and `--@ error` marks in it are ignored. What each statement does is still compared; what is lost is the check that a statement does what its author meant. |
 | `--@ prepare NAME [OID...]` | Parse the next statement as the prepared statement NAME and Describe it, then Sync. Nothing is executed. The OIDs are parameter types to give in Parse (0: let the server infer it); by default all are inferred. |
 | `--@ execute NAME [V1 V2 ...]` | A step of its own, no statement follows: Bind the prepared statement NAME (made by `--@ prepare` or by SQL `PREPARE`) with these parameter values, written as for `--@ bind`, Describe the portal, Execute, Sync. |

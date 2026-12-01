@@ -143,6 +143,17 @@ Every area of the server counts the same: the port will replace all of it.
 - [x] S10. `sessions/visibility`: every stage of a row's life as seen by
   concurrent transactions at each isolation level.
 
+### Open
+
+- [ ] V1. Under `--variant smallbuf`, `soak/seed_3` once differed between the
+  oracle and this tree in where the rows of one table were placed (seven
+  steps, from the state probe at step 2312 on); the run before it had been
+  identical. Probably timing under buffer eviction, but not yet reproduced
+  with the oracle against itself, so not yet known to be that.
+- [ ] V2. Byte-level comparison of the data files and the WAL after each
+  test, with LSNs, checksums and hint bits masked. Considered 2026-12-01 and
+  left for later.
+
 ### Protocol, needs runner work first
 
 - [x] P1. Named prepared statements and portals, fetching in pieces.

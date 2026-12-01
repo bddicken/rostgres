@@ -128,7 +128,7 @@ Every area of the server counts the same: the port will replace all of it.
   `stories/job_queue`.
 - [x] S2. `stories/multi_tenant` (row-level security), `stories/ledger`,
   `stories/document_store` (jsonb).
-- [ ] S3. `soak/`: several thousand seeded operations on one schema, with the
+- [x] S3. `soak/`: several thousand seeded operations on one schema, with the
   state probe every few hundred steps; the generator is checked in.
 - [x] S4. `queries/temporal_keys`, `queries/partitionwise`,
   `queries/explain_formats`, and `COPY ... FREEZE`.

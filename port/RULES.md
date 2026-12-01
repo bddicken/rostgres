@@ -65,6 +65,10 @@ behaviour is defined, including the ones that look like accidents.
   in `src/pg_sys/build.rs`. Check this for every constant a port uses.
 - The return type of a twin is the type of the C expression, not what looks tidy.
   Callers do arithmetic on it.
+- A macro local to the `.c` file becomes a private function with the C expression
+  carried over. If the C applies it to operands of different widths, make it generic
+  so each call site computes in the width the C expression has there. A macro used
+  as an lvalue returns a pointer, dereferenced where the C reads it.
 - A twin of `Min`, `Max` or any other macro that mixes operand types takes both
   arguments in one type. The caller writes out the usual arithmetic conversions.
 - Where a header chooses between declarations with an `#if` on a `pg_config.h`
@@ -150,6 +154,8 @@ C's rules apply, written out.
   after the loop. Say so in a comment.
 - `for (init; cond; step)` becomes `init; while cond { ...; step; }`, with the step
   repeated before every `continue`.
+- `goto label` backwards to retry becomes a labelled `loop` with `continue 'label`
+  where the C jumps and a `break` at the end of the body. Calls keep their order.
 - `#ifdef USE_ASSERT_CHECKING` becomes `if ASSERT_CHECKING { ... }`.
 - Code under a developer-only `#ifdef` that no supported build defines
   (`ILIST_DEBUG`, `PAIRINGHEAP_DEBUG`) is ported under a `#[cfg(NAME)]` of the same

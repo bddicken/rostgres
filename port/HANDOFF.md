@@ -136,7 +136,9 @@ or read. Run the oracle baseline and the gate there before trusting it.
 `port/PROCESS.md` describes one segment. In practice the work runs in waves,
 which the owner asked for:
 
-1. Take the next four to six segments from the queue. Skip, for the wave, a
+1. Take the next four segments from the queue (the owner's limit since
+   2026-11-30 is four sub-agents running at a time, porters and reviewers
+   together). Skip, for the wave, a
    file that needs something missing (see "Next" below) and a file over about
    2,500 lines unless it is split into function groups.
 2. `git add -A && git write-tree` gives the base tree. Start one porter
@@ -248,7 +250,10 @@ becomes the normal case, and `PG_TRY` appears more often. Deciding the
 - Work down the queue without asking for a go-ahead per segment; small
   chunks, tested in between; commit after every wave.
 - Sub-agents on Claude Opus 5.5 at high effort; the main session
-  orchestrates only (see "Models" above).
+  orchestrates only (see "Models" above). At most four sub-agents at a time.
+- Commits are signed where the owner's key is set up. On the second machine
+  (no signing key) the owner allowed unsigned commits on 2026-11-30.
+  Sub-agents never commit either way.
 - Push only when asked.
 - Explain testing jargon the first time it is used.
 - A difference from 19.0 is a bug even when the new behaviour looks better.

@@ -6,7 +6,10 @@
 
 pub mod bipartite_match;
 pub mod bloomfilter;
+pub mod dshash;
 pub mod hyperloglog;
 pub mod ilist;
+pub mod integerset;
 pub mod knapsack;
 pub mod pairingheap;
+pub mod rbtree;

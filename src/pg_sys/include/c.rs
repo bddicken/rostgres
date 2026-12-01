@@ -1,8 +1,8 @@
 //! Twins of macros in src/include/c.h and src/include/postgres_ext.h.
 
-use core::ffi::c_char;
+use core::ffi::*;
 
-use crate::{ASSERT_CHECKING, Oid, libc, uint32};
+use crate::*;
 
 /// `#define InvalidOid ((Oid) 0)`
 pub const InvalidOid: Oid = 0;
@@ -11,6 +11,18 @@ pub const InvalidOid: Oid = 0;
 ///
 /// `#define PG_UINT32_MAX UINT32_MAX`
 pub const PG_UINT32_MAX: uint32 = 0xffffffff;
+/// 64-bit integers
+///
+/// `#define UINT64CONST(x) UINT64_C(x)`
+///
+/// The C macro pastes a suffix onto a literal to give it a 64-bit unsigned
+/// type.  The twin gets the same effect from its parameter type: a literal
+/// passed to it is typed as `uint64`.  It is a `const fn` because the C uses
+/// it in constant expressions.
+#[inline(always)]
+pub const fn UINT64CONST(x: uint64) -> uint64 {
+    x
+}
 
 /// Assert
 ///      Generates a fatal exception if the given condition is false.
@@ -93,6 +105,25 @@ pub fn Max<T: PartialOrd>(x: T, y: T) -> T {
 #[inline(always)]
 pub fn Min<T: PartialOrd>(x: T, y: T) -> T {
     if x < y { x } else { y }
+}
+
+/// `#define TYPEALIGN(ALIGNVAL,LEN) (((uintptr_t) (LEN) + ((ALIGNVAL) - 1)) & ~((uintptr_t) ((ALIGNVAL) - 1)))`
+///
+/// NOTE: TYPEALIGN will not work if ALIGNVAL is not a power of 2.
+///
+/// The C macro accepts an alignment of any integer type and a length or a
+/// pointer.  The twin takes both as uintptr_t, which is what the macro
+/// converts them to; the caller writes that conversion.  For every positive
+/// alignment the result is the C's.
+#[inline(always)]
+pub const fn TYPEALIGN(ALIGNVAL: usize, LEN: usize) -> usize {
+    LEN.wrapping_add(ALIGNVAL.wrapping_sub(1)) & !(ALIGNVAL.wrapping_sub(1))
+}
+
+/// `#define MAXALIGN(LEN) TYPEALIGN(MAXIMUM_ALIGNOF, (LEN))`
+#[inline(always)]
+pub const fn MAXALIGN(LEN: usize) -> usize {
+    TYPEALIGN(MAXIMUM_ALIGNOF as usize, LEN)
 }
 
 /// `#define SQL_STR_DOUBLE(ch, escape_backslash)`

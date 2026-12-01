@@ -23,6 +23,8 @@ const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",
+    // utils/dsa.h
+    "InvalidDsaPointer",
     // utils/memutils.h
     "MaxAllocSize",
     // Each of these expands to three comma-separated arguments.  Bindgen

@@ -36,6 +36,7 @@ mod include {
     pub mod c;
     pub mod fmgr;
     pub mod miscadmin;
+    pub mod port;
     pub mod postgres;
     pub mod varatt;
 
@@ -49,10 +50,8 @@ mod include {
     pub mod libpq {
         pub mod pqformat;
     }
-    pub mod port {
-        pub mod pg_bitutils;
-    }
     pub mod utils {
+        pub mod dsa;
         pub mod elog;
         pub mod memutils;
         pub mod palloc;
@@ -68,6 +67,7 @@ pub use include::libpq::pqformat::*;
 pub use include::miscadmin::*;
 pub use include::port::pg_bitutils::*;
 pub use include::postgres::*;
+pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::memutils::*;
 pub use include::utils::palloc::*;

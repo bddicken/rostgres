@@ -262,14 +262,16 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`), 3 (`327358c4e0bd`): complete | 1 and 2 clean; 3 with its reviewer. When it lands, add to the x86-64 open item the places where two calls that can raise different errors (overflow, underflow) are arguments of one call, which C leaves unordered: `line_interpt_line`, `box_lt`/`gt`/`eq`/`le`/`ge`, `line_contain_point`, `point_mul_point`, `point_div_point`, `circle_eq`/`ne`/`lt`/`gt`/`le`/`ge`, `lseg_crossing`. clang and gcc on arm64 go left to right as Rust does; gcc on x86-64 was not checked |
-| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 (`ded473ade767`, to `elements_scalar`), 2 (`107415b74aa5`, to before `sn_object_start`); 3 with its porter | 1 clean, struct layouts checked by probe; 2 not yet reviewed. `pg_sys` gains the first `errcontext!` twin (`utils/elog.rs`): keep one if another chain adds its own |
+| `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`), 3 (`327358c4e0bd`): complete | all three clean; lands after `conv.c`. When it lands, add the evaluation-order open item (below) |
+| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 (`ded473ade767`, to `elements_scalar`), 2 (`107415b74aa5`, to before `sn_object_start`); 3 with its porter | 1 clean, struct layouts checked by probe; 2 clean. `pg_sys` gains the first `errcontext!` twin (`utils/elog.rs`): keep one if another chain adds its own |
 | `timestamp.c` | `a68fd2b0bd2c` | 1 (`1861d3cbea7e`), 2 (`1a9fa86b4347`), 3 (`607a22f7f0e7`): complete | all three clean; lands next. `pg_sys` gains `gettimeofday`/`timeval` through `system_headers.h` (not yet built on Linux) and `common/int128.rs` (its big-endian layout never compiled) |
-| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`; taken from its porter's worktree after the session failed; the part 2 porter rechecked it: lint clean, 1.6M cases with 0 differences), 2 (`1b372c17e1c7`, to `arraycontained`); 3 with its porter, which also makes the two fixes the part 1 reviewer asked for (`indx[]` in `array_out` as pointer accesses; the leftover `#[allow]`s) | 1 clean; 2 not yet reviewed |
-| `selfuncs.c` | `a68fd2b0bd2c` | 1 (`59723b2e3c96`, to `rowcomparesel`), 2 (`763124458215`, to `estimate_multivariate_ndistinct`; first user of the `SH_LOOKUP`/`SH_DESTROY` twins: about 1.4M runs, clean); 3 with its porter (to `get_actual_variable_endpoint`); 4: the index cost estimators | 1 clean, the new `simplehash` functions included; 2 not yet reviewed |
-| `numeric.c` | `ef47d75f0b4b` | 1 (`d150f062659c`, to `hash_numeric_extended`); 2 with its porter (to `numeric_pg_lsn`); 3: the aggregates, to `int2int4_sum`; 4: `dump_numeric` to `div_var`; 5: the rest. Parts 1 to 3 call the `*_var` statics of parts 4 and 5 through stubs (27 after part 1). The root `Cargo.toml` gains `cfg(NUMERIC_DEBUG)` | 1 not yet reviewed |
+| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`; taken from its porter's worktree after the session failed; the part 2 porter rechecked it: lint clean, 1.6M cases with 0 differences), 2 (`1b372c17e1c7`, to `arraycontained`); 3 with its porter, which also makes the two fixes the part 1 reviewer asked for (`indx[]` in `array_out` as pointer accesses; the leftover `#[allow]`s) | 1 and 2 clean |
+| `selfuncs.c` | `a68fd2b0bd2c` | 1 (`59723b2e3c96`, to `rowcomparesel`), 2 (`763124458215`, to `estimate_multivariate_ndistinct`; first user of the `SH_LOOKUP`/`SH_DESTROY` twins: about 1.4M runs, clean); 3 with its porter (to `get_actual_variable_endpoint`); 4: the index cost estimators | 1 clean, the new `simplehash` functions included; 2 clean. The part 2 reviewer showed that two seeded mistakes the porter's test missed are real gaps in the test, not equivalent changes: probing the MCV hash table with the build side's hash function, and swapping the arguments of `mcvs_equal`. Both show with a cross-type join whose MCV lists sum to the hash threshold or more (`float4 = float8` with 150 values each; `name = text`; `int4 = int8`). The port is right on both; the last porter must add these cases to the harness and rerun |
+| `numeric.c` | `ef47d75f0b4b` | 1 (`d150f062659c`, to `hash_numeric_extended`); 2 with its porter (to `numeric_pg_lsn`); 3: the aggregates, to `int2int4_sum`; 4: `dump_numeric` to `div_var`; 5: the rest. Parts 1 to 3 call the `*_var` statics of parts 4 and 5 through stubs (27 after part 1). The root `Cargo.toml` gains `cfg(NUMERIC_DEBUG)` | 1 clean, all 27 stub signatures checked |
 | `utils/mb/conv.c` (A074) | `1e004633b326` | whole file (`047bfec96181`): complete | clean; lands after `timestamp.c` |
 | `ruleutils.c` | `63cad4bda50d` | 1 with its porter (to `decompile_column_index_array`; 2: `pg_get_expr` to `get_rtable_name`; 3: `set_deparse_plan` to `get_utility_query_def`; 4: `get_variable` to `get_json_expr_options`; 5: `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end) | |
+| `utils/mb/mbutils.c` (A075) | `0d1623f2301c` | whole file, with its porter | |
+| `utils/hash/dynahash.c`, `pg_crc.c` (A080) | `0d1623f2301c` | both files, one porter | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -300,15 +302,16 @@ its harness was built.
   constant (`DTK_DATE_M`) missing from the generated bindings; a rerun was
   clean. Seen once, cause not investigated (bindgen falls back to clang to
   evaluate macros it cannot parse itself).
-- The wire replay (`compat/run-regress.sh`) depends on timing when the
-  machine is heavily loaded: if a server's run takes longer than
-  `autovacuum_naptime` (one minute), autovacuum analyzes tables, each analyze
+- The wire replay (`compat/run-regress.sh`) used to depend on timing when
+  the machine was heavily loaded: if a server's run took longer than
+  `autovacuum_naptime` (one minute), autovacuum analyzed tables, each analyze
   can take OIDs (TOAST values of `pg_statistic`), and the two servers then
-  hand out different table OIDs, which shows as differing `RowDescription`
-  messages in a dozen recordings. Seen once, with eight agents running (load
-  average above 13); a rerun was identical. A difference of that shape is a
-  rerun, not a finding. Turning autovacuum off for both servers in the
-  replay's configuration would remove it; not done yet.
+  handed out different table OIDs, which showed as differing
+  `RowDescription` messages in a dozen recordings. Seen once, with eight
+  agents running (load average above 13). Both replay servers now run with
+  `autovacuum_naptime = 1d`. (`autovacuum = off` is not an option: ten tests
+  of the suite then fail on both servers.) The upstream suites under
+  `meson test` are unchanged and can still be slow or flaky under load.
 - In zsh, `git show $T:path` misreads `:p`, `:s` and the like after a
   variable as history modifiers (this is the "misbehaving git show" that
   earlier briefs warned reviewers about). Write `git show "${T}:path"`.
@@ -318,6 +321,17 @@ its harness was built.
   was done and before its report. Briefs now say to wait in the foreground.
   If it happens again: the work is in the agent's worktree (the thread's
   `worktreePath`); `git add -A && git write-tree` there gives the tree.
+- Order of evaluation, `geo_ops.c`: where two calls that can raise different
+  errors (overflow against underflow or division by zero) are arguments of
+  one call, C leaves their order open. The places: `line_interpt_line`,
+  `box_lt`/`gt`/`eq`/`le`/`ge`, `line_contain_point`, `point_mul_point`,
+  `point_div_point`, `circle_eq`/`ne`/`lt`/`gt`/`le`/`ge`. clang (macOS) and
+  gcc 14 on arm64 evaluate left to right, as Rust does, and the port matches
+  both. gcc 14 on x86-64 evaluates right to left (a reviewer's model of the
+  19.0 code, not a full build): a 19.0 built that way raises the other
+  message on such inputs, for example `point(1e200,1e-200) *
+  point(1e200,1e-200)`. When x86-64 becomes a target, decide which is
+  "19.0" there; it may need an exemption.
 - Not carried over because the platform is not a target and would not
   compile anyway: the `#if defined(_AIX)` block of `dlgamma` (`float.rs`),
   and `HAVE_BUGGY_STRTOF` (`pg_strtof` on Cygwin and MinGW) in float input.

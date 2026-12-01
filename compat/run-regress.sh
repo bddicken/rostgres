@@ -105,6 +105,14 @@ run_side() {
 	unix_socket_directories = '$root/s'
 	port = $port
 	fsync = off
+	# Autovacuum starts by the clock: on a loaded machine the suite runs
+	# for more than the default autovacuum_naptime of one minute, and then
+	# each server analyzes a different set of tables.  An analyze can take
+	# OIDs (TOAST values of pg_statistic), so the servers would hand out
+	# different table OIDs and the recordings would differ for no reason
+	# in either server.  Autovacuum stays on (ten tests of the suite fail
+	# with it off) but does not wake up during the run.
+	autovacuum_naptime = 1d
 	CONF
 
 	"$prefix/bin/pg_ctl" -D "$root/data" -l "$root/server.log" -w start >"$root/pg_ctl.log" 2>&1

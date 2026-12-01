@@ -79,7 +79,7 @@ A076	A	src/backend/utils/sort	3	1992	0	todo	sortsupport.c sharedtuplestore.c log
 A077	A	src/backend/utils/sort	1	1680	0	todo	tuplestore.c
 A078	A	src/backend/utils/sort	1	2109	0	todo	tuplesortvariants.c
 A079	A	src/backend/utils/sort	1	3486	0	todo	tuplesort.c
-A080	A	src/backend/utils/hash	2	2045	0	todo	pg_crc.c dynahash.c
+A080	A	src/backend/utils/hash	2	2045	2	done	pg_crc.c dynahash.c
 A081	A	src/backend/regex	5	876	0	todo	regfree.c regerror.c regc_cvec.c regprefix.c regexport.c
 A082	A	src/backend/regex	3	2221	0	todo	regc_pg_locale.c regc_locale.c regc_lex.c
 A083	A	src/backend/regex	2	2310	0	todo	rege_dfa.c regc_color.c

@@ -26,6 +26,13 @@ mod bindings {
     include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 }
 pub use bindings::*;
+/*
+ * The twin module of port/pg_crc32c.h (include::port::pg_crc32c), which the
+ * glob re-export of include::port brings to the crate root, has the name of
+ * the header's typedef.  An explicit import takes precedence over both
+ * globs, so `pg_crc32c` names the type, as in C.
+ */
+pub use bindings::pg_crc32c;
 
 /* ICU's functions under their unsuffixed names; see ICU_FUNCTIONS in build.rs */
 include!(concat!(env!("OUT_DIR"), "/icu_names.rs"));
@@ -146,6 +153,8 @@ mod include {
         pub mod predicate_internals;
         pub mod proc;
         pub mod procnumber;
+        pub mod s_lock;
+        pub mod spin;
     }
     pub mod tsearch {
         pub mod ts_locale;
@@ -257,6 +266,7 @@ pub use include::nodes::value::*;
 pub use include::parser::parsetree::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
+pub use include::port::pg_crc32c::*;
 pub use include::port::simd::*;
 pub use include::port::*;
 pub use include::portability::instr_time::*;
@@ -273,6 +283,8 @@ pub use include::storage::off::*;
 pub use include::storage::predicate_internals::*;
 pub use include::storage::proc::*;
 pub use include::storage::procnumber::*;
+pub use include::storage::s_lock::*;
+pub use include::storage::spin::*;
 pub use include::tsearch::ts_locale::*;
 pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;

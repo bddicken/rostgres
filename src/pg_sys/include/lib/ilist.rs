@@ -325,3 +325,25 @@ macro_rules! dclist_foreach_modify {
         $crate::dlist_foreach_modify!($iter, &raw mut (*$lhead).dlist, $body)
     };
 }
+
+/* singly linked list implementation */
+
+/// Insert a node at the beginning of the list.
+///
+/// ```c
+/// static inline void
+/// slist_push_head(slist_head *head, slist_node *node)
+/// {
+///     node->next = head->head.next;
+///     head->head.next = node;
+///
+///     slist_check(head);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slist_push_head(head: *mut slist_head, node: *mut slist_node) {
+    (*node).next = (*head).head.next;
+    (*head).head.next = node;
+
+    slist_check(head);
+}

@@ -154,6 +154,30 @@ pub unsafe fn pg_nextpower2_64(num: uint64) -> uint64 {
     (1 as uint64) << (pg_leftmost_one_pos64(num) + 1)
 }
 
+/// pg_ceil_log2_64
+///      Returns equivalent of ceil(log2(num))
+///
+/// ```c
+/// static inline uint64
+/// pg_ceil_log2_64(uint64 num)
+/// {
+///     if (num < 2)
+///         return 0;
+///     else
+///         return pg_leftmost_one_pos64(num - 1) + 1;
+/// }
+/// ```
+///
+/// The int sum (at most 64) is converted to uint64 on return.
+#[inline(always)]
+pub unsafe fn pg_ceil_log2_64(num: uint64) -> uint64 {
+    if num < 2 {
+        0
+    } else {
+        (pg_leftmost_one_pos64(num - 1) + 1) as uint64
+    }
+}
+
 /// pg_popcount64
 ///      Return the number of 1 bits set in word
 ///

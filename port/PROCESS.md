@@ -91,7 +91,12 @@ You are given one C file. Produce its Rust port, in your own worktree.
   it with your port's static library and every object in
   `build/src/backend/postgres_lib.a.p` except `main.c` and the files being
   compared. Both versions then call the real callees. Say in your report what
-  the test covered and that a deliberate mistake was caught by it.
+  the test covered and that deliberate mistakes were caught by it: plant
+  five, and never more than ten, one at a time in the Rust, each in a
+  different kind of code (a branch, a boundary, an error path, a conversion,
+  a call's arguments), and check that the test fails for each. That is
+  enough to show the test can see a mistake; more only costs time (owner,
+  2026-12-01).
 - Do not commit. Commits in this repository are signed by the owner's key and
   a sub-agent cannot sign. When you are finished, stage everything
   (`git add -A`) and run `git write-tree`; the tree id it prints is what you

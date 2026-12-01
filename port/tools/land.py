@@ -35,7 +35,7 @@ def land(rel):
     meson = os.path.join(full_dir, "meson.build")
     with open(meson, encoding="utf-8") as f:
         text = f.read()
-    pattern = re.compile(r"^[ \t]*'" + re.escape(base) + r"',[ \t]*\n", re.MULTILINE)
+    pattern = re.compile(r"^[ \t]*'" + re.escape(base) + r"',?[ \t]*\n", re.MULTILINE)
     if len(pattern.findall(text)) != 1:
         sys.exit(f"{rel}: expected exactly one entry in {directory}/meson.build")
     with open(meson, "w", encoding="utf-8") as f:

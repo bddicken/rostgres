@@ -51,11 +51,13 @@ non_upper_case_globals = "allow"
 unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(CASHDEBUG)',
     'cfg(DEBUG_TO_FROM_CHAR)',
+    'cfg(HASH_STATISTICS)',
     'cfg(ILIST_DEBUG)',
     'cfg(NOT_USED)',
     'cfg(PAIRINGHEAP_DEBUG)',
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',
+    'cfg(USE_VALGRIND)',
 ] }
 
 [workspace.lints.clippy]

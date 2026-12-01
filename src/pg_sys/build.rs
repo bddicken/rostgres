@@ -286,6 +286,18 @@ const CONFIG_CFGS: &[&str] = &[
     "USE_INJECTION_POINTS",
     // the libxml2 headers in system_headers.h, and utils/adt/xml.c
     "USE_LIBXML",
+    // storage/s_lock.h: the ARM spinlock is __sync_lock_test_and_set() only
+    // where configure found it
+    "HAVE_GCC__SYNC_INT32_TAS",
+    // port/pg_crc32c.h: the implementation COMP_CRC32C() calls
+    "USE_SSE42_CRC32C",
+    "USE_SSE42_CRC32C_WITH_RUNTIME_CHECK",
+    "USE_ARMV8_CRC32C",
+    "USE_LOONGARCH_CRC32C",
+    "USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK",
+    "WORDS_BIGENDIAN",
+    // c.h: HAVE_PG_INTEGER_CONSTANT_P follows from it (see port/pg_crc32c.rs)
+    "HAVE__BUILTIN_CONSTANT_P",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

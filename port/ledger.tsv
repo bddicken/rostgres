@@ -829,8 +829,8 @@ src/backend/utils/error/jsonlog.c	c	301	130	84.6	61.6
 src/backend/utils/fmgr/dfmgr.c	c	748	272	69.9	45.5			
 src/backend/utils/fmgr/fmgr.c	c	2166	994	73.5	39.5			
 src/backend/utils/fmgr/funcapi.c	c	2111	1017	81.9	54.7			
-src/backend/utils/hash/dynahash.c	c	1915	623	85.7	54.2			
-src/backend/utils/hash/pg_crc.c	c	130	16	100.0	100.0			
+src/backend/utils/hash/dynahash.c	ported	1915	623	85.7	54.2			porter compared C and Rust side by side in the 19.0 oracle: struct layouts and constants equal, hash_estimate_size/choose_nelem_alloc/next_pow2/my_log2 over 50,000 grid points, 1,500 random table configurations (blobs, strings, custom hash/compare/keycopy, failing and shared-memory allocators, partitions, fixed size, attach) with 28.6M operations, scans and errors identical in results and bucket-by-bucket structure, the scan registry through subtransactions, and partitioned shared tables hammered by 12 backends to capacity with invariants intact; the scratch postgres passed the parallel regression (243) and isolation (139) schedules byte for byte with the oracle and gave identical pg_shmem_allocations in 60 settings; 13 seeded mistakes caught; hash_corrupted (PANIC/FATAL) not run, HASH_STATISTICS and USE_VALGRIND only compiled
+src/backend/utils/hash/pg_crc.c	ported	130	16	100.0	100.0			porter compared pg_crc32_table element by element and crc32/crc32c on 379 byteas (empty, every byte value, long, compressed and external TOAST) between the oracle and the scratch postgres, identical; a seeded wrong table element was caught
 src/backend/utils/init/globals.c	not-built	170						
 src/backend/utils/init/miscinit.c	c	1901	578	81.5	40.9			
 src/backend/utils/init/postinit.c	c	1540	476	89.7	55.6			

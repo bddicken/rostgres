@@ -136,6 +136,15 @@ pub const fn TYPEALIGN(ALIGNVAL: usize, LEN: usize) -> usize {
     LEN.wrapping_add(ALIGNVAL.wrapping_sub(1)) & !(ALIGNVAL.wrapping_sub(1))
 }
 
+/// `#define SHORTALIGN(LEN) TYPEALIGN(ALIGNOF_SHORT, (LEN))`
+///
+/// ALIGNOF_SHORT is a plain int in pg_config.h.  As for TYPEALIGN, the
+/// result is a uintptr_t and the caller writes the conversion of LEN to it.
+#[inline(always)]
+pub const fn SHORTALIGN(LEN: usize) -> usize {
+    TYPEALIGN(ALIGNOF_SHORT as usize, LEN)
+}
+
 /// `#define MAXALIGN(LEN) TYPEALIGN(MAXIMUM_ALIGNOF, (LEN))`
 #[inline(always)]
 pub const fn MAXALIGN(LEN: usize) -> usize {

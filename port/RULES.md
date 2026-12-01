@@ -87,6 +87,11 @@ behaviour is defined, including the ones that look like accidents.
   `errmsg!` and friends by name: inside `pg_sys` those generated macros are not
   nameable. Write `crate::ereport!(ERROR, crate::__pg_printf!((crate::errmsg_internal) () "format", args))`,
   which keeps the format check.
+- A bit-field is read and written through bindgen's raw-pointer accessors
+  (`WordEntry::len_raw(p)`, `WordEntry::set_len_raw(p, v)`). A bit-field of an
+  unsigned type narrower than `int` is promoted to `int` where the C reads it, so
+  the read is written `WordEntry::len_raw(p) as c_int`; the setters keep the low
+  bits, as a C assignment to the field does.
 - A macro that pastes tokens gets the pasted name spelled out by the caller:
   `IsA(ptr, TriggerData)` is `IsA(ptr, T_TriggerData)`.
 - A macro that expands to a comma-separated argument list (`ALLOCSET_SMALL_SIZES`)
@@ -155,6 +160,10 @@ C's rules apply, written out.
 - No panics. No `unwrap()`, `expect()`, or indexing with an unchecked value. A panic
   aborts the process and the postmaster restarts the cluster. `Assert(x)` is
   `Assert!(x)`, which follows the C build's `USE_ASSERT_CHECKING`.
+- The C library's `assert(x)` (`<assert.h>`, lower case) is a different check: it
+  is compiled in whenever NDEBUG is not defined, which is every Meson build of
+  Postgres. Import it by name, `use pg_sys::libc::assert;`, which shadows Rust's
+  panicking `assert!`, and give the function a `pg_func!` line.
 
 ## 8. Control flow
 

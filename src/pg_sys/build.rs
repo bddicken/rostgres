@@ -38,6 +38,7 @@ const BLOCKLIST: &[&str] = &[
     // storage/off.h
     "FirstOffsetNumber",
     // tsearch/ts_type.h
+    "DATAHDRSIZE",
     "HDRSIZETQ",
     // tsearch/ts_utils.h
     "TSQS_SIGLEN",

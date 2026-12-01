@@ -1,7 +1,7 @@
 //! Twins of the macros and inline functions in src/include/tsearch/ts_type.h.
 
 use core::ffi::*;
-use core::mem::size_of;
+use core::mem::{offset_of, size_of};
 
 use crate::*;
 
@@ -69,6 +69,75 @@ pub unsafe fn STRPTR(tsv: *const TSVectorData) -> *mut c_char {
     ARRPTR(tsv).offset((*tsv).size as isize) as *mut c_char
 }
 
+/// Calculate the size of a TSVector given the number of WordEntries and
+/// the total space needed for lexeme text and positions.  NOTE: callers
+/// must enforce lenstr <= MAXSTRPOS, which ensures that WordEntry.pos
+/// fields will not overflow, and also protects against integer overflow here.
+/// (Since we prohibit empty lexemes, nentries can't exceed lenstr.)
+///
+/// `#define DATAHDRSIZE (offsetof(TSVectorData, entries))`
+///
+/// A size_t, as offsetof is.  In BLOCKLIST: bindgen evaluates it to a bare
+/// i32.
+pub const DATAHDRSIZE: usize = offset_of!(TSVectorData, entries);
+
+/// `#define CALCDATASIZE(nentries, lenstr) (DATAHDRSIZE + (nentries) * sizeof(WordEntry) + (lenstr) )`
+///
+/// DATAHDRSIZE and sizeof are size_t, so the whole sum is computed in
+/// size_t, wrapping.  The twin takes both arguments as size_t; the caller
+/// writes their conversion, which sign-extends an int.
+#[inline(always)]
+pub fn CALCDATASIZE(nentries: usize, lenstr: usize) -> usize {
+    DATAHDRSIZE
+        .wrapping_add(nentries.wrapping_mul(size_of::<WordEntry>()))
+        .wrapping_add(lenstr)
+}
+
+/// pointer to WordEntryPosVector for a WordEntry
+///
+/// ```c
+/// #define _POSVECPTR(tsv,we) ((WordEntryPosVector *) \
+///                             (STRPTR(tsv) + SHORTALIGN((we)->pos + (we)->len)))
+/// ```
+///
+/// pos and len are bit-fields of a uint32, narrower than an int, so each is
+/// promoted to int and the sum is an int; SHORTALIGN converts it to
+/// uintptr_t.
+#[inline(always)]
+pub unsafe fn _POSVECPTR(
+    tsv: *const TSVectorData,
+    we: *const WordEntry,
+) -> *mut WordEntryPosVector {
+    STRPTR(tsv).add(SHORTALIGN(
+        ((WordEntry::pos_raw(we) as c_int) + (WordEntry::len_raw(we) as c_int)) as usize,
+    )) as *mut WordEntryPosVector
+}
+
+/// number of positions stored for a WordEntry
+///
+/// `#define POSDATALEN(tsv,we) ( (we)->haspos ? _POSVECPTR(tsv,we)->npos : 0 )`
+///
+/// The uint16 npos and the int 0 are brought to int, the type of the
+/// result.
+#[inline(always)]
+pub unsafe fn POSDATALEN(tsv: *const TSVectorData, we: *const WordEntry) -> c_int {
+    if WordEntry::haspos_raw(we) != 0 {
+        (*_POSVECPTR(tsv, we)).npos as c_int
+    } else {
+        0
+    }
+}
+
+/// pointer to start of positions stored for a WordEntry
+///
+/// `#define POSDATAPTR(tsv,we) (_POSVECPTR(tsv,we)->pos)`
+///
+/// The flexible array member decays to a pointer to its first element.
+#[inline(always)]
+pub unsafe fn POSDATAPTR(tsv: *const TSVectorData, we: *const WordEntry) -> *mut WordEntryPos {
+    (&raw mut (*_POSVECPTR(tsv, we)).pos).cast::<WordEntryPos>()
+}
+
 /*
  * fmgr interface functions
  */
@@ -83,6 +152,21 @@ pub unsafe fn STRPTR(tsv: *const TSVectorData) -> *mut c_char {
 #[inline(always)]
 pub unsafe fn DatumGetTSVector(X: Datum) -> TSVector {
     PG_DETOAST_DATUM(X) as TSVector
+}
+
+/// ```c
+/// static inline Datum
+/// TSVectorGetDatum(const TSVectorData *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+///
+/// `#define PG_RETURN_TSVECTOR(x) return TSVectorGetDatum(x)` is written
+/// `return TSVectorGetDatum(x)`.
+#[inline(always)]
+pub fn TSVectorGetDatum(X: *const TSVectorData) -> Datum {
+    PointerGetDatum(X)
 }
 
 /// `#define PG_GETARG_TSVECTOR(n) DatumGetTSVector(PG_GETARG_DATUM(n))`

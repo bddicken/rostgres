@@ -61,3 +61,38 @@ pub fn MacaddrPGetDatum(X: *const macaddr) -> Datum {
 pub unsafe fn PG_GETARG_MACADDR_P(fcinfo: FunctionCallInfo, n: usize) -> *mut macaddr {
     DatumGetMacaddrP(PG_GETARG_DATUM(fcinfo, n))
 }
+
+/// macaddr8 is a fixed-length pass-by-reference datatype
+///
+/// ```c
+/// static inline macaddr8 *
+/// DatumGetMacaddr8P(Datum X)
+/// {
+///     return (macaddr8 *) DatumGetPointer(X);
+/// }
+/// ```
+#[inline(always)]
+pub fn DatumGetMacaddr8P(X: Datum) -> *mut macaddr8 {
+    DatumGetPointer(X) as *mut macaddr8
+}
+
+/// ```c
+/// static inline Datum
+/// Macaddr8PGetDatum(const macaddr8 *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+///
+/// `#define PG_RETURN_MACADDR8_P(x) return Macaddr8PGetDatum(x)` is written
+/// `return Macaddr8PGetDatum(x)`.
+#[inline(always)]
+pub fn Macaddr8PGetDatum(X: *const macaddr8) -> Datum {
+    PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_MACADDR8_P(n) DatumGetMacaddr8P(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_MACADDR8_P(fcinfo: FunctionCallInfo, n: usize) -> *mut macaddr8 {
+    DatumGetMacaddr8P(PG_GETARG_DATUM(fcinfo, n))
+}

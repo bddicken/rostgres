@@ -6,6 +6,31 @@
 
 use crate::*;
 
+/// implementation of uint16 pg_bswap16(uint16)
+///
+/// The header has three bodies for this: `__builtin_bswap16(x)` where
+/// configure found it, `_byteswap_ushort(x)` under MSVC, and two shifts and
+/// masks otherwise.  All three swap the two bytes of `x` and are defined for
+/// every input; `swap_bytes()` is the builtin.
+#[inline(always)]
+pub fn pg_bswap16(x: uint16) -> uint16 {
+    x.swap_bytes()
+}
+
+/// `#define pg_hton16(x) (x)`
+#[cfg(target_endian = "big")]
+#[inline(always)]
+pub fn pg_hton16(x: uint16) -> uint16 {
+    x
+}
+
+/// `#define pg_hton16(x) pg_bswap16(x)`
+#[cfg(target_endian = "little")]
+#[inline(always)]
+pub fn pg_hton16(x: uint16) -> uint16 {
+    pg_bswap16(x)
+}
+
 /// implementation of uint64 pg_bswap64(uint64)
 ///
 /// The header has three bodies for this: `__builtin_bswap64(x)` where
@@ -38,30 +63,6 @@ pub fn pg_hton64(x: uint64) -> uint64 {
 #[inline(always)]
 pub fn pg_hton64(x: uint64) -> uint64 {
     pg_bswap64(x)
-}
-
-/// implementation of uint16 pg_bswap16(uint16)
-///
-/// As for pg_bswap64, the header's three bodies (`__builtin_bswap16(x)`,
-/// `_byteswap_ushort(x)`, and shifts and masks) all reverse the byte order
-/// of `x` for every input; `swap_bytes()` is the builtin.
-#[inline(always)]
-pub fn pg_bswap16(x: uint16) -> uint16 {
-    x.swap_bytes()
-}
-
-/// `#define pg_hton16(x) (x)`
-#[cfg(target_endian = "big")]
-#[inline(always)]
-pub fn pg_hton16(x: uint16) -> uint16 {
-    x
-}
-
-/// `#define pg_hton16(x) pg_bswap16(x)`
-#[cfg(target_endian = "little")]
-#[inline(always)]
-pub fn pg_hton16(x: uint16) -> uint16 {
-    pg_bswap16(x)
 }
 
 /// implementation of uint32 pg_bswap32(uint32)

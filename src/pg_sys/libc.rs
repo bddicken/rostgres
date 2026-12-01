@@ -54,6 +54,17 @@ pub const AF_INET: c_int = 2;
 /// instead of reporting the wrong error.
 pub const EINVAL: c_int = 22;
 
+/// ENOENT is 2 in the macOS SDK's sys/errno.h and in Linux's
+/// asm-generic/errno-base.h; the Linux value has not been checked against a
+/// Linux system here.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const ENOENT: c_int = 2;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const ENOENT: c_int = 2;
+
 #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
 pub const EMSGSIZE: c_int = 40;
 #[cfg(all(
@@ -69,6 +80,93 @@ pub const EAFNOSUPPORT: c_int = 47;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub const EAFNOSUPPORT: c_int = 97;
+
+/// `<netdb.h>`: the size of a buffer that holds any numeric or symbolic
+/// host name getnameinfo() returns, and its flag asking for the numeric
+/// form.  Both are plain integer literals, so `int`.  The values are those of
+/// the macOS SDK's netdb.h (which FreeBSD shares) and of glibc's; musl's
+/// NI_MAXHOST differs, so it is left out.  The glibc values have not been
+/// checked against a Linux system here.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const NI_MAXHOST: c_int = 1025;
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const NI_MAXHOST: c_int = 1025;
+
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const NI_NUMERICHOST: c_int = 0x00000002;
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const NI_NUMERICHOST: c_int = 1;
+
+/// `<assert.h>`: `assert(e)`.
+///
+/// The C library's assert, not Postgres's Assert: it is compiled in unless
+/// NDEBUG is defined, which Meson does only when b_ndebug is set, and the
+/// Postgres build leaves it at its default, false.  So, unlike Assert!, it
+/// checks in every build.  On failure it calls the C library's own failure
+/// function, as the macro does, which prints a message and aborts:
+///
+/// ```c
+/// /* macOS */
+/// #define assert(e) \
+///     (__builtin_expect(!(e), 0) ? __assert_rtn(__func__, __ASSERT_FILE_NAME, __LINE__, #e) : (void)0)
+/// /* glibc */
+/// #define assert(expr) \
+///     ((expr) ? __ASSERT_VOID_CAST (0) : __assert_fail (#expr, __FILE__, __LINE__, __ASSERT_FUNCTION))
+/// ```
+///
+/// The message names the Rust file and line instead of the C's.  The
+/// function name is the one `pg_func!` declares, which the calling function
+/// must have.  Import it by name (`use pg_sys::libc::assert;`); that
+/// shadows Rust's own assert!, which panics.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __libc_assert {
+    ($e:expr) => {
+        if !($e) {
+            $crate::libc::__assert_failed(
+                __PG_FUNC__,
+                $crate::__pg_file!(),
+                ::core::line!() as ::core::ffi::c_int,
+                ::core::concat!(::core::stringify!($e), "\0")
+                    .as_ptr()
+                    .cast::<::core::ffi::c_char>(),
+            );
+        }
+    };
+}
+pub use crate::__libc_assert as assert;
+
+/// The failure branch of `assert`: the C library function the macro calls,
+/// with its arguments put in the order that library expects.
+#[cold]
+#[inline(never)]
+pub unsafe fn __assert_failed(
+    func: *const c_char,
+    file: *const c_char,
+    line: c_int,
+    expr: *const c_char,
+) -> ! {
+    #[cfg(target_vendor = "apple")]
+    {
+        __assert_rtn(func, file, line, expr)
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        __assert(func, file, line, expr)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        __assert_fail(expr, file, line as c_uint, func)
+    }
+}
 
 /// `<errno.h>`: errno is a macro for an lvalue, `(*__error())` on macOS and
 /// FreeBSD and `(*__errno_location())` in glibc and musl.  The twin returns
@@ -87,6 +185,24 @@ unsafe extern "C" {
 
     pub fn abort() -> !;
 
+    /* <assert.h>: the failure functions behind the assert macro */
+    #[cfg(target_vendor = "apple")]
+    fn __assert_rtn(
+        func: *const c_char,
+        file: *const c_char,
+        line: c_int,
+        expr: *const c_char,
+    ) -> !;
+    #[cfg(target_os = "freebsd")]
+    fn __assert(func: *const c_char, file: *const c_char, line: c_int, expr: *const c_char) -> !;
+    #[cfg(target_os = "linux")]
+    fn __assert_fail(
+        assertion: *const c_char,
+        file: *const c_char,
+        line: c_uint,
+        function: *const c_char,
+    ) -> !;
+
     pub fn abs(j: c_int) -> c_int;
 
     pub fn atoi(nptr: *const c_char) -> c_int;
@@ -96,6 +212,8 @@ unsafe extern "C" {
     pub fn getpid() -> c_int;
 
     pub fn isspace(c: c_int) -> c_int;
+
+    pub fn isxdigit(c: c_int) -> c_int;
 
     /* <math.h> */
     pub fn log(x: c_double) -> c_double;
@@ -124,6 +242,7 @@ unsafe extern "C" {
     pub fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
 
     pub fn strcat(dest: *mut c_char, src: *const c_char) -> *mut c_char;
+    pub fn strchr(s: *const c_char, c: c_int) -> *mut c_char;
 
     pub fn strcmp(s1: *const c_char, s2: *const c_char) -> c_int;
 

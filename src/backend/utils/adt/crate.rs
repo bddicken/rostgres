@@ -30,6 +30,7 @@ pub mod encode;
 pub mod enum_;
 pub mod expandeddatum;
 pub mod expandedrecord;
+pub mod float;
 pub mod format_type;
 pub mod genfile;
 pub mod geo_selfuncs;

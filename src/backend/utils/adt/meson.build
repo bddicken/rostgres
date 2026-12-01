@@ -14,7 +14,6 @@ backend_sources += files(
   'acl.c',
   'arrayfuncs.c',
   'datetime.c',
-  'float.c',
   'formatting.c',
   'geo_ops.c',
   'jsonfuncs.c',

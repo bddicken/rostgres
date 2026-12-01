@@ -160,16 +160,9 @@ C's rules apply, written out.
   does in practice differs by CPU: arm64 saturates like Rust, x86-64 yields
   `INT_MIN`. Where an out-of-range value can really reach the conversion, use
   `pg_sys::cconv::double_to_int_as_c`, which gives the compiled C's result on each
-  CPU, and say so in the port's report.
-- Write `a * b + c` as it stands. The C is built with `-ffp-contract=off`
-  (`port/tools/pg-configure.sh`), so the compiler does not fuse it into one
-  multiply-add, and Rust never does. Call `fma()` only where the C source does.
-- `(int) d` is `d as c_int`. It agrees with C wherever C defines the result. Out of
-  range or NaN, C is undefined and Rust saturates (NaN gives 0). What compiled C
-  does in practice differs by CPU: arm64 saturates like Rust, x86-64 yields
-  `INT_MIN`. If such a conversion can be reached with an out-of-range value by
-  anything other than test code, say so in the port's report; it needs a decision,
-  not a silent `as`.
+  CPU, and say so in the port's report. Where the code before the conversion
+  keeps the value in range (a range test, as in `dtoi4`), a plain `as` is right;
+  say in a comment what keeps it in range.
 
 ## 6. Memory
 

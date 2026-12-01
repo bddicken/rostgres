@@ -289,6 +289,60 @@ pub unsafe fn MemSet<T>(start: *mut T, val: c_int, len: Size) {
 }
 
 /// ```c
+/// #define FLOAT4_FITS_IN_INT16(num) \
+///     ((num) >= (float4) PG_INT16_MIN && (num) < -((float4) PG_INT16_MIN))
+/// ```
+///
+/// Range check for converting a float4 to int16.  The macro is applied to a
+/// float4, and both comparisons are made in float4; PG_INT16_MIN is an int,
+/// -32768, exact in float4, as is its negation.  A NaN fails both
+/// comparisons.
+#[inline(always)]
+pub fn FLOAT4_FITS_IN_INT16(num: float4) -> bool {
+    num >= PG_INT16_MIN as float4 && num < -(PG_INT16_MIN as float4)
+}
+
+/// ```c
+/// #define FLOAT4_FITS_IN_INT32(num) \
+///     ((num) >= (float4) PG_INT32_MIN && (num) < -((float4) PG_INT32_MIN))
+/// ```
+///
+/// Range check for converting a float4 to int32.  The macro is applied to a
+/// float4, and both comparisons are made in float4; PG_INT32_MIN is an int,
+/// -2^31, a power of 2 and exact in float4, as is its negation.  A NaN fails
+/// both comparisons.
+#[inline(always)]
+pub fn FLOAT4_FITS_IN_INT32(num: float4) -> bool {
+    num >= PG_INT32_MIN as float4 && num < -(PG_INT32_MIN as float4)
+}
+
+/// ```c
+/// #define FLOAT8_FITS_IN_INT16(num) \
+///     ((num) >= (float8) PG_INT16_MIN && (num) < -((float8) PG_INT16_MIN))
+/// ```
+///
+/// Range check for converting a float8 to int16.  The macro is applied to a
+/// float8; PG_INT16_MIN is an int, exact in float8.  A NaN fails both
+/// comparisons.
+#[inline(always)]
+pub fn FLOAT8_FITS_IN_INT16(num: float8) -> bool {
+    num >= PG_INT16_MIN as float8 && num < -(PG_INT16_MIN as float8)
+}
+
+/// ```c
+/// #define FLOAT8_FITS_IN_INT32(num) \
+///     ((num) >= (float8) PG_INT32_MIN && (num) < -((float8) PG_INT32_MIN))
+/// ```
+///
+/// Range check for converting a float8 to int32.  The macro is applied to a
+/// float8; PG_INT32_MIN is an int, exact in float8.  A NaN fails both
+/// comparisons.
+#[inline(always)]
+pub fn FLOAT8_FITS_IN_INT32(num: float8) -> bool {
+    num >= PG_INT32_MIN as float8 && num < -(PG_INT32_MIN as float8)
+}
+
+/// ```c
 /// #define FLOAT8_FITS_IN_INT64(num) \
 ///     ((num) >= (float8) PG_INT64_MIN && (num) < -((float8) PG_INT64_MIN))
 /// ```

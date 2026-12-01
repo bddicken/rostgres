@@ -54,7 +54,7 @@ A051	A	src/backend/utils/adt	1	3009	1	done	multirangetypes.c
 A052	A	src/backend/utils/adt	1	3210	1	done	rangetypes.c
 A053	A	src/backend/utils/adt	1	3302	1	done	date.c
 A054	A	src/backend/utils/adt	1	4209	0	todo	ri_triggers.c
-A055	A	src/backend/utils/adt	1	4447	0	todo	float.c
+A055	A	src/backend/utils/adt	1	4447	1	done	float.c
 A056	A	src/backend/utils/adt	1	4851	0	todo	jsonpath_exec.c
 A057	A	src/backend/utils/adt	1	5196	0	todo	xml.c
 A058	A	src/backend/utils/adt	1	5425	0	todo	datetime.c

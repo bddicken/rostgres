@@ -67,6 +67,7 @@
 #include "common/pg_prng.h"
 #include "common/relpath.h"
 #include "common/sha2.h"
+#include "common/shortest_dec.h"
 #include "common/string.h"
 #include "common/unicode_case.h"
 #include "common/unicode_category.h"

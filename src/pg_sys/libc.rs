@@ -110,6 +110,34 @@ pub fn isinf(x: c_double) -> c_int {
     }
 }
 
+/// `<float.h>`: the number of decimal digits that a float keeps through a
+/// round trip, `#define FLT_DIG __FLT_DIG__`, which the compiler defines as
+/// the int 6 for the IEEE single format.
+pub const FLT_DIG: c_int = 6;
+
+/// `<float.h>`: the same for a double, `#define DBL_DIG __DBL_DIG__`, the
+/// int 15 for the IEEE double format.
+pub const DBL_DIG: c_int = 15;
+
+/// `<math.h>`: `#define HUGE_VAL __builtin_huge_val()` (macOS, glibc, musl
+/// and FreeBSD with a GCC-compatible compiler), the double positive infinity
+/// on IEEE platforms, which Postgres requires.
+pub const HUGE_VAL: c_double = c_double::INFINITY;
+
+/// `<math.h>`: `#define HUGE_VALF __builtin_huge_valf()`, the float
+/// positive infinity.  C99 requires every `<math.h>` to define it, so a C
+/// test `#if !defined(HUGE_VALF)` is false on every supported platform.
+pub const HUGE_VALF: c_float = c_float::INFINITY;
+
+/// `<math.h>`: pi, a double.  The macOS SDK defines
+/// `M_PI 3.14159265358979323846264338327950288`, glibc and musl
+/// `M_PI 3.14159265358979323846`, and utils/float.h, for a `<math.h>` that
+/// lacks it, `M_PI 3.14159265358979323846`.  Each is an unsuffixed literal,
+/// a double, and all round to the same double, 0x400921fb54442d18, which is
+/// `f64::consts::PI` (checked below; clippy rejects the literal).
+pub const M_PI: c_double = core::f64::consts::PI;
+const _: () = core::assert!(M_PI.to_bits() == 0x400921fb54442d18);
+
 /// `<sys/types.h>`: the BSD names for the unsigned types.
 pub type u_char = c_uchar;
 pub type u_int = c_uint;
@@ -142,6 +170,17 @@ pub const EMSGSIZE: c_int = 40;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub const EMSGSIZE: c_int = 90;
+
+/// EDOM is 33 in the macOS SDK's sys/errno.h, FreeBSD's and Linux's
+/// asm-generic/errno-base.h; the Linux value has not been checked against a
+/// Linux system here.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const EDOM: c_int = 33;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const EDOM: c_int = 33;
 
 /// ERANGE is 34 in the macOS SDK's sys/errno.h, FreeBSD's and Linux's
 /// asm-generic/errno-base.h; the Linux value has not been checked against a
@@ -739,14 +778,38 @@ unsafe extern "C" {
     pub fn isxdigit(c: c_int) -> c_int;
 
     /* <math.h> */
+    pub fn acos(x: c_double) -> c_double;
+    pub fn acosh(x: c_double) -> c_double;
+    pub fn asin(x: c_double) -> c_double;
+    pub fn asinh(x: c_double) -> c_double;
+    pub fn atan(x: c_double) -> c_double;
+    pub fn atan2(y: c_double, x: c_double) -> c_double;
+    pub fn atanh(x: c_double) -> c_double;
+    pub fn cbrt(x: c_double) -> c_double;
+    pub fn cos(x: c_double) -> c_double;
+    pub fn cosh(x: c_double) -> c_double;
+    pub fn erf(x: c_double) -> c_double;
+    pub fn erfc(x: c_double) -> c_double;
     pub fn exp(x: c_double) -> c_double;
     pub fn ceil(x: c_double) -> c_double;
+    pub fn fabs(x: c_double) -> c_double;
+    pub fn fabsf(x: c_float) -> c_float;
     pub fn floor(x: c_double) -> c_double;
+    pub fn fmod(x: c_double, y: c_double) -> c_double;
+    pub fn frexp(x: c_double, exp: *mut c_int) -> c_double;
     pub fn hypot(x: c_double, y: c_double) -> c_double;
+    pub fn ldexp(x: c_double, exp: c_int) -> c_double;
+    pub fn lgamma(x: c_double) -> c_double;
     pub fn log(x: c_double) -> c_double;
+    pub fn log10(x: c_double) -> c_double;
     pub fn pow(x: c_double, y: c_double) -> c_double;
     pub fn rint(x: c_double) -> c_double;
+    pub fn sin(x: c_double) -> c_double;
+    pub fn sinh(x: c_double) -> c_double;
     pub fn sqrt(x: c_double) -> c_double;
+    pub fn tan(x: c_double) -> c_double;
+    pub fn tanh(x: c_double) -> c_double;
+    pub fn tgamma(x: c_double) -> c_double;
 
     pub fn memcmp(s1: *const c_void, s2: *const c_void, n: usize) -> c_int;
 
@@ -786,6 +849,12 @@ unsafe extern "C" {
     pub fn strsep(stringp: *mut *mut c_char, delim: *const c_char) -> *mut c_char;
 
     pub fn strspn(s: *const c_char, accept: *const c_char) -> usize;
+
+    /// `<stdlib.h>`.
+    pub fn strtod(nptr: *const c_char, endptr: *mut *mut c_char) -> c_double;
+
+    /// `<stdlib.h>`.
+    pub fn strtof(nptr: *const c_char, endptr: *mut *mut c_char) -> c_float;
 
     pub fn strtol(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_long;
 

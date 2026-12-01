@@ -198,6 +198,7 @@
 #include "utils/varlena.h"
 #include "utils/wait_event.h"
 #include "utils/xid8.h"
+#include "utils/xml.h"
 #include "varatt.h"
 #include "windowapi.h"
 

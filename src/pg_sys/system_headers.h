@@ -41,3 +41,61 @@
 #ifdef __GLIBC__
 #include <gnu/libc-version.h>
 #endif
+
+/*
+ * utils/adt/xml.c: the libxml2 headers it includes, under the same #ifdef
+ * and in the same order.  Bindgen emits only the items build.rs names in
+ * LIBXML_ALLOWLIST; the include directories are Meson's for the libxml
+ * dependency (none for the libxml2 of the macOS SDK, which -isysroot
+ * reaches).
+ */
+#ifdef USE_LIBXML
+#include <libxml/chvalid.h>
+#include <libxml/entities.h>
+#include <libxml/parser.h>
+#include <libxml/parserInternals.h>
+#include <libxml/tree.h>
+#include <libxml/uri.h>
+#include <libxml/xmlerror.h>
+#include <libxml/xmlsave.h>
+#include <libxml/xmlversion.h>
+#include <libxml/xmlwriter.h>
+#include <libxml/xpath.h>
+#include <libxml/xpathInternals.h>
+
+/*
+ * xml.c:
+ *
+ * #if LIBXML_VERSION >= 21200
+ * #define PgXmlErrorPtr const xmlError *
+ * #else
+ * #define PgXmlErrorPtr xmlErrorPtr
+ * #endif
+ *
+ * libxml2 2.12 added the const to the parameter of xmlStructuredErrorFunc,
+ * and the C follows it.  A Rust type cannot be chosen by testing a
+ * constant, so the C's test is made here, with the headers bindgen reads,
+ * as a typedef of the same name.
+ */
+#if LIBXML_VERSION >= 21200
+typedef const xmlError *PgXmlErrorPtr;
+#else
+typedef xmlErrorPtr PgXmlErrorPtr;
+#endif
+
+/*
+ * The libxml2 configuration symbols that make its headers declare things
+ * differently (LIBXML_CFGS in build.rs): one typedef for each that is
+ * defined, from which build.rs sets a cfg of pg_sys of the same name.
+ */
+#define PG_LIBXML_CFG(sym) typedef int pg_libxml_cfg__##sym;
+#ifdef LIBXML_THREAD_ENABLED
+PG_LIBXML_CFG(LIBXML_THREAD_ENABLED)
+#endif
+#ifdef LIBXML_THREAD_ALLOC_ENABLED
+PG_LIBXML_CFG(LIBXML_THREAD_ALLOC_ENABLED)
+#endif
+#ifdef LIBXML_HAS_DEPRECATED_MEMORY_ALLOCATION_FUNCTIONS
+PG_LIBXML_CFG(LIBXML_HAS_DEPRECATED_MEMORY_ALLOCATION_FUNCTIONS)
+#endif
+#endif							/* USE_LIBXML */

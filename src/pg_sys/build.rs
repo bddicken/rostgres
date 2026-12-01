@@ -116,6 +116,11 @@ const BLOCKLIST: &[&str] = &[
     "ALLOCSET_START_SMALL_SIZES",
     // utils/varbit.h
     "VARBITHDRSZ",
+    // libxml/globals.h: the variable xmlFree, which has the name of the
+    // function-like macro its twin stands for (xmlFree(ptr), a call through
+    // the variable, or free(ptr) in Apple's headers).  See
+    // include/libxml/globals.rs, which declares the variable itself.
+    "xmlFree",
     // varatt.h
     "VARHDRSZ_EXTERNAL",
     "VARHDRSZ_COMPRESSED",
@@ -267,6 +272,8 @@ const CONFIG_CFGS: &[&str] = &[
     "HAVE_WCSTOMBS_L",
     // utils/injection_point.h: INJECTION_POINT() and friends
     "USE_INJECTION_POINTS",
+    // the libxml2 headers in system_headers.h, and utils/adt/xml.c
+    "USE_LIBXML",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -362,6 +369,150 @@ const ICU_ALLOWLIST: &[&str] = &[
 /// build.rs: see icu_link_names.h.
 const ICU_LINK_NAME_PREFIX: &str = "pg_icu_link_name__";
 
+/// The items of the libxml2 headers (system_headers.h, under USE_LIBXML)
+/// that utils/adt/xml.c uses: functions, types, enumerations (each brings
+/// its constants) and global variables.  The types that these use (the
+/// structs behind xmlDocPtr, xmlNodePtr, xmlError and the others) come with
+/// them.  Each name is an anchored pattern.
+const LIBXML_ALLOWLIST: &[&str] = &[
+    // libxml/chvalid.h: the range tables of the xmlIs*Q macros (their twins
+    // are in include/libxml/chvalid.rs)
+    "xmlCharInRange",
+    "xmlIsBaseCharGroup",
+    "xmlIsCombiningGroup",
+    "xmlIsDigitGroup",
+    "xmlIsExtenderGroup",
+    // libxml/globals.h: what the per-thread "global" macros xmlGenericError,
+    // xmlGenericErrorContext, xmlStructuredError and
+    // xmlStructuredErrorContext expand to, and xmlFree's in a build with
+    // LIBXML_THREAD_ALLOC_ENABLED (twins in include/libxml/globals.rs)
+    "__xmlFree",
+    "__xmlGenericError",
+    "__xmlGenericErrorContext",
+    "__xmlStructuredError",
+    "__xmlStructuredErrorContext",
+    // libxml/parser.h
+    "xmlCtxtReadDoc",
+    "xmlCtxtReadMemory",
+    "xmlFreeParserCtxt",
+    "xmlGetExternalEntityLoader",
+    "xmlInitParser",
+    "xmlKeepBlanksDefault",
+    "xmlNewParserCtxt",
+    "xmlParseBalancedChunkMemory",
+    "xmlParserOption",
+    "xmlSetExternalEntityLoader",
+    "xmlExternalEntityLoader",
+    // libxml/parserInternals.h
+    "xmlNewStringInputStream",
+    // libxml/tree.h
+    "xmlAddChildList",
+    "xmlBufferContent",
+    "xmlBufferCreate",
+    "xmlBufferFree",
+    "xmlBufferLength",
+    "xmlBufferPtr",
+    "xmlCopyNode",
+    "xmlDocPtr",
+    "xmlDocSetRootElement",
+    "xmlElementType",
+    "xmlFreeDoc",
+    "xmlFreeNode",
+    "xmlNewDoc",
+    "xmlNewDocText",
+    "xmlNewNode",
+    "xmlNodeDump",
+    "xmlNodePtr",
+    "xmlParserCtxtPtr",
+    "xmlParserInputPtr",
+    // libxml/entities.h
+    "xmlEncodeSpecialChars",
+    // libxml/xmlerror.h
+    "xmlError",
+    "xmlErrorPtr",
+    "xmlErrorDomain",
+    "xmlErrorLevel",
+    "xmlGenericErrorFunc",
+    "xmlParserErrors",
+    "xmlParserPrintFileContext",
+    "xmlSetGenericErrorFunc",
+    "xmlSetStructuredErrorFunc",
+    "xmlStructuredErrorFunc",
+    // libxml/xmlmemory.h (USE_LIBXMLCONTEXT)
+    "xmlMemSetup",
+    // libxml/xmlsave.h
+    "xmlSaveClose",
+    "xmlSaveCtxtPtr",
+    "xmlSaveDoc",
+    "xmlSaveOption",
+    "xmlSaveToBuffer",
+    "xmlSaveTree",
+    // libxml/xmlstring.h
+    "xmlChar",
+    "xmlGetUTF8Char",
+    "xmlStrchr",
+    "xmlStrcmp",
+    "xmlStrdup",
+    "xmlStrlen",
+    "xmlStrncmp",
+    "xmlStrstr",
+    // libxml/xmlversion.h: LIBXML_TEST_VERSION is a call of xmlCheckVersion
+    // (twin in include/libxml/xmlversion.rs)
+    "LIBXML_VERSION",
+    "xmlCheckVersion",
+    // libxml/xmlwriter.h
+    "xmlFreeTextWriter",
+    "xmlNewTextWriterMemory",
+    "xmlTextWriterEndElement",
+    "xmlTextWriterPtr",
+    "xmlTextWriterStartElement",
+    "xmlTextWriterWriteAttribute",
+    "xmlTextWriterWriteBase64",
+    "xmlTextWriterWriteBinHex",
+    "xmlTextWriterWriteRaw",
+    // libxml/xpath.h
+    "xmlXPathCastBooleanToNumber",
+    "xmlXPathCastBooleanToString",
+    "xmlXPathCastNodeSetToString",
+    "xmlXPathCastNodeToString",
+    "xmlXPathCastNumberToString",
+    "xmlXPathCompExprPtr",
+    "xmlXPathCompiledEval",
+    "xmlXPathContextPtr",
+    "xmlXPathCtxtCompile",
+    "xmlXPathFreeCompExpr",
+    "xmlXPathFreeContext",
+    "xmlXPathFreeObject",
+    "xmlXPathNewContext",
+    "xmlXPathObjectPtr",
+    "xmlXPathObjectType",
+    // libxml/xpathInternals.h
+    "xmlXPathRegisterNs",
+    // system_headers.h: utils/adt/xml.c's PgXmlErrorPtr, a type chosen by a
+    // test of LIBXML_VERSION
+    "PgXmlErrorPtr",
+];
+
+/// Symbols of libxml2's own configuration (libxml/xmlversion.h) that make
+/// its headers declare something differently, so that a twin has to
+/// choose the same way the headers' `#if` does.  Like CONFIG_CFGS, each
+/// becomes a cfg of pg_sys of the same name when the headers define it,
+/// but the test is made by the preprocessor itself, on the headers bindgen
+/// reads: system_headers.h declares a typedef named with
+/// LIBXML_CFG_PREFIX for each symbol that is defined, and build.rs reads
+/// those back from the bindings.  Apple's headers define the last one
+/// according to the SDK version, which is why the test cannot be a search
+/// of the header's text.
+const LIBXML_CFGS: &[&str] = &[
+    "LIBXML_THREAD_ENABLED",
+    "LIBXML_THREAD_ALLOC_ENABLED",
+    "LIBXML_HAS_DEPRECATED_MEMORY_ALLOCATION_FUNCTIONS",
+];
+
+/// Prefix of the typedefs through which system_headers.h reports the
+/// LIBXML_CFGS symbols the libxml2 headers define.
+const LIBXML_CFG_PREFIX: &str = "pg_libxml_cfg__";
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -420,7 +571,16 @@ fn main() {
     // have found the library on the default include path without a
     // dependency object; then there is nothing to pass.
     let mut lib_args: Vec<String> = Vec::new();
-    for (symbol, var) in [("USE_OPENSSL", "ssl"), ("ENABLE_GSS", "gssapi")] {
+    //
+    // The same for libxml2 (the `libxml` variable), whose headers
+    // system_headers.h includes under USE_LIBXML.  On macOS the libxml2 of
+    // the SDK has no compiler arguments: its headers are found through
+    // -isysroot.
+    for (symbol, var) in [
+        ("USE_OPENSSL", "ssl"),
+        ("ENABLE_GSS", "gssapi"),
+        ("USE_LIBXML", "libxml"),
+    ] {
         if !pg_config_defines(&pg_config, symbol) {
             continue;
         }
@@ -490,6 +650,10 @@ fn main() {
         cmd.args(["--allowlist-item", item]);
     }
     cmd.args(["--allowlist-type", &format!("{ICU_LINK_NAME_PREFIX}.*")]);
+    for item in LIBXML_ALLOWLIST {
+        cmd.args(["--allowlist-item", item]);
+    }
+    cmd.args(["--allowlist-type", &format!("{LIBXML_CFG_PREFIX}.*")]);
     for item in BLOCKLIST {
         cmd.args(["--blocklist-item", item]);
     }
@@ -526,6 +690,15 @@ fn main() {
     let icu_names = icu_reexports(&text, if use_icu { ICU_FUNCTIONS } else { &[] })
         .unwrap_or_else(|e| panic!("{}: {e}", bindings.display()));
     fs::write(out_dir.join("icu_names.rs"), icu_names).unwrap();
+
+    // The libxml2 configuration symbols the headers define, from the
+    // typedefs system_headers.h declares for them.
+    for name in LIBXML_CFGS {
+        println!("cargo:rustc-check-cfg=cfg({name})");
+        if text.contains(&format!("pub type {LIBXML_CFG_PREFIX}{name} ")) {
+            println!("cargo:rustc-cfg={name}");
+        }
+    }
 
     // storage/lwlocknames.h is generated at build time and consists of
     // macros of the form

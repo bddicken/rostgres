@@ -21,7 +21,6 @@ backend_sources += files(
   'selfuncs.c',
   'timestamp.c',
   'varlena.c',
-  'xml.c',
 )
 
 

@@ -115,3 +115,4 @@ pub mod waitfuncs;
 pub mod windowfuncs;
 pub mod xid;
 pub mod xid8funcs;
+pub mod xml;

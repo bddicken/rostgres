@@ -806,7 +806,7 @@ src/backend/utils/adt/waitfuncs.c	ported	113	41	95.1	60.0			porter ran C and Rus
 src/backend/utils/adt/windowfuncs.c	ported	726	282	96.1	86.0			porter compared C and Rust over 300,000 simulated partitions with a stubbed window API (results, order of window API calls, errors) plus the support functions; every branch of the port reached
 src/backend/utils/adt/xid.c	ported	413	185	70.8	60.0			
 src/backend/utils/adt/xid8funcs.c	ported	684	267	78.3	62.9			porter compared C and Rust in a standalone harness with stubbed callees, 400,000 cases (text and binary I/O, visibility, current snapshot, the SRF, pg_xact_status with lock and clog call order, error reports); every branch of the port reached except a NULL test the C never takes
-src/backend/utils/adt/xml.c	c	5196	2229	83.8	58.8			
+src/backend/utils/adt/xml.c	ported	5196	2229	83.8	58.8			Ported in three parts; libxml2 bound in pg_sys (system_headers.h, LIBXML_ALLOWLIST, header-derived cfgs for xmlFree and the error globals).  Each part compared side by side with the 19.0 C in the oracle (UTF8 and LATIN1 databases, fault injection at every hooked libxml2/palloc call with malloc leak counts, libxml2 errors injected into calls that succeed), ~70k cases identical for the finished file, and the whole file linked into a scratch postgres matched 19.0 byte for byte on xml.sql, xmlmap.sql and XMLTABLE/xpath/binary I/O workloads; 52 seeded mistakes caught.
 src/backend/utils/cache/attoptcache.c	c	206	71	97.2	73.1			
 src/backend/utils/cache/catcache.c	c	2502	841	93.2	71.3			
 src/backend/utils/cache/evtcache.c	c	274	105	97.1	77.3			

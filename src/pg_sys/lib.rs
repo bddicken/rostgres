@@ -98,6 +98,13 @@ mod include {
     pub mod libpq {
         pub mod pqformat;
     }
+    /* libxml2's headers (<libxml/...>), in a build with libxml */
+    #[cfg(USE_LIBXML)]
+    pub mod libxml {
+        pub mod chvalid;
+        pub mod globals;
+        pub mod xmlversion;
+    }
     pub mod mb {
         pub mod pg_wchar;
     }
@@ -164,6 +171,7 @@ mod include {
         pub mod jsonb;
         pub mod jsonfuncs;
         pub mod jsonpath;
+        pub mod lsyscache;
         pub mod memutils;
         pub mod multirangetypes;
         pub mod numeric;
@@ -183,6 +191,7 @@ mod include {
         pub mod uuid;
         pub mod varbit;
         pub mod xid8;
+        pub mod xml;
     }
 }
 
@@ -223,6 +232,12 @@ pub use include::lib::qunique::*;
 pub use include::lib::simplehash::*;
 pub use include::lib::stringinfo::*;
 pub use include::libpq::pqformat::*;
+#[cfg(USE_LIBXML)]
+pub use include::libxml::chvalid::*;
+#[cfg(USE_LIBXML)]
+pub use include::libxml::globals::*;
+#[cfg(USE_LIBXML)]
+pub use include::libxml::xmlversion::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
 pub use include::nodes::memnodes::*;
@@ -271,6 +286,7 @@ pub use include::utils::injection_point::*;
 pub use include::utils::jsonb::*;
 pub use include::utils::jsonfuncs::*;
 pub use include::utils::jsonpath::*;
+pub use include::utils::lsyscache::*;
 pub use include::utils::memutils::*;
 pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;
@@ -291,5 +307,6 @@ pub use include::utils::timestamp::*;
 pub use include::utils::uuid::*;
 pub use include::utils::varbit::*;
 pub use include::utils::xid8::*;
+pub use include::utils::xml::*;
 pub use include::varatt::*;
 pub use include::windowapi::*;

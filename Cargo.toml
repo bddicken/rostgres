@@ -44,6 +44,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(NOT_USED)',
     'cfg(PAIRINGHEAP_DEBUG)',
     'cfg(TRUST_STRXFRM)',
+    'cfg(USE_LIBXMLCONTEXT)',
 ] }
 
 [workspace.lints.clippy]

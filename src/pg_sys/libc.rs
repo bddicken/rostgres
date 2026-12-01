@@ -28,6 +28,9 @@ pub const CHAR_BIT: c_int = 8;
 /// `<limits.h>`: the maximum value of an `int`.
 pub const INT_MAX: c_int = c_int::MAX;
 
+/// `<limits.h>`: the minimum value of an `int`.
+pub const INT_MIN: c_int = c_int::MIN;
+
 /// `<limits.h>`: the maximum value of an `unsigned long`, of that type.
 pub const ULONG_MAX: c_ulong = c_ulong::MAX;
 
@@ -844,11 +847,17 @@ unsafe extern "C" {
 
     pub fn strncpy(dest: *mut c_char, src: *const c_char, n: usize) -> *mut c_char;
 
+    /// `<string.h>` (POSIX 2008; port.h declares a src/port replacement
+    /// where the C library lacks it, no HAVE_STRNLEN)
+    pub fn strnlen(s: *const c_char, maxlen: usize) -> usize;
+
     /// `<string.h>`; port.h declares the src/port replacement of the same
     /// name where the C library lacks it (no HAVE_STRSEP).
     pub fn strsep(stringp: *mut *mut c_char, delim: *const c_char) -> *mut c_char;
 
     pub fn strspn(s: *const c_char, accept: *const c_char) -> usize;
+
+    pub fn strstr(haystack: *const c_char, needle: *const c_char) -> *mut c_char;
 
     /// `<stdlib.h>`.
     pub fn strtod(nptr: *const c_char, endptr: *mut *mut c_char) -> c_double;

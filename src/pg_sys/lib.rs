@@ -160,6 +160,7 @@ mod include {
     pub mod utils {
         pub mod acl;
         pub mod array;
+        pub mod arrayaccess;
         pub mod builtins;
         pub mod cash;
         pub mod date;
@@ -279,6 +280,7 @@ pub use include::tsearch::ts_utils::*;
 pub use include::unicode::utypes::*;
 pub use include::utils::acl::*;
 pub use include::utils::array::*;
+pub use include::utils::arrayaccess::*;
 pub use include::utils::builtins::*;
 pub use include::utils::cash::*;
 pub use include::utils::date::*;

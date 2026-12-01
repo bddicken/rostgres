@@ -12,6 +12,7 @@ pub mod array_expanded;
 pub mod array_selfuncs;
 pub mod array_typanalyze;
 pub mod array_userfuncs;
+pub mod arrayfuncs;
 pub mod arraysubs;
 pub mod arrayutils;
 pub mod ascii;

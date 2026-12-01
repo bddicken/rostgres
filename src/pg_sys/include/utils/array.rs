@@ -47,6 +47,14 @@ pub unsafe fn PG_GETARG_EXPANDED_ARRAYX(
     DatumGetExpandedArrayX(PG_GETARG_DATUM(fcinfo, n), metacache)
 }
 
+/* fmgr macros for AnyArrayType (ie, get either varlena or expanded form) */
+
+/// `#define PG_GETARG_ANY_ARRAY_P(n) DatumGetAnyArrayP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_ANY_ARRAY_P(fcinfo: FunctionCallInfo, n: usize) -> *mut AnyArrayType {
+    DatumGetAnyArrayP(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /*
  * Access macros for varlena array header fields.
  *
@@ -184,4 +192,88 @@ pub unsafe fn ARR_LBOUND(a: *const ArrayType) -> *mut c_int {
     (a as *mut c_char)
         .add(size_of::<ArrayType>())
         .add(size_of::<c_int>().wrapping_mul(ARR_NDIM(a) as usize)) as *mut c_int
+}
+
+/*
+ * Macros for working with AnyArrayType inputs.  Beware multiple references!
+ */
+
+/// ```c
+/// #define AARR_NDIM(a) \
+///     (VARATT_IS_EXPANDED_HEADER(a) ? \
+///      (a)->xpn.ndims : ARR_NDIM((ArrayType *) (a)))
+/// ```
+///
+/// Both arms are an int.
+#[inline(always)]
+pub unsafe fn AARR_NDIM(a: *const AnyArrayType) -> c_int {
+    if VARATT_IS_EXPANDED_HEADER(a) {
+        (*a).xpn.ndims
+    } else {
+        ARR_NDIM(a as *const ArrayType)
+    }
+}
+
+/// ```c
+/// #define AARR_HASNULL(a) \
+///     (VARATT_IS_EXPANDED_HEADER(a) ? \
+///      ((a)->xpn.dvalues != NULL ? (a)->xpn.dnulls != NULL : ARR_HASNULL((a)->xpn.fvalue)) : \
+///      ARR_HASNULL((ArrayType *) (a)))
+/// ```
+///
+/// Every arm is a comparison, an int 0 or 1 in C; the twin returns it as a
+/// bool, which callers use only as a truth value.
+#[inline(always)]
+pub unsafe fn AARR_HASNULL(a: *const AnyArrayType) -> bool {
+    if VARATT_IS_EXPANDED_HEADER(a) {
+        if !(*a).xpn.dvalues.is_null() {
+            !(*a).xpn.dnulls.is_null()
+        } else {
+            ARR_HASNULL((*a).xpn.fvalue)
+        }
+    } else {
+        ARR_HASNULL(a as *const ArrayType)
+    }
+}
+
+/// ```c
+/// #define AARR_ELEMTYPE(a) \
+///     (VARATT_IS_EXPANDED_HEADER(a) ? \
+///      (a)->xpn.element_type : ARR_ELEMTYPE((ArrayType *) (a)))
+/// ```
+#[inline(always)]
+pub unsafe fn AARR_ELEMTYPE(a: *const AnyArrayType) -> Oid {
+    if VARATT_IS_EXPANDED_HEADER(a) {
+        (*a).xpn.element_type
+    } else {
+        ARR_ELEMTYPE(a as *const ArrayType)
+    }
+}
+
+/// ```c
+/// #define AARR_DIMS(a) \
+///     (VARATT_IS_EXPANDED_HEADER(a) ? \
+///      (a)->xpn.dims : ARR_DIMS((ArrayType *) (a)))
+/// ```
+#[inline(always)]
+pub unsafe fn AARR_DIMS(a: *const AnyArrayType) -> *mut c_int {
+    if VARATT_IS_EXPANDED_HEADER(a) {
+        (*a).xpn.dims
+    } else {
+        ARR_DIMS(a as *const ArrayType)
+    }
+}
+
+/// ```c
+/// #define AARR_LBOUND(a) \
+///     (VARATT_IS_EXPANDED_HEADER(a) ? \
+///      (a)->xpn.lbound : ARR_LBOUND((ArrayType *) (a)))
+/// ```
+#[inline(always)]
+pub unsafe fn AARR_LBOUND(a: *const AnyArrayType) -> *mut c_int {
+    if VARATT_IS_EXPANDED_HEADER(a) {
+        (*a).xpn.lbound
+    } else {
+        ARR_LBOUND(a as *const ArrayType)
+    }
 }

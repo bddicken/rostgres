@@ -12,7 +12,6 @@ backend_link_with += numeric_backend_lib
 
 backend_sources += files(
   'acl.c',
-  'array_userfuncs.c',
   'arrayfuncs.c',
   'date.c',
   'datetime.c',
@@ -23,7 +22,6 @@ backend_sources += files(
   'jsonpath_exec.c',
   'multirangetypes.c',
   'pg_locale.c',
-  'pgstatfuncs.c',
   'rangetypes.c',
   'ri_triggers.c',
   'ruleutils.c',

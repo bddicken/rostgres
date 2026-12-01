@@ -32,6 +32,21 @@ pub unsafe fn PG_GETARG_ARRAYTYPE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut 
     DatumGetArrayTypeP(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/* fmgr macros for expanded array objects */
+
+/// ```c
+/// #define PG_GETARG_EXPANDED_ARRAYX(n, metacache) \
+///     DatumGetExpandedArrayX(PG_GETARG_DATUM(n), metacache)
+/// ```
+#[inline(always)]
+pub unsafe fn PG_GETARG_EXPANDED_ARRAYX(
+    fcinfo: FunctionCallInfo,
+    n: usize,
+    metacache: *mut ArrayMetaState,
+) -> *mut ExpandedArrayHeader {
+    DatumGetExpandedArrayX(PG_GETARG_DATUM(fcinfo, n), metacache)
+}
+
 /*
  * Access macros for varlena array header fields.
  *

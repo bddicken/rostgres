@@ -694,7 +694,7 @@ src/backend/utils/adt/amutils.c	ported	467	167	84.4	72.9
 src/backend/utils/adt/array_expanded.c	ported	455	197	95.9	67.5			
 src/backend/utils/adt/array_selfuncs.c	ported	1201	440	81.1	63.1			compared side by side against the C inside a running server, 99% of lines, no mismatches; calc_distr reads uninitialized palloc memory when nmcelem < unique_nitems (upstream behaviour, kept), so the <@ estimate can differ between identical calls
 src/backend/utils/adt/array_typanalyze.c	ported	807	290	92.4	65.7			porter ran C and Rust side by side on 3,000 random analyze runs with shared hash and sort stubs, no mismatches
-src/backend/utils/adt/array_userfuncs.c	c	2054	961	88.0	51.6			
+src/backend/utils/adt/array_userfuncs.c	ported	2054	961	88.0	51.6			compared side by side against the C inside a running server, 3,254 SQL and harness cases in 10 mixes of C and Rust (serialized aggregate states byte for byte, global PRNG state after shuffle/sample, errors with SQLSTATE), no mismatches; array_agg_array_deserialize loops forever on a crafted nbytes above 2^30 (abytes *= 2 wraps to 0), upstream behaviour, kept
 src/backend/utils/adt/arrayfuncs.c	c	7016	3179	94.3	68.7			
 src/backend/utils/adt/arraysubs.c	ported	612	221	88.2	62.3			no side-by-side test; checked line by line by the porter and by an independent reviewer
 src/backend/utils/adt/arrayutils.c	ported	264	94	91.5	54.4			
@@ -766,7 +766,7 @@ src/backend/utils/adt/pg_locale_libc.c	ported	1375	417	44.6	23.7			compared side
 src/backend/utils/adt/pg_lsn.c	ported	307	133	90.2	76.3			porter compared C and Rust in a standalone harness, 4.2 million cases; numeric calls stubbed and compared by argument
 src/backend/utils/adt/pg_ndistinct.c	ported	851	303	93.4	75.8			porter ran C and Rust side by side on 250,000 valid and mutated JSON inputs, no mismatches
 src/backend/utils/adt/pg_upgrade_support.c	ported	483	235	92.8	22.7			low upstream coverage (runs only inside pg_upgrade); porter ran C and Rust side by side for all 21 functions with the flag off and on, null patterns included, no mismatches
-src/backend/utils/adt/pgstatfuncs.c	c	2367	1091	68.2	48.0			
+src/backend/utils/adt/pgstatfuncs.c	ported	2367	1091	68.2	48.0			low upstream coverage; porter compared all 131 functions side by side against the C (c_* module) in one running server on the same stats snapshot, ~50,000 calls each side per role and database, with sessions idle/in transaction/aborted/disabled, in COPY, VACUUM, ANALYZE and CREATE INDEX progress, parallel and parallel-apply workers, lock waits, SSL with and without client certificate, IPv4, IPv6 and Unix sockets, every reset target and error, checksums on and off: no mismatches. Not exercised: GSS columns, starting and fastpath states, recovery conflicts, REPACK and BASEBACKUP progress rows
 src/backend/utils/adt/pseudorandomfuncs.c	ported	273	93	93.5	60.9			
 src/backend/utils/adt/pseudotypes.c	ported	377	87	21.8	1.2			low upstream coverage (22% of lines); all 62 functions checked against the preprocessed C (name, message, SQLSTATE, order) and run against the C in a standalone harness, outputs identical
 src/backend/utils/adt/quote.c	ported	135	55	100.0	100.0			

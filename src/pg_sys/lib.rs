@@ -113,6 +113,9 @@ mod include {
     pub mod parser {
         pub mod parsetree;
     }
+    pub mod portability {
+        pub mod instr_time;
+    }
     pub mod regex {
         /* src/include/regex/regex.h */
         #[allow(clippy::module_inception)]
@@ -164,6 +167,7 @@ mod include {
         pub mod palloc;
         pub mod pg_crc;
         pub mod pg_lsn;
+        pub mod pgstat_kind;
         pub mod rangetypes;
         pub mod rel;
         pub mod selfuncs;
@@ -224,6 +228,7 @@ pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::simd::*;
 pub use include::port::*;
+pub use include::portability::instr_time::*;
 pub use include::postgres::*;
 pub use include::regex::regex::*;
 pub use include::replication::slot::*;
@@ -262,6 +267,7 @@ pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
 pub use include::utils::pg_crc::*;
 pub use include::utils::pg_lsn::*;
+pub use include::utils::pgstat_kind::*;
 pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
 pub use include::utils::selfuncs::*;

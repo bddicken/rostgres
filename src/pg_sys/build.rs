@@ -49,6 +49,10 @@ const BLOCKLIST: &[&str] = &[
     "sys_fk_relationships",
     // datatype/timestamp.h
     "USECS_PER_SEC",
+    // portability/instr_time.h: INT64CONST
+    "NS_PER_S",
+    "NS_PER_MS",
+    "NS_PER_US",
     // regex/regex.h: macros that the system's <regex.h> also defines, so
     // that bindgen drops Postgres's definition on some platforms and not on
     // others.  See include/regex/regex.rs.
@@ -141,6 +145,7 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // whose values differ by platform (AF_INET6 is 30 on macOS, 28 on
     // FreeBSD, 10 on Linux; NI_NUMERICSERV is 8 on macOS, 2 in glibc).
     "AF_INET6",
+    "AF_UNIX",
     "NI_MAXSERV",
     "NI_NUMERICSERV",
     // utils/adt/pg_locale_libc.c.  <locale.h> (and <xlocale.h> on macOS)

@@ -48,6 +48,34 @@ pub unsafe fn pg_leftmost_one_pos64(word: uint64) -> c_int {
     63 - word.leading_zeros() as c_int
 }
 
+/// pg_nextpower2_32
+///      Returns the next higher power of 2 above 'num', or 'num' if it's
+///      already a power of 2.
+///
+/// 'num' mustn't be 0 or be above PG_UINT32_MAX / 2 + 1.
+///
+/// Out of that range the C is undefined (`num - 1` is fine, wrapping as
+/// uint32, but the shift is by 32 for num above PG_UINT32_MAX / 2 + 1).  An
+/// assert-enabled build traps on the Assert first, as in C.  Without
+/// assertions the shift is written `wrapping_shl`, which takes the count
+/// modulo 32 as the arm64 and x86-64 shift instructions do, rather than
+/// panicking.
+#[inline(always)]
+pub unsafe fn pg_nextpower2_32(num: uint32) -> uint32 {
+    Assert!(num > 0 && num <= PG_UINT32_MAX / 2 + 1);
+
+    /*
+     * A power 2 number has only 1 bit set.  Subtracting 1 from such a number
+     * will turn on all previous bits resulting in no common bits being set
+     * between num and num-1.
+     */
+    if (num & num.wrapping_sub(1)) == 0 {
+        return num; /* already power 2 */
+    }
+
+    (1 as uint32).wrapping_shl((pg_leftmost_one_pos32(num) + 1) as u32)
+}
+
 const _: () = assert!(
     size_of::<c_ulong>() == 8 || size_of::<c_ulonglong>() == 8,
     "cannot find integer type of the same size as uint64_t"

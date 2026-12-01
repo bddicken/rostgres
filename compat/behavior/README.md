@@ -91,18 +91,68 @@ starting with `--@` are directives:
 | `--@ binary` | Ask for the next statement's results in binary format (implies extended). Can be combined with `bind`. |
 | `--@ session NAME [user=U] [dbname=D]` | Statements from here on go to the session NAME, which is connected when first used. The default session is `main`. The session's `application_name` is its name. |
 | `--@ disconnect [NAME]` | Close a session and wait until its backend has exited. |
-| `--@ restart [fast\|immediate\|smart]` | Close every session, stop the server in that mode and start it again. `immediate` is a crash: the server recovers from its WAL. |
+| `--@ restart [fast\|immediate\|smart] [swap]` | Close every session, stop the server in that mode and start it again. `immediate` is a crash: the server recovers from its WAL. With `swap`, the cluster is started on the *other* server's binaries from then on (until the next `swap`): what one server wrote, the other must open, and after `immediate swap` replay. |
+| `--@ async` | Send the next statement and go on as soon as it has either finished or is waiting for a lock. If it waits, its answer is collected by `--@ await`. |
+| `--@ await [NAME]` | Collect the answer to the session's `--@ async` statement, waiting for it if need be. Required before the session is used again. |
+| `--@ cancel [NAME]` | Send a cancel request, as a client does over a second connection, for the session's `--@ async` statement. |
 | `--@ snapshot` | Run the state probe here as well as at the end. |
 | `--@ config NAME = VALUE` | A `postgresql.conf` line for this test's cluster, e.g. `max_prepared_transactions = 5`. |
 
 The directives for one statement (`error`, `unordered`, `bind`, `extended`,
-`binary`) can be combined, each on its own line before the statement.
+`binary`, `async`) can be combined, each on its own line before the statement.
+
+### Statements that wait
+
+A statement that needs a lock another session holds does not answer until
+that session lets go. Mark it `--@ async`; the runner sends it and waits
+until the server reports its backend as waiting for a lock, so that the next
+step cannot overtake it. Then make another session release the lock, and
+collect the answer with `--@ await`:
+
+```sql
+--@ session a
+BEGIN;
+UPDATE acct SET balance = balance - 10 WHERE id = 1;
+--@ session b
+--@ async
+UPDATE acct SET balance = balance + 1 WHERE id = 1 RETURNING *;
+--@ session a
+COMMIT;
+--@ await b
+```
+
+`--@ error` goes on the `--@ async` statement, whichever step the error
+arrives in. A statement that turns out not to wait is simply answered at the
+`--@ async` step, and that is compared too: a server that fails to block
+shows up as a difference. Several sessions may wait at once; await them in
+the order the server will release them.
+
+In a deadlock, the session whose `deadlock_timeout` runs out first is the one
+that looks for the cycle and fails. Decide it: give the intended victim
+`SET deadlock_timeout = '10ms'` and the other session `'100s'`. Process IDs
+in the report are masked.
+
+To ask which session waits for what, join `pg_locks` or `pg_stat_activity`
+on `application_name`, which is the session's name. While a test has
+`--@ async` statements, the runner keeps a connection of its own open, with
+the application name `runner`; leave it out of what you select.
+
+`tests/smoke/waiting.sql` shows all of this in sixty lines.
 
 In SQL text, `@RUN@` stands for the cluster's own directory, for statements
 that need a file: `COPY t TO '@RUN@/t.csv'`.
 
-`tests/smoke/basics.sql` uses every directive once and is the shortest
-complete example.
+`tests/smoke/basics.sql` and `tests/smoke/waiting.sql` between them use every
+directive once and are the shortest complete examples.
+
+A connection that the server refuses (no such database, connection limit,
+`ALLOW_CONNECTIONS false`) is not an error of the statement that needed it:
+the refusal is recorded and compared, the statement is not run, and it must
+not be marked `--@ error`. The session tries to connect again at its next
+statement. A session that is thrown out while connected (`pg_terminate_backend`,
+`DROP DATABASE ... WITH (FORCE)`, a session timeout) is different: its next
+statement is answered with the FATAL error, which needs its `--@ error` mark,
+and the one after that reconnects.
 
 ### What makes a good test
 
@@ -131,6 +181,16 @@ complete example.
 - `ANALYZE` reads a random sample once a table has more than 30,000 rows, and
   plans follow the statistics. Keep analyzed tables below that.
 - Autovacuum is off. Run `VACUUM` and `ANALYZE` yourself where they matter.
+- A parallel build of a GIN or BRIN index (`CREATE INDEX`, `REINDEX`,
+  `VACUUM FULL`, `CLUSTER`) leaves a `reltuples` in `pg_class` that depends on
+  how the workers shared the table. Build those with
+  `SET max_parallel_maintenance_workers = 0`. B-tree builds are exact.
+- Show parallel plans with plain `EXPLAIN`; under `EXPLAIN ANALYZE` the
+  per-worker numbers vary. Run the query itself both ways and compare.
+- A table bigger than a quarter of `shared_buffers` (32 MB) is scanned from
+  wherever the last scan of it was reported to be. After a parallel scan that
+  is a matter of timing: `SET synchronize_seqscans = off` in tests with
+  tables that large.
 - Statistics views (`pg_stat_*`) are updated late; avoid them or call
   `pg_stat_force_next_flush()` first. `pg_stat_activity` is the exception: it
   is current, and joining it to `pg_locks` on `pid` names the session
@@ -140,9 +200,8 @@ complete example.
   WAL survives the crash depends on timing, and with it transaction IDs, OIDs
   and sequence values afterwards.
 - A statement that waits for a lock held by another session of the test
-  never returns, and the step times out after two minutes (`--step-timeout`).
-  Blocked statements are not supported yet; use `NOWAIT`, `SKIP LOCKED` and
-  the `pg_try_advisory_lock` functions.
+  never returns unless it is sent with `--@ async` (see "Statements that
+  wait"); otherwise the step times out after two minutes (`--step-timeout`).
 
 ### A new test
 
@@ -157,20 +216,31 @@ complete example.
 To see that the suite notices a difference at all, give server b a setting of
 its own: `compat/run-behavior.sh --self --conf-b "extra_float_digits = -2"`.
 
+### Things that cost time
+
+- Every "database is being accessed by other users" error (55006) comes
+  after the server has waited five seconds for the other sessions to leave.
+- `CREATE DATABASE` takes a noticeable fraction of a second on these
+  assertion-enabled builds, and `pg_dump` at the end of a test writes every
+  row of every table.
+
 ## What every cluster is given
 
 `initdb --username=postgres --auth=trust --encoding=UTF8 --locale=C`, then:
 `fsync = off`, `autovacuum = off`, `max_connections = 40`,
 `shared_buffers = 128MB`, `timezone = 'UTC'`, `datestyle = 'iso, mdy'`.
-Everything else is the default, parallel query included.
+Everything else is the default, parallel query included. Note two defaults of
+these builds that are easy to assume wrong: `default_toast_compression` is
+`lz4`, and data checksums are on. Tests that name an operating-system locale
+(`en_US.UTF-8`, `de_DE.UTF-8`) depend on the machine having it; ICU and the
+builtin provider do not.
 
 ## Not there yet
 
-- Statements that block on another session (as upstream's isolation tester
-  does), and cancelling them.
 - Fetching a portal in pieces, named prepared statements, pipelining.
 - A second look at the data directory itself: page images and WAL records
-  compared after a test, a cluster written by one server and opened by the
-  other, replication between the two. The per-test clusters are made for it.
+  compared after a test. The per-test clusters are made for it.
+- More than one server per test: standbys, replication between the two
+  servers, base backups, `pg_upgrade`.
 - A list of positions known to vary, like `compat/regress.volatile`. So far
   the rule is that a test must not produce any.

@@ -5,7 +5,7 @@
 //! `trust` authentication, the simple and the extended query protocol, and
 //! COPY in both directions.
 
-use std::io::{self, BufReader, ErrorKind, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
@@ -32,6 +32,11 @@ pub enum End {
 
 pub struct Conn {
     reader: BufReader<UnixStream>,
+    /// The backend's process ID and cancel key, from BackendKeyData.
+    pub pid: u32,
+    key: Vec<u8>,
+    /// Whether the statement being answered went by the extended protocol.
+    extended: bool,
 }
 
 fn put(buf: &mut Vec<u8>, kind: u8, body: &[u8]) {
@@ -105,6 +110,9 @@ impl Conn {
 
         let mut conn = Conn {
             reader: BufReader::new(stream),
+            pid: 0,
+            key: Vec::new(),
+            extended: false,
         };
         let mut msgs = Vec::new();
         loop {
@@ -115,6 +123,11 @@ impl Conn {
                         return Err(io::Error::other(
                             "the server asks for a password; the tests need trust authentication",
                         ));
+                    }
+                    if kind == b'K' && msg.payload.len() >= 4 {
+                        let (pid, key) = msg.payload.split_at(4);
+                        conn.pid = u32::from_be_bytes([pid[0], pid[1], pid[2], pid[3]]);
+                        conn.key = key.to_vec();
                     }
                     msgs.push(msg);
                     if kind == b'Z' {
@@ -159,12 +172,10 @@ impl Conn {
         let _ = self.reader.get_mut().write_all(buf);
     }
 
-    /// Run one statement and collect everything the server sends up to
-    /// ReadyForQuery.  `copy` is the data to supply if the statement turns
-    /// out to be a COPY FROM STDIN.
-    pub fn run(&mut self, sql: &str, protocol: &Protocol, copy: Option<&[u8]>) -> (Vec<Msg>, End) {
+    /// Send one statement, without reading the answer.
+    pub fn start(&mut self, sql: &str, protocol: &Protocol) {
         let mut out = Vec::new();
-        let extended = match protocol {
+        self.extended = match protocol {
             Protocol::Simple => {
                 let mut body = Vec::new();
                 cstr(&mut body, sql);
@@ -203,45 +214,115 @@ impl Conn {
             }
         };
         self.send(&out);
+    }
 
-        let mut msgs = Vec::new();
+    /// Act on a message of the answer.  Returns how the exchange ended, if
+    /// this message ends it.
+    fn react(&mut self, kind: u8, copy: Option<&[u8]>) -> Option<End> {
+        match kind {
+            b'Z' => Some(End::Ready),
+            /* CopyInResponse: the server waits for the data */
+            b'G' => {
+                let mut out = Vec::new();
+                match copy {
+                    Some(data) => {
+                        for chunk in data.chunks(32 * 1024) {
+                            put(&mut out, b'd', chunk);
+                        }
+                        put(&mut out, b'c', &[]);
+                    }
+                    None => {
+                        let mut body = Vec::new();
+                        cstr(&mut body, "the test gives no data for this COPY");
+                        put(&mut out, b'f', &body);
+                    }
+                }
+                /* the Sync sent before was ignored during the copy */
+                if self.extended {
+                    put(&mut out, b'S', &[]);
+                }
+                self.send(&out);
+                None
+            }
+            b'W' => Some(End::Unsupported("CopyBothResponse".into())),
+            _ => None,
+        }
+    }
+
+    /// Read the rest of the answer, up to ReadyForQuery, adding to `msgs`.
+    /// `copy` is the data to supply if the statement turns out to be a COPY
+    /// FROM STDIN.
+    pub fn finish(&mut self, msgs: &mut Vec<Msg>, copy: Option<&[u8]>) -> End {
         loop {
             let msg = match self.read() {
                 Ok(msg) => msg,
-                Err(end) => return (msgs, end),
+                Err(end) => return end,
             };
             let kind = msg.kind;
             msgs.push(msg);
-            match kind {
-                b'Z' => return (msgs, End::Ready),
-                /* CopyInResponse: the server waits for the data */
-                b'G' => {
-                    let mut out = Vec::new();
-                    match copy {
-                        Some(data) => {
-                            for chunk in data.chunks(32 * 1024) {
-                                put(&mut out, b'd', chunk);
-                            }
-                            put(&mut out, b'c', &[]);
-                        }
-                        None => {
-                            let mut body = Vec::new();
-                            cstr(&mut body, "the test gives no data for this COPY");
-                            put(&mut out, b'f', &body);
-                        }
-                    }
-                    /* the Sync sent before was ignored during the copy */
-                    if extended {
-                        put(&mut out, b'S', &[]);
-                    }
-                    self.send(&out);
-                }
-                b'W' => {
-                    return (msgs, End::Unsupported("CopyBothResponse".into()));
-                }
-                _ => {}
+            if let Some(end) = self.react(kind, copy) {
+                return end;
             }
         }
+    }
+
+    /// Is there something to read?  Waits up to `wait` for it.
+    fn readable(&mut self, wait: Duration) -> bool {
+        if !self.reader.buffer().is_empty() {
+            return true;
+        }
+        let before = self.reader.get_ref().read_timeout().ok().flatten();
+        let _ = self.reader.get_ref().set_read_timeout(Some(wait));
+        let filled = self.reader.fill_buf().map(|_| ());
+        let _ = self.reader.get_ref().set_read_timeout(before);
+        match filled {
+            /* data, or the end of the stream, which the next read reports */
+            Ok(()) => true,
+            Err(e) => !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+        }
+    }
+
+    /// Read as much of the answer as has arrived, adding to `msgs`, waiting
+    /// at most `wait` for more.  Returns how the exchange ended if it has.
+    pub fn poll(&mut self, msgs: &mut Vec<Msg>, wait: Duration) -> Option<End> {
+        while self.readable(wait) {
+            let msg = match self.read() {
+                Ok(msg) => msg,
+                Err(end) => return Some(end),
+            };
+            let kind = msg.kind;
+            msgs.push(msg);
+            if let Some(end) = self.react(kind, None) {
+                return Some(end);
+            }
+        }
+        None
+    }
+
+    /// Run one statement and collect everything the server sends up to
+    /// ReadyForQuery.
+    pub fn run(&mut self, sql: &str, protocol: &Protocol, copy: Option<&[u8]>) -> (Vec<Msg>, End) {
+        self.start(sql, protocol);
+        let mut msgs = Vec::new();
+        let end = self.finish(&mut msgs, copy);
+        (msgs, end)
+    }
+
+    /// Ask the server, over a connection made for the purpose, to cancel
+    /// what this connection's backend is doing.  Returns when the server has
+    /// dealt with the request.
+    pub fn cancel(&self, dir: &Path, port: u16, timeout: Duration) -> io::Result<()> {
+        let mut stream = UnixStream::connect(dir.join(format!(".s.PGSQL.{port}")))?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
+        let mut packet = ((12 + self.key.len()) as u32).to_be_bytes().to_vec();
+        packet.extend_from_slice(&80877102u32.to_be_bytes());
+        packet.extend_from_slice(&self.pid.to_be_bytes());
+        packet.extend_from_slice(&self.key);
+        stream.write_all(&packet)?;
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest)?;
+        Ok(())
     }
 
     /// Say goodbye and wait until the server closes the connection.  A

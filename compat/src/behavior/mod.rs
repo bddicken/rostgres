@@ -169,8 +169,17 @@ struct SideRun {
 struct Side<'a> {
     name: char,
     prefix: &'a Path,
+    /// The other server's install prefix, for `--@ restart ... swap`.
+    other_prefix: &'a Path,
     template: &'a Path,
     extra_config: &'a [String],
+}
+
+/// A statement that was sent without waiting for its answer.
+struct InFlight {
+    /// What has arrived so far.
+    msgs: Vec<client::Msg>,
+    unordered: bool,
 }
 
 struct Runner<'a> {
@@ -178,36 +187,152 @@ struct Runner<'a> {
     side: &'a Side<'a>,
     cluster: Cluster,
     root: String,
-    prefix: String,
+    prefixes: [String; 2],
     sessions: BTreeMap<String, Conn>,
+    in_flight: BTreeMap<String, InFlight>,
+    /// The runner's own connection, for asking whether a backend waits.
+    control: Option<Conn>,
     probe: &'a [Statement],
 }
 
 impl Runner<'_> {
     /// One line per message, with what legitimately differs between two
-    /// clusters (their directories) spelled the same.
+    /// clusters spelled the same: see compat/EXEMPTIONS.md.
     fn render(&self, msg: &client::Msg) -> String {
-        let line = trace::render_backend(msg.kind, &msg.payload);
-        self.mask(line)
+        let mut line = self.mask(trace::render_backend(msg.kind, &msg.payload));
+        /* a deadlock report names the processes involved */
+        if matches!(msg.kind, b'E' | b'N') {
+            for key in ["Process ", "process "] {
+                line = mask_after(line, key, |c| c.is_ascii_digit());
+            }
+        }
+        line
     }
 
     fn mask(&self, line: String) -> String {
         let mut line = line;
-        for (path, name) in [(&self.root, "@RUN@"), (&self.prefix, "@PREFIX@")] {
+        for (path, name) in [
+            (&self.root, "@RUN@"),
+            (&self.prefixes[0], "@PREFIX@"),
+            (&self.prefixes[1], "@PREFIX@"),
+        ] {
             if line.contains(path.as_str()) {
                 line = line.replace(path.as_str(), name);
             }
         }
-        mask_attribute_versions(line)
+        /* Attribute versions (`pg_attver=NUMBER` in pg_attribute.attoptions)
+         * are WAL positions, and how much WAL a server has written by some
+         * statement is not a function of the statements alone. */
+        mask_after(line, "pg_attver=", |c| c.is_ascii_hexdigit() || c == '/')
     }
 
     fn close_all(&mut self) -> Result<(), String> {
-        for (name, conn) in std::mem::take(&mut self.sessions) {
+        self.in_flight.clear();
+        let control = self.control.take().map(|conn| ("runner".to_owned(), conn));
+        for (name, conn) in std::mem::take(&mut self.sessions)
+            .into_iter()
+            .chain(control)
+        {
             if !conn.close() {
                 return Err(format!("session {name} did not close"));
             }
         }
         Ok(())
+    }
+
+    /// Is this backend waiting for a lock?  Asked over the runner's own
+    /// connection, which the test's sessions can see in pg_stat_activity
+    /// under the application name "runner".
+    fn waiting(&mut self, pid: u32) -> Result<bool, String> {
+        if self.control.is_none() {
+            let (_, conn) = Conn::connect(
+                &self.cluster.root,
+                cluster::PORT,
+                script::DEFAULT_USER,
+                script::DEFAULT_DBNAME,
+                "runner",
+                self.options.step_timeout,
+            )
+            .map_err(|e| format!("cannot connect: {e}"))?;
+            self.control = conn;
+        }
+        let Some(control) = self.control.as_mut() else {
+            return Err("the runner's own connection was refused".into());
+        };
+        let sql = format!(
+            "SELECT wait_event_type = 'Lock' OR wait_event = 'SafeSnapshot' \
+             FROM pg_catalog.pg_stat_activity WHERE pid = {pid}"
+        );
+        let (msgs, end) = control.run(&sql, &Protocol::Simple, None);
+        if end != End::Ready {
+            return Err("the runner's own connection failed".into());
+        }
+        /* a DataRow with one column holding "t" */
+        Ok(msgs
+            .iter()
+            .any(|m| m.kind == b'D' && m.payload.get(6) == Some(&b't')))
+    }
+
+    /// Record the complete answer to a statement.
+    fn answer(
+        &mut self,
+        session: &str,
+        mut msgs: Vec<client::Msg>,
+        end: End,
+        unordered: bool,
+        out: &mut Output,
+    ) -> Result<(), String> {
+        /* A notification from another session arrives when the signal does:
+         * before this statement's answer or after it.  List them last. */
+        if msgs.iter().any(|m| m.kind == b'A') {
+            let ready = msgs.pop_if(|m| m.kind == b'Z');
+            let (notifications, others): (Vec<_>, Vec<_>) =
+                msgs.into_iter().partition(|m| m.kind == b'A');
+            msgs = others;
+            msgs.extend(notifications);
+            msgs.extend(ready);
+        }
+
+        let first = out.lines.len();
+        for msg in &msgs {
+            if msg.kind == b'E' {
+                out.errors
+                    .push(client::field(&msg.payload, b'C').unwrap_or_default());
+            }
+            out.lines.push(self.render(msg));
+        }
+        if unordered {
+            let lines = &mut out.lines[first..];
+            let mut rows: Vec<String> = lines
+                .iter()
+                .filter(|l| l.starts_with("DataRow "))
+                .cloned()
+                .collect();
+            rows.sort();
+            let mut rows = rows.into_iter();
+            for line in lines.iter_mut().filter(|l| l.starts_with("DataRow ")) {
+                *line = rows.next().expect("as many rows as before");
+            }
+        }
+        match end {
+            End::Ready => Ok(()),
+            End::Closed => {
+                out.lines.push("<connection closed by the server>".into());
+                self.sessions.remove(session);
+                Ok(())
+            }
+            End::Timeout => {
+                out.lines.push("<no answer>".into());
+                Err(format!(
+                    "no answer within {} seconds",
+                    self.options.step_timeout.as_secs()
+                ))
+            }
+            End::Unsupported(what) => {
+                out.lines.push(format!("<{what}>"));
+                Err(format!("the test runner cannot handle: {what}"))
+            }
+        }
     }
 
     /// Run a statement on a session, connecting first if need be.
@@ -256,57 +381,40 @@ impl Runner<'_> {
         };
         let sql = st.sql.replace("@RUN@", &self.root);
         let conn = self.sessions.get_mut(session).expect("connected above");
-        let (mut msgs, end) = conn.run(&sql, &protocol, st.copy_data.as_deref());
-
-        /* A notification from another session arrives when the signal does:
-         * before this statement's answer or after it.  List them last. */
-        if msgs.iter().any(|m| m.kind == b'A') {
-            let ready = msgs.pop_if(|m| m.kind == b'Z');
-            let (notifications, others): (Vec<_>, Vec<_>) =
-                msgs.into_iter().partition(|m| m.kind == b'A');
-            msgs = others;
-            msgs.extend(notifications);
-            msgs.extend(ready);
+        if !st.asynchronous {
+            let (msgs, end) = conn.run(&sql, &protocol, st.copy_data.as_deref());
+            return self.answer(session, msgs, end, st.unordered, out);
         }
 
-        let first = out.lines.len();
-        for msg in &msgs {
-            if msg.kind == b'E' {
-                out.errors
-                    .push(client::field(&msg.payload, b'C').unwrap_or_default());
+        /* Send it, then go on as soon as it has either finished or come to
+         * rest in a lock queue.  Until one of the two is the case, the next
+         * step could overtake it, and the outcome would depend on timing. */
+        let pid = conn.pid;
+        conn.start(&sql, &protocol);
+        let begun = Instant::now();
+        let mut msgs = Vec::new();
+        loop {
+            let conn = self.sessions.get_mut(session).expect("connected above");
+            if let Some(end) = conn.poll(&mut msgs, Duration::from_millis(5)) {
+                return self.answer(session, msgs, end, st.unordered, out);
             }
-            out.lines.push(self.render(msg));
-        }
-        if st.unordered {
-            let lines = &mut out.lines[first..];
-            let mut rows: Vec<String> = lines
-                .iter()
-                .filter(|l| l.starts_with("DataRow "))
-                .cloned()
-                .collect();
-            rows.sort();
-            let mut rows = rows.into_iter();
-            for line in lines.iter_mut().filter(|l| l.starts_with("DataRow ")) {
-                *line = rows.next().expect("as many rows as before");
+            if self.waiting(pid)? {
+                out.lines.push("<waiting>".into());
+                self.in_flight.insert(
+                    session.to_owned(),
+                    InFlight {
+                        msgs,
+                        unordered: st.unordered,
+                    },
+                );
+                return Ok(());
             }
-        }
-        match end {
-            End::Ready => Ok(()),
-            End::Closed => {
-                out.lines.push("<connection closed by the server>".into());
-                self.sessions.remove(session);
-                Ok(())
-            }
-            End::Timeout => {
+            if begun.elapsed() > self.options.step_timeout {
                 out.lines.push("<no answer>".into());
-                Err(format!(
-                    "no answer within {} seconds",
+                return Err(format!(
+                    "neither an answer nor a lock wait within {} seconds",
                     self.options.step_timeout.as_secs()
-                ))
-            }
-            End::Unsupported(what) => {
-                out.lines.push(format!("<{what}>"));
-                Err(format!("the test runner cannot handle: {what}"))
+                ));
             }
         }
     }
@@ -362,6 +470,30 @@ impl Runner<'_> {
             Action::Statement(st) => {
                 self.statement(&step.session, &step.user, &step.dbname, st, out)
             }
+            Action::Await(_) => {
+                let Some(in_flight) = self.in_flight.remove(&step.session) else {
+                    /* it did not wait: its answer is with the statement */
+                    out.lines.push("<answered before>".into());
+                    return Ok(());
+                };
+                let mut msgs = in_flight.msgs;
+                let end = match self.sessions.get_mut(&step.session) {
+                    Some(conn) => conn.finish(&mut msgs, None),
+                    None => End::Closed,
+                };
+                self.answer(&step.session, msgs, end, in_flight.unordered, out)
+            }
+            Action::Cancel => {
+                match self.sessions.get(&step.session) {
+                    Some(conn) if self.in_flight.contains_key(&step.session) => {
+                        conn.cancel(&self.cluster.root, cluster::PORT, self.options.step_timeout)
+                            .map_err(|e| format!("cannot send the cancel request: {e}"))?;
+                        out.lines.push("<cancel request sent>".into());
+                    }
+                    _ => out.lines.push("<nothing to cancel>".into()),
+                }
+                Ok(())
+            }
             Action::Disconnect => match self.sessions.remove(&step.session) {
                 Some(conn) => {
                     out.lines.push("<disconnected>".into());
@@ -376,9 +508,12 @@ impl Runner<'_> {
                     Ok(())
                 }
             },
-            Action::Restart(mode) => {
+            Action::Restart { mode, swap } => {
                 self.close_all()?;
                 self.cluster.stop(mode)?;
+                if *swap {
+                    self.cluster.swap();
+                }
                 self.cluster.start()?;
                 out.lines.push("<restarted>".into());
                 Ok(())
@@ -393,23 +528,22 @@ impl Runner<'_> {
     }
 }
 
-/// Blank out attribute versions: `pg_attver=NUMBER` in the `attoptions`
-/// column of `pg_attribute`.  The number is the position in the WAL at which
-/// the column was created.  How much WAL a server has written by then is not
-/// a function of the statements alone (see compat/EXEMPTIONS.md), so two runs
-/// of the same server disagree about it.
-fn mask_attribute_versions(line: String) -> String {
-    const KEY: &str = "pg_attver=";
-    if !line.contains(KEY) {
+/// Replace what follows each occurrence of `key`, as far as `part` holds,
+/// by `<masked>`.
+fn mask_after(line: String, key: &str, part: fn(char) -> bool) -> String {
+    if !line.contains(key) {
         return line;
     }
     let mut out = String::with_capacity(line.len());
     let mut rest = line.as_str();
-    while let Some(at) = rest.find(KEY) {
-        let (before, after) = rest.split_at(at + KEY.len());
+    while let Some(at) = rest.find(key) {
+        let (before, after) = rest.split_at(at + key.len());
         out.push_str(before);
-        out.push_str("<masked>");
-        rest = after.trim_start_matches(|c: char| c.is_ascii_hexdigit() || c == '/');
+        let tail = after.trim_start_matches(part);
+        if tail.len() < after.len() {
+            out.push_str("<masked>");
+        }
+        rest = tail;
     }
     out.push_str(rest);
     out
@@ -425,10 +559,11 @@ fn run_side(
     let mut run = SideRun::default();
     let mut config = script.config.clone();
     config.extend_from_slice(side.extra_config);
-    let started = Cluster::create(side.prefix, side.template, root, &config).and_then(|mut c| {
-        c.start()?;
-        Ok(c)
-    });
+    let started = Cluster::create(side.prefix, side.other_prefix, side.template, root, &config)
+        .and_then(|mut c| {
+            c.start()?;
+            Ok(c)
+        });
     let cluster = match started {
         Ok(cluster) => cluster,
         Err(e) => {
@@ -441,9 +576,11 @@ fn run_side(
         options,
         side,
         root: cluster.root.to_string_lossy().into_owned(),
-        prefix: side.prefix.to_string_lossy().into_owned(),
+        prefixes: [side.prefix, side.other_prefix].map(|p| p.to_string_lossy().into_owned()),
         cluster,
         sessions: BTreeMap::new(),
+        in_flight: BTreeMap::new(),
+        control: None,
         probe,
     };
     for (index, step) in script.steps.iter().enumerate() {
@@ -465,6 +602,7 @@ fn run_side(
     }
     /* Not the synchronous close: after a failure a backend may be stuck. */
     runner.sessions.clear();
+    runner.control = None;
     let stopped = runner.cluster.stop(if run.aborted.is_some() {
         "immediate"
     } else {
@@ -653,10 +791,22 @@ fn describe(step: &Step) -> String {
             if let Some(data) = &st.copy_data {
                 let _ = write!(text, "\n-- with {} bytes of COPY data", data.len());
             }
+            if st.asynchronous {
+                text.push_str("\n-- sent without waiting for the answer");
+            }
             text
         }
+        Action::Await(of) => format!("-- the answer to step {}", of + 1),
+        Action::Cancel => "-- cancel request".into(),
         Action::Disconnect => "-- disconnect".into(),
-        Action::Restart(mode) => format!("-- restart the server ({mode})"),
+        Action::Restart { mode, swap } => format!(
+            "-- restart the server ({mode}){}",
+            if *swap {
+                ", on the other server's binaries"
+            } else {
+                ""
+            }
+        ),
         Action::Snapshot | Action::Final => "-- state probe (compat/behavior/probe.sql)".into(),
         Action::Dump => "-- pg_dump".into(),
     }
@@ -687,21 +837,35 @@ fn transcript(script: &Script, run: &SideRun) -> String {
 }
 
 /// Does the reference server's answer match what the test announced?
-fn announced(index: usize, step: &Step, out: &Output) -> Result<(), String> {
-    let at = format!("step {} ({}:{})", index + 1, step.file, step.line);
-    let st = match &step.action {
-        Action::Statement(st) => st,
+fn announced(index: usize, steps: &[Step], outputs: &[Output]) -> Result<(), String> {
+    let step = &steps[index];
+    let at =
+        |step: &Step, index: usize| format!("step {} ({}:{})", index + 1, step.file, step.line);
+    /* Where the statement is, what it should do, and the errors it raised.
+     * The answer to a statement sent with `--@ async` is in two places. */
+    let (at, st, errors) = match &step.action {
+        Action::Statement(st) if st.asynchronous => return Ok(()),
+        Action::Statement(st) => (at(step, index), st, outputs[index].errors.clone()),
+        Action::Await(of) => {
+            let Action::Statement(st) = &steps[*of].action else {
+                return Ok(());
+            };
+            let mut errors = outputs[*of].errors.clone();
+            errors.extend_from_slice(&outputs[index].errors);
+            (at(&steps[*of], *of), st, errors)
+        }
         Action::Snapshot | Action::Final => {
-            return match out.errors.first() {
+            return match outputs[index].errors.first() {
                 None => Ok(()),
                 Some(code) => Err(format!(
-                    "{at}: the state probe raised error {code} on the reference server"
+                    "{}: the state probe raised error {code} on the reference server",
+                    at(step, index)
                 )),
             };
         }
         _ => return Ok(()),
     };
-    match (&st.error, out.errors.first()) {
+    match (&st.error, errors.first()) {
         (None, None) => Ok(()),
         (None, Some(code)) => Err(format!(
             "{at} raised error {code} on the reference server; if that is intended, put '--@ error {code}' before the statement"
@@ -770,8 +934,8 @@ fn run_test(
         invalid.push(reason.clone());
     }
     if options.forced == Forced::No && run_a.aborted.is_none() {
-        for (index, (step, out)) in script.steps.iter().zip(&run_a.outputs).enumerate() {
-            if let Err(e) = announced(index, step, out) {
+        for index in 0..script.steps.len() {
+            if let Err(e) = announced(index, &script.steps, &run_a.outputs) {
                 invalid.push(e);
             }
         }
@@ -978,12 +1142,14 @@ pub fn run(options: &Options) -> Result<bool, String> {
         Side {
             name: 'a',
             prefix: &options.a,
+            other_prefix: &options.b,
             template: &templates[0],
             extra_config: &[],
         },
         Side {
             name: 'b',
             prefix: &options.b,
+            other_prefix: &options.a,
             template: &templates[1],
             extra_config: &options.conf_b,
         },
@@ -1069,12 +1235,22 @@ mod tests {
     }
 
     #[test]
-    fn attribute_versions_are_masked() {
+    fn masking() {
         assert_eq!(
-            mask_attribute_versions(
-                "x {pg_attver=24963768,n_distinct=5} {pg_attver=0/17CE9B8}".into()
+            mask_after(
+                "x {pg_attver=24963768,n_distinct=5} {pg_attver=0/17CE9B8}".into(),
+                "pg_attver=",
+                |c| c.is_ascii_hexdigit() || c == '/'
             ),
             "x {pg_attver=<masked>,n_distinct=5} {pg_attver=<masked>}"
+        );
+        assert_eq!(
+            mask_after(
+                "Process 123 waits; blocked by process 45. Process ids".into(),
+                "rocess ",
+                |c| c.is_ascii_digit()
+            ),
+            "Process <masked> waits; blocked by process <masked>. Process ids"
         );
     }
 

@@ -105,6 +105,8 @@ pub struct Cluster {
     /// In test input and output it is spelled `@RUN@`.
     pub root: PathBuf,
     prefix: PathBuf,
+    /// The other server's install prefix; see `swap`.
+    other: PathBuf,
     child: Option<Child>,
 }
 
@@ -112,6 +114,7 @@ impl Cluster {
     /// Copy the template to `root/data` and add the test's settings.
     pub fn create(
         prefix: &Path,
+        other: &Path,
         template: &Path,
         root: &Path,
         config: &[String],
@@ -142,8 +145,15 @@ impl Cluster {
         Ok(Cluster {
             root: root.to_owned(),
             prefix: prefix.to_owned(),
+            other: other.to_owned(),
             child: None,
         })
+    }
+
+    /// From the next start on, run the other server's programs on this data
+    /// directory.  The server must be stopped.
+    pub fn swap(&mut self) {
+        std::mem::swap(&mut self.prefix, &mut self.other);
     }
 
     pub fn log_path(&self) -> PathBuf {

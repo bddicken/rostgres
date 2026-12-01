@@ -42,15 +42,27 @@ pub struct Statement {
     /// `None`, it succeeds; `Some(None)`, it raises an error;
     /// `Some(Some(code))`, it raises the error with this SQLSTATE.
     pub error: Option<Option<String>>,
+    /// Send it and go on when it either has finished or waits for a lock;
+    /// a later `Action::Await` collects the answer.
+    pub asynchronous: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Statement(Statement),
+    /// Collect the answer to the statement that this step number sent with
+    /// `--@ async`.
+    Await(usize),
+    /// Send a cancel request for what the session is doing.
+    Cancel,
     /// Close the session and wait until its backend is gone.
     Disconnect,
-    /// Close every session, stop the server in this mode, start it again.
-    Restart(String),
+    /// Close every session, stop the server in this mode, start it again:
+    /// with `swap`, on the other server's binaries.
+    Restart {
+        mode: String,
+        swap: bool,
+    },
     /// Run the state probe now, in a connection of its own.
     Snapshot,
     /// End of test: close every session, then run the state probe.
@@ -367,12 +379,14 @@ struct Pending {
     params: Option<Vec<Option<String>>>,
     extended: bool,
     binary: bool,
+    asynchronous: bool,
     line: usize,
 }
 
 impl Pending {
     fn any(&self) -> bool {
         self.unordered
+            || self.asynchronous
             || self.error.is_some()
             || self.params.is_some()
             || self.extended
@@ -387,6 +401,9 @@ struct Parser<'a> {
     /// user and database of each session named so far
     sessions: BTreeMap<String, (String, String)>,
     pending: Pending,
+    /// Sessions with a statement sent by `--@ async` and not yet awaited,
+    /// with the number of the step that sent it.
+    in_flight: BTreeMap<String, usize>,
     including: Vec<PathBuf>,
 }
 
@@ -451,6 +468,46 @@ impl Parser<'_> {
             dbname,
             action,
         });
+    }
+
+    /// The session must not have an unanswered `--@ async` statement.
+    fn idle(&self, session: &str) -> Result<(), String> {
+        match self.in_flight.get(session) {
+            Some(&step) => Err(format!(
+                "session {session} has not collected the answer to its statement on line {}; use '--@ await {session}' first",
+                self.script.steps[step].line
+            )),
+            None => Ok(()),
+        }
+    }
+
+    fn none_in_flight(&self, what: &str) -> Result<(), String> {
+        match self.in_flight.keys().next() {
+            Some(session) => self
+                .idle(session)
+                .map_err(|e| format!("before {what}: {e}")),
+            None => Ok(()),
+        }
+    }
+
+    /// The session named by a directive's argument, or the current one, if
+    /// it has an unanswered `--@ async` statement.
+    fn waiting_session<'s>(
+        &'s self,
+        name: &str,
+        rest: &'s str,
+    ) -> Result<(&'s str, usize), String> {
+        let session = if rest.is_empty() {
+            self.session.as_str()
+        } else {
+            rest
+        };
+        match self.in_flight.get(session) {
+            Some(&step) => Ok((session, step)),
+            None => Err(format!(
+                "{name}: session {session} has no statement sent with '--@ async'"
+            )),
+        }
     }
 
     fn no_pending(&self, what: &str) -> Result<(), String> {
@@ -528,15 +585,44 @@ impl Parser<'_> {
                     return Err("disconnect takes one session name".into());
                 }
                 let session = (!rest.is_empty()).then_some(rest);
+                self.idle(session.unwrap_or(&self.session))?;
                 self.push(file, line, session, Action::Disconnect);
             }
             "restart" => {
                 self.no_pending(name)?;
-                let mode = if rest.is_empty() { "fast" } else { rest };
-                if !matches!(mode, "smart" | "fast" | "immediate") {
-                    return Err("restart takes smart, fast or immediate".into());
+                self.none_in_flight("a restart")?;
+                let mut mode = "fast";
+                let mut swap = false;
+                for word in rest.split_whitespace() {
+                    match word {
+                        "smart" | "fast" | "immediate" => mode = word,
+                        "swap" => swap = true,
+                        _ => return Err("restart takes smart, fast or immediate, and swap".into()),
+                    }
                 }
-                self.push(file, line, None, Action::Restart(mode.to_owned()));
+                let action = Action::Restart {
+                    mode: mode.to_owned(),
+                    swap,
+                };
+                self.push(file, line, None, action);
+            }
+            "async" => {
+                no_arguments()?;
+                self.pending.asynchronous = true;
+                self.pending.line = line;
+            }
+            "await" => {
+                self.no_pending(name)?;
+                let (session, step) = self.waiting_session(name, rest)?;
+                let session = session.to_owned();
+                self.in_flight.remove(&session);
+                self.push(file, line, Some(&session), Action::Await(step));
+            }
+            "cancel" => {
+                self.no_pending(name)?;
+                let (session, _) = self.waiting_session(name, rest)?;
+                let session = session.to_owned();
+                self.push(file, line, Some(&session), Action::Cancel);
             }
             "snapshot" => {
                 self.no_pending(name)?;
@@ -622,7 +708,18 @@ impl Parser<'_> {
                     } else {
                         None
                     };
+                    self.idle(&self.session).map_err(|e| located(raw.line, e))?;
                     let pending = std::mem::take(&mut self.pending);
+                    if pending.asynchronous {
+                        if copy_data.is_some() {
+                            return Err(located(
+                                raw.line,
+                                "COPY FROM STDIN cannot be sent with --@ async".into(),
+                            ));
+                        }
+                        self.in_flight
+                            .insert(self.session.clone(), self.script.steps.len());
+                    }
                     let protocol = if pending.params.is_some() || pending.extended || pending.binary
                     {
                         Protocol::Extended {
@@ -642,6 +739,7 @@ impl Parser<'_> {
                             protocol,
                             unordered: pending.unordered,
                             error: pending.error,
+                            asynchronous: pending.asynchronous,
                         }),
                     );
                 }
@@ -661,10 +759,12 @@ pub fn parse(suite: &Path, path: &Path, shown: &str) -> Result<Script, String> {
         session: DEFAULT_SESSION.into(),
         sessions: BTreeMap::new(),
         pending: Pending::default(),
+        in_flight: BTreeMap::new(),
         including: Vec::new(),
     };
     parser.file(path, shown)?;
     parser.no_pending("the end of the file")?;
+    parser.none_in_flight("the end of the file")?;
     Ok(parser.script)
 }
 
@@ -754,9 +854,41 @@ mod tests {
                 binary: false
             }
         );
-        assert_eq!(script.steps[1].action, Action::Restart("immediate".into()));
+        assert_eq!(
+            script.steps[1].action,
+            Action::Restart {
+                mode: "immediate".into(),
+                swap: false
+            }
+        );
         assert_eq!(script.steps[2].session, "main");
         assert_eq!(script.steps[2].user, "postgres");
+    }
+
+    #[test]
+    fn statements_in_flight() {
+        let script = parse_text(
+            "begin;\n--@ session b\n--@ error 40P01\n--@ async\nupdate t set x = 1;\n--@ session main\ncommit;\n--@ cancel b\n--@ await b\n--@ restart immediate swap\n",
+        )
+        .unwrap();
+        let actions: Vec<&Action> = script.steps.iter().map(|s| &s.action).collect();
+        assert!(matches!(actions[1], Action::Statement(st) if st.asynchronous));
+        assert_eq!(actions[3], &Action::Cancel);
+        assert_eq!(actions[4], &Action::Await(1));
+        assert_eq!(script.steps[4].session, "b");
+        assert_eq!(
+            actions[5],
+            &Action::Restart {
+                mode: "immediate".into(),
+                swap: true
+            }
+        );
+        /* the answer must be collected before the session is used again */
+        assert!(parse_text("--@ async\nselect 1;\nselect 2;\n").is_err());
+        assert!(parse_text("--@ async\nselect 1;\n").is_err());
+        assert!(parse_text("--@ async\nselect 1;\n--@ restart\n").is_err());
+        assert!(parse_text("--@ await\n").is_err());
+        assert!(parse_text("select 1;\n--@ cancel main\n").is_err());
     }
 
     #[test]

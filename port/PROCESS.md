@@ -7,6 +7,10 @@ One segment is finished, tested and committed before the next starts.
 Three roles. The integrator is the main session; porters and reviewers are
 sub-agents it starts.
 
+Models (owner's instruction, 2026-11-30): the integrator runs on Fable and
+only orchestrates. Porters and reviewers, which do the bulk of the work, are
+started on Opus 5.5 at high effort.
+
 ## Integrator: one segment
 
 1. `port/tools/queue.py --next`. Read the C files' entries in

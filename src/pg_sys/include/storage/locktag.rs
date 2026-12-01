@@ -1,0 +1,36 @@
+//! Twins of the macros in src/include/storage/locktag.h.
+//!
+//! The SET_LOCKTAG_* macros assign to the fields of a LOCKTAG lvalue; their
+//! twins take its address.  Each argument is converted to the type of the
+//! field it is assigned to, as the C assignment converts it; the caller
+//! writes that conversion.
+
+use crate::*;
+
+/// ```c
+/// #define SET_LOCKTAG_ADVISORY(locktag,id1,id2,id3,id4) \
+///     ((locktag).locktag_field1 = (id1), \
+///      (locktag).locktag_field2 = (id2), \
+///      (locktag).locktag_field3 = (id3), \
+///      (locktag).locktag_field4 = (id4), \
+///      (locktag).locktag_type = LOCKTAG_ADVISORY, \
+///      (locktag).locktag_lockmethodid = USER_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_ADVISORY (an enumerator) and USER_LOCKMETHOD (an int) are
+/// truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_ADVISORY(
+    locktag: *mut LOCKTAG,
+    id1: uint32,
+    id2: uint32,
+    id3: uint32,
+    id4: uint16,
+) {
+    (*locktag).locktag_field1 = id1;
+    (*locktag).locktag_field2 = id2;
+    (*locktag).locktag_field3 = id3;
+    (*locktag).locktag_field4 = id4;
+    (*locktag).locktag_type = LOCKTAG_ADVISORY as uint8;
+    (*locktag).locktag_lockmethodid = USER_LOCKMETHOD as uint8;
+}

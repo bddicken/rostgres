@@ -19,6 +19,7 @@ pub mod char_;
 pub mod cryptohashfuncs;
 pub mod datum;
 pub mod domains;
+pub mod encode;
 #[path = "enum.rs"]
 pub mod enum_;
 pub mod expandeddatum;
@@ -34,6 +35,7 @@ pub mod jsonbsubs;
 pub mod levenshtein;
 pub mod like;
 pub mod like_match;
+pub mod lockfuncs;
 pub mod mac;
 pub mod mac8;
 pub mod mcxtfuncs;

@@ -6,6 +6,7 @@
 
 pub mod pg_bitutils;
 pub mod pg_bswap;
+pub mod simd;
 
 use core::ffi::*;
 

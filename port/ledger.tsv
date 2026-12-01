@@ -709,7 +709,7 @@ src/backend/utils/adt/datetime.c	c	5425	2544	88.5	74.6
 src/backend/utils/adt/datum.c	ported	594	231	92.6	73.3			porter ran C and Rust side by side on 138,092 cases, no mismatches
 src/backend/utils/adt/dbsize.c	c	1046	489	55.4	45.5			
 src/backend/utils/adt/domains.c	ported	437	147	78.9	64.4			
-src/backend/utils/adt/encode.c	c	1034	444	94.4	69.7			
+src/backend/utils/adt/encode.c	ported	1034	444	94.4	69.7			porter ran C and Rust side by side against the real backend on about 411,000 cases per run in four database encodings, no differences; the arm64 SIMD path was executed, the x86-64 SIMD path only type-checked
 src/backend/utils/adt/enum.c	ported	616	257	80.9	44.1			low upstream branch coverage and no side-by-side test; checked line by line by the porter and by an independent reviewer
 src/backend/utils/adt/expandeddatum.c	ported	145	42	100.0	60.0			
 src/backend/utils/adt/expandedrecord.c	c	1533	579	95.2	71.5			
@@ -738,7 +738,7 @@ src/backend/utils/adt/levenshtein.c	staged	406	140	97.1	70.3
 src/backend/utils/adt/like.c	ported	448	177	91.0	50.0			low upstream coverage; porter ran the C and the Rust side by side on about 7 million random cases across all four variants, no mismatches (81% and 92% of branches reached)
 src/backend/utils/adt/like_match.c	ported	521	167	96.4	32.9			low upstream coverage; porter ran the C and the Rust side by side on about 7 million random cases across all four variants, no mismatches (81% and 92% of branches reached)
 src/backend/utils/adt/like_support.c	c	1849	774	84.9	69.1			
-src/backend/utils/adt/lockfuncs.c	c	1012	466	81.5	73.4			
+src/backend/utils/adt/lockfuncs.c	ported	1012	466	81.5	73.4			porter ran C and Rust side by side: 40,000 advisory-lock calls comparing the exact lock tag bytes, 167,000 pg_locks rows, 80,000 blocking-pid cases; no differences
 src/backend/utils/adt/mac.c	ported	430	206	87.9	71.2			
 src/backend/utils/adt/mac8.c	ported	569	292	83.2	86.3			porter compared C and Rust in a standalone harness, 1.2 million cases over every function (results, error text, SQLSTATE, soft errors)
 src/backend/utils/adt/mcxtfuncs.c	ported	310	118	90.7	63.1			porter compared C and Rust in a standalone harness over 60 random context trees, backend stubbed

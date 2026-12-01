@@ -43,9 +43,12 @@ const BLOCKLIST: &[&str] = &[
     "SIZE_T_ALIGN_MASK",
     // datatype/timestamp.h
     "USECS_PER_SEC",
+    // storage/block.h
+    "InvalidBlockNumber",
     // storage/bufpage.h
     "SizeOfPageHeaderData",
     // storage/off.h
+    "InvalidOffsetNumber",
     "FirstOffsetNumber",
     // storage/procnumber.h
     "MAX_BACKENDS",

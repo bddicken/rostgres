@@ -92,6 +92,10 @@ behaviour is defined, including the ones that look like accidents.
   unsigned type narrower than `int` is promoted to `int` where the C reads it, so
   the read is written `WordEntry::len_raw(p) as c_int`; the setters keep the low
   bits, as a C assignment to the field does.
+- The SIMD selection symbols of `port/simd.h` (`USE_SSE2`, `USE_NEON`,
+  `USE_NO_SIMD`) come from the compiler's target, not from `pg_config.h`. Their
+  twins choose with `cfg(target_arch = ...)` and `target_feature`, not
+  `CONFIG_CFGS`, and carry every branch the header has.
 - A macro that pastes tokens gets the pasted name spelled out by the caller:
   `IsA(ptr, TriggerData)` is `IsA(ptr, T_TriggerData)`.
 - A macro that expands to a comma-separated argument list (`ALLOCSET_SMALL_SIZES`)

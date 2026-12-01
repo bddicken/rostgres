@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// `#define InvalidBlockNumber ((BlockNumber) 0xFFFFFFFF)`
+pub const InvalidBlockNumber: BlockNumber = 0xFFFFFFFF;
+
 /// BlockIdSet
 ///      Sets a block identifier to the specified value.
 ///

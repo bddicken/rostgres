@@ -4,6 +4,9 @@ use core::ffi::*;
 
 use crate::*;
 
+/// `#define InvalidOffsetNumber ((OffsetNumber) 0)`
+pub const InvalidOffsetNumber: OffsetNumber = 0;
+
 /// `#define FirstOffsetNumber ((OffsetNumber) 1)`
 pub const FirstOffsetNumber: OffsetNumber = 1;
 

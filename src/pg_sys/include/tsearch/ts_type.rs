@@ -181,3 +181,20 @@ pub fn COMPUTESIZE(size: int32, lenofoperand: int32) -> usize {
         .wrapping_add((size as usize).wrapping_mul(size_of::<QueryItem>()))
         .wrapping_add(lenofoperand as usize)
 }
+
+/// ```c
+/// #define TSQUERY_TOO_BIG(size, lenofoperand) \
+///     ((size_t) (lenofoperand) > MaxAllocSize - HDRSIZETQ || \
+///      (size) > (MaxAllocSize - HDRSIZETQ - (lenofoperand)) / sizeof(QueryItem))
+/// ```
+///
+/// MaxAllocSize and HDRSIZETQ are size_t, so both comparisons and the
+/// subtraction are done in size_t: each argument is converted to size_t
+/// wherever it appears.  The twin takes both as size_t; the caller writes
+/// the conversion.  The subtraction cannot wrap, as the first test has
+/// already failed when it is evaluated.
+#[inline(always)]
+pub fn TSQUERY_TOO_BIG(size: usize, lenofoperand: usize) -> bool {
+    lenofoperand > MaxAllocSize - HDRSIZETQ
+        || size > (MaxAllocSize - HDRSIZETQ - lenofoperand) / size_of::<QueryItem>()
+}

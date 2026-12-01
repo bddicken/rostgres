@@ -6,6 +6,8 @@
 
 #![no_std]
 
+pub mod amutils;
+pub mod array_expanded;
 pub mod arrayutils;
 pub mod ascii;
 #[path = "bool.rs"]
@@ -41,6 +43,8 @@ pub mod tsginidx;
 pub mod tsquery_cleanup;
 pub mod tsquery_gist;
 pub mod tsquery_op;
+pub mod tsquery_rewrite;
+pub mod tsquery_util;
 pub mod tsvector_parser;
 pub mod version;
 pub mod waitfuncs;

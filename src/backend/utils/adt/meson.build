@@ -12,8 +12,6 @@ backend_link_with += numeric_backend_lib
 
 backend_sources += files(
   'acl.c',
-  'amutils.c',
-  'array_expanded.c',
   'array_selfuncs.c',
   'array_typanalyze.c',
   'array_userfuncs.c',
@@ -79,8 +77,6 @@ backend_sources += files(
   'timestamp.c',
   'tsgistidx.c',
   'tsquery.c',
-  'tsquery_rewrite.c',
-  'tsquery_util.c',
   'tsrank.c',
   'tsvector.c',
   'tsvector_op.c',

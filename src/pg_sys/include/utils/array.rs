@@ -20,6 +20,12 @@ pub unsafe fn DatumGetArrayTypeP(X: Datum) -> *mut ArrayType {
     PG_DETOAST_DATUM(X) as *mut ArrayType
 }
 
+/// `#define DatumGetArrayTypePCopy(X) ((ArrayType *) PG_DETOAST_DATUM_COPY(X))`
+#[inline(always)]
+pub unsafe fn DatumGetArrayTypePCopy(X: Datum) -> *mut ArrayType {
+    PG_DETOAST_DATUM_COPY(X) as *mut ArrayType
+}
+
 /// `#define PG_GETARG_ARRAYTYPE_P(n) DatumGetArrayTypeP(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_ARRAYTYPE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut ArrayType {
@@ -32,6 +38,12 @@ pub unsafe fn PG_GETARG_ARRAYTYPE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut 
  * ARR_DIMS returns a pointer to an array of array dimensions (number of
  * elements along the various array axes).
  */
+
+/// `#define ARR_SIZE(a) VARSIZE(a)`
+#[inline(always)]
+pub unsafe fn ARR_SIZE(a: *const ArrayType) -> Size {
+    VARSIZE(a)
+}
 
 /// `#define ARR_NDIM(a) ((a)->ndim)`
 #[inline(always)]
@@ -74,6 +86,25 @@ pub unsafe fn ARR_DIMS(a: *const ArrayType) -> *mut c_int {
 pub fn ARR_OVERHEAD_NONULLS(ndims: c_int) -> usize {
     MAXALIGN(
         size_of::<ArrayType>().wrapping_add((2 * size_of::<c_int>()).wrapping_mul(ndims as usize)),
+    )
+}
+
+/// ```c
+/// #define ARR_OVERHEAD_WITHNULLS(ndims, nitems) \
+///     MAXALIGN(sizeof(ArrayType) + 2 * sizeof(int) * (ndims) + \
+///              ((nitems) + 7) / 8)
+/// ```
+///
+/// ndims is an int, converted to size_t by the multiplication.  nitems is an
+/// int: (nitems + 7) / 8 is computed in int, wrapping, and the quotient is
+/// converted to size_t by the addition.  The whole sum is computed in size_t,
+/// wrapping.
+#[inline(always)]
+pub fn ARR_OVERHEAD_WITHNULLS(ndims: c_int, nitems: c_int) -> usize {
+    MAXALIGN(
+        size_of::<ArrayType>()
+            .wrapping_add((2 * size_of::<c_int>()).wrapping_mul(ndims as usize))
+            .wrapping_add((nitems.wrapping_add(7) / 8) as usize),
     )
 }
 

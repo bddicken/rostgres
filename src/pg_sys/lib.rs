@@ -49,6 +49,7 @@ mod include {
         pub mod multixact;
         pub mod multixact_internal;
         pub mod transam;
+        pub mod tupmacs;
     }
     pub mod catalog {
         pub mod pg_class;
@@ -123,6 +124,7 @@ pub use include::access::htup_details::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
 pub use include::access::transam::*;
+pub use include::access::tupmacs::*;
 pub use include::c::*;
 pub use include::catalog::pg_class::*;
 pub use include::commands::trigger::*;

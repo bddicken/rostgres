@@ -690,8 +690,8 @@ src/backend/utils/activity/pgstat_xact.c	c	387	167	96.4	77.5
 src/backend/utils/activity/wait_event.c	c	492	169	89.3	53.6			
 src/backend/utils/activity/wait_event_funcs.c	c	119	41	73.2	83.3			
 src/backend/utils/adt/acl.c	c	5791	2511	62.4	56.2			
-src/backend/utils/adt/amutils.c	c	467	167	84.4	72.9			
-src/backend/utils/adt/array_expanded.c	c	455	197	95.9	67.5			
+src/backend/utils/adt/amutils.c	ported	467	167	84.4	72.9			
+src/backend/utils/adt/array_expanded.c	ported	455	197	95.9	67.5			
 src/backend/utils/adt/array_selfuncs.c	c	1201	440	81.1	63.1			
 src/backend/utils/adt/array_typanalyze.c	c	807	290	92.4	65.7			
 src/backend/utils/adt/array_userfuncs.c	c	2054	961	88.0	51.6			
@@ -791,8 +791,8 @@ src/backend/utils/adt/tsquery.c	c	1415	675	74.1	58.0
 src/backend/utils/adt/tsquery_cleanup.c	ported	446	198	76.8	62.9			
 src/backend/utils/adt/tsquery_gist.c	ported	277	141	20.6	15.2			low upstream coverage; porter compared C and Rust in a standalone harness, 292,000 cases (6,000 random picksplits up to 2,100 entries)
 src/backend/utils/adt/tsquery_op.c	ported	359	196	91.8	52.0			branch coverage 52%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
-src/backend/utils/adt/tsquery_rewrite.c	c	462	229	90.4	59.2			
-src/backend/utils/adt/tsquery_util.c	c	455	219	98.2	81.1			
+src/backend/utils/adt/tsquery_rewrite.c	ported	462	229	90.4	59.2			
+src/backend/utils/adt/tsquery_util.c	ported	455	219	98.2	81.1			
 src/backend/utils/adt/tsrank.c	c	1053	539	73.5	50.3			
 src/backend/utils/adt/tsvector.c	c	569	314	67.5	46.4			
 src/backend/utils/adt/tsvector_op.c	c	2917	1397	89.7	63.3			

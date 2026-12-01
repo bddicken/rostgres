@@ -38,6 +38,7 @@
 #include "common/unicode_category.h"
 #include "executor/execExpr.h"
 #include "executor/executor.h"
+#include "executor/spi.h"
 #include "fmgr.h"
 #include "funcapi.h"
 #include "lib/bipartite_match.h"

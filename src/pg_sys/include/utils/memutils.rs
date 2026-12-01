@@ -7,6 +7,14 @@ use crate::{AllocSetContextCreateInternal, MemoryContext, Size};
 /// `#define MaxAllocSize ((Size) 0x3fffffff)` /* 1 gigabyte - 1 */
 pub const MaxAllocSize: Size = 0x3fffffff;
 
+/// `#define AllocSizeIsValid(size) ((Size) (size) <= MaxAllocSize)`
+///
+/// The caller writes the conversion to Size.
+#[inline(always)]
+pub fn AllocSizeIsValid(size: Size) -> bool {
+    size <= MaxAllocSize
+}
+
 /// ```c
 /// #define AllocSetContextCreate(parent, name, ...) \
 ///     (StaticAssertExpr(__builtin_constant_p(name), \

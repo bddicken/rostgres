@@ -1,0 +1,187 @@
+# Handoff: where the port stands and how to continue
+
+Written 2026-11-30, when work paused on the first development machine. Read
+this after `CLAUDE.md`; it replaces nothing in `PLAN.md`, `port/RULES.md` or
+`port/PROCESS.md`, it only says where things are and what was learned that
+those files do not record.
+
+## Where it stands
+
+- Branch `phase-a`, pushed to `origin`. `main` is still milestone 0.
+- 101 of 898 C files are replaced by Rust, 73,522 of 1,141,238 lines (6.4%),
+  42 of the 454 segments in `port/queue.tsv`. All of it is in phase A
+  (`src/backend/lib` and `src/backend/utils/adt`); phase A is 30% done by
+  lines. `python3 port/tools/queue.py --next` prints the next segment.
+- Every commit on the branch passed `port/tools/gate.sh`: 376 upstream tests
+  OK, 0 failed, 20 skipped, and the wire-level replay of the regression suite
+  identical to pristine 19.0 over 309,177 protocol messages. The last commit
+  was also built and tested on Linux in Docker: 372 OK and the six failures
+  pristine 19.0 has in that container (`port/BASELINE.md`).
+- Every port was compared side by side against the original C by its porter
+  and then read against the C by a separate reviewer. No reviewer has found a
+  behavioural difference so far. What each test covered and did not cover is
+  in the notes column of `port/ledger.tsv`.
+- Nothing is in flight: no porter is running and no port is waiting to be
+  merged.
+
+## Setting up another machine
+
+Three things are not in git and must be made again: the toolchain, the
+oracle (a pristine 19.0 build that everything is compared against), and this
+tree's own build directory.
+
+1. Tools, as on the first machine (macOS arm64, Homebrew): Rust 1.100 with
+   `rustfmt` and `clippy`, the `bindgen` command 0.73.2, Meson 1.12, Ninja,
+   `icu4c`, `openssl@3`, `lz4`, `zstd`, and Homebrew's `perl` with the
+   `IPC::Run` module (the TAP tests need it; `pg-configure.sh` points Meson
+   at Homebrew's perl). Docker (OrbStack here) for the Linux check. The
+   workspace has no crates.io dependencies, so `cargo --offline` works from
+   a fresh clone.
+2. Clone, and check out the branch:
+   ```sh
+   git clone https://github.com/bddicken/oxigres.git && cd oxigres
+   git checkout phase-a
+   ```
+3. The oracle: a worktree of the `REL_19_0` tag under `.oracle/`, configured
+   by the same script as this tree, then built, installed and tested. It must
+   never be edited.
+   ```sh
+   git worktree add .oracle/src REL_19_0
+   port/tools/pg-configure.sh .oracle/src .oracle/build "$PWD/.oracle/install"
+   port/tools/pg-test.sh .oracle/build
+   ```
+   The last command should end with the numbers in `port/BASELINE.md` (376
+   OK, 0 failed, 20 skipped on macOS arm64). On a different platform, record
+   what pristine 19.0 does there in `BASELINE.md` first: that, not "all
+   green", is the bar.
+4. This tree:
+   ```sh
+   port/tools/pg-configure.sh . build "$PWD/build/install"
+   port/tools/gate.sh
+   ```
+   `gate.sh` must end with `gate passed` before any new work starts. If the
+   replay step reports differences on a tree that has not changed, they are
+   run-to-run noise at positions not yet listed in `compat/regress.volatile`
+   for that machine: confirm with `compat/run-regress.sh --calibrate N`,
+   which runs the oracle against itself, and only then add them.
+5. Commits are signed (`commit.gpgsign`, SSH signing through 1Password on
+   the first machine). Set signing up before committing; the owner's rule is
+   that nothing is committed unsigned and that sub-agents never commit.
+
+Not yet tried anywhere: an x86-64 build. The SSE2 paths of the `port/simd.h`
+twins and the x86-64 side of `double_to_int_as_c` have only been type-checked
+or read. Run the oracle baseline and the gate there before trusting it.
+
+## How the work is done (waves)
+
+`port/PROCESS.md` describes one segment. In practice the work runs in waves,
+which the owner asked for:
+
+1. Take the next four to six segments from the queue. Skip, for the wave, a
+   file that needs something missing (see "Next" below) and a file over about
+   2,500 lines unless it is split into function groups.
+2. `git add -A && git write-tree` gives the base tree. Start one porter
+   sub-agent per segment, each in its own worktree, each told to run
+   `git read-tree -u --reset <base tree>` first and to hand back a tree id
+   from `git write-tree` without committing. The prompt names the file, points
+   at the "Porter: one file" section of `PROCESS.md` and at two or three
+   finished ports that resemble it, and lists the parts of that file where a
+   mistake is most likely.
+3. As each porter returns: `python3 port/tools/take.py <base tree> <its tree>`
+   in the main checkout, resolve what conflicts (below), add a note for the
+   file to `port/ledger.tsv`, compile with clippy, snapshot with
+   `git add -A && git write-tree`, and start a reviewer sub-agent that reads
+   the Rust from that snapshot (`git show "<tree>:path"`) against the C in
+   `.oracle/src`. The reviewer prompt lists what the porter's test did not
+   run, because that is what depends on the review.
+4. When the wave is merged: `port/tools/land.py <file.c>...`, then
+   `port/tools/gate.sh`, then `port/docker/test.sh --num-processes 8` if the
+   wave touched `src/pg_sys/build.rs`, system bindings or platform-specific
+   code (otherwise every few waves). Read the log for `gate exit 0` before
+   committing.
+5. One signed commit per wave, saying what was ported, what `pg_sys` gained,
+   and the test results. Start the next wave's porters while the gate runs.
+
+The main session orchestrates only (Claude Fable); porters and reviewers run
+as Claude Opus 5.5 at high effort, to keep the orchestrator's usage down.
+
+## What goes wrong, and what to do
+
+- **Never change the working tree while a gate or Docker run is reading it.**
+  Merge returned ports after it finishes. Reviews can start earlier, from the
+  porter's own tree id.
+- **Parallel porters add the same helper.** Each adds what it needs to
+  `src/pg_sys`, so two will write the same twin (the Rust version of a C
+  macro or inline function). `take.py` reports conflicts; `resolve.py FILE
+  ours|theirs|both` settles simple ones; where three-way merging interleaves
+  two functions, rebuild the file from one side and paste in the other's
+  additions. Keep one copy of each twin and make sure a reviewer has read it.
+  `take.py` can say "no conflicts left" while `crate.rs` still has markers:
+  grep for `^<<<<<<<` before `git add`.
+- **Shared memory on macOS.** The limit is 32 segments. A test server killed
+  with `kill -9` leaks one, and enough leaks make the upstream suites fail
+  with "could not create shared memory segment". `gate.sh` now runs
+  `port/tools/shm-clean.sh` first, and porters are told to stop servers
+  cleanly. If tests fail to start a server, look at `ipcs -m` before
+  suspecting a port.
+- **The Linux container has no `rustfmt`**, so bindgen's output there is one
+  line. Anything in `build.rs` that reads the generated bindings must not
+  depend on formatting.
+- **A cfg from `pg_config.h` (such as `USE_ICU`) reaches a backend crate only
+  through `src/pg_sys/config_cfgs.rs`**, named as that crate's build script.
+  A new subsystem crate that uses such a cfg needs the same line in its
+  `Cargo.toml`. `unexpected_cfgs` is deny, so forgetting fails the build.
+- **`const-audit.py` reads the bindings of the last build.** After merging a
+  port that adds a `BLOCKLIST` entry it reports that constant as mistyped
+  until the tree is rebuilt; the gate rebuilds first.
+- **The stale agent worktrees** under `.claude/worktrees` on the first
+  machine (23 GB) are disposable: every tree that mattered is merged.
+
+## Next
+
+The queue continues in `src/backend/utils/adt`:
+
+| Segment | File | Lines | Note |
+|---|---|---|---|
+| A041 | `pg_locale.c` | 1,970 | Uses `PG_TRY`/`PG_CATCH` once. There is no Rust form of that yet (errors leave by `longjmp`, and backend Rust holds nothing with a destructor). Either design it now, under `port/RULES.md`, or leave the file for later and say so in the ledger; the queue will keep offering it. |
+| A044 | `array_userfuncs.c` | 2,054 | |
+| A045 | `regexp.c` | 2,082 | |
+| A046 | `jsonb.c` | 2,095 | |
+| A047 | `jsonb_util.c` | 2,116 | |
+| A048 | `regproc.c` | 2,163 | |
+| A049 | `pgstatfuncs.c` | 2,367 | |
+| A050 | `tsvector_op.c` | 2,917 | Over the size at which one porter does well: split into function groups. |
+
+After those the files in `utils/adt` grow (up to `numeric.c`, `formatting.c`,
+`selfuncs.c`, `ruleutils.c` at many thousands of lines each), so splitting
+becomes the normal case, and `PG_TRY` appears more often. Deciding the
+`PG_TRY` question early will unblock the most.
+
+## Open items
+
+- `PG_TRY`/`PG_CATCH` in Rust: not designed.
+- x86-64: never built or tested.
+- Windows and FreeBSD branches are ported as text where the C has them
+  (`misc.rs`, `pg_locale_libc.rs`) but call names `pg_sys` does not declare;
+  those builds would fail to compile there. Neither platform is a target yet.
+- `src/pg_sys/libc.rs` still hand-declares `timespec`, `clockid_t`,
+  `CLOCK_REALTIME`, `ERANGE` and a few other system items that the rules say
+  should come from bindgen through `system_headers.h`.
+- Mutation testing (`port/tools/mutate.py`) is deferred at the owner's
+  request; it was too slow. Do not bring back slow test tooling unasked.
+- CI does not exist; the gate runs by hand.
+- Upstream oddities found while testing, reproduced on purpose and noted in
+  the ledger: `calc_distr` reads uninitialised memory; `get_len_position`'s
+  third branch tests the wrong infinity; GiST `multirange_ops` gives false
+  negatives for `multirange <@ multirange` with gaps; the multibyte
+  case-mapping functions copy `SIZE_MAX` bytes when `wcstombs` fails (EUC
+  locales on macOS). These are candidates for upstream reports and for phase
+  F, not for fixing during the port.
+
+## Working agreements with the owner
+
+- Work down the queue without asking for a go-ahead per segment; small
+  chunks, tested in between; commit after every wave.
+- Push only when asked.
+- Explain testing jargon the first time it is used.
+- A difference from 19.0 is a bug even when the new behaviour looks better.

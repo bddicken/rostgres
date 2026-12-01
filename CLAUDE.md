@@ -12,6 +12,8 @@ Read these before changing anything:
   segment, with porter and reviewer sub-agents.
 - `compat/EXEMPTIONS.md`: the only allowed client-visible differences.
 - `port/BASELINE.md`: what pristine Postgres does here; the bar for "passes".
+- `port/HANDOFF.md`: where the port stands, how to set up a new machine, how
+  the work runs in waves, and what is next.
 
 ## Layout
 

@@ -1,0 +1,1099 @@
+//! The behavior suite: scenario tests run against two servers and compared
+//! statement by statement.
+//!
+//! A test is a `.sql` file (see script.rs and compat/behavior/README.md).
+//! For each test and each of the two servers the runner makes a fresh
+//! cluster, sends the test's statements one at a time over the wire
+//! protocol, and keeps every message the server answers with.  Then it
+//! compares, step by step:
+//!
+//! 1. the answers to the test's statements;
+//! 2. the answers to the state probe (compat/behavior/probe.sql), run when
+//!    the test is over: where every row of every table physically is, and
+//!    the contents of the system catalogs;
+//! 3. the output of pg_dump.
+//!
+//! There are no expected-output files.  The first server (the oracle) says
+//! what is right, and the test only says which of its statements it means to
+//! fail (`--@ error`), so that a test broken by a typo does not pass by
+//! failing the same way on both servers.
+
+mod client;
+mod cluster;
+mod script;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use client::{Conn, End};
+use cluster::Cluster;
+use script::{Action, Protocol, Script, Statement, Step};
+
+use crate::trace;
+
+/// Send every plain statement of every test this way instead.
+#[derive(Clone, Copy, PartialEq)]
+enum Forced {
+    No,
+    Extended,
+    Binary,
+}
+
+pub struct Options {
+    /// Install prefix of the reference server.
+    a: PathBuf,
+    /// Install prefix of the server under test.
+    b: PathBuf,
+    /// Install prefix whose pg_dump is used against both servers.
+    client: PathBuf,
+    /// The suite directory: `tests/`, `probe.sql` and included files.
+    suite: PathBuf,
+    /// Where clusters and sockets go.  Must be short.
+    work: Option<PathBuf>,
+    /// Where the transcripts of failed tests are written.
+    out: PathBuf,
+    jobs: usize,
+    forced: Forced,
+    /// Extra postgresql.conf lines for the second server only: a way to
+    /// make it differ on purpose, to see the suite notice.
+    conf_b: Vec<String>,
+    keep: bool,
+    step_timeout: Duration,
+    dump: bool,
+    max_report: usize,
+    tests: Vec<String>,
+}
+
+pub const USAGE: &str =
+    "compat behavior --a PREFIX --b PREFIX --suite DIR [--client PREFIX] [--out DIR]
+      [--work DIR] [--jobs N] [--protocol simple|extended|binary] [--conf-b 'name = value']...
+      [--step-timeout SECONDS] [--max-report N] [--no-dump] [--keep] [TEST...]";
+
+impl Options {
+    pub fn parse(args: &[String]) -> Result<Options, String> {
+        let mut a = None;
+        let mut b = None;
+        let mut client = None;
+        let mut suite = None;
+        let mut out = None;
+        let mut options = Options {
+            a: PathBuf::new(),
+            b: PathBuf::new(),
+            client: PathBuf::new(),
+            suite: PathBuf::new(),
+            work: None,
+            out: PathBuf::new(),
+            jobs: thread::available_parallelism()
+                .map(|n| n.get() / 2)
+                .unwrap_or(1)
+                .clamp(1, 8),
+            forced: Forced::No,
+            conf_b: Vec::new(),
+            keep: false,
+            step_timeout: Duration::from_secs(120),
+            dump: true,
+            max_report: 3,
+            tests: Vec::new(),
+        };
+        let mut it = args.iter();
+        while let Some(arg) = it.next() {
+            let mut value = || {
+                it.next()
+                    .cloned()
+                    .ok_or_else(|| format!("{arg} needs a value"))
+            };
+            let number = |v: String| {
+                v.parse::<usize>()
+                    .map_err(|_| format!("{arg}: '{v}' is not a number"))
+            };
+            match arg.as_str() {
+                "--a" => a = Some(PathBuf::from(value()?)),
+                "--b" => b = Some(PathBuf::from(value()?)),
+                "--client" => client = Some(PathBuf::from(value()?)),
+                "--suite" => suite = Some(PathBuf::from(value()?)),
+                "--out" => out = Some(PathBuf::from(value()?)),
+                "--work" => options.work = Some(PathBuf::from(value()?)),
+                "--jobs" => options.jobs = number(value()?)?.max(1),
+                "--protocol" => {
+                    options.forced = match value()?.as_str() {
+                        "simple" => Forced::No,
+                        "extended" => Forced::Extended,
+                        "binary" => Forced::Binary,
+                        other => return Err(format!("--protocol: unknown mode '{other}'")),
+                    }
+                }
+                "--conf-b" => options.conf_b.push(value()?),
+                "--step-timeout" => {
+                    options.step_timeout = Duration::from_secs(number(value()?)? as u64)
+                }
+                "--max-report" => options.max_report = number(value()?)?,
+                "--no-dump" => options.dump = false,
+                "--keep" => options.keep = true,
+                flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
+                test => options.tests.push(test.to_owned()),
+            }
+        }
+        options.a = a.ok_or("--a is required")?;
+        options.b = b.ok_or("--b is required")?;
+        options.suite = suite.ok_or("--suite is required")?;
+        options.client = client.unwrap_or_else(|| options.a.clone());
+        options.out = out.unwrap_or_else(|| PathBuf::from("target/behavior"));
+        Ok(options)
+    }
+}
+
+/// What one server did in one step, as text: one line per protocol message.
+#[derive(Default)]
+struct Output {
+    lines: Vec<String>,
+    /// SQLSTATEs of the errors the step's own statement raised.
+    errors: Vec<String>,
+}
+
+/// One server's run of a whole test.
+#[derive(Default)]
+struct SideRun {
+    outputs: Vec<Output>,
+    /// Why the run stopped early, if it did.
+    aborted: Option<String>,
+    alarms: Vec<String>,
+    log: String,
+}
+
+struct Side<'a> {
+    name: char,
+    prefix: &'a Path,
+    template: &'a Path,
+    extra_config: &'a [String],
+}
+
+struct Runner<'a> {
+    options: &'a Options,
+    side: &'a Side<'a>,
+    cluster: Cluster,
+    root: String,
+    prefix: String,
+    sessions: BTreeMap<String, Conn>,
+    probe: &'a [Statement],
+}
+
+impl Runner<'_> {
+    /// One line per message, with what legitimately differs between two
+    /// clusters (their directories) spelled the same.
+    fn render(&self, msg: &client::Msg) -> String {
+        let line = trace::render_backend(msg.kind, &msg.payload);
+        self.mask(line)
+    }
+
+    fn mask(&self, line: String) -> String {
+        let mut line = line;
+        for (path, name) in [(&self.root, "@RUN@"), (&self.prefix, "@PREFIX@")] {
+            if line.contains(path.as_str()) {
+                line = line.replace(path.as_str(), name);
+            }
+        }
+        mask_attribute_versions(line)
+    }
+
+    fn close_all(&mut self) -> Result<(), String> {
+        for (name, conn) in std::mem::take(&mut self.sessions) {
+            if !conn.close() {
+                return Err(format!("session {name} did not close"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Run a statement on a session, connecting first if need be.
+    fn statement(
+        &mut self,
+        session: &str,
+        user: &str,
+        dbname: &str,
+        st: &Statement,
+        out: &mut Output,
+    ) -> Result<(), String> {
+        if !self.sessions.contains_key(session) {
+            out.lines
+                .push(format!("<connect user={user} dbname={dbname}>"));
+            let (msgs, conn) = Conn::connect(
+                &self.cluster.root,
+                cluster::PORT,
+                user,
+                dbname,
+                session,
+                self.options.step_timeout,
+            )
+            .map_err(|e| format!("cannot connect: {e}"))?;
+            out.lines.extend(msgs.iter().map(|m| self.render(m)));
+            match conn {
+                Some(conn) => {
+                    self.sessions.insert(session.to_owned(), conn);
+                }
+                None => {
+                    out.lines.push("<connection refused>".into());
+                    return Ok(());
+                }
+            }
+        }
+
+        let protocol = match (&st.protocol, self.options.forced) {
+            (Protocol::Simple, Forced::No) => Protocol::Simple,
+            (Protocol::Simple, forced) => Protocol::Extended {
+                params: Vec::new(),
+                binary: forced == Forced::Binary,
+            },
+            (Protocol::Extended { params, binary }, forced) => Protocol::Extended {
+                params: params.clone(),
+                binary: *binary || forced == Forced::Binary,
+            },
+        };
+        let sql = st.sql.replace("@RUN@", &self.root);
+        let conn = self.sessions.get_mut(session).expect("connected above");
+        let (mut msgs, end) = conn.run(&sql, &protocol, st.copy_data.as_deref());
+
+        /* A notification from another session arrives when the signal does:
+         * before this statement's answer or after it.  List them last. */
+        if msgs.iter().any(|m| m.kind == b'A') {
+            let ready = msgs.pop_if(|m| m.kind == b'Z');
+            let (notifications, others): (Vec<_>, Vec<_>) =
+                msgs.into_iter().partition(|m| m.kind == b'A');
+            msgs = others;
+            msgs.extend(notifications);
+            msgs.extend(ready);
+        }
+
+        let first = out.lines.len();
+        for msg in &msgs {
+            if msg.kind == b'E' {
+                out.errors
+                    .push(client::field(&msg.payload, b'C').unwrap_or_default());
+            }
+            out.lines.push(self.render(msg));
+        }
+        if st.unordered {
+            let lines = &mut out.lines[first..];
+            let mut rows: Vec<String> = lines
+                .iter()
+                .filter(|l| l.starts_with("DataRow "))
+                .cloned()
+                .collect();
+            rows.sort();
+            let mut rows = rows.into_iter();
+            for line in lines.iter_mut().filter(|l| l.starts_with("DataRow ")) {
+                *line = rows.next().expect("as many rows as before");
+            }
+        }
+        match end {
+            End::Ready => Ok(()),
+            End::Closed => {
+                out.lines.push("<connection closed by the server>".into());
+                self.sessions.remove(session);
+                Ok(())
+            }
+            End::Timeout => {
+                out.lines.push("<no answer>".into());
+                Err(format!(
+                    "no answer within {} seconds",
+                    self.options.step_timeout.as_secs()
+                ))
+            }
+            End::Unsupported(what) => {
+                out.lines.push(format!("<{what}>"));
+                Err(format!("the test runner cannot handle: {what}"))
+            }
+        }
+    }
+
+    /// The state probe, in a connection of its own.
+    fn snapshot(&mut self, out: &mut Output) -> Result<(), String> {
+        const SESSION: &str = script::PROBE_SESSION;
+        let probe = self.probe;
+        for st in probe {
+            out.lines
+                .push(format!("-- {}", st.sql.lines().next().unwrap_or("")));
+            self.statement(
+                SESSION,
+                script::DEFAULT_USER,
+                script::DEFAULT_DBNAME,
+                st,
+                out,
+            )?;
+        }
+        if let Some(conn) = self.sessions.remove(SESSION) {
+            if !conn.close() {
+                return Err("the probe session did not close".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn dump(&mut self, out: &mut Output) -> Result<(), String> {
+        let mut pg_dump = cluster::command(&self.options.client.join("bin/pg_dump"));
+        pg_dump
+            .arg("--host")
+            .arg(&self.cluster.root)
+            .args(["--port", &cluster::PORT.to_string()])
+            .args(["--username", script::DEFAULT_USER])
+            .args(["--restrict-key", "behavior"])
+            .arg(script::DEFAULT_DBNAME);
+        let result = pg_dump
+            .output()
+            .map_err(|e| format!("cannot run pg_dump: {e}"))?;
+        for text in [&result.stdout, &result.stderr] {
+            for line in String::from_utf8_lossy(text).lines() {
+                out.lines.push(self.mask(line.to_owned()));
+            }
+        }
+        if !result.status.success() {
+            out.lines.push(format!("<pg_dump: {}>", result.status));
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, step: &Step, out: &mut Output) -> Result<(), String> {
+        match &step.action {
+            Action::Statement(st) => {
+                self.statement(&step.session, &step.user, &step.dbname, st, out)
+            }
+            Action::Disconnect => match self.sessions.remove(&step.session) {
+                Some(conn) => {
+                    out.lines.push("<disconnected>".into());
+                    if conn.close() {
+                        Ok(())
+                    } else {
+                        Err(format!("session {} did not close", step.session))
+                    }
+                }
+                None => {
+                    out.lines.push("<not connected>".into());
+                    Ok(())
+                }
+            },
+            Action::Restart(mode) => {
+                self.close_all()?;
+                self.cluster.stop(mode)?;
+                self.cluster.start()?;
+                out.lines.push("<restarted>".into());
+                Ok(())
+            }
+            Action::Snapshot => self.snapshot(out),
+            Action::Final => {
+                self.close_all()?;
+                self.snapshot(out)
+            }
+            Action::Dump => self.dump(out),
+        }
+    }
+}
+
+/// Blank out attribute versions: `pg_attver=NUMBER` in the `attoptions`
+/// column of `pg_attribute`.  The number is the position in the WAL at which
+/// the column was created.  How much WAL a server has written by then is not
+/// a function of the statements alone (see compat/EXEMPTIONS.md), so two runs
+/// of the same server disagree about it.
+fn mask_attribute_versions(line: String) -> String {
+    const KEY: &str = "pg_attver=";
+    if !line.contains(KEY) {
+        return line;
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line.as_str();
+    while let Some(at) = rest.find(KEY) {
+        let (before, after) = rest.split_at(at + KEY.len());
+        out.push_str(before);
+        out.push_str("<masked>");
+        rest = after.trim_start_matches(|c: char| c.is_ascii_hexdigit() || c == '/');
+    }
+    out.push_str(rest);
+    out
+}
+
+fn run_side(
+    options: &Options,
+    side: &Side,
+    root: &Path,
+    script: &Script,
+    probe: &[Statement],
+) -> SideRun {
+    let mut run = SideRun::default();
+    let mut config = script.config.clone();
+    config.extend_from_slice(side.extra_config);
+    let started = Cluster::create(side.prefix, side.template, root, &config).and_then(|mut c| {
+        c.start()?;
+        Ok(c)
+    });
+    let cluster = match started {
+        Ok(cluster) => cluster,
+        Err(e) => {
+            run.aborted = Some(e);
+            run.outputs.resize_with(script.steps.len(), Output::default);
+            return run;
+        }
+    };
+    let mut runner = Runner {
+        options,
+        side,
+        root: cluster.root.to_string_lossy().into_owned(),
+        prefix: side.prefix.to_string_lossy().into_owned(),
+        cluster,
+        sessions: BTreeMap::new(),
+        probe,
+    };
+    for (index, step) in script.steps.iter().enumerate() {
+        let mut out = Output::default();
+        if run.aborted.is_none() {
+            if let Err(e) = runner.step(step, &mut out) {
+                run.aborted = Some(format!(
+                    "server {} stopped at step {} ({}:{}): {e}",
+                    runner.side.name,
+                    index + 1,
+                    step.file,
+                    step.line
+                ));
+            }
+        } else {
+            out.lines.push("<not run>".into());
+        }
+        run.outputs.push(out);
+    }
+    /* Not the synchronous close: after a failure a backend may be stuck. */
+    runner.sessions.clear();
+    let stopped = runner.cluster.stop(if run.aborted.is_some() {
+        "immediate"
+    } else {
+        "fast"
+    });
+    if let (Err(e), None) = (stopped, &run.aborted) {
+        run.aborted = Some(format!(
+            "server {} did not shut down: {e}",
+            runner.side.name
+        ));
+    }
+    run.alarms = runner.cluster.alarms();
+    run.log = fs::read_to_string(runner.cluster.log_path()).unwrap_or_default();
+    run
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Verdict {
+    /// Both servers answered every step identically.
+    Same,
+    /// They did not.
+    Different,
+    /// The test or the reference run is at fault; nothing was learned
+    /// about the server under test.
+    Invalid,
+}
+
+struct TestResult {
+    name: String,
+    verdict: Verdict,
+    steps: usize,
+    seconds: f64,
+    /// The report, ready to print.
+    text: String,
+}
+
+fn clip(line: &str, around: usize) -> String {
+    const WIDTH: usize = 400;
+    if line.len() <= WIDTH {
+        return line.to_owned();
+    }
+    let mut start = around.saturating_sub(WIDTH / 2).min(line.len() - WIDTH);
+    while !line.is_char_boundary(start) {
+        start -= 1;
+    }
+    let mut end = (start + WIDTH).min(line.len());
+    while !line.is_char_boundary(end) {
+        end += 1;
+    }
+    format!(
+        "{}{}{}",
+        if start > 0 { "... " } else { "" },
+        &line[start..end],
+        if end < line.len() { " ..." } else { "" }
+    )
+}
+
+/// The lines of `a` and `b` as a list of edits: ' ' for a line both have,
+/// '-' for one only `a` has, '+' for one only `b` has.
+fn edits<'a>(a: &'a [String], b: &'a [String]) -> Vec<(char, &'a String)> {
+    let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..]
+        .iter()
+        .rev()
+        .zip(b[head..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (mid_a, mid_b) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    let mut out: Vec<(char, &String)> = a[..head].iter().map(|l| (' ', l)).collect();
+
+    let (n, m) = (mid_a.len(), mid_b.len());
+    if n * m <= 4_000_000 {
+        /* longest common subsequence, by the textbook table */
+        let mut table = vec![0u32; (n + 1) * (m + 1)];
+        let at = |i: usize, j: usize| i * (m + 1) + j;
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                table[at(i, j)] = if mid_a[i] == mid_b[j] {
+                    table[at(i + 1, j + 1)] + 1
+                } else {
+                    table[at(i + 1, j)].max(table[at(i, j + 1)])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < n && j < m {
+            if mid_a[i] == mid_b[j] {
+                out.push((' ', &mid_a[i]));
+                i += 1;
+                j += 1;
+            } else if table[at(i + 1, j)] >= table[at(i, j + 1)] {
+                out.push(('-', &mid_a[i]));
+                i += 1;
+            } else {
+                out.push(('+', &mid_b[j]));
+                j += 1;
+            }
+        }
+        out.extend(mid_a[i..].iter().map(|l| ('-', l)));
+        out.extend(mid_b[j..].iter().map(|l| ('+', l)));
+    } else {
+        out.extend(mid_a.iter().map(|l| ('-', l)));
+        out.extend(mid_b.iter().map(|l| ('+', l)));
+    }
+    out.extend(a[a.len() - tail..].iter().map(|l| (' ', l)));
+    out
+}
+
+/// What differs between two steps' lines, as a diff with a little context.
+fn difference(a: &[String], b: &[String], indent: &str) -> String {
+    const CONTEXT: usize = 1;
+    const LIMIT: usize = 24;
+    let edits = edits(a, b);
+    let mut text = String::new();
+    let mut shown = 0usize;
+    let mut i = 0;
+    while i < edits.len() {
+        let run = edits[i..]
+            .iter()
+            .take_while(|e| (e.0 == ' ') == (edits[i].0 == ' '))
+            .count();
+        let block = &edits[i..i + run];
+        if block[0].0 == ' ' {
+            /* context: the end of the block if a change follows it, the
+             * start of it if a change precedes it */
+            let before = if i > 0 { CONTEXT.min(run) } else { 0 };
+            let after = if i + run < edits.len() {
+                CONTEXT.min(run - before)
+            } else {
+                0
+            };
+            for (_, line) in &block[..before] {
+                let _ = writeln!(text, "{indent}  {}", clip(line, 0));
+            }
+            if run > before + after {
+                let _ = writeln!(
+                    text,
+                    "{indent}  ... {} identical lines",
+                    run - before - after
+                );
+            }
+            for (_, line) in &block[run - after..] {
+                let _ = writeln!(text, "{indent}  {}", clip(line, 0));
+            }
+        } else {
+            /* show long lines around the place where they start to differ */
+            let minus: Vec<&String> = block.iter().filter(|e| e.0 == '-').map(|e| e.1).collect();
+            let plus: Vec<&String> = block.iter().filter(|e| e.0 == '+').map(|e| e.1).collect();
+            let column = |k: usize| match (minus.get(k), plus.get(k)) {
+                (Some(x), Some(y)) => x.bytes().zip(y.bytes()).take_while(|(p, q)| p == q).count(),
+                _ => 0,
+            };
+            for (sign, lines) in [('-', &minus), ('+', &plus)] {
+                for (k, line) in lines.iter().enumerate() {
+                    if shown < LIMIT {
+                        let _ = writeln!(text, "{indent}{sign} {}", clip(line, column(k)));
+                    }
+                    shown += 1;
+                }
+            }
+        }
+        i += run;
+    }
+    if shown > LIMIT {
+        let _ = writeln!(
+            text,
+            "{indent}  ... and {} more differing lines",
+            shown - LIMIT
+        );
+    }
+    text
+}
+
+/// A step as the transcript and the report show it.
+fn describe(step: &Step) -> String {
+    match &step.action {
+        Action::Statement(st) => {
+            let mut text = st.sql.clone();
+            if let Protocol::Extended { params, binary } = &st.protocol {
+                let _ = write!(
+                    text,
+                    "\n-- extended protocol, parameters {params:?}{}",
+                    if *binary { ", binary results" } else { "" }
+                );
+            }
+            if let Some(data) = &st.copy_data {
+                let _ = write!(text, "\n-- with {} bytes of COPY data", data.len());
+            }
+            text
+        }
+        Action::Disconnect => "-- disconnect".into(),
+        Action::Restart(mode) => format!("-- restart the server ({mode})"),
+        Action::Snapshot | Action::Final => "-- state probe (compat/behavior/probe.sql)".into(),
+        Action::Dump => "-- pg_dump".into(),
+    }
+}
+
+fn transcript(script: &Script, run: &SideRun) -> String {
+    let mut text = String::new();
+    for (index, (step, out)) in script.steps.iter().zip(&run.outputs).enumerate() {
+        let _ = writeln!(
+            text,
+            "==== step {} {}:{} [{}]\n{}\n----",
+            index + 1,
+            step.file,
+            step.line,
+            step.session,
+            describe(step)
+        );
+        for line in &out.lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+        text.push('\n');
+    }
+    if let Some(reason) = &run.aborted {
+        let _ = writeln!(text, "==== {reason}");
+    }
+    text
+}
+
+/// Does the reference server's answer match what the test announced?
+fn announced(index: usize, step: &Step, out: &Output) -> Result<(), String> {
+    let at = format!("step {} ({}:{})", index + 1, step.file, step.line);
+    let st = match &step.action {
+        Action::Statement(st) => st,
+        Action::Snapshot | Action::Final => {
+            return match out.errors.first() {
+                None => Ok(()),
+                Some(code) => Err(format!(
+                    "{at}: the state probe raised error {code} on the reference server"
+                )),
+            };
+        }
+        _ => return Ok(()),
+    };
+    match (&st.error, out.errors.first()) {
+        (None, None) => Ok(()),
+        (None, Some(code)) => Err(format!(
+            "{at} raised error {code} on the reference server; if that is intended, put '--@ error {code}' before the statement"
+        )),
+        (Some(_), None) => Err(format!(
+            "{at} is marked '--@ error' but succeeded on the reference server"
+        )),
+        (Some(Some(expected)), Some(code)) if expected != code => Err(format!(
+            "{at} is marked '--@ error {expected}' but the reference server raised {code}"
+        )),
+        (Some(_), Some(_)) => Ok(()),
+    }
+}
+
+fn run_test(
+    options: &Options,
+    sides: &[Side; 2],
+    work: &Path,
+    index: usize,
+    name: &str,
+    path: &Path,
+    probe: &[Statement],
+) -> TestResult {
+    let begun = Instant::now();
+    let mut result = TestResult {
+        name: name.to_owned(),
+        verdict: Verdict::Invalid,
+        steps: 0,
+        seconds: 0.0,
+        text: String::new(),
+    };
+    let mut script = match script::parse(&options.suite, path, name) {
+        Ok(script) => script,
+        Err(e) => {
+            result.text = format!("  {e}\n");
+            return result;
+        }
+    };
+    let last = script.steps.last().cloned();
+    let mut closing = |action| {
+        script.steps.push(Step {
+            file: name.to_owned(),
+            line: last.as_ref().map_or(1, |s| s.line),
+            session: script::PROBE_SESSION.into(),
+            user: script::DEFAULT_USER.into(),
+            dbname: script::DEFAULT_DBNAME.into(),
+            action,
+        });
+    };
+    closing(Action::Final);
+    if options.dump {
+        closing(Action::Dump);
+    }
+    result.steps = script.steps.len();
+
+    let dir = work.join(format!("t{index}"));
+    let (run_a, run_b) = thread::scope(|scope| {
+        let a = scope.spawn(|| run_side(options, &sides[0], &dir.join("a"), &script, probe));
+        let b = scope.spawn(|| run_side(options, &sides[1], &dir.join("b"), &script, probe));
+        (a.join().expect("side a"), b.join().expect("side b"))
+    });
+
+    let mut text = String::new();
+    let mut invalid = Vec::new();
+    if let Some(reason) = &run_a.aborted {
+        invalid.push(reason.clone());
+    }
+    if options.forced == Forced::No && run_a.aborted.is_none() {
+        for (index, (step, out)) in script.steps.iter().zip(&run_a.outputs).enumerate() {
+            if let Err(e) = announced(index, step, out) {
+                invalid.push(e);
+            }
+        }
+    }
+    for line in &run_a.alarms {
+        invalid.push(format!("the reference server's log says: {line}"));
+    }
+
+    let differing: Vec<usize> = (0..script.steps.len())
+        .filter(|&i| run_a.outputs[i].lines != run_b.outputs[i].lines)
+        .collect();
+    let crashed = run_a.alarms.is_empty() && !run_b.alarms.is_empty();
+
+    if !invalid.is_empty() {
+        result.verdict = Verdict::Invalid;
+        /* One mistake early in a test makes later statements fail too, so
+         * the author needs to see more than the first few. */
+        let limit = options.max_report.max(10);
+        for reason in invalid.iter().take(limit) {
+            let _ = writeln!(text, "  {reason}");
+        }
+        if invalid.len() > limit {
+            let _ = writeln!(text, "  ... and {} more", invalid.len() - limit);
+        }
+    } else if differing.is_empty() && run_b.aborted.is_none() && !crashed {
+        result.verdict = Verdict::Same;
+    } else {
+        result.verdict = Verdict::Different;
+        let _ = writeln!(
+            text,
+            "  {} of {} steps differ",
+            differing.len(),
+            script.steps.len()
+        );
+        if let Some(reason) = &run_b.aborted {
+            let _ = writeln!(text, "  {reason}");
+        }
+        for line in run_b.alarms.iter().take(5) {
+            let _ = writeln!(text, "  server b's log says: {line}");
+        }
+        for &i in differing.iter().take(options.max_report) {
+            let step = &script.steps[i];
+            let _ = writeln!(
+                text,
+                "  step {}, {}:{}, session {}",
+                i + 1,
+                step.file,
+                step.line,
+                step.session
+            );
+            let description = describe(step);
+            for line in description.lines().take(12) {
+                let _ = writeln!(text, "    | {}", clip(line, 0));
+            }
+            if description.lines().count() > 12 {
+                let _ = writeln!(text, "    | ...");
+            }
+            text.push_str(&difference(
+                &run_a.outputs[i].lines,
+                &run_b.outputs[i].lines,
+                "    ",
+            ));
+        }
+        if differing.len() > options.max_report {
+            let _ = writeln!(
+                text,
+                "  ... and {} more steps",
+                differing.len() - options.max_report
+            );
+        }
+    }
+
+    if result.verdict != Verdict::Same || options.keep {
+        let out = options.out.join(name.trim_end_matches(".sql"));
+        let written = fs::create_dir_all(&out).and_then(|()| {
+            fs::write(out.join("a.out"), transcript(&script, &run_a))?;
+            fs::write(out.join("b.out"), transcript(&script, &run_b))?;
+            fs::write(out.join("a.server.log"), &run_a.log)?;
+            fs::write(out.join("b.server.log"), &run_b.log)
+        });
+        match written {
+            Ok(()) if result.verdict != Verdict::Same => {
+                let _ = writeln!(
+                    text,
+                    "  full transcripts: diff {0}/a.out {0}/b.out",
+                    out.display()
+                );
+            }
+            Ok(()) => {}
+            Err(e) => {
+                let _ = writeln!(text, "  cannot write {}: {e}", out.display());
+            }
+        }
+    }
+    if !options.keep {
+        let _ = fs::remove_dir_all(&dir);
+    }
+    result.text = text;
+    result.seconds = begun.elapsed().as_secs_f64();
+    result
+}
+
+/// The tests under `dir`, as (name relative to the tests directory, path).
+fn discover(dir: &Path, relative: &str, found: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        let name = if relative.is_empty() {
+            file_name.clone()
+        } else {
+            format!("{relative}/{file_name}")
+        };
+        let path = entry.path();
+        if path.is_dir() {
+            discover(&path, &name, found)?;
+        } else if file_name.ends_with(".sql") {
+            found.push((name, path));
+        }
+    }
+    Ok(())
+}
+
+/// Does a name given on the command line select this test?  It may be the
+/// test, with or without `.sql`, or a directory above it.
+fn selected(name: &str, wanted: &[String]) -> bool {
+    wanted.is_empty()
+        || wanted.iter().any(|w| {
+            let w = w.trim_start_matches("tests/").trim_end_matches('/');
+            name == w
+                || name.strip_suffix(".sql") == Some(w)
+                || name
+                    .strip_prefix(w)
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+}
+
+fn server_version(prefix: &Path) -> String {
+    cluster::command(&prefix.join("bin/postgres"))
+        .arg("--version")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Run the suite.  Ok(true) if every test ran and showed no difference.
+pub fn run(options: &Options) -> Result<bool, String> {
+    let begun = Instant::now();
+    let mut tests = Vec::new();
+    discover(&options.suite.join("tests"), "", &mut tests)?;
+    tests.sort();
+    tests.retain(|(name, _)| selected(name, &options.tests));
+    if tests.is_empty() {
+        return Err("no tests selected".into());
+    }
+
+    let probe_path = options.suite.join("probe.sql");
+    let probe: Vec<Statement> = script::parse(&options.suite, &probe_path, "probe.sql")?
+        .steps
+        .into_iter()
+        .filter_map(|step| match step.action {
+            Action::Statement(st) => Some(st),
+            _ => None,
+        })
+        .collect();
+
+    /* The work directory holds Unix sockets, whose paths are limited to
+     * about 100 bytes, and its name is masked in the output, so it has to
+     * be spelled the way the server spells it. */
+    let work = match &options.work {
+        Some(dir) => dir.clone(),
+        None => std::env::temp_dir().join(format!("oxb.{}", std::process::id())),
+    };
+    fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    let work = fs::canonicalize(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+    if work.as_os_str().len() > 70 {
+        return Err(format!(
+            "work directory path is too long for a Unix socket: {}",
+            work.display()
+        ));
+    }
+    let _ = fs::remove_dir_all(&options.out);
+
+    println!(
+        "a = {} ({})",
+        options.a.display(),
+        server_version(&options.a)
+    );
+    println!(
+        "b = {} ({})",
+        options.b.display(),
+        server_version(&options.b)
+    );
+
+    let templates = [work.join("template-a"), work.join("template-b")];
+    let (made_a, made_b) = thread::scope(|scope| {
+        let a = scope.spawn(|| cluster::make_template(&options.a, &templates[0]));
+        let b = scope.spawn(|| cluster::make_template(&options.b, &templates[1]));
+        (a.join().expect("initdb a"), b.join().expect("initdb b"))
+    });
+    made_a.map_err(|e| format!("server a: {e}"))?;
+    made_b.map_err(|e| format!("server b: {e}"))?;
+    let sides = [
+        Side {
+            name: 'a',
+            prefix: &options.a,
+            template: &templates[0],
+            extra_config: &[],
+        },
+        Side {
+            name: 'b',
+            prefix: &options.b,
+            template: &templates[1],
+            extra_config: &options.conf_b,
+        },
+    ];
+
+    let width = tests.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
+    let next = AtomicUsize::new(0);
+    let (sender, receiver) = mpsc::channel::<TestResult>();
+    let mut counts = [0usize; 3];
+    let mut steps = 0usize;
+    thread::scope(|scope| {
+        for _ in 0..options.jobs.min(tests.len()) {
+            let sender = sender.clone();
+            let (tests, sides, work, probe, next) = (&tests, &sides, &work, &probe, &next);
+            scope.spawn(move || {
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((name, path)) = tests.get(index) else {
+                        break;
+                    };
+                    let result = run_test(options, sides, work, index, name, path, probe);
+                    if sender.send(result).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        for result in receiver {
+            let label = match result.verdict {
+                Verdict::Same => "ok",
+                Verdict::Different => "DIFFERENT",
+                Verdict::Invalid => "INVALID",
+            };
+            println!(
+                "{label:<9} {:<width$}  {:>5} steps {:>6.1}s",
+                result.name, result.steps, result.seconds
+            );
+            print!("{}", result.text);
+            counts[result.verdict as usize] += 1;
+            steps += result.steps;
+        }
+    });
+
+    if !options.keep {
+        let _ = fs::remove_dir_all(&work);
+    } else {
+        println!("work directory kept: {}", work.display());
+    }
+    println!(
+        "behavior: {} tests, {steps} steps: {} identical, {} different, {} invalid ({:.1}s)",
+        tests.len(),
+        counts[Verdict::Same as usize],
+        counts[Verdict::Different as usize],
+        counts[Verdict::Invalid as usize],
+        begun.elapsed().as_secs_f64()
+    );
+    Ok(counts[Verdict::Different as usize] == 0 && counts[Verdict::Invalid as usize] == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn difference_shows_only_what_differs() {
+        let a = lines(&["h1", "h2", "h3", "x", "t1"]);
+        let b = lines(&["h1", "h2", "h3", "y", "z", "t1"]);
+        assert_eq!(
+            difference(&a, &b, ""),
+            "  ... 2 identical lines\n  h3\n- x\n+ y\n+ z\n  t1\n"
+        );
+        let a = lines(&["1", "2", "3", "4", "5", "6", "7"]);
+        let b = lines(&["1", "two", "3", "4", "5", "6", "seven", "8"]);
+        assert_eq!(
+            difference(&a, &b, ""),
+            "  1\n- 2\n+ two\n  3\n  ... 2 identical lines\n  6\n- 7\n+ seven\n+ 8\n"
+        );
+    }
+
+    #[test]
+    fn attribute_versions_are_masked() {
+        assert_eq!(
+            mask_attribute_versions(
+                "x {pg_attver=24963768,n_distinct=5} {pg_attver=0/17CE9B8}".into()
+            ),
+            "x {pg_attver=<masked>,n_distinct=5} {pg_attver=<masked>}"
+        );
+    }
+
+    #[test]
+    fn selection() {
+        let all: [String; 0] = [];
+        assert!(selected("shop/orders.sql", &all));
+        for wanted in [
+            "shop",
+            "shop/",
+            "shop/orders",
+            "shop/orders.sql",
+            "tests/shop",
+        ] {
+            assert!(
+                selected("shop/orders.sql", &[wanted.to_owned()]),
+                "{wanted}"
+            );
+        }
+        assert!(!selected("shop/orders.sql", &["sho".to_owned()]));
+    }
+}

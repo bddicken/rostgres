@@ -22,7 +22,14 @@
 //!       The DIRs are recordings of the same workload against the same
 //!       server.  Every message position at which they differ is something
 //!       that varies from run to run; add those positions to FILE.
+//!
+//!   compat behavior --a PREFIX --b PREFIX --suite DIR [options] [TEST...]
+//!       Run the behavior suite: scenario tests sent to two servers by a
+//!       client of our own and compared statement by statement.  See
+//!       behavior/mod.rs and compat/behavior/README.md; normally started
+//!       through compat/run-behavior.sh.
 
+mod behavior;
 mod compare;
 mod proxy;
 mod trace;
@@ -31,7 +38,8 @@ use std::process::ExitCode;
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage:\n  compat proxy --listen DIR --server DIR --port N --out DIR [--mask STR]...\n  compat compare DIR_A DIR_B [--volatile FILE] [--max-report N]\n  compat calibrate FILE DIR DIR [DIR...]"
+        "usage:\n  compat proxy --listen DIR --server DIR --port N --out DIR [--mask STR]...\n  compat compare DIR_A DIR_B [--volatile FILE] [--max-report N]\n  compat calibrate FILE DIR DIR [DIR...]\n  {}",
+        behavior::USAGE
     );
     ExitCode::from(2)
 }
@@ -136,6 +144,23 @@ fn main() -> ExitCode {
                 }
                 Err(e) => {
                     eprintln!("compat calibrate: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        "behavior" => {
+            let options = match behavior::Options::parse(&args[1..]) {
+                Ok(options) => options,
+                Err(e) => {
+                    eprintln!("compat behavior: {e}");
+                    return usage();
+                }
+            };
+            match behavior::run(&options) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::from(1),
+                Err(e) => {
+                    eprintln!("compat behavior: {e}");
                     ExitCode::from(2)
                 }
             }

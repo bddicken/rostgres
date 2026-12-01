@@ -1,0 +1,87 @@
+-- The state probe.
+--
+-- The runner executes this file in a connection of its own when a test is
+-- over, after every session of the test has gone, and wherever a test says
+-- "--@ snapshot".  Its answers are compared between the two servers like
+-- the answers to any other statement.  It asks for what the test's own
+-- queries may not have looked at: the state the test left behind.
+--
+-- Results are reported as notices, one line per relation, so that a
+-- difference names the relation.  Sums of row hashes keep the output small;
+-- to see which row differs, query the relation in the test itself.
+
+-- Every table, materialized view and TOAST table the test created: its size
+-- on disk, and a hash over each row's position (ctid), inserting transaction
+-- (xmin) and contents.  Every index: its size on disk.
+DO $probe$
+DECLARE
+    root text := regexp_replace(current_setting('data_directory'), '/data$', '');
+    r record;
+    n bigint;
+    h numeric;
+BEGIN
+    FOR r IN
+        SELECT c.oid, c.relkind, format('%I.%I', n.nspname, c.relname) AS name
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.oid >= 16384 AND c.relkind IN ('r', 'm', 't', 'i')
+          AND c.relpersistence <> 't'
+        ORDER BY c.oid
+    LOOP
+        IF r.relkind = 'i' THEN
+            RAISE NOTICE 'index % bytes %', r.name, pg_relation_size(r.oid);
+        ELSE
+            EXECUTE format(
+                $$SELECT count(*),
+                         coalesce(sum(hashtextextended(t.ctid::text || t.xmin::text
+                                      || replace(%s, %L, '@RUN@'), 0)::numeric), 0)
+                  FROM ONLY %s t$$,
+                CASE WHEN r.relkind = 't'
+                     THEN $$t.chunk_id::text || ' ' || t.chunk_seq::text || ' ' || t.chunk_data::text$$
+                     ELSE 't::text' END,
+                root, r.name)
+            INTO n, h;
+            RAISE NOTICE 'table % bytes % rows % hash %', r.name, pg_relation_size(r.oid), n, h;
+        END IF;
+    END LOOP;
+END
+$probe$;
+
+-- Every system catalog: a hash over the contents of its rows.  Attribute
+-- versions (pg_attver in pg_attribute.attoptions) are WAL positions and are
+-- left out; see compat/EXEMPTIONS.md.
+DO $probe$
+DECLARE
+    root text := regexp_replace(current_setting('data_directory'), '/data$', '');
+    r record;
+    n bigint;
+    h numeric;
+BEGIN
+    FOR r IN
+        SELECT c.relname FROM pg_class c
+        WHERE c.relnamespace = 'pg_catalog'::regnamespace AND c.relkind = 'r'
+        ORDER BY c.relname
+    LOOP
+        EXECUTE format(
+            $$SELECT count(*),
+                     coalesce(sum(hashtextextended(replace(%s, %L, '@RUN@'), 0)::numeric), 0)
+              FROM pg_catalog.%I t$$,
+            CASE WHEN r.relname = 'pg_attribute'
+                 THEN $$regexp_replace(t::text, 'pg_attver=[0-9A-F/]+', 'pg_attver=', 'g')$$
+                 ELSE 't::text' END,
+            root, r.relname)
+        INTO n, h;
+        RAISE NOTICE 'catalog % rows % hash %', r.relname, n, h;
+    END LOOP;
+END
+$probe$;
+
+-- The relations the test created, in full, with the transaction that last
+-- wrote each catalog row.
+SELECT c.xmin, c.* FROM pg_class c WHERE c.oid >= 16384 ORDER BY c.oid;
+
+SELECT schemaname, sequencename, last_value FROM pg_sequences ORDER BY 1, 2;
+
+-- The next transaction ID, which says how many the test used up.  Read from
+-- a snapshot: asking for a transaction ID would use one, and the probe must
+-- leave no trace, because a test may run it in the middle (--@ snapshot).
+SELECT pg_snapshot_xmax(pg_current_snapshot());

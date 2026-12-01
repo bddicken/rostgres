@@ -481,3 +481,20 @@ const _: () = assert!(
     size_of::<c_ulong>() == 8 || size_of::<c_ulonglong>() == 8,
     "cannot find integer type of the same size as int64_t"
 );
+
+/// Invert the sign of a qsort-style comparison result, ie, exchange negative
+/// and positive integer values, being careful not to get the wrong answer
+/// for INT_MIN.  The argument should be an integral variable.
+///
+/// ```c
+/// #define INVERT_COMPARE_RESULT(var) \
+///     ((var) = ((var) < 0) ? 1 : -(var))
+/// ```
+///
+/// The macro assigns to its argument, so the twin takes a pointer to it.
+/// Only `int` variables are passed to it so far.  `-(var)` is taken only of
+/// a value that is not negative, which cannot overflow.
+#[inline(always)]
+pub unsafe fn INVERT_COMPARE_RESULT(var: *mut c_int) {
+    *var = if *var < 0 { 1 } else { -*var };
+}

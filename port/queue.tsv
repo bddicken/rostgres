@@ -77,7 +77,7 @@ A074	A	src/backend/utils/mb	1	600	1	done	conv.c
 A075	A	src/backend/utils/mb	1	1977	1	done	mbutils.c
 A076	A	src/backend/utils/sort	3	1992	0	todo	sortsupport.c sharedtuplestore.c logtape.c
 A077	A	src/backend/utils/sort	1	1680	0	todo	tuplestore.c
-A078	A	src/backend/utils/sort	1	2109	0	todo	tuplesortvariants.c
+A078	A	src/backend/utils/sort	1	2109	1	done	tuplesortvariants.c
 A079	A	src/backend/utils/sort	1	3486	0	todo	tuplesort.c
 A080	A	src/backend/utils/hash	2	2045	2	done	pg_crc.c dynahash.c
 A081	A	src/backend/regex	5	876	0	todo	regfree.c regerror.c regc_cvec.c regprefix.c regexport.c

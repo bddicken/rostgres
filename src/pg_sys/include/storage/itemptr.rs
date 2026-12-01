@@ -140,3 +140,52 @@ pub unsafe fn ItemPointerSetInvalid(pointer: *mut ItemPointerData) {
     BlockIdSet(&raw mut (*pointer).ip_blkid, InvalidBlockNumber);
     (*pointer).ip_posid = InvalidOffsetNumber;
 }
+
+/// ItemPointerIsValid
+///      True iff the disk item pointer is not NULL.
+///
+/// ```c
+/// static inline bool
+/// ItemPointerIsValid(const ItemPointerData *pointer)
+/// {
+///     return pointer && pointer->ip_posid != 0;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ItemPointerIsValid(pointer: *const ItemPointerData) -> bool {
+    !pointer.is_null() && (*pointer).ip_posid != 0
+}
+
+/// ItemPointerGetBlockNumber
+///      As above, but verifies that the item pointer looks valid.
+///
+/// ```c
+/// static inline BlockNumber
+/// ItemPointerGetBlockNumber(const ItemPointerData *pointer)
+/// {
+///     Assert(ItemPointerIsValid(pointer));
+///     return ItemPointerGetBlockNumberNoCheck(pointer);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ItemPointerGetBlockNumber(pointer: *const ItemPointerData) -> BlockNumber {
+    Assert!(ItemPointerIsValid(pointer));
+    ItemPointerGetBlockNumberNoCheck(pointer)
+}
+
+/// ItemPointerGetOffsetNumber
+///      As above, but verifies that the item pointer looks valid.
+///
+/// ```c
+/// static inline OffsetNumber
+/// ItemPointerGetOffsetNumber(const ItemPointerData *pointer)
+/// {
+///     Assert(ItemPointerIsValid(pointer));
+///     return ItemPointerGetOffsetNumberNoCheck(pointer);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ItemPointerGetOffsetNumber(pointer: *const ItemPointerData) -> OffsetNumber {
+    Assert!(ItemPointerIsValid(pointer));
+    ItemPointerGetOffsetNumberNoCheck(pointer)
+}

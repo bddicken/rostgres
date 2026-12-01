@@ -137,3 +137,17 @@ pub unsafe fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot {
 pub unsafe fn slot_is_current_xact_tuple(slot: *mut TupleTableSlot) -> bool {
     (*(*slot).tts_ops).is_current_xact_tuple.unwrap_unchecked()(slot)
 }
+
+/// ExecCopySlotMinimalTuple - return MinimalTuple allocated in caller's context
+///
+/// ```c
+/// static inline MinimalTuple
+/// ExecCopySlotMinimalTuple(TupleTableSlot *slot)
+/// {
+///     return slot->tts_ops->copy_minimal_tuple(slot, 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecCopySlotMinimalTuple(slot: *mut TupleTableSlot) -> MinimalTuple {
+    (*(*slot).tts_ops).copy_minimal_tuple.unwrap_unchecked()(slot, 0)
+}

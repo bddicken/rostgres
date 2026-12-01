@@ -71,3 +71,28 @@ pub unsafe fn RelationIsPermanent(relation: Relation) -> bool {
 pub unsafe fn RelationGetForm(relation: Relation) -> Form_pg_class {
     (*relation).rd_rel
 }
+
+/// RelationGetNumberOfAttributes
+///      Returns the total number of attributes in a relation.
+///
+/// `#define RelationGetNumberOfAttributes(relation) ((relation)->rd_rel->relnatts)`
+///
+/// relnatts is an int16, the type of the C expression.
+#[inline(always)]
+pub unsafe fn RelationGetNumberOfAttributes(relation: Relation) -> int16 {
+    (*(*relation).rd_rel).relnatts
+}
+
+/// IndexRelationGetNumberOfKeyAttributes
+///      Returns the number of key attributes in an index.
+///
+/// ```c
+/// #define IndexRelationGetNumberOfKeyAttributes(relation) \
+///         ((relation)->rd_index->indnkeyatts)
+/// ```
+///
+/// indnkeyatts is an int16, the type of the C expression.
+#[inline(always)]
+pub unsafe fn IndexRelationGetNumberOfKeyAttributes(relation: Relation) -> int16 {
+    (*(*relation).rd_index).indnkeyatts
+}

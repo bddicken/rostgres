@@ -132,3 +132,47 @@ pub unsafe fn ExecQualAndReset(state: *mut ExprState, econtext: *mut ExprContext
     MemoryContextReset((*econtext).ecxt_per_tuple_memory);
     ret
 }
+
+/// Reset an expression context's per-output-tuple memory context.
+///
+/// ```c
+/// #define ResetExprContext(econtext) \
+///     MemoryContextReset((econtext)->ecxt_per_tuple_memory)
+/// ```
+#[inline(always)]
+pub unsafe fn ResetExprContext(econtext: *mut ExprContext) {
+    MemoryContextReset((*econtext).ecxt_per_tuple_memory)
+}
+
+/// Get an EState's per-output-tuple exprcontext, making it if first use
+///
+/// ```c
+/// #define GetPerTupleExprContext(estate) \
+///     ((estate)->es_per_tuple_exprcontext ? \
+///      (estate)->es_per_tuple_exprcontext : \
+///      MakePerTupleExprContext(estate))
+/// ```
+#[inline(always)]
+pub unsafe fn GetPerTupleExprContext(estate: *mut EState) -> *mut ExprContext {
+    if !(*estate).es_per_tuple_exprcontext.is_null() {
+        (*estate).es_per_tuple_exprcontext
+    } else {
+        MakePerTupleExprContext(estate)
+    }
+}
+
+/// Reset an EState's per-output-tuple exprcontext, if one's been created
+///
+/// ```c
+/// #define ResetPerTupleExprContext(estate) \
+///     do { \
+///         if ((estate)->es_per_tuple_exprcontext) \
+///             ResetExprContext((estate)->es_per_tuple_exprcontext); \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn ResetPerTupleExprContext(estate: *mut EState) {
+    if !(*estate).es_per_tuple_exprcontext.is_null() {
+        ResetExprContext((*estate).es_per_tuple_exprcontext);
+    }
+}

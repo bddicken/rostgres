@@ -55,6 +55,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(ILIST_DEBUG)',
     'cfg(NOT_USED)',
     'cfg(PAIRINGHEAP_DEBUG)',
+    'cfg(TRACE_SORT)',
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',
     'cfg(USE_VALGRIND)',

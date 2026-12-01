@@ -399,3 +399,16 @@ pub unsafe fn heap_getattr(
         heap_getsysattr(tup, attnum, tupleDesc, isnull)
     }
 }
+
+/// ```c
+/// #define MINIMAL_TUPLE_OFFSET \
+///     ((offsetof(HeapTupleHeaderData, t_infomask2) - sizeof(uint32)) / MAXIMUM_ALIGNOF * MAXIMUM_ALIGNOF)
+/// ```
+///
+/// offsetof and sizeof make it a size_t; MAXIMUM_ALIGNOF is converted to it.
+pub const MINIMAL_TUPLE_OFFSET: usize =
+    (offset_of!(HeapTupleHeaderData, t_infomask2) - size_of::<uint32>()) / MAXIMUM_ALIGNOF as usize
+        * MAXIMUM_ALIGNOF as usize;
+
+/// `#define MINIMAL_TUPLE_DATA_OFFSET offsetof(MinimalTupleData, t_infomask2)`
+pub const MINIMAL_TUPLE_DATA_OFFSET: usize = offset_of!(MinimalTupleData, t_infomask2);

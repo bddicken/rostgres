@@ -25,9 +25,13 @@ const BLOCKLIST: &[&str] = &[
     "GISTMaxIndexKeySize",
     // access/heaptoast.h
     "TOAST_INDEX_TARGET",
+    // access/htup.h
+    "HEAPTUPLESIZE",
     // access/htup_details.h
     "MaxHeapTupleSize",
     "SizeofHeapTupleHeader",
+    "MINIMAL_TUPLE_OFFSET",
+    "MINIMAL_TUPLE_DATA_OFFSET",
     // access/multixact.h
     "FirstMultiXactId",
     "InvalidMultiXactId",

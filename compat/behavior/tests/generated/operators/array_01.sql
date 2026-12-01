@@ -1,0 +1,172 @@
+-- GENERATED FILE: do not edit by hand.
+-- Made by compat/behavior/gen/catalog.py from the oracle's catalog; regenerate with
+--     python3 compat/behavior/gen/catalog.py --oracle .oracle/install
+-- Operators by the category of the left operand, array (1 of 1): 156 statements.
+-- From +(_aclitem, aclitem) to >=(oidvector, oidvector).
+--@ errors unchecked
+
+-- +(_aclitem, aclitem)
+SELECT NULL::_aclitem OPERATOR(pg_catalog.+) NULL::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.+) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.+) '=r/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.+) 'postgres=r*w/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.+) '=/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.+) NULL::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.+) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.+) '=r/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.+) 'postgres=r*w/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.+) '=/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.+) NULL::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.+) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.+) '=r/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.+) 'postgres=r*w/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.+) '=/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.+) NULL::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.+) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.+) '=r/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.+) 'postgres=r*w/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.+) '=/postgres'::aclitem;
+-- -(_aclitem, aclitem)
+SELECT NULL::_aclitem OPERATOR(pg_catalog.-) NULL::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.-) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.-) '=r/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.-) 'postgres=r*w/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.-) '=/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.-) NULL::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.-) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.-) '=r/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.-) 'postgres=r*w/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.-) '=/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.-) NULL::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.-) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.-) '=r/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.-) 'postgres=r*w/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.-) '=/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.-) NULL::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.-) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.-) '=r/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.-) 'postgres=r*w/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.-) '=/postgres'::aclitem;
+-- @>(_aclitem, aclitem)
+SELECT NULL::_aclitem OPERATOR(pg_catalog.@>) NULL::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.@>) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.@>) '=r/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.@>) 'postgres=r*w/postgres'::aclitem;
+SELECT NULL::_aclitem OPERATOR(pg_catalog.@>) '=/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.@>) NULL::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.@>) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.@>) '=r/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.@>) 'postgres=r*w/postgres'::aclitem;
+SELECT '{}'::_aclitem OPERATOR(pg_catalog.@>) '=/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.@>) NULL::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.@>) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.@>) '=r/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.@>) 'postgres=r*w/postgres'::aclitem;
+SELECT '{postgres=arwdDxtm/postgres,=r/postgres}'::_aclitem OPERATOR(pg_catalog.@>) '=/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.@>) NULL::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.@>) 'postgres=arwdDxtm/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.@>) '=r/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.@>) 'postgres=r*w/postgres'::aclitem;
+SELECT '{NULL,postgres=arwdDxtm/postgres}'::_aclitem OPERATOR(pg_catalog.@>) '=/postgres'::aclitem;
+-- <(oidvector, oidvector)
+SELECT NULL::oidvector OPERATOR(pg_catalog.<) NULL::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<) ''::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<) '23 25'::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<) '4294967295 0'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<) NULL::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<) ''::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<) '23 25'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<) '4294967295 0'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<) NULL::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<) ''::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<) '23 25'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<) '4294967295 0'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<) NULL::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<) ''::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<) '23 25'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<) '4294967295 0'::oidvector;
+-- <=(oidvector, oidvector)
+SELECT NULL::oidvector OPERATOR(pg_catalog.<=) NULL::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<=) ''::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<=) '23 25'::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<=) '4294967295 0'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<=) NULL::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<=) ''::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<=) '23 25'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<=) '4294967295 0'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<=) NULL::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<=) ''::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<=) '23 25'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<=) '4294967295 0'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<=) NULL::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<=) ''::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<=) '23 25'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<=) '4294967295 0'::oidvector;
+-- <>(oidvector, oidvector)
+SELECT NULL::oidvector OPERATOR(pg_catalog.<>) NULL::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<>) ''::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<>) '23 25'::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.<>) '4294967295 0'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<>) NULL::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<>) ''::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<>) '23 25'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.<>) '4294967295 0'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<>) NULL::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<>) ''::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<>) '23 25'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.<>) '4294967295 0'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<>) NULL::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<>) ''::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<>) '23 25'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.<>) '4294967295 0'::oidvector;
+-- =(oidvector, oidvector)
+SELECT NULL::oidvector OPERATOR(pg_catalog.=) NULL::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.=) ''::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.=) '23 25'::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.=) '4294967295 0'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.=) NULL::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.=) ''::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.=) '23 25'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.=) '4294967295 0'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.=) NULL::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.=) ''::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.=) '23 25'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.=) '4294967295 0'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.=) NULL::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.=) ''::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.=) '23 25'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.=) '4294967295 0'::oidvector;
+-- >(oidvector, oidvector)
+SELECT NULL::oidvector OPERATOR(pg_catalog.>) NULL::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.>) ''::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.>) '23 25'::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.>) '4294967295 0'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>) NULL::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>) ''::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>) '23 25'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>) '4294967295 0'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>) NULL::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>) ''::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>) '23 25'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>) '4294967295 0'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>) NULL::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>) ''::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>) '23 25'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>) '4294967295 0'::oidvector;
+-- >=(oidvector, oidvector)
+SELECT NULL::oidvector OPERATOR(pg_catalog.>=) NULL::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.>=) ''::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.>=) '23 25'::oidvector;
+SELECT NULL::oidvector OPERATOR(pg_catalog.>=) '4294967295 0'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>=) NULL::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>=) ''::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>=) '23 25'::oidvector;
+SELECT ''::oidvector OPERATOR(pg_catalog.>=) '4294967295 0'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>=) NULL::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>=) ''::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>=) '23 25'::oidvector;
+SELECT '23 25'::oidvector OPERATOR(pg_catalog.>=) '4294967295 0'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>=) NULL::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>=) ''::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>=) '23 25'::oidvector;
+SELECT '4294967295 0'::oidvector OPERATOR(pg_catalog.>=) '4294967295 0'::oidvector;

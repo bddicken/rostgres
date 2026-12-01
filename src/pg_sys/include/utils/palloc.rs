@@ -1,5 +1,6 @@
 //! Twins of the macros in src/include/utils/palloc.h.
 
+use core::ffi::*;
 use core::mem::size_of;
 
 use crate::*;
@@ -33,6 +34,15 @@ pub unsafe fn palloc_array<T>(count: Size) -> *mut T {
 #[inline(always)]
 pub unsafe fn palloc0_array<T>(count: Size) -> *mut T {
     palloc0_mul(size_of::<T>(), count).cast()
+}
+
+/// `#define palloc_array_extended(type, count, flags) ((type *) palloc_mul_extended(sizeof(type), count, flags))`
+///
+/// `count` is converted to Size by the call to palloc_mul_extended(); the
+/// caller writes that conversion.
+#[inline(always)]
+pub unsafe fn palloc_array_extended<T>(count: Size, flags: c_int) -> *mut T {
+    palloc_mul_extended(size_of::<T>(), count, flags).cast()
 }
 
 /// `#define repalloc_array(pointer, type, count) ((type *) repalloc_mul(pointer, sizeof(type), count))`

@@ -46,3 +46,48 @@ pub unsafe fn TupleDescAttr(tupdesc: TupleDesc, i: c_int) -> *mut FormData_pg_at
 
     attrs.offset(i as isize)
 }
+
+/// Accessor for the i'th CompactAttribute element of tupdesc.
+///
+/// ```c
+/// static inline CompactAttribute *
+/// TupleDescCompactAttr(TupleDesc tupdesc, int i)
+/// {
+///     CompactAttribute *cattr = &tupdesc->compact_attrs[i];
+///
+/// #ifdef USE_ASSERT_CHECKING
+///
+///     /* Check that the CompactAttribute is correctly populated */
+///     verify_compact_attribute(tupdesc, i);
+/// #endif
+///
+///     return cattr;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn TupleDescCompactAttr(tupdesc: TupleDesc, i: c_int) -> *mut CompactAttribute {
+    let cattr: *mut CompactAttribute = (&raw mut (*tupdesc).compact_attrs)
+        .cast::<CompactAttribute>()
+        .offset(i as isize);
+
+    if ASSERT_CHECKING {
+        /* Check that the CompactAttribute is correctly populated */
+        verify_compact_attribute(tupdesc, i);
+    }
+
+    cattr
+}
+
+/// ```c
+/// #define ReleaseTupleDesc(tupdesc) \
+///     do { \
+///         if ((tupdesc)->tdrefcount >= 0) \
+///             DecrTupleDescRefCount(tupdesc); \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn ReleaseTupleDesc(tupdesc: TupleDesc) {
+    if (*tupdesc).tdrefcount >= 0 {
+        DecrTupleDescRefCount(tupdesc);
+    }
+}

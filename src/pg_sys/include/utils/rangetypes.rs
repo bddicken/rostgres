@@ -37,6 +37,17 @@ pub unsafe fn RangeIsEmpty(r: *const RangeType) -> bool {
 }
 
 /// ```c
+/// #define RangeIsOrContainsEmpty(r)  \
+///     ((range_get_flags(r) & (RANGE_EMPTY | RANGE_CONTAIN_EMPTY)) != 0)
+/// ```
+///
+/// The char from range_get_flags is promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn RangeIsOrContainsEmpty(r: *const RangeType) -> bool {
+    (range_get_flags(r) as c_int & (RANGE_EMPTY | RANGE_CONTAIN_EMPTY)) != 0
+}
+
+/// ```c
 /// static inline Datum
 /// RangeTypePGetDatum(const RangeType *X)
 /// {
@@ -49,4 +60,10 @@ pub unsafe fn RangeIsEmpty(r: *const RangeType) -> bool {
 #[inline(always)]
 pub fn RangeTypePGetDatum(X: *const RangeType) -> Datum {
     PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_RANGE_P(n) DatumGetRangeTypeP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_RANGE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut RangeType {
+    DatumGetRangeTypeP(PG_GETARG_DATUM(fcinfo, n))
 }

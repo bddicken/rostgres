@@ -106,3 +106,141 @@ pub unsafe fn GETSTRUCT(tuple: *const HeapTupleData) -> *mut c_void {
 /// the result is a size_t.
 pub const MaxHeapTupleSize: Size =
     (BLCKSZ as usize).wrapping_sub(MAXALIGN(SizeOfPageHeaderData + size_of::<ItemIdData>()));
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderIsDatum(const HeapTupleHeaderData *tup)
+/// {
+///     return (tup->t_infomask & HEAP_IS_DATUM) == HEAP_IS_DATUM;
+/// }
+/// ```
+///
+/// `#define HEAP_IS_DATUM (HEAP_XMAX_COMMITTED | HEAP_XMAX_INVALID)`, an
+/// int; t_infomask is promoted to int.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderIsDatum(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask as c_int & HEAP_IS_DATUM) == HEAP_IS_DATUM
+}
+
+/// ```c
+/// static inline uint32
+/// HeapTupleHeaderGetDatumLength(const HeapTupleHeaderData *tup)
+/// {
+///     return VARSIZE(tup);
+/// }
+/// ```
+///
+/// VARSIZE() yields a Size, converted to the uint32 return type.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetDatumLength(tup: *const HeapTupleHeaderData) -> uint32 {
+    VARSIZE(tup) as uint32
+}
+
+/// ```c
+/// static inline Oid
+/// HeapTupleHeaderGetTypeId(const HeapTupleHeaderData *tup)
+/// {
+///     return tup->t_choice.t_datum.datum_typeid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetTypeId(tup: *const HeapTupleHeaderData) -> Oid {
+    (*tup).t_choice.t_datum.datum_typeid
+}
+
+/// ```c
+/// static inline int32
+/// HeapTupleHeaderGetTypMod(const HeapTupleHeaderData *tup)
+/// {
+///     if (HeapTupleHeaderGetTypeId(tup) != RECORDOID)
+///         return -1;
+///     return tup->t_choice.t_datum.datum_typmod;
+/// }
+/// ```
+///
+/// RECORDOID is a plain int in C, converted to Oid for the comparison.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetTypMod(tup: *const HeapTupleHeaderData) -> int32 {
+    /*
+     * If the tuple is versioned (only happens for !RECORDOID), datum_typmod
+     * carries part of the version. We don't want callers to have to care
+     * about that, so we return the traditional -1 in that case.
+     */
+    if HeapTupleHeaderGetTypeId(tup) != RECORDOID as Oid {
+        return -1;
+    }
+    (*tup).t_choice.t_datum.datum_typmod
+}
+
+/// Is the tuple a versioned datum tuple?
+///
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderIsVersionedDatum(const HeapTupleHeaderData *tup)
+/// {
+///     return HeapTupleHeaderIsDatum(tup) &&
+///         ItemPointerGetOffsetNumberNoCheck(&tup->t_ctid) == VersionedDatumOffsetNumber;
+/// }
+/// ```
+///
+/// `#define VersionedDatumOffsetNumber 0xfffc` is an int; the OffsetNumber
+/// (uint16) is promoted to int for the comparison.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderIsVersionedDatum(tup: *const HeapTupleHeaderData) -> bool {
+    HeapTupleHeaderIsDatum(tup)
+        && ItemPointerGetOffsetNumberNoCheck(&raw const (*tup).t_ctid) as c_int
+            == VersionedDatumOffsetNumber
+}
+
+/// ```c
+/// #define HeapTupleHeaderSetNatts(tup, natts) \
+/// ( \
+///     (tup)->t_infomask2 = ((tup)->t_infomask2 & ~HEAP_NATTS_MASK) | (natts) \
+/// )
+/// ```
+///
+/// The expression is computed in int (t_infomask2 is promoted, natts is an
+/// int at every call site so far) and the assignment keeps the low 16 bits.
+/// As with HeapTupleHeaderGetNatts, only the HeapTupleHeader case is covered.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetNatts(tup: *mut HeapTupleHeaderData, natts: c_int) {
+    (*tup).t_infomask2 = (((*tup).t_infomask2 as c_int & !HEAP_NATTS_MASK) | natts) as uint16;
+}
+
+/// ```c
+/// #define HeapTupleHeaderHasExternal(tup) \
+///         (((tup)->t_infomask & HEAP_HASEXTERNAL) != 0)
+/// ```
+///
+/// Only the HeapTupleHeader case is covered.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderHasExternal(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask as c_int & HEAP_HASEXTERNAL) != 0
+}
+
+/// BITMAPLEN(NATTS) -
+///     Computes size of null bitmap given number of data columns.
+///
+/// ```c
+/// static inline int
+/// BITMAPLEN(int NATTS)
+/// {
+///     return (NATTS + 7) / 8;
+/// }
+/// ```
+#[inline(always)]
+pub fn BITMAPLEN(NATTS: c_int) -> c_int {
+    NATTS.wrapping_add(7) / 8
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleHasExternal(const HeapTupleData *tuple)
+/// {
+///     return (tuple->t_data->t_infomask & HEAP_HASEXTERNAL) != 0;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHasExternal(tuple: *const HeapTupleData) -> bool {
+    ((*(*tuple).t_data).t_infomask as c_int & HEAP_HASEXTERNAL) != 0
+}

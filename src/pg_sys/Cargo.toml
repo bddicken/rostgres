@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 build = "build.rs"
+# Links no library: the key lets build.rs pass its pg_config.h cfgs on to
+# the build scripts of dependent crates (see config_cfgs.rs).
+links = "pg_sys"
 
 [lib]
 path = "lib.rs"

@@ -121,3 +121,22 @@ pub fn ItemPointerGetDatum(X: *const ItemPointerData) -> Datum {
 pub unsafe fn PG_GETARG_ITEMPOINTER(fcinfo: FunctionCallInfo, n: usize) -> ItemPointer {
     DatumGetItemPointer(PG_GETARG_DATUM(fcinfo, n))
 }
+
+/// ItemPointerSetInvalid
+///     Sets a disk item pointer to be invalid.
+///
+/// ```c
+/// static inline void
+/// ItemPointerSetInvalid(ItemPointerData *pointer)
+/// {
+///     Assert(pointer);
+///     BlockIdSet(&pointer->ip_blkid, InvalidBlockNumber);
+///     pointer->ip_posid = InvalidOffsetNumber;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ItemPointerSetInvalid(pointer: *mut ItemPointerData) {
+    Assert!(!pointer.is_null());
+    BlockIdSet(&raw mut (*pointer).ip_blkid, InvalidBlockNumber);
+    (*pointer).ip_posid = InvalidOffsetNumber;
+}

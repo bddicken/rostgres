@@ -3,6 +3,21 @@
 use crate::*;
 
 /// ```c
+/// static inline float4
+/// get_float4_infinity(void)
+/// {
+///     /* C99 standard way */
+///     return (float4) INFINITY;
+/// }
+/// ```
+///
+/// INFINITY is the float positive infinity.
+#[inline(always)]
+pub fn get_float4_infinity() -> float4 {
+    f32::INFINITY as float4
+}
+
+/// ```c
 /// static inline float8
 /// get_float8_infinity(void)
 /// {

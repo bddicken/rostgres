@@ -27,6 +27,9 @@ mod bindings {
 }
 pub use bindings::*;
 
+/* ICU's functions under their unsuffixed names; see ICU_FUNCTIONS in build.rs */
+include!(concat!(env!("OUT_DIR"), "/icu_names.rs"));
+
 include!(concat!(env!("OUT_DIR"), "/config.rs"));
 
 pub mod cconv;
@@ -128,6 +131,11 @@ mod include {
         pub mod ts_type;
         pub mod ts_utils;
     }
+    /* ICU's headers (<unicode/...>), in a build with ICU */
+    #[cfg(USE_ICU)]
+    pub mod unicode {
+        pub mod utypes;
+    }
     pub mod utils {
         pub mod array;
         pub mod builtins;
@@ -136,6 +144,7 @@ mod include {
         pub mod dsa;
         pub mod elog;
         pub mod expandeddatum;
+        pub mod expandedrecord;
         pub mod float;
         pub mod geo_decls;
         pub mod inet;
@@ -153,6 +162,7 @@ mod include {
         pub mod syscache;
         pub mod timestamp;
         pub mod uuid;
+        pub mod varbit;
         pub mod xid8;
     }
 }
@@ -219,6 +229,8 @@ pub use include::storage::procnumber::*;
 pub use include::tsearch::ts_locale::*;
 pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;
+#[cfg(USE_ICU)]
+pub use include::unicode::utypes::*;
 pub use include::utils::array::*;
 pub use include::utils::builtins::*;
 pub use include::utils::cash::*;
@@ -226,6 +238,7 @@ pub use include::utils::date::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;
+pub use include::utils::expandedrecord::*;
 pub use include::utils::float::*;
 pub use include::utils::geo_decls::*;
 pub use include::utils::inet::*;
@@ -243,6 +256,7 @@ pub use include::utils::selfuncs::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
 pub use include::utils::uuid::*;
+pub use include::utils::varbit::*;
 pub use include::utils::xid8::*;
 pub use include::varatt::*;
 pub use include::windowapi::*;

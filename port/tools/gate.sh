@@ -36,6 +36,7 @@ compat/run-regress.sh
 
 if ! $quick; then
 	step "upstream test suites"
+	port/tools/shm-clean.sh
 	meson test -C build --print-errorlogs --num-processes 10 >build/test.log 2>&1 || {
 		grep -E ' (FAIL|ERROR|TIMEOUT) ' build/test.log | head -20
 		tail -8 build/test.log

@@ -712,7 +712,7 @@ src/backend/utils/adt/domains.c	ported	437	147	78.9	64.4
 src/backend/utils/adt/encode.c	ported	1034	444	94.4	69.7			porter ran C and Rust side by side against the real backend on about 411,000 cases per run in four database encodings, no differences; the arm64 SIMD path was executed, the x86-64 SIMD path only type-checked
 src/backend/utils/adt/enum.c	ported	616	257	80.9	44.1			low upstream branch coverage and no side-by-side test; checked line by line by the porter and by an independent reviewer
 src/backend/utils/adt/expandeddatum.c	ported	145	42	100.0	60.0			
-src/backend/utils/adt/expandedrecord.c	c	1533	579	95.2	71.5			
+src/backend/utils/adt/expandedrecord.c	ported	1533	579	95.2	71.5			compared side by side against the C inside a running server with a random walk of 240,000 operations comparing object state and memory-context statistics after each, 99.3% of lines, no mismatches
 src/backend/utils/adt/float.c	c	4447	1792	85.4	64.3			
 src/backend/utils/adt/format_type.c	ported	488	192	77.6	76.4			porter ran C and Rust side by side over a fake catalog of 58 types, all flag values and 17 typmods, no mismatches
 src/backend/utils/adt/formatting.c	c	7002	2855	84.9	62.7			
@@ -737,7 +737,7 @@ src/backend/utils/adt/jsonpath_exec.c	c	4851	2104	92.5	70.5
 src/backend/utils/adt/levenshtein.c	staged	406	140	97.1	70.3			
 src/backend/utils/adt/like.c	ported	448	177	91.0	50.0			low upstream coverage; porter ran the C and the Rust side by side on about 7 million random cases across all four variants, no mismatches (81% and 92% of branches reached)
 src/backend/utils/adt/like_match.c	ported	521	167	96.4	32.9			low upstream coverage; porter ran the C and the Rust side by side on about 7 million random cases across all four variants, no mismatches (81% and 92% of branches reached)
-src/backend/utils/adt/like_support.c	c	1849	774	84.9	69.1			
+src/backend/utils/adt/like_support.c	ported	1849	774	84.9	69.1			compared side by side against the C inside a running server over 9 encodings and libc, ICU and builtin collations, about 140,000 compared calls, 96.7% of lines, no mismatches; the unrun NAMEOID and default paths cannot be reached from SQL
 src/backend/utils/adt/lockfuncs.c	ported	1012	466	81.5	73.4			porter ran C and Rust side by side: 40,000 advisory-lock calls comparing the exact lock tag bytes, 167,000 pg_locks rows, 80,000 blocking-pid cases; no differences
 src/backend/utils/adt/mac.c	ported	430	206	87.9	71.2			
 src/backend/utils/adt/mac8.c	ported	569	292	83.2	86.3			porter compared C and Rust in a standalone harness, 1.2 million cases over every function (results, error text, SQLSTATE, soft errors)
@@ -761,7 +761,7 @@ src/backend/utils/adt/partitionfuncs.c	ported	238	100	99.0	75.0
 src/backend/utils/adt/pg_dependencies.c	ported	872	299	93.3	76.1			porter ran C and Rust side by side against the real backend objects on about 200,000 valid and mutated JSON inputs, hard and soft errors; no differences
 src/backend/utils/adt/pg_locale.c	c	1970	641	81.4	55.2			
 src/backend/utils/adt/pg_locale_builtin.c	ported	308	116	90.5	55.0			no header declares its two exported functions, so no pg_check_decl; porter compared every ctype method of C and Rust over the code points in a standalone harness
-src/backend/utils/adt/pg_locale_icu.c	c	1316	433	63.0	27.0			
+src/backend/utils/adt/pg_locale_icu.c	ported	1316	433	63.0	27.0			compared side by side against the C across 7 encodings and 16 ICU locales with custom rules, about 1.24M comparisons per encoding, no mismatches; the compatibility code for ICU older than 54/55 is compiled but never runs here, which explains most of the low branch coverage; ICU is bound through ICU_FUNCTIONS in build.rs without naming a version
 src/backend/utils/adt/pg_locale_libc.c	c	1375	417	44.6	23.7			
 src/backend/utils/adt/pg_lsn.c	ported	307	133	90.2	76.3			porter compared C and Rust in a standalone harness, 4.2 million cases; numeric calls stubbed and compared by argument
 src/backend/utils/adt/pg_ndistinct.c	ported	851	303	93.4	75.8			porter ran C and Rust side by side on 250,000 valid and mutated JSON inputs, no mismatches
@@ -771,7 +771,7 @@ src/backend/utils/adt/pseudorandomfuncs.c	ported	273	93	93.5	60.9
 src/backend/utils/adt/pseudotypes.c	ported	377	87	21.8	1.2			low upstream coverage (22% of lines); all 62 functions checked against the preprocessed C (name, message, SQLSTATE, order) and run against the C in a standalone harness, outputs identical
 src/backend/utils/adt/quote.c	ported	135	55	100.0	100.0			
 src/backend/utils/adt/rangetypes.c	c	3210	1543	87.9	67.8			
-src/backend/utils/adt/rangetypes_gist.c	c	1798	713	86.3	75.0			
+src/backend/utils/adt/rangetypes_gist.c	ported	1798	713	86.3	75.0			compared side by side against the C inside a running server, about 280,000 compared calls reaching every line and branch direction of the C, plus real indexes built from both versions, no mismatches; upstream quirk kept: the multirange_ops opclass gives false negatives for multirange <@ multirange when the query has gaps (index scan disagrees with sequential scan in pristine 19.0 too)
 src/backend/utils/adt/rangetypes_selfuncs.c	ported	1223	442	83.7	58.6			compared side by side against the C inside a running server, 98% of lines, no mismatches; the unrun branches need a broken range comparison or subdiff; get_len_position third branch tests isinf(hist1) && isinf(hist2) (looks like an upstream typo, kept)
 src/backend/utils/adt/rangetypes_spgist.c	ported	1000	377	87.0	68.6			porter compared C and Rust inside a real server over four range types and all strategies, reaching 93% of the C branches, no mismatches
 src/backend/utils/adt/rangetypes_typanalyze.c	ported	427	191	95.3	84.3			
@@ -798,7 +798,7 @@ src/backend/utils/adt/tsvector.c	ported	569	314	67.5	46.4			low upstream coverag
 src/backend/utils/adt/tsvector_op.c	c	2917	1397	89.7	63.3			
 src/backend/utils/adt/tsvector_parser.c	ported	383	168	86.9	69.3			
 src/backend/utils/adt/uuid.c	ported	812	316	82.0	58.9			porter ran C and Rust side by side on 2.6 million checks including the v7 generator over a fake clock; uuid_cmp differs from the clang-built oracle in magnitude only (see compat/EXEMPTIONS.md)
-src/backend/utils/adt/varbit.c	c	1894	861	87.6	63.2			
+src/backend/utils/adt/varbit.c	ported	1894	861	87.6	63.2			compared side by side against the C inside a running server: all 43 functions, about 11M comparisons in hard and soft error mode, no mismatches; only the hex-input over-maximum-length error (needs over 536M characters) was not run
 src/backend/utils/adt/varchar.c	ported	1227	533	79.2	53.8			compared side by side against the C inside a running server in four encodings and 12 collations including nondeterministic ICU ones, no mismatches; only the pg_strnxfrm unexpected-result error was not reached
 src/backend/utils/adt/varlena.c	c	5839	2492	91.1	67.7			
 src/backend/utils/adt/version.c	ported	24	2	100.0				

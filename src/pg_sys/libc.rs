@@ -439,6 +439,10 @@ unsafe extern "C" {
 
     pub fn strncpy(dest: *mut c_char, src: *const c_char, n: usize) -> *mut c_char;
 
+    /// `<string.h>`; port.h declares the src/port replacement of the same
+    /// name where the C library lacks it (no HAVE_STRSEP).
+    pub fn strsep(stringp: *mut *mut c_char, delim: *const c_char) -> *mut c_char;
+
     pub fn strspn(s: *const c_char, accept: *const c_char) -> usize;
 
     pub fn strtol(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_long;

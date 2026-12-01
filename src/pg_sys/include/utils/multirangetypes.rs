@@ -5,6 +5,12 @@ use crate::*;
 
 /* Use these macros in preference to accessing these fields directly */
 
+/// `#define MultirangeTypeGetOid(mr) ((mr)->multirangetypid)`
+#[inline(always)]
+pub unsafe fn MultirangeTypeGetOid(mr: *const MultirangeType) -> Oid {
+    (*mr).multirangetypid
+}
+
 /// `#define MultirangeIsEmpty(mr) ((mr)->rangeCount == 0)`
 #[inline(always)]
 pub unsafe fn MultirangeIsEmpty(mr: *const MultirangeType) -> bool {

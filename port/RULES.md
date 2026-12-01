@@ -76,6 +76,20 @@ behaviour is defined, including the ones that look like accidents.
   symbol, bindgen follows the `#if` and the twin must too. List the symbol in
   `CONFIG_CFGS` in `src/pg_sys/build.rs`; it becomes a cfg of the same name inside
   `pg_sys`. Write both branches.
+- A ported file with an `#ifdef` on such a symbol (`#ifdef USE_ICU`) puts the same code
+  under `#[cfg(NAME)]` and the `#else` code under `#[cfg(not(NAME))]`. A cfg set by
+  `pg_sys`'s build script does not reach other crates by itself: the crate names
+  `src/pg_sys/config_cfgs.rs` as its build script (`build = ...` in its `Cargo.toml`),
+  which passes on every `CONFIG_CFGS` symbol through Cargo's `links` metadata. Compile
+  once against a `pg_config.h` without the symbol before committing.
+- An `#if` on a library's version number (`U_ICU_VERSION_MAJOR_NUM >= 53`) cannot be a
+  cfg. The test becomes a `const` bool, or an `if` on the constant where the C has a
+  plain `if`; the code of both branches is compiled.
+- ICU functions are called by the names the C spells (`ucol_open`), never by the
+  versioned link names ICU's headers rename them to (`ucol_open_79`). List each in
+  `ICU_FUNCTIONS` in `src/pg_sys/build.rs`, which binds it and re-exports it under the
+  plain name; ICU macro constants go in `ICU_ALLOWLIST`. Nothing may depend on the ICU
+  version: macOS and Linux builds use different ones.
 - A struct the header only declares (`typedef struct bloom_filter bloom_filter;`,
   defined in the `.c`) is an opaque type in the bindings. The port defines the
   struct itself, `#[repr(C)]`, under the same name, which shadows the opaque one in

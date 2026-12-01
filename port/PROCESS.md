@@ -82,6 +82,10 @@ You are given one C file. Produce its Rust port, in your own worktree.
   after your segment or file, under the scratch directory you were given.
   Other agents share that directory; never write into a path you did not
   create.
+- If your test starts a Postgres server, stop it with `pg_ctl stop` or by
+  ending the single-user session, never with `kill -9`: a killed server
+  leaves its shared memory segment behind, macOS allows only 32 of them, and
+  the gate's servers then fail to start.
 - In `src/pg_sys` files, import with `use core::ffi::*;` and `use crate::*;`
   rather than itemized lists, so that two ports adding to the same file do
   not conflict on the import lines.

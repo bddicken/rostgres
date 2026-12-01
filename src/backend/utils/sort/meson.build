@@ -2,5 +2,4 @@
 
 backend_sources += files(
   'qsort_interruptible.c',
-  'tuplesort.c',
 )

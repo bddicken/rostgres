@@ -50,6 +50,18 @@ behaviour is defined, including the ones that look like accidents.
 - Calling through a C function pointer (`Option<unsafe extern "C" fn>` in the
   bindings): `ptr.unwrap_unchecked()(args)`. The C does not test for NULL, so neither
   does the port; the cassert profile still traps on it.
+- Where the C compares a function pointer with a function's address
+  (`ssup->comparator == ssup_datum_signed_cmp` in `tuplesort.c`,
+  `hashp->hash == string_hash` in `dynahash.c`), the port compares with the
+  exported symbol's address too, under
+  `#[allow(unpredictable_function_pointer_comparisons)]`. This is only right
+  while that function has one address and shares it with no other: rustc marks
+  every function `unnamed_addr`, so its function-merging pass may give two
+  functions with identical bodies in ONE crate the same address, and with LTO
+  across crates. So: no LTO in any profile; and a function whose address the C
+  compares must not get a twin with the same body in its own crate (the port of
+  `btoid8fastcmp`, the same code as `ssup_datum_unsigned_cmp`, belongs to
+  another crate and must stay there).
 
 ## 4. Headers and `pg_sys`
 

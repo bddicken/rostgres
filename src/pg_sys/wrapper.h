@@ -219,6 +219,7 @@
 #include "utils/pg_locale.h"
 #include "utils/pg_locale_c.h"
 #include "utils/pg_lsn.h"
+#include "utils/pg_rusage.h"
 #include "utils/rangetypes.h"
 #include "utils/regproc.h"
 #include "utils/rel.h"

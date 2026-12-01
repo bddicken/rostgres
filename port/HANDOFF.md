@@ -69,7 +69,7 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `selfuncs.c` commit: 148 of 898 C files, 76 of 454 segments, all in phase A
+  the `tuplesort.c` commit: 149 of 898 C files, 77 of 454 segments, all in phase A
   (`src/backend/lib`, `src/backend/utils/adt`, and the first files of
   `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
@@ -285,9 +285,13 @@ its last part is back and every part is reviewed.
 |---|---|---|---|
 | `numeric.c` | `ef47d75f0b4b` | 1 (`d150f062659c`), 2 (`48e7f305244e`), 3 (`1f6095909ea1`), 4 (`65999a3e73ca`, `dump_numeric` to `div_var`; 27 stubs left); 5 with its porter (`div_var_int` to the end, the whole-file test and the ledger note) | 1 to 4 reviewed, no behavioural difference. ONE FIX TO MAKE AT MERGE (part 4 review): in `make_result_safe` the two length computations add the header size with a plain `+` (`NUMERIC_HDRSZ_SHORT + ...` and `NUMERIC_HDRSZ + ...`, C `numeric.c:7631/7643`); write `wrapping_add` (a negative `ndigits`, which nothing reachable from SQL can make, would trap under cassert where the C wraps). At merge also: the chain carries its own `common/int128.rs` and `common/int.rs` additions (keep the chain's; main's are older); root `Cargo.toml` gains `cfg(NUMERIC_DEBUG)` |
 | `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`, `set_deparse_plan` to `get_utility_query_def`, the query deparser; 22 stubs left); 4 with its porter (`get_variable` to `get_json_expr_options`); 5: `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end | 1, 2 and 3 clean (the part 3 reviewer compared every output literal and indent argument by script). At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
-| `utils/sort/tuplesort.c` (A079) | `8cf028bf5a3f` | 1 (`0d0483c18f43`, top to `tuplesort_skiptuples`, with the first Rust form of `lib/sort_template.h`: the `st_sort!` macro in `src/pg_sys/include/lib/sort_template.rs`; 14 stubs left); 2 with its porter (`tuplesort_merge_order` to the end, the whole-file test and the ledger note) | 1 reviewed: the `st_sort!` template matched the C header in an independent run (37,552 arrays, 29.4M comparator calls per form, six option combinations, identical call sequences). ONE FIX TO MAKE AT MERGE: in `tuplesort_puttuple_common` the Rust has `(*state).bound * 2` as a plain multiply where the C wraps (`tuplesort.c:1139`); write `wrapping_mul(2)` (a negative bound from an extension would trap under cassert). Also for the open items: inside an `ST_COMPARE` expression the names `do_compare`, `med3`, `swap`, `swapn`, `do_swap`, `do_check_for_interrupts` resolve to the macro's helpers, so a caller's expression must not use functions of those names |
 | `tsearch/spell.c` (A091) | `65565378eac8` | whole file, with its porter | |
-| `regex`: `regfree.c`, `regerror.c`, `regprefix.c`, `regexport.c`, and the twins of `regex/regguts.h` | `ac4cec5f7418` | four files and the shared internals, one porter | |
+| `regex`: `regfree.c`, `regerror.c`, `regprefix.c`, `regexport.c`, and the twins of `regex/regguts.h` | `ac4cec5f7418` | done: `657aeeebf1fd` (`regguts.h` enters the bindings through `src/pg_sys/regguts_wrapper.h`, which renames the type `chr` while it is included) | with its reviewer |
+| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 with its porter (`regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, stubs for the included files' statics in their own modules); 2 and 3: `regc_nfa.c` in two halves; 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | |
+| `regex`: `regexec.c` with `rege_dfa.c` | `657aeeebf1fd` | NOT STARTED: all eight slots were taken; start it from tree `657aeeebf1fd` when a slot frees (one porter, one job; same module layout as the compiler unit: `regexec.rs` and `rege_dfa.rs`) | |
+| `utils/mmgr`: `bump.c`, `slab.c`, `alignedalloc.c`, and the twins of `memutils_internal.h` and `memutils_memorychunk.h` (B013) | `7077c5c40795` | three files and the shared internals, one porter | |
+| `nodes/list.c` (B006) | `7077c5c40795` | whole file, with its porter | |
+| `nodes/makefuncs.c`, `bitmapset.c` (B004) | `7077c5c40795` | two files, one porter | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

@@ -76,6 +76,7 @@ non_upper_case_globals = "allow"
 # with only a warning.
 unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(CASHDEBUG)',
+    'cfg(DEBUG_BOUNDED_SORT)',
     'cfg(DEBUG_TO_FROM_CHAR)',
     'cfg(HASH_STATISTICS)',
     'cfg(ILIST_DEBUG)',

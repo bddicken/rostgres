@@ -7,5 +7,6 @@
 pub mod logtape;
 pub mod sharedtuplestore;
 pub mod sortsupport;
+pub mod tuplesort;
 pub mod tuplesortvariants;
 pub mod tuplestore;

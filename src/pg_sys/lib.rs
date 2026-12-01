@@ -107,6 +107,7 @@ mod include {
         pub mod pairingheap;
         pub mod qunique;
         pub mod simplehash;
+        pub mod sort_template;
         pub mod stringinfo;
     }
     pub mod libpq {

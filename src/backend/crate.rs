@@ -12,7 +12,12 @@
 #![no_std]
 
 extern crate be_lib;
+extern crate be_regex;
+extern crate be_tsearch;
 extern crate be_utils_adt;
+extern crate be_utils_hash;
+extern crate be_utils_mb;
+extern crate be_utils_sort;
 
 use core::ffi::{c_char, c_int};
 use core::fmt::Write;

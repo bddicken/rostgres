@@ -10,7 +10,12 @@ members = [
     "compat",
     "src/backend",
     "src/backend/lib",
+    "src/backend/regex",
+    "src/backend/tsearch",
     "src/backend/utils/adt",
+    "src/backend/utils/hash",
+    "src/backend/utils/mb",
+    "src/backend/utils/sort",
     "src/pg_sys",
 ]
 
@@ -24,6 +29,11 @@ publish = false
 pg_sys = { path = "src/pg_sys" }
 be_lib = { path = "src/backend/lib" }
 be_utils_adt = { path = "src/backend/utils/adt" }
+be_regex = { path = "src/backend/regex" }
+be_tsearch = { path = "src/backend/tsearch" }
+be_utils_hash = { path = "src/backend/utils/hash" }
+be_utils_mb = { path = "src/backend/utils/mb" }
+be_utils_sort = { path = "src/backend/utils/sort" }
 
 [workspace.lints.rust]
 # The port is C-shaped: nearly every statement in a ported function is an

@@ -14,6 +14,11 @@ crate-type = ["staticlib"]
 pg_sys.workspace = true
 be_lib.workspace = true
 be_utils_adt.workspace = true
+be_regex.workspace = true
+be_tsearch.workspace = true
+be_utils_hash.workspace = true
+be_utils_mb.workspace = true
+be_utils_sort.workspace = true
 
 [lints]
 workspace = true

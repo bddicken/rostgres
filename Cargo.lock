@@ -10,7 +10,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_regex"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_tsearch"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_utils_adt"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_hash"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_mb"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_utils_sort"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -25,7 +60,12 @@ name = "oxigres_backend"
 version = "19.0.0"
 dependencies = [
  "be_lib",
+ "be_regex",
+ "be_tsearch",
  "be_utils_adt",
+ "be_utils_hash",
+ "be_utils_mb",
+ "be_utils_sort",
  "pg_sys",
 ]
 

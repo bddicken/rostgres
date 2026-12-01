@@ -242,7 +242,17 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 | A068 | `ruleutils.c` | 13,899 | |
 
 Then `utils/mb`, `utils/sort`, `utils/hash`, `regex` and `tsearch` finish
-phase A. `PG_ENSURE_ERROR_CLEANUP` still needs a twin, built the way
+phase A; their crates exist (empty until the first file lands in each).
+Segments A069 to A073 are skipped for now: the encoding conversion
+procedures under `utils/mb/conversion_procs` are loadable modules, not part
+of the `postgres` binary, and the build cannot produce a Rust loadable
+module yet. That needs a decision and a build rule before they can be
+ported; until then they stay C and call the ported `conv.c` by name.
+In `regex`, seven files are `#include`d by `regcomp.c` or `regexec.c`
+rather than compiled on their own (`regc_lex.c`, `regc_color.c`,
+`regc_nfa.c`, `regc_cvec.c`, `regc_pg_locale.c`, `regc_locale.c`,
+`rege_dfa.c`): their ports stay unexported ("staged" in the ledger) until
+the including file is ported, as `levenshtein.c` did for `varlena.c`. `PG_ENSURE_ERROR_CLEANUP` still needs a twin, built the way
 `port/RULES.md` section 7 describes, when the first port needs it.
 
 ## In flight
@@ -254,12 +264,13 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 | `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`); 3 with its porter | 1 clean; 2 clean (of the evaluation-order places in part 2 only `line_contain_point` can show: `float8_pl(float8_mul(A,x), float8_mul(B,y))`, underflow against overflow); when it lands, add to the x86-64 open item that `line_interpt_line` and `box_lt`/`gt`/`eq`/`le`/`ge` pass two calls that can raise different errors (overflow, underflow) as arguments of one call: C leaves the order open, clang and gcc on arm64 go left to right as Rust does, gcc on x86-64 was not checked |
-| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 (`ded473ade767`, to `elements_scalar`); 2 with its porter (to before `sn_object_start`); 3: the rest | 1 not yet reviewed. `pg_sys` gains the first `errcontext!` twin (`utils/elog.rs`): keep one if another chain adds its own |
-| `formatting.c` | `a68fd2b0bd2c` | 1 (`0398ad873f6a`, to `from_char_seq_search`); 2 with its porter (to `do_to_timestamp`); 3: the NUM half | 1 clean (the reviewer gives an ICU Lithuanian input that would catch the seeded mistake in `seq_search_localized` the tests missed: worth adding to a later part's test). The root `Cargo.toml` gains `cfg(DEBUG_TO_FROM_CHAR)` |
+| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 (`ded473ade767`, to `elements_scalar`); 2 with its porter (to before `sn_object_start`); 3: the rest | 1 clean, struct layouts checked by probe. `pg_sys` gains the first `errcontext!` twin (`utils/elog.rs`): keep one if another chain adds its own |
+| `formatting.c` | `a68fd2b0bd2c` | 1 (`0398ad873f6a`, to `from_char_seq_search`), 2 (`acc9b3dec4d7`, to `do_to_timestamp`); 3 with its porter (the NUM half) | 1 clean; 2 not yet reviewed. The root `Cargo.toml` gains `cfg(DEBUG_TO_FROM_CHAR)` |
 | `timestamp.c` | `a68fd2b0bd2c` | 1 (`1861d3cbea7e`, to `SetEpochTimestamp`); 2 with its porter (to `interval_sum`); 3: the rest | 1 clean. `pg_sys` gains `gettimeofday`/`timeval` through `system_headers.h`: not yet built on Linux |
-| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`): its porter's session failed after the tests and before the report, so the integrator took the tree from its worktree and the part 2 porter rechecks and reports on it; 2 with its porter (to `arraycontained`); 3: the rest | 1 not yet reviewed |
+| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`): its porter's session failed after the tests and before the report, so the integrator took the tree from its worktree and the part 2 porter rechecks and reports on it; 2 with its porter (to `arraycontained`); 3: the rest | 1 clean. For the last porter to fix: `indx[]` in `array_out` is indexed with Rust's bounds checks up to the array's own `ndim`, which `array_out` does not check against `MAXDIM`, so a corrupt array would panic where the rules want a pointer read; and the `#[allow]`s left on `fixedDim`/`fixedLb` |
 | `selfuncs.c` | `a68fd2b0bd2c` | 1 (`59723b2e3c96`, to `rowcomparesel`, with the `simplehash.h` instantiation and `SH_DESTROY`/`SH_LOOKUP` added to `lib/simplehash.rs`, not yet run by anything); 2 with its porter (to `estimate_multivariate_ndistinct`); 3: to `get_actual_variable_endpoint`; 4: the index cost estimators | 1 clean, the new `simplehash` functions included |
 | `numeric.c` | `ef47d75f0b4b` | 1 with its porter (to `hash_numeric_extended`; 2: to `numeric_pg_lsn`; 3: the aggregates, to `int2int4_sum`; 4: `dump_numeric` to `div_var`; 5: the rest). Parts 1 to 3 call the `*_var` statics of parts 4 and 5 through stubs | |
+| `utils/mb/conv.c` (A074) | `1e004633b326` | whole file, with its porter | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

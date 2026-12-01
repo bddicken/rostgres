@@ -90,7 +90,7 @@ A087	A	src/backend/tsearch	5	687	5	done	dict.c dict_simple.c ts_utils.c dict_isp
 A088	A	src/backend/tsearch	5	2046	5	done	dict_synonym.c regis.c ts_selfuncs.c wparser.c ts_typanalyze.c
 A089	A	src/backend/tsearch	3	2316	3	done	ts_parse.c to_tsany.c dict_thesaurus.c
 A090	A	src/backend/tsearch	1	2698	1	done	wparser_def.c
-A091	A	src/backend/tsearch	1	2730	0	todo	spell.c
+A091	A	src/backend/tsearch	1	2730	1	done	spell.c
 B001	B	src/backend/nodes	5	864	0	todo	value.c extensible.c multibitmapset.c copyfuncs.c equalfuncs.c
 B002	B	src/backend/nodes	4	2135	0	todo	params.c print.c read.c readfuncs.c
 B003	B	src/backend/nodes	2	1757	0	todo	outfuncs.c queryjumblefuncs.c

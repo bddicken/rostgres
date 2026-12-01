@@ -167,6 +167,7 @@ mod include {
     pub mod tsearch {
         pub mod dicts {
             pub mod regis;
+            pub mod spell;
         }
         pub mod ts_locale;
         pub mod ts_type;
@@ -307,6 +308,7 @@ pub use include::storage::procnumber::*;
 pub use include::storage::s_lock::*;
 pub use include::storage::spin::*;
 pub use include::tsearch::dicts::regis::*;
+pub use include::tsearch::dicts::spell::*;
 pub use include::tsearch::ts_locale::*;
 pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;

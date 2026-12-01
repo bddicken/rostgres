@@ -820,6 +820,8 @@ unsafe extern "C" {
 
     pub fn isspace(c: c_int) -> c_int;
 
+    pub fn isprint(c: c_int) -> c_int;
+
     pub fn isxdigit(c: c_int) -> c_int;
 
     /* <math.h> */

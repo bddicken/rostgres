@@ -91,6 +91,10 @@ const BLOCKLIST: &[&str] = &[
     "MAX_BACKENDS",
     // tsearch/dicts/regis.h: offsetof, a size_t in C.
     "RNHDRSZ",
+    // tsearch/dicts/spell.h: offsetof, a size_t in C.
+    "SPNHDRSZ",
+    "SPELLHDRSZ",
+    "ANHRDSZ",
     // tsearch/ts_type.h
     "DATAHDRSIZE",
     "HDRSIZETQ",
@@ -170,6 +174,8 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "SEEK_CUR",
     "SEEK_END",
     "fgets",
+    // 1024 on macOS, 8192 in glibc: spell.c sizes its buffers with it.
+    "BUFSIZ",
     // <fcntl.h>, from c.h: utils/sort/logtape.c and sharedtuplestore.c pass
     // O_RDONLY to BufFileOpenFileSet().
     "O_RDONLY",

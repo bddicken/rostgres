@@ -10,6 +10,7 @@ pub mod dict_simple;
 pub mod dict_synonym;
 pub mod dict_thesaurus;
 pub mod regis;
+pub mod spell;
 pub mod to_tsany;
 pub mod ts_locale;
 pub mod ts_parse;

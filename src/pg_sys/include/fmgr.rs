@@ -407,12 +407,46 @@ pub unsafe fn FunctionCall3(flinfo: *mut FmgrInfo, arg1: Datum, arg2: Datum, arg
 }
 
 /// ```c
+/// #define FunctionCall6(flinfo, arg1, arg2, arg3, arg4, arg5, arg6) \
+///     FunctionCall6Coll(flinfo, InvalidOid, arg1, arg2, arg3, arg4, arg5, arg6)
+/// ```
+#[inline(always)]
+pub unsafe fn FunctionCall6(
+    flinfo: *mut FmgrInfo,
+    arg1: Datum,
+    arg2: Datum,
+    arg3: Datum,
+    arg4: Datum,
+    arg5: Datum,
+    arg6: Datum,
+) -> Datum {
+    FunctionCall6Coll(flinfo, InvalidOid, arg1, arg2, arg3, arg4, arg5, arg6)
+}
+
+/// ```c
 /// #define OidFunctionCall1(functionId, arg1) \
 ///     OidFunctionCall1Coll(functionId, InvalidOid, arg1)
 /// ```
 #[inline(always)]
 pub unsafe fn OidFunctionCall1(functionId: Oid, arg1: Datum) -> Datum {
     OidFunctionCall1Coll(functionId, InvalidOid, arg1)
+}
+
+/// ```c
+/// #define OidFunctionCall6(functionId, arg1, arg2, arg3, arg4, arg5, arg6) \
+///     OidFunctionCall6Coll(functionId, InvalidOid, arg1, arg2, arg3, arg4, arg5, arg6)
+/// ```
+#[inline(always)]
+pub unsafe fn OidFunctionCall6(
+    functionId: Oid,
+    arg1: Datum,
+    arg2: Datum,
+    arg3: Datum,
+    arg4: Datum,
+    arg5: Datum,
+    arg6: Datum,
+) -> Datum {
+    OidFunctionCall6Coll(functionId, InvalidOid, arg1, arg2, arg3, arg4, arg5, arg6)
 }
 
 /// Space needed for a FunctionCallInfoBaseData struct with sufficient space

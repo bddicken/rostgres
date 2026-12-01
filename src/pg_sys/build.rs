@@ -112,6 +112,8 @@ const BLOCKLIST: &[&str] = &[
     "JENTRY_HAS_OFF",
     // utils/memutils.h
     "MaxAllocSize",
+    // utils/memutils.h: SIZE_MAX / 2, a size_t; bindgen gives 0.
+    "MaxAllocHugeSize",
     // utils/pg_locale_c.h: a static const array, which bindgen would turn
     // into a reference to an external symbol that does not exist.  Its twin
     // is in include/utils/pg_locale_c.rs.
@@ -243,6 +245,7 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "strlcpy",
     // <libintl.h>, under ENABLE_NLS (see gettext above)
     "textdomain",
+    "bind_textdomain_codeset",
     // macOS only: what the inline functions above call, from <runetype.h>
     // and <xlocale/_ctype.h>
     "_DefaultRuneLocale",

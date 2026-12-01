@@ -18,12 +18,32 @@ pub fn PG_UNUSED_ENCODING(_enc: c_int) -> bool {
 /// or to other places...
 ///
 /// ```c
+/// #define PG_VALID_BE_ENCODING(_enc) \
+///         ((_enc) >= 0 && (_enc) <= PG_ENCODING_BE_LAST && !PG_UNUSED_ENCODING(_enc))
+/// ```
+///
+/// PG_ENCODING_BE_LAST is `#define PG_ENCODING_BE_LAST PG_KOI8U`, an
+/// enumerator, so an `int` constant; bindgen gives it as an i32.
+#[inline(always)]
+pub fn PG_VALID_BE_ENCODING(_enc: c_int) -> bool {
+    _enc >= 0 && _enc <= PG_ENCODING_BE_LAST && !PG_UNUSED_ENCODING(_enc)
+}
+
+/// ```c
 /// #define PG_VALID_ENCODING(_enc) \
 ///         ((_enc) >= 0 && (_enc) < _PG_LAST_ENCODING_ && !PG_UNUSED_ENCODING(_enc))
 /// ```
 #[inline(always)]
 pub fn PG_VALID_ENCODING(_enc: c_int) -> bool {
     _enc >= 0 && _enc < _PG_LAST_ENCODING_ as c_int && !PG_UNUSED_ENCODING(_enc)
+}
+
+/// On FE are possible all encodings
+///
+/// `#define PG_VALID_FE_ENCODING(_enc) PG_VALID_ENCODING(_enc)`
+#[inline(always)]
+pub fn PG_VALID_FE_ENCODING(_enc: c_int) -> bool {
+    PG_VALID_ENCODING(_enc)
 }
 
 /*

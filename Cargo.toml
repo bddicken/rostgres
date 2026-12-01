@@ -58,6 +58,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',
     'cfg(USE_VALGRIND)',
+    'cfg(VALGRIND_EXPENSIVE)',
 ] }
 
 [workspace.lints.clippy]

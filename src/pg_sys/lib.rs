@@ -186,6 +186,7 @@ mod include {
         pub mod jsonfuncs;
         pub mod jsonpath;
         pub mod lsyscache;
+        pub mod memdebug;
         pub mod memutils;
         pub mod multirangetypes;
         pub mod numeric;
@@ -309,6 +310,7 @@ pub use include::utils::jsonb::*;
 pub use include::utils::jsonfuncs::*;
 pub use include::utils::jsonpath::*;
 pub use include::utils::lsyscache::*;
+pub use include::utils::memdebug::*;
 pub use include::utils::memutils::*;
 pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;

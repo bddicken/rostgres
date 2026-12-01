@@ -2,10 +2,16 @@
 
 use core::ffi::CStr;
 
+use crate::libc::SIZE_MAX;
 use crate::{AllocSetContextCreateInternal, MemoryContext, Size};
 
 /// `#define MaxAllocSize ((Size) 0x3fffffff)` /* 1 gigabyte - 1 */
 pub const MaxAllocSize: Size = 0x3fffffff;
+
+/// `#define MaxAllocHugeSize (SIZE_MAX / 2)`
+///
+/// SIZE_MAX is a size_t.  Bindgen cannot evaluate it and gives 0.
+pub const MaxAllocHugeSize: Size = SIZE_MAX / 2;
 
 /// `#define AllocSizeIsValid(size) ((Size) (size) <= MaxAllocSize)`
 ///

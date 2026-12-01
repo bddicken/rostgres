@@ -10,6 +10,10 @@ One line per hand-written C file of the server, tab separated:
     status        c          still C
                   ported     the .c file is gone and a .rs file of the same
                              name is in its place
+                  staged     the .rs file is written, but the .c file has to
+                             stay because C that is not ported yet #includes
+                             it (levenshtein.c, by varlena.c); the Rust comes
+                             into use when the includer is ported
                   not-built  not compiled in the baseline configuration
                              (other platforms, disabled features)
                   generated  machine-generated; to be regenerated as Rust
@@ -112,6 +116,8 @@ def build():
                     status = "ported" if here_rs else "MISSING"
                 elif any(rel.startswith(g) for g in GENERATED):
                     status = "generated"
+                elif here_rs:
+                    status = "staged"
                 elif cov is None:
                     status = "not-built"
                 else:
@@ -156,7 +162,7 @@ def summary(rows):
         )
         g["files"] += 1
         g["text"] += int(row["text_lines"])
-        if row["status"] == "ported":
+        if row["status"] in ("ported", "staged"):
             g["ported"] += 1
             g["ported_text"] += int(row["text_lines"])
         cov = row["_cov"]

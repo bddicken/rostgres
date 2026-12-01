@@ -24,8 +24,15 @@ esac
 # JIT and the non-PL/pgSQL procedural languages are out of scope for now
 # (see PLAN.md section 1).  cassert and injection points are on because the
 # test suites use them.
+#
+# -ffp-contract=off: C compilers may fuse a*b+c into one multiply-add where
+# the CPU has the instruction (arm64 always, x86-64 only with -mfma), which
+# changes the last bit of the result.  Rust never does.  Turning it off makes
+# floating-point results the same in both languages and on both
+# architectures, and equal to what a stock x86-64 build of Postgres computes.
 exec meson setup "$build" "$src" \
 	--prefix="$prefix" \
+	-Dc_args=-ffp-contract=off \
 	-Dbuildtype=debugoptimized \
 	-Dcassert=true \
 	-Dinjection_points=true \

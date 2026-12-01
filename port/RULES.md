@@ -115,6 +115,9 @@ C's rules apply, written out.
   where C applies it.
 - `<math.h>` functions are called from `pg_sys::libc`, never replaced by `f64`
   methods.
+- Write `a * b + c` as it stands. The C is built with `-ffp-contract=off`
+  (`port/tools/pg-configure.sh`), so the compiler does not fuse it into one
+  multiply-add, and Rust never does. Call `fma()` only where the C source does.
 - `(int) d` is `d as c_int`. It agrees with C wherever C defines the result. Out of
   range or NaN, C is undefined and Rust saturates (NaN gives 0). What compiled C
   does in practice differs by CPU: arm64 saturates like Rust, x86-64 yields

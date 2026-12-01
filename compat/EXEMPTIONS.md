@@ -36,6 +36,12 @@ two runs of the same binary, so comparing them would only produce noise.
 | The per-run work directory, wherever it appears in a message | `apply_masks`, `--mask` |
 | Message positions listed in `compat/regress.volatile` (timestamps and statistics counters the regression tests read back) | `compat compare --volatile` |
 
+## Differences from a stock build on arm64 only
+
+| What | Why |
+|---|---|
+| The last bit of some floating-point results, for example `random_normal(mean, stddev)` with non-default arguments | Stock arm64 builds let the C compiler fuse a multiply and an add into one instruction; x86-64 builds do not, and Rust never does. This tree and its oracle are built with `-ffp-contract=off`, so results on arm64 equal what x86-64 Postgres computes. Postgres's own tests already tolerate this difference between platforms. |
+
 ## Not yet decided
 
 - `version()` and `pg_config` output. Today they are identical because the

@@ -164,7 +164,7 @@ def build():
             groups.append(current)
         for group in groups:
             counters[phase] = counters.get(phase, 0) + 1
-            done = sum(1 for r in group if r["status"] == "ported")
+            done = sum(1 for r in group if r["status"] in ("ported", "staged"))
             segments.append(
                 {
                     "segment": f"{phase}{counters[phase]:03d}",

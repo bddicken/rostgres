@@ -142,6 +142,18 @@ pub const fn MAXALIGN(LEN: usize) -> usize {
     TYPEALIGN(MAXIMUM_ALIGNOF as usize, LEN)
 }
 
+/// `#define IS_HIGHBIT_SET(ch) ((unsigned char)(ch) & HIGHBIT)`
+///
+/// The result is an int, as the C expression is: HIGHBIT or zero.  Callers
+/// that use it as a condition write `!= 0`.
+///
+/// The C macro takes any integer and casts it; the twin takes a `char`,
+/// which is what it is used on.
+#[inline(always)]
+pub fn IS_HIGHBIT_SET(ch: c_char) -> c_int {
+    (ch as c_uchar as c_int) & HIGHBIT
+}
+
 /// `#define SQL_STR_DOUBLE(ch, escape_backslash)`
 #[inline(always)]
 pub fn SQL_STR_DOUBLE(ch: c_char, escape_backslash: bool) -> bool {

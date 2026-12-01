@@ -5,7 +5,7 @@ A002	A	src/backend/lib	3	2220	3	done	pairingheap.c rbtree.c integerset.c
 A003	A	src/backend/lib	1	1136	1	done	dshash.c
 A004	A	src/backend/utils/adt	5	377	5	done	version.c skipsupport.c trigfuncs.c geo_selfuncs.c waitfuncs.c
 A005	A	src/backend/utils/adt	5	765	5	done	quote.c expandeddatum.c multixactfuncs.c oid8.c cryptohashfuncs.c
-A006	A	src/backend/utils/adt	5	1228	0	todo	ascii.c partitionfuncs.c char.c arrayutils.c pseudorandomfuncs.c
+A006	A	src/backend/utils/adt	5	1228	5	done	ascii.c partitionfuncs.c char.c arrayutils.c pseudorandomfuncs.c
 A007	A	src/backend/utils/adt	5	1496	5	done	tsquery_gist.c inet_cidr_ntop.c pg_lsn.c pg_locale_builtin.c mcxtfuncs.c
 A008	A	src/backend/utils/adt	5	1785	5	done	jsonb_op.c name.c tsginidx.c tsquery_op.c pseudotypes.c
 A009	A	src/backend/utils/adt	5	2026	1	partial	tsvector_parser.c levenshtein.c bool.c xid.c jsonbsubs.c

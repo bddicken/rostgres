@@ -1,0 +1,58 @@
+//! Twins of the macros and inline functions in src/include/utils/timestamp.h.
+
+use crate::*;
+
+/*
+ * Functions for fmgr-callable functions.
+ *
+ * For Timestamp, we make use of the same support routines as for int64.
+ * Therefore Timestamp is pass-by-reference if and only if int64 is!
+ */
+
+/// ```c
+/// static inline Timestamp
+/// DatumGetTimestamp(Datum X)
+/// ```
+#[inline(always)]
+pub fn DatumGetTimestamp(X: Datum) -> Timestamp {
+    DatumGetInt64(X) as Timestamp
+}
+
+/// ```c
+/// static inline TimestampTz
+/// DatumGetTimestampTz(Datum X)
+/// ```
+#[inline(always)]
+pub fn DatumGetTimestampTz(X: Datum) -> TimestampTz {
+    DatumGetInt64(X) as TimestampTz
+}
+
+/// ```c
+/// static inline Datum
+/// TimestampGetDatum(Timestamp X)
+/// ```
+#[inline(always)]
+pub fn TimestampGetDatum(X: Timestamp) -> Datum {
+    Int64GetDatum(X)
+}
+
+/// ```c
+/// static inline Datum
+/// TimestampTzGetDatum(TimestampTz X)
+/// ```
+#[inline(always)]
+pub fn TimestampTzGetDatum(X: TimestampTz) -> Datum {
+    Int64GetDatum(X)
+}
+
+/// `#define PG_GETARG_TIMESTAMP(n) DatumGetTimestamp(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TIMESTAMP(fcinfo: FunctionCallInfo, n: usize) -> Timestamp {
+    DatumGetTimestamp(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_TIMESTAMPTZ(n) DatumGetTimestampTz(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TIMESTAMPTZ(fcinfo: FunctionCallInfo, n: usize) -> TimestampTz {
+    DatumGetTimestampTz(PG_GETARG_DATUM(fcinfo, n))
+}

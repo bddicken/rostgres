@@ -17,6 +17,22 @@ pub const SHRT_MAX: c_int = c_short::MAX as c_int;
 /// `<limits.h>`: number of bits in a char.  An int, as in C.
 pub const CHAR_BIT: c_int = 8;
 
+/// `<limits.h>`: the minimum and maximum values of a `signed char`.  Each
+/// has type `int`, like SHRT_MAX.
+pub const SCHAR_MIN: c_int = c_schar::MIN as c_int;
+pub const SCHAR_MAX: c_int = c_schar::MAX as c_int;
+
+/// `<math.h>`: isnan() for a double argument.
+///
+/// isnan() is a type-generic macro that compilers expand in line, so there
+/// is no function in the C library to declare.  The result is an int that
+/// is nonzero exactly when the argument is a NaN; a NaN is the only value
+/// that compares unequal to itself, which is the test is_nan() makes.
+#[inline(always)]
+pub fn isnan(x: c_double) -> c_int {
+    x.is_nan() as c_int
+}
+
 /// `<sys/types.h>`: the BSD names for the unsigned types.
 pub type u_char = c_uchar;
 pub type u_int = c_uint;

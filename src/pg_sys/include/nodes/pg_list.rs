@@ -61,6 +61,12 @@ pub unsafe fn linitial_oid(l: *const List) -> Oid {
     lfirst_oid(list_nth_cell(l, 0))
 }
 
+/// `#define llast_oid(l) lfirst_oid(list_last_cell(l))`
+#[inline(always)]
+pub unsafe fn llast_oid(l: *const List) -> Oid {
+    lfirst_oid(list_last_cell(l))
+}
+
 /*
  * Convenience macros for building fixed-length lists
  */
@@ -102,6 +108,23 @@ pub unsafe fn list_nth_cell(list: *const List, n: c_int) -> *mut ListCell {
     Assert!(list != NIL.cast_const());
     Assert!(n >= 0 && n < (*list).length);
     (*list).elements.offset(n as isize)
+}
+
+/// Return the last cell in a non-NIL List.
+#[inline(always)]
+pub unsafe fn list_last_cell(list: *const List) -> *mut ListCell {
+    /* Assert(list != NIL) */
+    Assert!(!list.is_null());
+    (*list).elements.offset(((*list).length - 1) as isize)
+}
+
+/// Return the OID value contained in the n'th element of the specified
+/// list.
+#[inline(always)]
+pub unsafe fn list_nth_oid(list: *const List, n: c_int) -> Oid {
+    /* Assert(IsA(list, OidList)) */
+    Assert!(nodeTag(list) == T_OidList);
+    lfirst_oid(list_nth_cell(list, n))
 }
 
 /// foreach -

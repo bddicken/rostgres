@@ -65,6 +65,12 @@ pub unsafe fn PG_GETARG_BOOL(fcinfo: FunctionCallInfo, n: usize) -> bool {
     DatumGetBool(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_CHAR(n) DatumGetChar(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_CHAR(fcinfo: FunctionCallInfo, n: usize) -> c_char {
+    DatumGetChar(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_OID(n) DatumGetObjectId(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_OID(fcinfo: FunctionCallInfo, n: usize) -> Oid {
@@ -87,6 +93,12 @@ pub unsafe fn PG_GETARG_CSTRING(fcinfo: FunctionCallInfo, n: usize) -> *mut c_ch
 #[inline(always)]
 pub unsafe fn PG_GETARG_NAME(fcinfo: FunctionCallInfo, n: usize) -> Name {
     DatumGetName(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_FLOAT8(n) DatumGetFloat8(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_FLOAT8(fcinfo: FunctionCallInfo, n: usize) -> float8 {
+    DatumGetFloat8(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define PG_GETARG_INT64(n) DatumGetInt64(PG_GETARG_DATUM(n))`
@@ -153,6 +165,20 @@ pub unsafe fn PG_GETARG_BYTEA_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut byt
 #[inline(always)]
 pub unsafe fn PG_GETARG_TEXT_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut text {
     DatumGetTextPP(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define DatumGetTextPCopy(X) ((text *) PG_DETOAST_DATUM_COPY(X))`
+#[inline(always)]
+pub unsafe fn DatumGetTextPCopy(X: Datum) -> *mut text {
+    PG_DETOAST_DATUM_COPY(X) as *mut text
+}
+
+/// `#define PG_GETARG_TEXT_P_COPY(n) DatumGetTextPCopy(PG_GETARG_DATUM(n))`
+///
+/// And we also offer variants that return an OK-to-write copy
+#[inline(always)]
+pub unsafe fn PG_GETARG_TEXT_P_COPY(fcinfo: FunctionCallInfo, n: usize) -> *mut text {
+    DatumGetTextPCopy(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// Support for cleaning up detoasted copies of inputs.  This must only

@@ -37,6 +37,11 @@ const BLOCKLIST: &[&str] = &[
     "HDRSIZETQ",
     // tsearch/ts_utils.h
     "TSQS_SIGLEN",
+    // utils/array.h
+    "MaxArraySize",
+    // utils/date.h
+    "DATEVAL_NOBEGIN",
+    "DATEVAL_NOEND",
     // utils/dsa.h
     "InvalidDsaPointer",
     // utils/inet.h: defined in terms of AF_INET from <sys/socket.h>, which
@@ -65,6 +70,8 @@ const BLOCKLIST: &[&str] = &[
 /// pg_config.h defines it: `#if defined(X) || defined(Y)` in the header is
 /// `#[cfg(any(X, Y))]` in the twin.
 const CONFIG_CFGS: &[&str] = &[
+    // common/int.h
+    "HAVE__BUILTIN_OP_OVERFLOW",
     // port/pg_bitutils.h
     "HAVE_X86_64_POPCNTQ",
     "USE_SVE_POPCNT_WITH_RUNTIME_CHECK",
@@ -127,7 +134,9 @@ fn main() {
         .arg("--clang-macro-fallback-build-dir")
         .arg(&out_dir)
         // Only Postgres's own headers; system declarations come from libc.rs.
-        .args(["--allowlist-file", ".*/src/include/.*"]);
+        .args(["--allowlist-file", ".*/src/include/.*"])
+        // Prototypes copied from headers that wrapper.h leaves out.
+        .args(["--allowlist-file", ".*/src/pg_sys/extra_decls\\.h"]);
     for item in BLOCKLIST {
         cmd.args(["--blocklist-item", item]);
     }

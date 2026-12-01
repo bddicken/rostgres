@@ -4,6 +4,47 @@ use core::ffi::*;
 
 use crate::*;
 
+/// `#define PG_UNUSED_ENCODING(_enc) ((_enc) == PG_UNUSED_1)`
+///
+/// The enumerators of pg_enc are `int` constants in C, so with an `int`
+/// argument the comparison is done in `int`.  The bindings give them the
+/// enum's underlying type, hence the conversion.
+#[inline(always)]
+pub fn PG_UNUSED_ENCODING(_enc: c_int) -> bool {
+    _enc == PG_UNUSED_1 as c_int
+}
+
+/// Please use these tests before access to pg_enc2name_tbl[]
+/// or to other places...
+///
+/// ```c
+/// #define PG_VALID_ENCODING(_enc) \
+///         ((_enc) >= 0 && (_enc) < _PG_LAST_ENCODING_ && !PG_UNUSED_ENCODING(_enc))
+/// ```
+#[inline(always)]
+pub fn PG_VALID_ENCODING(_enc: c_int) -> bool {
+    _enc >= 0 && _enc < _PG_LAST_ENCODING_ as c_int && !PG_UNUSED_ENCODING(_enc)
+}
+
+/*
+ * The functions in this list are exported by libpq, and we need to be sure
+ * that we know which calls are satisfied by libpq and which are satisfied
+ * by static linkage to libpgcommon.  (This is because we might be using a
+ * libpq.so that's of a different major version and has encoding IDs that
+ * differ from the current version's.)  The nominal function names are what
+ * are actually used in and exported by libpq, while the names exported by
+ * libpgcommon.a and libpgcommon_srv.a end in "_private".
+ *
+ * In the backend (!defined(FRONTEND)) the header renames the functions with
+ * object-like macros, so the bindings only have the "_private" names.  The
+ * aliases below are the twins of those macros.
+ */
+
+/// `#define pg_char_to_encoding pg_char_to_encoding_private`
+pub use crate::pg_char_to_encoding_private as pg_char_to_encoding;
+/// `#define pg_encoding_to_char pg_encoding_to_char_private`
+pub use crate::pg_encoding_to_char_private as pg_encoding_to_char;
+
 /// Convert a UTF-8 character to a Unicode code point.
 /// This is a one-character version of pg_utf2wchar_with_len.
 ///

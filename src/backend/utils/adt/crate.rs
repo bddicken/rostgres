@@ -6,8 +6,12 @@
 
 #![no_std]
 
+pub mod arrayutils;
+pub mod ascii;
 #[path = "bool.rs"]
 pub mod bool_;
+#[path = "char.rs"]
+pub mod char_;
 pub mod cryptohashfuncs;
 pub mod expandeddatum;
 pub mod geo_selfuncs;
@@ -17,8 +21,10 @@ pub mod mcxtfuncs;
 pub mod multixactfuncs;
 pub mod name;
 pub mod oid8;
+pub mod partitionfuncs;
 pub mod pg_locale_builtin;
 pub mod pg_lsn;
+pub mod pseudorandomfuncs;
 pub mod pseudotypes;
 pub mod quote;
 pub mod skipsupport;

@@ -68,6 +68,7 @@ mod include {
         pub mod hashfn;
         pub mod int;
         pub mod pg_prng;
+        pub mod relpath;
     }
     pub mod datatype {
         pub mod timestamp;
@@ -163,6 +164,7 @@ pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
 pub use include::common::int::*;
 pub use include::common::pg_prng::*;
+pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;

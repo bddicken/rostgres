@@ -707,7 +707,7 @@ src/backend/utils/adt/cryptohashfuncs.c	ported	169	73	90.4	23.8			low upstream c
 src/backend/utils/adt/date.c	c	3302	1520	74.9	56.1			
 src/backend/utils/adt/datetime.c	c	5425	2544	88.5	74.6			
 src/backend/utils/adt/datum.c	ported	594	231	92.6	73.3			porter ran C and Rust side by side on 138,092 cases, no mismatches
-src/backend/utils/adt/dbsize.c	c	1046	489	55.4	45.5			
+src/backend/utils/adt/dbsize.c	ported	1046	489	55.4	45.5			low upstream coverage; pg_size_pretty, its numeric form and pg_size_bytes compared side by side against the C on 500,000 random cases with no mismatches; the size, privilege and filenode functions were checked line by line only
 src/backend/utils/adt/domains.c	ported	437	147	78.9	64.4			
 src/backend/utils/adt/encode.c	ported	1034	444	94.4	69.7			porter ran C and Rust side by side against the real backend on about 411,000 cases per run in four database encodings, no differences; the arm64 SIMD path was executed, the x86-64 SIMD path only type-checked
 src/backend/utils/adt/enum.c	ported	616	257	80.9	44.1			low upstream branch coverage and no side-by-side test; checked line by line by the porter and by an independent reviewer
@@ -793,7 +793,7 @@ src/backend/utils/adt/tsquery_gist.c	ported	277	141	20.6	15.2			low upstream cov
 src/backend/utils/adt/tsquery_op.c	ported	359	196	91.8	52.0			branch coverage 52%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsquery_rewrite.c	ported	462	229	90.4	59.2			
 src/backend/utils/adt/tsquery_util.c	ported	455	219	98.2	81.1			
-src/backend/utils/adt/tsrank.c	c	1053	539	73.5	50.3			
+src/backend/utils/adt/tsrank.c	ported	1053	539	73.5	50.3			all eight functions compared bit for bit against the C on 500,000 random tsvector, tsquery, weights and method cases, no mismatches
 src/backend/utils/adt/tsvector.c	ported	569	314	67.5	46.4			low upstream coverage; porter compared C and Rust byte for byte in a standalone harness (same parser, qsort and stubs), 396,000 cases of in/out/send/recv including the MAXSTRLEN, MAXSTRPOS and MAXNUMPOS boundaries; off-by-one mutants of each limit were caught
 src/backend/utils/adt/tsvector_op.c	c	2917	1397	89.7	63.3			
 src/backend/utils/adt/tsvector_parser.c	ported	383	168	86.9	69.3			

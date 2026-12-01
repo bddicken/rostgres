@@ -351,6 +351,7 @@ unsafe extern "C" {
     pub fn isxdigit(c: c_int) -> c_int;
 
     /* <math.h> */
+    pub fn exp(x: c_double) -> c_double;
     pub fn hypot(x: c_double, y: c_double) -> c_double;
     pub fn log(x: c_double) -> c_double;
     pub fn pow(x: c_double, y: c_double) -> c_double;
@@ -391,6 +392,8 @@ unsafe extern "C" {
     pub fn strncpy(dest: *mut c_char, src: *const c_char, n: usize) -> *mut c_char;
 
     pub fn strspn(s: *const c_char, accept: *const c_char) -> usize;
+
+    pub fn strtol(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_long;
 
     pub fn strtoul(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulong;
 

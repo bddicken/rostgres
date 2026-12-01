@@ -41,6 +41,8 @@ const BLOCKLIST: &[&str] = &[
     "InvalidOid",
     "PG_UINT32_MAX",
     "SIZE_T_ALIGN_MASK",
+    // common/relpath.h
+    "InvalidRelFileNumber",
     // datatype/timestamp.h
     "USECS_PER_SEC",
     // storage/block.h

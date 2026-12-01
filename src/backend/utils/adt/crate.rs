@@ -18,6 +18,7 @@ pub mod bool_;
 pub mod char_;
 pub mod cryptohashfuncs;
 pub mod datum;
+pub mod dbsize;
 pub mod domains;
 pub mod encode;
 #[path = "enum.rs"]
@@ -67,6 +68,7 @@ pub mod tsquery_gist;
 pub mod tsquery_op;
 pub mod tsquery_rewrite;
 pub mod tsquery_util;
+pub mod tsrank;
 pub mod tsvector;
 pub mod tsvector_parser;
 pub mod uuid;

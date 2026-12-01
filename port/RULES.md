@@ -98,6 +98,16 @@ behaviour is defined, including the ones that look like accidents.
   has no twin. Write its elements at the call, each with its conversion, under a
   comment naming the macro, and put the macro's name in `BLOCKLIST`: bindgen
   evaluates it as a comma expression and emits only the last element.
+- An item from a system header whose layout or link name is platform-specific
+  (`struct stat`, `fseeko`, `S_IFMT`) is taken from bindgen, not declared by hand.
+  Its header goes in `src/pg_sys/system_headers.h` and its name in
+  `SYSTEM_ALLOWLIST` in `src/pg_sys/build.rs`. A macro that names a struct field
+  (`st_mtime`) becomes a per-platform accessor twin in `libc.rs`; a platform with no
+  twin must fail to compile.
+- String literals that C pastes together with a macro (`XLOGDIR "/archive_status"`)
+  are written out in full, with a compile-time check against the constant.
+- Where bindgen's type for a system function's parameter differs by platform
+  (`c_ulong` on one, `usize` on another), convert at the call with `as _`.
 
 ## 5. Integers
 

@@ -44,6 +44,37 @@ macro_rules! sprintf {
     };
 }
 
+/// `#define IS_NONWINDOWS_DIR_SEP(ch) ((ch) == '/')`
+///
+/// ch is a char, promoted to int for the comparison; the result is an int.
+#[inline(always)]
+pub fn IS_NONWINDOWS_DIR_SEP(ch: c_char) -> c_int {
+    (ch as c_int == b'/' as c_int) as c_int
+}
+
+/// ```c
+/// #define is_nonwindows_absolute_path(filename) \
+/// ( \
+///     IS_NONWINDOWS_DIR_SEP((filename)[0]) \
+/// )
+/// ```
+#[inline(always)]
+pub unsafe fn is_nonwindows_absolute_path(filename: *const c_char) -> c_int {
+    IS_NONWINDOWS_DIR_SEP(*filename.offset(0))
+}
+
+/// is_absolute_path
+///
+/// `#define is_absolute_path(filename) is_nonwindows_absolute_path(filename)`
+///
+/// Only the non-WIN32 definition has a twin.  The WIN32 one,
+/// is_windows_absolute_path(), also accepts a drive letter.
+#[cfg(not(windows))]
+#[inline(always)]
+pub unsafe fn is_absolute_path(filename: *const c_char) -> c_int {
+    is_nonwindows_absolute_path(filename)
+}
+
 /// Fold a character to lower case, following C/POSIX locale rules.
 ///
 /// ```c

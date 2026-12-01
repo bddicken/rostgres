@@ -71,6 +71,23 @@ const BLOCKLIST: &[&str] = &[
     "VARLENA_EXTSIZE_MASK",
 ];
 
+/// Items of system headers that ported code uses directly and that bindgen
+/// would otherwise leave out, since only Postgres's own headers are
+/// allowlisted whole.
+///
+/// These are declarations whose layout or link name differs by platform
+/// (struct stat, and stat(), which is `stat$INODE64` on x86-64 macOS), so
+/// they come from the system's own headers rather than from libc.rs.  The
+/// headers are included by system_headers.h, or already by c.h.  Each name
+/// is an anchored pattern and matches a type, function or constant of that
+/// name; the types an item uses (off_t, mode_t, struct timespec) are emitted
+/// with it.
+const SYSTEM_ALLOWLIST: &[&str] = &[
+    // <stdio.h>
+    "fread", "feof", "ferror", "fseeko", "SEEK_SET", "SEEK_END", // <sys/stat.h>
+    "stat", "S_IFMT", "S_IFDIR", "S_IFREG",
+];
+
 /// Symbols of pg_config.h that make a header declare something differently,
 /// so that the header's twin has to choose the same way the `#if` does.
 ///
@@ -145,6 +162,9 @@ fn main() {
         .args(["--allowlist-file", ".*/src/include/.*"])
         // Prototypes copied from headers that wrapper.h leaves out.
         .args(["--allowlist-file", ".*/src/pg_sys/extra_decls\\.h"]);
+    for item in SYSTEM_ALLOWLIST {
+        cmd.args(["--allowlist-item", item]);
+    }
     for item in BLOCKLIST {
         cmd.args(["--blocklist-item", item]);
     }

@@ -13,7 +13,6 @@ backend_link_with += numeric_backend_lib
 backend_sources += files(
   'acl.c',
   'array_selfuncs.c',
-  'array_typanalyze.c',
   'array_userfuncs.c',
   'arrayfuncs.c',
   'bytea.c',
@@ -25,7 +24,6 @@ backend_sources += files(
   'expandedrecord.c',
   'float.c',
   'formatting.c',
-  'genfile.c',
   'geo_ops.c',
   'geo_spgist.c',
   'int.c',
@@ -43,7 +41,6 @@ backend_sources += files(
   'multirangetypes.c',
   'multirangetypes_selfuncs.c',
   'network.c',
-  'network_gist.c',
   'network_selfuncs.c',
   'numutils.c',
   'oracle_compat.c',

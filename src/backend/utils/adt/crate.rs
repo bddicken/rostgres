@@ -8,6 +8,7 @@
 
 pub mod amutils;
 pub mod array_expanded;
+pub mod array_typanalyze;
 pub mod arraysubs;
 pub mod arrayutils;
 pub mod ascii;
@@ -22,6 +23,7 @@ pub mod domains;
 pub mod enum_;
 pub mod expandeddatum;
 pub mod format_type;
+pub mod genfile;
 pub mod geo_selfuncs;
 pub mod hbafuncs;
 pub mod inet_cidr_ntop;
@@ -36,6 +38,7 @@ pub mod mac8;
 pub mod mcxtfuncs;
 pub mod multixactfuncs;
 pub mod name;
+pub mod network_gist;
 pub mod network_spgist;
 pub mod oid;
 pub mod oid8;

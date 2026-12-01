@@ -67,6 +67,21 @@ pub unsafe fn ip_addr(inetptr: *const inet) -> *mut c_uchar {
     (&raw mut (*(VARDATA_ANY(inetptr) as *mut inet_struct)).ipaddr).cast::<c_uchar>()
 }
 
+/// ```c
+/// #define ip_addrsize(inetptr) \
+///     (ip_family(inetptr) == PGSQL_AF_INET ? 4 : 16)
+/// ```
+///
+/// The family is promoted to int for the comparison; the result is an int.
+#[inline(always)]
+pub unsafe fn ip_addrsize(inetptr: *const inet) -> c_int {
+    if *ip_family(inetptr) as c_int == PGSQL_AF_INET {
+        4
+    } else {
+        16
+    }
+}
+
 /// `#define ip_maxbits(inetptr) (ip_family(inetptr) == PGSQL_AF_INET ? 32 : 128)`
 ///
 /// The family is promoted to int for the comparison; the result is an int.
@@ -77,6 +92,24 @@ pub unsafe fn ip_maxbits(inetptr: *const inet) -> c_int {
     } else {
         128
     }
+}
+
+/// ```c
+/// #define SET_INET_VARSIZE(dst) \
+///     SET_VARSIZE(dst, VARHDRSZ + offsetof(inet_struct, ipaddr) + \
+///                 ip_addrsize(dst))
+/// ```
+///
+/// VARHDRSZ is an int32 and offsetof a size_t, so the sum is computed in
+/// size_t, the int from ip_addrsize being converted to it.
+#[inline(always)]
+pub unsafe fn SET_INET_VARSIZE(dst: *mut inet) {
+    SET_VARSIZE(
+        dst,
+        (VARHDRSZ as Size)
+            .wrapping_add(core::mem::offset_of!(inet_struct, ipaddr))
+            .wrapping_add(ip_addrsize(dst) as Size),
+    );
 }
 
 /*
@@ -108,6 +141,12 @@ pub unsafe fn DatumGetInetPP(X: Datum) -> *mut inet {
 #[inline(always)]
 pub fn InetPGetDatum(X: *const inet) -> Datum {
     PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_INET_PP(n) DatumGetInetPP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_INET_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut inet {
+    DatumGetInetPP(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// macaddr is a fixed-length pass-by-reference datatype

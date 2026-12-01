@@ -105,6 +105,94 @@ pub const NI_NUMERICHOST: c_int = 0x00000002;
 ))]
 pub const NI_NUMERICHOST: c_int = 1;
 
+/// `<sys/stat.h>`: whether a file mode is that of a directory.
+///
+/// ```c
+/// /* macOS, FreeBSD */
+/// #define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
+/// /* glibc */
+/// #define S_ISDIR(mode) __S_ISTYPE((mode), __S_IFDIR)
+/// #define __S_ISTYPE(mode, mask) (((mode) & __S_IFMT) == (mask))
+/// ```
+///
+/// The result is an int, 1 for a directory and 0 otherwise.  S_IFMT and
+/// S_IFDIR are int constants from the bindings.  mode_t is 16 bits on macOS,
+/// so there the mode is promoted to int before the `&`; in glibc it is 32
+/// bits unsigned and the constants are converted to it.  The mask fits in
+/// 16 bits, so computing in mode_t gives the C's result on every platform.
+#[inline(always)]
+pub fn S_ISDIR(m: crate::mode_t) -> c_int {
+    ((m & crate::S_IFMT as crate::mode_t) == crate::S_IFDIR as crate::mode_t) as c_int
+}
+
+/// `<sys/stat.h>`: whether a file mode is that of a regular file.
+///
+/// ```c
+/// /* macOS, FreeBSD */
+/// #define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
+/// /* glibc */
+/// #define S_ISREG(mode) __S_ISTYPE((mode), __S_IFREG)
+/// ```
+///
+/// See S_ISDIR.
+#[inline(always)]
+pub fn S_ISREG(m: crate::mode_t) -> c_int {
+    ((m & crate::S_IFMT as crate::mode_t) == crate::S_IFREG as crate::mode_t) as c_int
+}
+
+/// `<sys/stat.h>`: the access, modification and status-change times of a
+/// `struct stat`, in whole seconds.
+///
+/// In C these are macros naming a member of a timespec field of the
+/// struct, and `fst.st_atime` reads it:
+///
+/// ```c
+/// /* macOS, unless _POSIX_C_SOURCE is defined without _DARWIN_C_SOURCE */
+/// #define st_atime st_atimespec.tv_sec
+/// /* glibc (with __USE_XOPEN2K8, the default), musl, FreeBSD */
+/// #define st_atime st_atim.tv_sec
+/// ```
+///
+/// The twins take the struct's address.  The field names come from the
+/// bindings, so a platform with other names fails to compile here.  Each
+/// result is the time_t of tv_sec, a long on every supported platform.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn st_atime(st: *const crate::stat) -> c_long {
+    (*st).st_atimespec.tv_sec
+}
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[inline(always)]
+pub unsafe fn st_atime(st: *const crate::stat) -> c_long {
+    (*st).st_atim.tv_sec
+}
+
+/// `#define st_mtime st_mtimespec.tv_sec` (macOS), `st_mtim.tv_sec`
+/// (elsewhere).  See st_atime.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn st_mtime(st: *const crate::stat) -> c_long {
+    (*st).st_mtimespec.tv_sec
+}
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[inline(always)]
+pub unsafe fn st_mtime(st: *const crate::stat) -> c_long {
+    (*st).st_mtim.tv_sec
+}
+
+/// `#define st_ctime st_ctimespec.tv_sec` (macOS), `st_ctim.tv_sec`
+/// (elsewhere).  See st_atime.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn st_ctime(st: *const crate::stat) -> c_long {
+    (*st).st_ctimespec.tv_sec
+}
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[inline(always)]
+pub unsafe fn st_ctime(st: *const crate::stat) -> c_long {
+    (*st).st_ctim.tv_sec
+}
+
 /// `<assert.h>`: `assert(e)`.
 ///
 /// The C library's assert, not Postgres's Assert: it is compiled in unless

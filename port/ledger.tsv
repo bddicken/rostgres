@@ -693,7 +693,7 @@ src/backend/utils/adt/acl.c	c	5791	2511	62.4	56.2
 src/backend/utils/adt/amutils.c	ported	467	167	84.4	72.9			
 src/backend/utils/adt/array_expanded.c	ported	455	197	95.9	67.5			
 src/backend/utils/adt/array_selfuncs.c	c	1201	440	81.1	63.1			
-src/backend/utils/adt/array_typanalyze.c	c	807	290	92.4	65.7			
+src/backend/utils/adt/array_typanalyze.c	ported	807	290	92.4	65.7			porter ran C and Rust side by side on 3,000 random analyze runs with shared hash and sort stubs, no mismatches
 src/backend/utils/adt/array_userfuncs.c	c	2054	961	88.0	51.6			
 src/backend/utils/adt/arrayfuncs.c	c	7016	3179	94.3	68.7			
 src/backend/utils/adt/arraysubs.c	ported	612	221	88.2	62.3			no side-by-side test; checked line by line by the porter and by an independent reviewer
@@ -716,7 +716,7 @@ src/backend/utils/adt/expandedrecord.c	c	1533	579	95.2	71.5
 src/backend/utils/adt/float.c	c	4447	1792	85.4	64.3			
 src/backend/utils/adt/format_type.c	ported	488	192	77.6	76.4			porter ran C and Rust side by side over a fake catalog of 58 types, all flag values and 17 typmods, no mismatches
 src/backend/utils/adt/formatting.c	c	7002	2855	84.9	62.7			
-src/backend/utils/adt/genfile.c	c	746	304	81.6	48.6			
+src/backend/utils/adt/genfile.c	ported	746	304	81.6	48.6			low upstream branch coverage; porter ran C and Rust side by side on 2,543 calls over real files and directories (no error paths: those were checked by reading); uses struct stat from bindgen, so the Linux run matters
 src/backend/utils/adt/geo_ops.c	c	5713	2647	91.3	71.2			
 src/backend/utils/adt/geo_selfuncs.c	ported	95	12	100.0				
 src/backend/utils/adt/geo_spgist.c	c	885	356	98.3	87.8			
@@ -748,7 +748,7 @@ src/backend/utils/adt/multirangetypes_selfuncs.c	c	1336	475	86.3	67.4
 src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch and the SRF protocol included
 src/backend/utils/adt/name.c	ported	355	150	94.0	56.2			branch coverage 56%; porter compared C and Rust byte for byte (all 64 bytes of every result) in a standalone harness, outputs identical
 src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
-src/backend/utils/adt/network_gist.c	c	811	309	61.2	52.3			
+src/backend/utils/adt/network_gist.c	ported	811	309	61.2	52.3			low upstream branch coverage; porter ran C and Rust side by side on about 300,000 calls across all support functions, no mismatches
 src/backend/utils/adt/network_selfuncs.c	c	990	367	8.7	4.9			
 src/backend/utils/adt/network_spgist.c	ported	714	302	39.7	43.1			low upstream coverage: porter compared C and Rust in a standalone harness, 4 million random calls (config, choose, picksplit, inner and leaf consistent; 1- and 4-byte varlena headers); 99% of the port's branches reached, 8 of 9 seeded mutants caught (the 9th is equivalent)
 src/backend/utils/adt/numeric.c	c	12201	5028	94.7	75.4			

@@ -104,6 +104,12 @@ You are given one C file. Produce its Rust port, in your own worktree.
   ending the single-user session, never with `kill -9`: a killed server
   leaves its shared memory segment behind, macOS allows only 32 of them, and
   the gate's servers then fail to start.
+- A test server listens on the TCP port your brief gives you, and on no
+  other: several porters run servers on one machine, and a porter that
+  picked a port already in use ran its setup script in another porter's
+  database. Check the server you are connected to is yours
+  (`SHOW data_directory`) before running any SQL. (For the integrator: give
+  every porter a different port.)
 - In `src/pg_sys` files, import with `use core::ffi::*;` and `use crate::*;`
   rather than itemized lists, so that two ports adding to the same file do
   not conflict on the import lines.

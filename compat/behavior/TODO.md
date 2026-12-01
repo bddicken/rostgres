@@ -128,7 +128,7 @@ Every area of the server counts the same: the port will replace all of it.
   state probe every few hundred steps; the generator is checked in.
 - [x] S4. `queries/temporal_keys`, `queries/partitionwise`,
   `queries/explain_formats`, and `COPY ... FREEZE`.
-- [ ] S5. `contrib/data_types`: hstore, ltree, citext, pg_trgm, cube,
+- [x] S5. `contrib/data_types`: hstore, ltree, citext, pg_trgm, cube,
   intarray, pgcrypto, btree_gin/gist, unaccent, fuzzystrmatch, seg, isn.
 - [ ] S6. `types/full_text_search`, `types/geometric`.
 - [ ] S7. `volume/large_values`: single values near the size limits, very
@@ -177,6 +177,12 @@ reports upstream, and things the port has to reproduce until then.
   nothing removes either; the step that copies init forks over main forks
   then finds the main fork in its way. The test cannot be in the suite as it
   is, because the reference server itself fails.
+- `DROP EXTENSION ... CASCADE` fails in a session that has not yet opened a
+  dependent GiST index whose operator class takes options (pg_trgm, ltree,
+  intarray): 22023 "operator class gist_trgm_ops has no options", or XX000
+  "cache lookup failed for function N" in a smaller case. A session that has
+  used the index drops it cleanly. Reported by the author of the `contrib`
+  tests, which show it; not looked into.
 - `JSON_SERIALIZE(jsonb_value RETURNING text)` returns the bytes of jsonb's
   internal form up to the first zero byte, not JSON text (reported by the
   author of `sqljson/sql_json`, which pins the behaviour; not looked into).

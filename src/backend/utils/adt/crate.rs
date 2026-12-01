@@ -22,6 +22,7 @@ pub mod cash;
 pub mod char_;
 pub mod cryptohashfuncs;
 pub mod date;
+pub mod datetime;
 pub mod datum;
 pub mod dbsize;
 pub mod domains;

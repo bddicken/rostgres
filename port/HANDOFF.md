@@ -67,7 +67,7 @@ Updated 2026-12-01, during work on the second development machine.
   owner asks.
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `xml.c` commit: 116 of 898 C files, 57 of 454 segments, all in phase A
+  the `datetime.c` commit: 117 of 898 C files, 58 of 454 segments, all in phase A
   (`src/backend/lib` and `src/backend/utils/adt`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
@@ -227,7 +227,6 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 
 | Segment | File | Lines | Note |
 |---|---|---|---|
-| A058 | `datetime.c` | 5,425 | In flight, three parts. |
 | A059 | `geo_ops.c` | 5,713 | In flight, three parts. |
 | A060 | `acl.c` | 5,791 | In flight, three parts. |
 | A061 | `varlena.c` | 5,839 | In flight, three parts. |
@@ -251,10 +250,12 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `datetime.c` | `fe73b8ac59e4` | 1 (`effb70c3dba7`); 2 with its porter | 1 clean; at the merge, make the plain `-` in `date2j(...) - UNIX_EPOCH_JDATE` a `wrapping_sub` |
-| `geo_ops.c` | `41ddac2314a3` | 1 with its porter | |
-| `acl.c` | `c1db65c8f253` | 1 with its porter | |
-| `varlena.c` | `ad32b03428a6` | 1 with its porter | |
+| `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`); 2 with its porter | 1 with its reviewer |
+| `acl.c` | `c1db65c8f253` | 1 (`ac65a41ed150`), 2 (`f74ec29b75a1`); 3 with its porter | 1 clean; 2 not yet reviewed |
+| `varlena.c` | `ad32b03428a6` | 1 (`347b511c5d14`); 2 with its porter | 1 not yet reviewed |
+
+At the `acl.c` merge expect `isalnum`/`isalpha` twice in `src/pg_sys/libc.rs`
+(the `datetime.c` port added them too): keep one copy.
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -276,6 +277,11 @@ its harness was built.
   as `__builtin_isinf` (`port.h`), which returns 1. No ported code uses the
   sign so far; a port that does must settle which compiler's behaviour is
   "19.0" on Linux.
+- `pow(10.0, x)` with an exponent that is not a whole number may differ in
+  the last bit between platforms' own 19.0 builds: clang on macOS rewrites it
+  to `__exp10`, gcc on Linux calls `pow`. Rust calls `pow`. A reviewer of
+  `datetime.c` noted it; no ported code has such a call with a fractional
+  exponent so far. A port that does must be compared on both platforms.
 - Not carried over because the platform is not a target and would not
   compile anyway: the `#if defined(_AIX)` block of `dlgamma` (`float.rs`),
   and `HAVE_BUGGY_STRTOF` (`pg_strtof` on Cygwin and MinGW) in float input.

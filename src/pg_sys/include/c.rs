@@ -429,6 +429,27 @@ macro_rules! pg_check_decl {
     };
 }
 
+/// ```c
+/// #if SIZEOF_LONG == 8
+/// #define strtoi64(str, endptr, base) ((int64) strtol(str, endptr, base))
+/// #elif SIZEOF_LONG_LONG == 8
+/// #define strtoi64(str, endptr, base) ((int64) strtoll(str, endptr, base))
+/// #else
+/// #error "cannot find integer type of the same size as int64_t"
+/// #endif
+/// ```
+///
+/// The signed sibling of strtou64 below; the `#if` is written the same way,
+/// as a constant test of the size of `c_long`.
+#[inline(always)]
+pub unsafe fn strtoi64(str: *const c_char, endptr: *mut *mut c_char, base: c_int) -> int64 {
+    if size_of::<c_long>() == 8 {
+        crate::libc::strtol(str, endptr, base) as int64
+    } else {
+        crate::libc::strtoll(str, endptr, base) as int64
+    }
+}
+
 /// Thin wrappers that convert strings to exactly 64-bit integers, matching our
 /// definition of int64.  (For the naming, compare that POSIX has
 /// strtoimax()/strtoumax() which return intmax_t/uintmax_t.)

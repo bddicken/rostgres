@@ -113,6 +113,36 @@ pub fn isinf(x: c_double) -> c_int {
     }
 }
 
+/// `<stdlib.h>`: abs(), labs(), llabs().
+///
+/// Not declared from libc but written out: Postgres is compiled with
+/// `-fwrapv`, and under it the compilers treat these as builtins whose
+/// result for INT_MIN (LONG_MIN, LLONG_MIN) is that same value, as two's
+/// complement negation gives.  A Rust call to the libc function is not the
+/// same: LLVM replaces it with an `llvm.abs` that assumes the argument is
+/// not INT_MIN (C leaves abs(INT_MIN) undefined), and code after it can then
+/// differ from the C, for example by dividing the result as unsigned.
+/// `wrapping_abs` is the `-fwrapv` result.  They stay `unsafe fn`, as the
+/// extern declarations were, so callers are unchanged.
+#[inline(always)]
+pub unsafe fn abs(j: c_int) -> c_int {
+    j.wrapping_abs()
+}
+
+/// See abs().
+#[cfg(not(windows))]
+#[inline(always)]
+pub unsafe fn labs(j: c_long) -> c_long {
+    j.wrapping_abs()
+}
+
+/// See abs().
+#[cfg(windows)]
+#[inline(always)]
+pub unsafe fn llabs(j: c_longlong) -> c_longlong {
+    j.wrapping_abs()
+}
+
 /// `<float.h>`: the number of decimal digits that a float keeps through a
 /// round trip, `#define FLT_DIG __FLT_DIG__`, which the compiler defines as
 /// the int 6 for the IEEE single format.
@@ -750,13 +780,6 @@ unsafe extern "C" {
         function: *const c_char,
     ) -> !;
 
-    pub fn abs(j: c_int) -> c_int;
-
-    #[cfg(not(windows))]
-    pub fn labs(j: c_long) -> c_long;
-    #[cfg(windows)]
-    pub fn llabs(j: c_longlong) -> c_longlong;
-
     pub fn atoi(nptr: *const c_char) -> c_int;
 
     /// `<time.h>`.
@@ -773,6 +796,12 @@ unsafe extern "C" {
     ) -> *mut c_void;
 
     pub fn isdigit(c: c_int) -> c_int;
+
+    pub fn isalpha(c: c_int) -> c_int;
+
+    pub fn isalnum(c: c_int) -> c_int;
+
+    pub fn ispunct(c: c_int) -> c_int;
 
     pub fn getpid() -> c_int;
 
@@ -870,4 +899,6 @@ unsafe extern "C" {
     pub fn strtoul(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulong;
 
     pub fn strtoull(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulonglong;
+
+    pub fn strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_longlong;
 }

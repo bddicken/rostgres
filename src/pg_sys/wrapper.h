@@ -193,6 +193,7 @@
 #include "utils/tuplesort.h"
 #include "utils/tuplestore.h"
 #include "utils/typcache.h"
+#include "utils/tzparser.h"
 #include "utils/uuid.h"
 #include "utils/varbit.h"
 #include "utils/varlena.h"

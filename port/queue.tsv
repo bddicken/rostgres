@@ -57,7 +57,7 @@ A054	A	src/backend/utils/adt	1	4209	1	done	ri_triggers.c
 A055	A	src/backend/utils/adt	1	4447	1	done	float.c
 A056	A	src/backend/utils/adt	1	4851	1	done	jsonpath_exec.c
 A057	A	src/backend/utils/adt	1	5196	1	done	xml.c
-A058	A	src/backend/utils/adt	1	5425	0	todo	datetime.c
+A058	A	src/backend/utils/adt	1	5425	1	done	datetime.c
 A059	A	src/backend/utils/adt	1	5713	0	todo	geo_ops.c
 A060	A	src/backend/utils/adt	1	5791	0	todo	acl.c
 A061	A	src/backend/utils/adt	1	5839	0	todo	varlena.c

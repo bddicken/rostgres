@@ -88,3 +88,12 @@ pub unsafe fn PG_GETARG_INTERVAL_P(fcinfo: FunctionCallInfo, n: usize) -> *mut I
 pub unsafe fn timestamptz_cmp_internal(dt1: TimestampTz, dt2: TimestampTz) -> c_int {
     timestamp_cmp_internal(dt1, dt2)
 }
+
+/// `#define INTERVAL_MASK(b) (1 << (b))`
+///
+/// The expression has type `int`.  Every caller passes a field type code of
+/// utils/datetime.h (at most 31).
+#[inline(always)]
+pub const fn INTERVAL_MASK(b: c_int) -> c_int {
+    1 << b
+}

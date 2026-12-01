@@ -160,6 +160,7 @@ mod include {
         pub mod builtins;
         pub mod cash;
         pub mod date;
+        pub mod datetime;
         pub mod dsa;
         pub mod elog;
         pub mod expandeddatum;
@@ -275,6 +276,7 @@ pub use include::utils::array::*;
 pub use include::utils::builtins::*;
 pub use include::utils::cash::*;
 pub use include::utils::date::*;
+pub use include::utils::datetime::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;

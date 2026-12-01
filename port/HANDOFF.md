@@ -60,24 +60,31 @@ larger and more entangled.
 
 ## Where it stands
 
-- `main` and the working branch `phase-a` are the same commit, both pushed to
-  `origin`. New work goes on `phase-a` (or a new branch) and `main` is moved
-  forward when the owner asks for a push.
-- 101 of 898 C files are replaced by Rust, 73,522 of 1,141,238 lines (6.4%),
-  42 of the 454 segments in `port/queue.tsv`. All of it is in phase A
-  (`src/backend/lib` and `src/backend/utils/adt`); phase A is 30% done by
-  lines. `python3 port/tools/queue.py --next` prints the next segment.
-- Every commit on the branch passed `port/tools/gate.sh`: 376 upstream tests
-  OK, 0 failed, 20 skipped, and the wire-level replay of the regression suite
-  identical to pristine 19.0 over 309,177 protocol messages. The last commit
-  was also built and tested on Linux in Docker: 372 OK and the six failures
-  pristine 19.0 has in that container (`port/BASELINE.md`).
+Updated 2026-12-01, during work on the second development machine.
+
+- The working branch is `phase-a`. `origin` has the state of 2026-11-30
+  (commit `cdc9dbfa20`); everything since is local and is pushed when the
+  owner asks.
+- `python3 port/tools/queue.py | tail -1` prints the totals and
+  `python3 port/tools/queue.py --next` the next segment. At commit
+  `d00d565dfa`: 114 of 898 C files, 55 of 454 segments, all in phase A
+  (`src/backend/lib` and `src/backend/utils/adt`).
+- Every commit on the branch passed `port/tools/gate.sh`. On the second
+  machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
+  wire-level replay of the regression suite identical to pristine 19.0 over
+  309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
+  after the commits that touched platform code, last on the `float.c`
+  commit: 372 OK and the six failures pristine 19.0 has in that container
+  (`port/BASELINE.md`).
 - Every port was compared side by side against the original C by its porter
   and then read against the C by a separate reviewer. No reviewer has found a
-  behavioural difference so far. What each test covered and did not cover is
-  in the notes column of `port/ledger.tsv`.
-- Nothing is in flight: no porter is running and no port is waiting to be
-  merged.
+  behavioural difference so far; reviewers have found two build or soundness
+  problems (a function the headers declare only in assert-enabled builds; an
+  extern static that should be `static mut`) and a few rule violations and
+  wrong comments, all fixed. What each test covered and did not cover is in
+  the notes column of `port/ledger.tsv`.
+- Work in flight is listed under "In flight" below; that section is only
+  right as of the commit that last touched it.
 
 ## Setting up another machine
 
@@ -163,6 +170,15 @@ which the owner asked for:
 5. One signed commit per wave, saying what was ported, what `pg_sys` gained,
    and the test results. Start the next wave's porters while the gate runs.
 
+**On the second machine** the sub-agents are started through the T3
+`delegate_task` tool (model `claude-opus-5-5`, effort `high`, porters with
+`isolation: "worktree"`); a finished agent wakes the main session. At most
+four run at a time, porters and reviewers together. Each porter is given its
+own TCP port for test servers. Docker there is colima
+(`colima start --cpu 4 --memory 6`), and the Linux check runs from a separate
+checkout (`git worktree add --detach .claude/worktrees/linux-check`, moved to
+the commit under test) so that the main checkout can change while it runs.
+
 **Models.** The owner asked for this split, to keep usage of the top model
 down: the main session (Claude Fable) only orchestrates: it picks segments,
 writes the briefs, merges, runs the gate and commits. Every porter, reviewer
@@ -206,32 +222,70 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-The queue continues in `src/backend/utils/adt`:
+The queue continues in `src/backend/utils/adt`, where every remaining file is
+large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 
 | Segment | File | Lines | Note |
 |---|---|---|---|
-| A041 | `pg_locale.c` | 1,970 | Uses `PG_TRY`/`PG_CATCH` once: the first port to use the Rust form (`port/RULES.md`, section 7). |
-| A044 | `array_userfuncs.c` | 2,054 | |
-| A045 | `regexp.c` | 2,082 | |
-| A046 | `jsonb.c` | 2,095 | |
-| A047 | `jsonb_util.c` | 2,116 | |
-| A048 | `regproc.c` | 2,163 | |
-| A049 | `pgstatfuncs.c` | 2,367 | |
-| A050 | `tsvector_op.c` | 2,917 | Over the size at which one porter does well: split into function groups. |
+| A054 | `ri_triggers.c` | 4,209 | In flight, three parts. |
+| A057 | `xml.c` | 5,196 | In flight, three parts. libxml2 is bound in `pg_sys`. |
+| A058 | `datetime.c` | 5,425 | In flight, three parts. |
+| A059 | `geo_ops.c` | 5,713 | |
+| A060 | `acl.c` | 5,791 | |
+| A061 | `varlena.c` | 5,839 | |
+| A062 | `jsonfuncs.c` | 6,096 | |
+| A063 | `formatting.c` | 7,002 | |
+| A064 | `timestamp.c` | 7,011 | |
+| A065 | `arrayfuncs.c` | 7,016 | |
+| A066 | `selfuncs.c` | 9,251 | |
+| A067 | `numeric.c` | 12,201 | |
+| A068 | `ruleutils.c` | 13,899 | |
 
-After those the files in `utils/adt` grow (up to `numeric.c`, `formatting.c`,
-`selfuncs.c`, `ruleutils.c` at many thousands of lines each), so splitting
-becomes the normal case, and `PG_TRY` appears more often. Its Rust form
-exists (`port/RULES.md`, section 7); `PG_ENSURE_ERROR_CLEANUP` still needs a
-twin, built the way that section describes, when the first port needs it.
+Then `utils/mb`, `utils/sort`, `utils/hash`, `regex` and `tsearch` finish
+phase A. `PG_ENSURE_ERROR_CLEANUP` still needs a twin, built the way
+`port/RULES.md` section 7 describes, when the first port needs it.
+
+## In flight
+
+As of the commit that last touched this section. A chain is taken into the
+main checkout with `python3 port/tools/take.py <base tree> <last tree>` once
+its last part is back and every part is reviewed.
+
+| File | Base tree | Parts done (tree handed back) | Reviews |
+|---|---|---|---|
+| `ri_triggers.c` | `e5320efb93e1` | 1 (`2ec1d7b578d6`), 2 (`fe729d3c0ab4`); 3 with its porter | 1 and 2 clean |
+| `xml.c` | `1c6215c13f09` | 1 (`238f0a920d84`), 2 (`b34edfee21ba`); 3 with its porter | 1 clean (its one finding is fixed by part 3's porter); 2 with its reviewer |
+| `datetime.c` | `fe73b8ac59e4` | 1 (`effb70c3dba7`); 2 with its porter | 1 not started |
+
+The trees are unreferenced git objects in the second machine's repository;
+`git gc --prune=now` would delete them. The porters' test harnesses are under
+a scratch directory that does not survive the session; each report says how
+its harness was built.
 
 ## Open items
 
 - `PG_TRY` in Rust works through one C function, `src/pg_sys/pg_rust_try.c`,
   which holds the `sigsetjmp()`. It is not part of the port and goes away in
-  phase F. It was tested only on macOS (arm64); the Linux build compiles the
-  same file.
-- x86-64: never built or tested.
+  phase F. Its behaviour was tested on macOS (arm64); on Linux it is built
+  and the upstream suites pass with the ports that use it.
+- x86-64: never built or tested. Code that exists only for it and has
+  therefore never run: the SSE2 paths of the `simd.h` twins, the x86-64 side
+  of `double_to_int_as_c`, and the x86-64 branch of `pg_ticks_to_ns`
+  (`portability/instr_time.h`).
+- The `isinf` twin in `libc.rs` returns -1 for negative infinity on glibc, as
+  glibc's macro does under gcc. Postgres built with clang redefines `isinf`
+  as `__builtin_isinf` (`port.h`), which returns 1. No ported code uses the
+  sign so far; a port that does must settle which compiler's behaviour is
+  "19.0" on Linux.
+- Not carried over because the platform is not a target and would not
+  compile anyway: the `#if defined(_AIX)` block of `dlgamma` (`float.rs`),
+  and `HAVE_BUGGY_STRTOF` (`pg_strtof` on Cygwin and MinGW) in float input.
+- `lib/simplehash.rs` covers only what `pg_locale.c` needs; its limits are
+  listed at the top of the file and must be lifted before a file that
+  defines its own allocator or uses a `uint32` status member is ported.
+- The `ConstNames` wrapper for exported arrays of string pointers exists
+  twice (`lockfuncs.rs`, and `datetime.rs` once that lands); it belongs in
+  `pg_sys`.
 - Windows and FreeBSD branches are ported as text where the C has them
   (`misc.rs`, `pg_locale_libc.rs`) but call names `pg_sys` does not declare;
   those builds would fail to compile there. Neither platform is a target yet.

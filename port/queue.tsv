@@ -49,7 +49,7 @@ A046	A	src/backend/utils/adt	1	2095	1	done	jsonb.c
 A047	A	src/backend/utils/adt	1	2116	1	done	jsonb_util.c
 A048	A	src/backend/utils/adt	1	2163	1	done	regproc.c
 A049	A	src/backend/utils/adt	1	2367	1	done	pgstatfuncs.c
-A050	A	src/backend/utils/adt	1	2917	0	todo	tsvector_op.c
+A050	A	src/backend/utils/adt	1	2917	1	done	tsvector_op.c
 A051	A	src/backend/utils/adt	1	3009	0	todo	multirangetypes.c
 A052	A	src/backend/utils/adt	1	3210	0	todo	rangetypes.c
 A053	A	src/backend/utils/adt	1	3302	0	todo	date.c

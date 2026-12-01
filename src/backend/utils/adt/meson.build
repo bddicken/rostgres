@@ -27,7 +27,6 @@ backend_sources += files(
   'ruleutils.c',
   'selfuncs.c',
   'timestamp.c',
-  'tsvector_op.c',
   'varlena.c',
   'xml.c',
 )

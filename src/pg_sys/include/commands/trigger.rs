@@ -19,6 +19,15 @@ pub unsafe fn CALLED_AS_TRIGGER(fcinfo: FunctionCallInfo) -> bool {
 }
 
 /// ```c
+/// #define TRIGGER_FIRED_BY_INSERT(event) \
+///     (((event) & TRIGGER_EVENT_OPMASK) == TRIGGER_EVENT_INSERT)
+/// ```
+#[inline(always)]
+pub fn TRIGGER_FIRED_BY_INSERT(event: TriggerEvent) -> bool {
+    (event & TRIGGER_EVENT_OPMASK as TriggerEvent) == TRIGGER_EVENT_INSERT as TriggerEvent
+}
+
+/// ```c
 /// #define TRIGGER_FIRED_BY_UPDATE(event) \
 ///     (((event) & TRIGGER_EVENT_OPMASK) == TRIGGER_EVENT_UPDATE)
 /// ```

@@ -155,6 +155,18 @@ pub unsafe fn DatumGetTSVector(X: Datum) -> TSVector {
 }
 
 /// ```c
+/// static inline TSVector
+/// DatumGetTSVectorCopy(Datum X)
+/// {
+///     return (TSVector) PG_DETOAST_DATUM_COPY(X);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn DatumGetTSVectorCopy(X: Datum) -> TSVector {
+    PG_DETOAST_DATUM_COPY(X) as TSVector
+}
+
+/// ```c
 /// static inline Datum
 /// TSVectorGetDatum(const TSVectorData *X)
 /// {
@@ -173,6 +185,12 @@ pub fn TSVectorGetDatum(X: *const TSVectorData) -> Datum {
 #[inline(always)]
 pub unsafe fn PG_GETARG_TSVECTOR(fcinfo: FunctionCallInfo, n: usize) -> TSVector {
     DatumGetTSVector(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_TSVECTOR_COPY(n) DatumGetTSVectorCopy(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TSVECTOR_COPY(fcinfo: FunctionCallInfo, n: usize) -> TSVector {
+    DatumGetTSVectorCopy(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define HDRSIZETQ ( VARHDRSZ + sizeof(int32) )`

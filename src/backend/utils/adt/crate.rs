@@ -98,6 +98,7 @@ pub mod tsquery_rewrite;
 pub mod tsquery_util;
 pub mod tsrank;
 pub mod tsvector;
+pub mod tsvector_op;
 pub mod tsvector_parser;
 pub mod uuid;
 pub mod varbit;

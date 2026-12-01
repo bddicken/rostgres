@@ -31,6 +31,18 @@ Things to know when reproducing:
 - Do not pass `--no-rebuild` to `meson test`: the ecpg test programs are only
   built on demand, and the ecpg test fails without them.
 
+## macOS 27.0.1, arm64 (Apple clang 21, 8 cores), second machine, 2026-11-30
+
+| | |
+|---|---|
+| `meson test`, 8 processes | 396 tests in 230 s: 378 OK, 0 failed, 18 skipped |
+| Core regression suite through the recording proxy | 243 tests, 309,177 protocol messages, identical between the oracle and this tree |
+
+Two more tests run here than on the first machine: installing `IPC::Run` with
+`cpan` also installed `IO::Pty`, so `psql/010_tab_completion` and
+`psql/030_pager` no longer skip. The other 18 skips are the same. Docker is
+not installed on this machine, so the Linux check has not been run here.
+
 ## Linux arm64 in Docker (Debian trixie, clang 19, `port/docker`), 2026-11-30
 
 | | |

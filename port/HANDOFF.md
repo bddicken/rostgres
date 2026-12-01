@@ -112,8 +112,12 @@ tree's own build directory.
 4. This tree:
    ```sh
    port/tools/pg-configure.sh . build "$PWD/build/install"
+   ninja -C build
    port/tools/gate.sh
    ```
+   The `ninja` step is needed once on a new build directory: the gate lints
+   before it builds, and the bindings are generated from headers the first
+   build produces.
    `gate.sh` must end with `gate passed` before any new work starts. If the
    replay step reports differences on a tree that has not changed, they are
    run-to-run noise at positions not yet listed in `compat/regress.volatile`

@@ -120,13 +120,13 @@ Every area of the server counts the same: the port will replace all of it.
 
 ### More scenario tests
 
-- [ ] S1. `stories/timeseries` (partitions rolling in and out) and
+- [x] S1. `stories/timeseries` (partitions rolling in and out) and
   `stories/job_queue`.
-- [ ] S2. `stories/multi_tenant` (row-level security), `stories/ledger`,
+- [x] S2. `stories/multi_tenant` (row-level security), `stories/ledger`,
   `stories/document_store` (jsonb).
 - [ ] S3. `soak/`: several thousand seeded operations on one schema, with the
   state probe every few hundred steps; the generator is checked in.
-- [ ] S4. `queries/temporal_keys`, `queries/partitionwise`,
+- [x] S4. `queries/temporal_keys`, `queries/partitionwise`,
   `queries/explain_formats`, and `COPY ... FREEZE`.
 - [ ] S5. `contrib/data_types`: hstore, ltree, citext, pg_trgm, cube,
   intarray, pgcrypto, btree_gin/gist, unaccent, fuzzystrmatch, seg, isn.
@@ -135,6 +135,9 @@ Every area of the server counts the same: the port will replace all of it.
   wide tables and rows.
 - [ ] S8. Split the tests above 400 statements so a failure points at less.
 - [ ] S9. Page-level checks (`pageinspect`) in the write-heavy tests.
+
+- [x] S10. `sessions/visibility`: every stage of a row's life as seen by
+  concurrent transactions at each isolation level.
 
 ### Protocol, needs runner work first
 

@@ -16,17 +16,51 @@ use crate::*;
 /// ```
 ///
 /// The C macro assigns to its argument, an lvalue; the twin takes its
-/// address.  It is written for a double variable (Selectivity and the
-/// other planner estimates), whose comparisons with the double constants
-/// involve no conversion.  The C's two tests are kept as written rather
-/// than replaced by `f64::clamp`.
+/// address.  The variable is a double (Selectivity and the other planner
+/// estimates) or a float (array_selfuncs.c).  A float is converted to
+/// double for the comparisons with the double constants, and the constant
+/// assigned is converted to float; the twin is generic so that each use
+/// makes exactly the conversions the macro makes there.  The C's two tests
+/// are kept as written rather than replaced by `f64::clamp`.
 #[inline(always)]
 #[allow(clippy::manual_clamp)]
-pub unsafe fn CLAMP_PROBABILITY(p: *mut f64) {
-    if *p < 0.0 {
-        *p = 0.0;
-    } else if *p > 1.0 {
-        *p = 1.0;
+pub unsafe fn CLAMP_PROBABILITY<T: ClampProbabilityVar>(p: *mut T) {
+    if (*p).to_double() < 0.0 {
+        *p = T::from_double(0.0);
+    } else if (*p).to_double() > 1.0 {
+        *p = T::from_double(1.0);
+    }
+}
+
+/// The types of variable CLAMP_PROBABILITY is applied to, with the
+/// conversions C makes between each of them and the double constants of
+/// the macro.
+pub trait ClampProbabilityVar: Copy {
+    /// The variable's value, converted to double for a comparison.
+    fn to_double(self) -> f64;
+    /// A double constant, converted to the variable's type by assignment.
+    fn from_double(v: f64) -> Self;
+}
+
+impl ClampProbabilityVar for f64 {
+    #[inline(always)]
+    fn to_double(self) -> f64 {
+        self
+    }
+    #[inline(always)]
+    fn from_double(v: f64) -> Self {
+        v
+    }
+}
+
+impl ClampProbabilityVar for f32 {
+    #[inline(always)]
+    fn to_double(self) -> f64 {
+        self as f64
+    }
+    #[inline(always)]
+    fn from_double(v: f64) -> Self {
+        v as f32
     }
 }
 

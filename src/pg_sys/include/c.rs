@@ -275,6 +275,38 @@ pub unsafe fn MemSet<T>(start: *mut T, val: c_int, len: Size) {
     }
 }
 
+/// ```c
+/// #define FLOAT8_FITS_IN_INT64(num) \
+///     ((num) >= (float8) PG_INT64_MIN && (num) < -((float8) PG_INT64_MIN))
+/// ```
+///
+/// Range check for converting a float8 to int64.  The macro is applied to a
+/// float8; a NaN fails both comparisons.
+#[inline(always)]
+pub fn FLOAT8_FITS_IN_INT64(num: float8) -> bool {
+    num >= PG_INT64_MIN as float8 && num < -(PG_INT64_MIN as float8)
+}
+
+/// ```c
+/// #if SIZEOF_LONG == 8
+/// #define i64abs(i) ((int64) labs(i))
+/// #elif SIZEOF_LONG_LONG == 8
+/// #define i64abs(i) ((int64) llabs(i))
+/// ```
+///
+/// pg_sys supports only 64-bit targets (lib.rs), and long is 8 bytes on all
+/// of them except Windows, where it is 4 and the second branch applies.
+#[cfg(not(windows))]
+#[inline(always)]
+pub unsafe fn i64abs(i: int64) -> int64 {
+    crate::libc::labs(i as c_long) as int64
+}
+#[cfg(windows)]
+#[inline(always)]
+pub unsafe fn i64abs(i: int64) -> int64 {
+    crate::libc::llabs(i as c_longlong) as int64
+}
+
 /// `#define IS_HIGHBIT_SET(ch) ((unsigned char)(ch) & HIGHBIT)`
 ///
 /// The result is an int, as the C expression is: HIGHBIT or zero.  Callers

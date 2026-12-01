@@ -123,6 +123,8 @@ const CONFIG_CFGS: &[&str] = &[
     "ENABLE_NLS",
     // common/int.h
     "HAVE__BUILTIN_OP_OVERFLOW",
+    // c.h: HAVE_INT128 follows from it (see pg_add_s64_overflow)
+    "PG_INT128_TYPE",
     // port/pg_bitutils.h
     "HAVE_X86_64_POPCNTQ",
     "USE_SVE_POPCNT_WITH_RUNTIME_CHECK",

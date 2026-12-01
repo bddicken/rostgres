@@ -24,6 +24,16 @@ macro_rules! fprintf {
     };
 }
 
+/// `#define printf(...) pg_printf(__VA_ARGS__)`
+///
+/// `printf!("format", args...)`.  See fprintf.
+#[macro_export]
+macro_rules! printf {
+    ($($args:tt)+) => {
+        $crate::__pg_printf!(($crate::pg_printf) () $($args)+)
+    };
+}
+
 /// `#define snprintf pg_snprintf`
 ///
 /// Used as `snprintf!(str, count, "format", args...)`.  The value is the
@@ -94,6 +104,27 @@ pub unsafe fn is_absolute_path(filename: *const c_char) -> c_int {
 pub fn pg_ascii_tolower(mut ch: c_uchar) -> c_uchar {
     if ch >= b'A' && ch <= b'Z' {
         ch = (ch as c_int + (b'a' as c_int - b'A' as c_int)) as c_uchar;
+    }
+    ch
+}
+
+/// ```c
+/// static inline unsigned char
+/// pg_ascii_toupper(unsigned char ch)
+/// {
+///     if (ch >= 'a' && ch <= 'z')
+///         ch += 'A' - 'a';
+///     return ch;
+/// }
+/// ```
+///
+/// Fold a character to upper case, following C/POSIX locale rules.  The
+/// addition is done in int and stored back into the unsigned char; ch is at
+/// least 'a' there, so the result is not negative.
+#[inline(always)]
+pub fn pg_ascii_toupper(mut ch: c_uchar) -> c_uchar {
+    if ch >= b'a' && ch <= b'z' {
+        ch = (ch as c_int + (b'A' as c_int - b'a' as c_int)) as c_uchar;
     }
     ch
 }

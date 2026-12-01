@@ -22,11 +22,11 @@ A019	A	src/backend/utils/adt	2	1990	2	done	network_selfuncs.c rangetypes_spgist.
 A020	A	src/backend/utils/adt	2	2046	2	done	lockfuncs.c encode.c
 A021	A	src/backend/utils/adt	2	2099	2	done	dbsize.c tsrank.c
 A022	A	src/backend/utils/adt	2	2294	2	done	misc.c oracle_compat.c
-A023	A	src/backend/utils/adt	2	2424	0	todo	array_selfuncs.c rangetypes_selfuncs.c
-A024	A	src/backend/utils/adt	2	2475	0	todo	varchar.c cash.c
+A023	A	src/backend/utils/adt	2	2424	2	done	array_selfuncs.c rangetypes_selfuncs.c
+A024	A	src/backend/utils/adt	2	2475	2	done	varchar.c cash.c
 A025	A	src/backend/utils/adt	1	1311	1	done	numutils.c
 A026	A	src/backend/utils/adt	1	1316	0	todo	pg_locale_icu.c
-A027	A	src/backend/utils/adt	1	1336	0	todo	multirangetypes_selfuncs.c
+A027	A	src/backend/utils/adt	1	1336	1	done	multirangetypes_selfuncs.c
 A028	A	src/backend/utils/adt	1	1367	0	todo	bytea.c
 A029	A	src/backend/utils/adt	1	1375	0	todo	pg_locale_libc.c
 A030	A	src/backend/utils/adt	1	1415	0	todo	tsquery.c

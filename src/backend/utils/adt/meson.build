@@ -12,11 +12,9 @@ backend_link_with += numeric_backend_lib
 
 backend_sources += files(
   'acl.c',
-  'array_selfuncs.c',
   'array_userfuncs.c',
   'arrayfuncs.c',
   'bytea.c',
-  'cash.c',
   'date.c',
   'datetime.c',
   'expandedrecord.c',
@@ -34,7 +32,6 @@ backend_sources += files(
   'jsonpath_exec.c',
   'like_support.c',
   'multirangetypes.c',
-  'multirangetypes_selfuncs.c',
   'network.c',
   'orderedsetaggs.c',
   'pg_locale.c',
@@ -43,7 +40,6 @@ backend_sources += files(
   'pgstatfuncs.c',
   'rangetypes.c',
   'rangetypes_gist.c',
-  'rangetypes_selfuncs.c',
   'regexp.c',
   'regproc.c',
   'ri_triggers.c',
@@ -54,7 +50,6 @@ backend_sources += files(
   'tsquery.c',
   'tsvector_op.c',
   'varbit.c',
-  'varchar.c',
   'varlena.c',
   'xml.c',
 )

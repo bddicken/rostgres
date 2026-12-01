@@ -36,6 +36,7 @@ non_upper_case_globals = "allow"
 # Developer-only #ifdef symbols from the C that have been carried over as cfgs.
 # None is set by any supported build; see port/RULES.md.
 unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(CASHDEBUG)',
     'cfg(ILIST_DEBUG)',
     'cfg(NOT_USED)',
     'cfg(PAIRINGHEAP_DEBUG)',

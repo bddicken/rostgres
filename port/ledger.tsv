@@ -692,7 +692,7 @@ src/backend/utils/activity/wait_event_funcs.c	c	119	41	73.2	83.3
 src/backend/utils/adt/acl.c	c	5791	2511	62.4	56.2			
 src/backend/utils/adt/amutils.c	ported	467	167	84.4	72.9			
 src/backend/utils/adt/array_expanded.c	ported	455	197	95.9	67.5			
-src/backend/utils/adt/array_selfuncs.c	c	1201	440	81.1	63.1			
+src/backend/utils/adt/array_selfuncs.c	ported	1201	440	81.1	63.1			compared side by side against the C inside a running server, 99% of lines, no mismatches; calc_distr reads uninitialized palloc memory when nmcelem < unique_nitems (upstream behaviour, kept), so the <@ estimate can differ between identical calls
 src/backend/utils/adt/array_typanalyze.c	ported	807	290	92.4	65.7			porter ran C and Rust side by side on 3,000 random analyze runs with shared hash and sort stubs, no mismatches
 src/backend/utils/adt/array_userfuncs.c	c	2054	961	88.0	51.6			
 src/backend/utils/adt/arrayfuncs.c	c	7016	3179	94.3	68.7			
@@ -701,7 +701,7 @@ src/backend/utils/adt/arrayutils.c	ported	264	94	91.5	54.4
 src/backend/utils/adt/ascii.c	ported	199	72	16.7	15.7			low upstream coverage; porter compared C and Rust byte for byte in a standalone harness, 24,153 cases, and the four translation tables literal by literal
 src/backend/utils/adt/bool.c	ported	410	177	89.3	71.6			
 src/backend/utils/adt/bytea.c	c	1367	601	92.8	68.3			
-src/backend/utils/adt/cash.c	c	1248	578	79.4	61.4			
+src/backend/utils/adt/cash.c	ported	1248	578	79.4	61.4			compared side by side against the C under 60 lc_monetary locales, no mismatches; cash_out sign_posn 0 and 3, some sep_by_space arms and the lconv range fallbacks had no runtime test (no macOS locale uses them) and were checked line by line only
 src/backend/utils/adt/char.c	ported	254	103	84.5	60.9			
 src/backend/utils/adt/cryptohashfuncs.c	ported	169	73	90.4	23.8			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch reachable from SQL included
 src/backend/utils/adt/date.c	c	3302	1520	74.9	56.1			
@@ -744,7 +744,7 @@ src/backend/utils/adt/mac8.c	ported	569	292	83.2	86.3			porter compared C and Ru
 src/backend/utils/adt/mcxtfuncs.c	ported	310	118	90.7	63.1			porter compared C and Rust in a standalone harness over 60 random context trees, backend stubbed
 src/backend/utils/adt/misc.c	ported	1097	471	82.4	56.6			compared side by side against the C on parse_ident, count_nulls, pg_current_logfile, pg_tablespace_databases, pg_get_keywords, pg_get_catalog_foreign_keys and others with no mismatches; the catalog-dependent functions (pg_basetype, pg_relation_is_updatable, pg_input_is_valid, pg_get_replica_identity_index) were checked line by line and by upstream tests only; the WIN32 _setmode block has no declarations yet
 src/backend/utils/adt/multirangetypes.c	c	3009	1448	93.7	71.4			
-src/backend/utils/adt/multirangetypes_selfuncs.c	c	1336	475	86.3	67.4			
+src/backend/utils/adt/multirangetypes_selfuncs.c	ported	1336	475	86.3	67.4			compared side by side against the C with made-up statistics, 100% of lines and 95% of branches, no mismatches; get_len_position third branch tests isinf(hist1) && isinf(hist2) (looks like an upstream typo, kept)
 src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch and the SRF protocol included
 src/backend/utils/adt/name.c	ported	355	150	94.0	56.2			branch coverage 56%; porter compared C and Rust byte for byte (all 64 bytes of every result) in a standalone harness, outputs identical
 src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
@@ -772,7 +772,7 @@ src/backend/utils/adt/pseudotypes.c	ported	377	87	21.8	1.2			low upstream covera
 src/backend/utils/adt/quote.c	ported	135	55	100.0	100.0			
 src/backend/utils/adt/rangetypes.c	c	3210	1543	87.9	67.8			
 src/backend/utils/adt/rangetypes_gist.c	c	1798	713	86.3	75.0			
-src/backend/utils/adt/rangetypes_selfuncs.c	c	1223	442	83.7	58.6			
+src/backend/utils/adt/rangetypes_selfuncs.c	ported	1223	442	83.7	58.6			compared side by side against the C inside a running server, 98% of lines, no mismatches; the unrun branches need a broken range comparison or subdiff; get_len_position third branch tests isinf(hist1) && isinf(hist2) (looks like an upstream typo, kept)
 src/backend/utils/adt/rangetypes_spgist.c	ported	1000	377	87.0	68.6			porter compared C and Rust inside a real server over four range types and all strategies, reaching 93% of the C branches, no mismatches
 src/backend/utils/adt/rangetypes_typanalyze.c	ported	427	191	95.3	84.3			
 src/backend/utils/adt/regexp.c	c	2082	834	93.2	73.9			
@@ -799,7 +799,7 @@ src/backend/utils/adt/tsvector_op.c	c	2917	1397	89.7	63.3
 src/backend/utils/adt/tsvector_parser.c	ported	383	168	86.9	69.3			
 src/backend/utils/adt/uuid.c	ported	812	316	82.0	58.9			porter ran C and Rust side by side on 2.6 million checks including the v7 generator over a fake clock; uuid_cmp differs from the clang-built oracle in magnitude only (see compat/EXEMPTIONS.md)
 src/backend/utils/adt/varbit.c	c	1894	861	87.6	63.2			
-src/backend/utils/adt/varchar.c	c	1227	533	79.2	53.8			
+src/backend/utils/adt/varchar.c	ported	1227	533	79.2	53.8			compared side by side against the C inside a running server in four encodings and 12 collations including nondeterministic ICU ones, no mismatches; only the pg_strnxfrm unexpected-result error was not reached
 src/backend/utils/adt/varlena.c	c	5839	2492	91.1	67.7			
 src/backend/utils/adt/version.c	ported	24	2	100.0				
 src/backend/utils/adt/waitfuncs.c	ported	113	41	95.1	60.0			porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences

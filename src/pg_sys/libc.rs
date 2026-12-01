@@ -77,6 +77,29 @@ pub fn isnan(x: c_double) -> c_int {
     x.is_nan() as c_int
 }
 
+/// `<math.h>`: isinf() for a double argument.
+///
+/// Like isnan(), a type-generic macro with no function in the C library to
+/// declare.  The result is nonzero exactly when the argument is an
+/// infinity.  Its value for a negative infinity differs by C library:
+/// glibc's macro (`__builtin_isinf_sign`, or its `__isinf` function under
+/// compilers it does not take for GCC 4.4 or later) gives -1, while the
+/// macOS, FreeBSD and musl macros give 1.  Both are written out.
+#[inline(always)]
+pub fn isinf(x: c_double) -> c_int {
+    if x == c_double::INFINITY {
+        1
+    } else if x == c_double::NEG_INFINITY {
+        if cfg!(all(target_os = "linux", target_env = "gnu")) {
+            -1
+        } else {
+            1
+        }
+    } else {
+        0
+    }
+}
+
 /// `<sys/types.h>`: the BSD names for the unsigned types.
 pub type u_char = c_uchar;
 pub type u_int = c_uint;
@@ -340,6 +363,11 @@ unsafe extern "C" {
     ) -> !;
 
     pub fn abs(j: c_int) -> c_int;
+
+    #[cfg(not(windows))]
+    pub fn labs(j: c_long) -> c_long;
+    #[cfg(windows)]
+    pub fn llabs(j: c_longlong) -> c_longlong;
 
     pub fn atoi(nptr: *const c_char) -> c_int;
 

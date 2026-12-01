@@ -123,6 +123,7 @@ mod include {
     pub mod utils {
         pub mod array;
         pub mod builtins;
+        pub mod cash;
         pub mod date;
         pub mod dsa;
         pub mod elog;
@@ -207,6 +208,7 @@ pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;
 pub use include::utils::array::*;
 pub use include::utils::builtins::*;
+pub use include::utils::cash::*;
 pub use include::utils::date::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;

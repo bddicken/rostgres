@@ -8,12 +8,14 @@
 
 pub mod amutils;
 pub mod array_expanded;
+pub mod array_selfuncs;
 pub mod array_typanalyze;
 pub mod arraysubs;
 pub mod arrayutils;
 pub mod ascii;
 #[path = "bool.rs"]
 pub mod bool_;
+pub mod cash;
 #[path = "char.rs"]
 pub mod char_;
 pub mod cryptohashfuncs;
@@ -41,6 +43,7 @@ pub mod mac;
 pub mod mac8;
 pub mod mcxtfuncs;
 pub mod misc;
+pub mod multirangetypes_selfuncs;
 pub mod multixactfuncs;
 pub mod name;
 pub mod network_gist;
@@ -59,6 +62,7 @@ pub mod pg_upgrade_support;
 pub mod pseudorandomfuncs;
 pub mod pseudotypes;
 pub mod quote;
+pub mod rangetypes_selfuncs;
 pub mod rangetypes_spgist;
 pub mod rangetypes_typanalyze;
 pub mod skipsupport;
@@ -75,6 +79,7 @@ pub mod tsrank;
 pub mod tsvector;
 pub mod tsvector_parser;
 pub mod uuid;
+pub mod varchar;
 pub mod version;
 pub mod waitfuncs;
 pub mod windowfuncs;

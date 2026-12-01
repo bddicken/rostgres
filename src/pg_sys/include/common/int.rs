@@ -84,6 +84,171 @@ pub unsafe fn pg_mul_s32_overflow(a: int32, b: int32, result: *mut int32) -> boo
 }
 
 /*
+ * INT64
+ */
+
+/// ```c
+/// static inline bool
+/// pg_add_s64_overflow(int64 a, int64 b, int64 *result)
+/// ```
+///
+/// The header has three branches: the compiler builtin, int128 arithmetic
+/// (HAVE_INT128, which c.h defines when pg_config.h has PG_INT128_TYPE and
+/// the compiler can align it, as every supported compiler can), and a
+/// portable test.
+#[inline(always)]
+pub unsafe fn pg_add_s64_overflow(a: int64, b: int64, result: *mut int64) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_add_overflow(): the wrapped sum, and whether it wrapped */
+        let (res, overflow) = a.overflowing_add(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), PG_INT128_TYPE))]
+    {
+        let res: i128 = a as i128 + b as i128;
+
+        if res > PG_INT64_MAX as i128 || res < PG_INT64_MIN as i128 {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int64;
+        false
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), not(PG_INT128_TYPE)))]
+    {
+        if (a > 0 && b > 0 && a > PG_INT64_MAX - b) || (a < 0 && b < 0 && a < PG_INT64_MIN - b) {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = a.wrapping_add(b);
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_sub_s64_overflow(int64 a, int64 b, int64 *result)
+/// ```
+///
+/// Branches as in pg_add_s64_overflow().
+#[inline(always)]
+pub unsafe fn pg_sub_s64_overflow(a: int64, b: int64, result: *mut int64) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_sub_overflow(): the wrapped difference, and whether it wrapped */
+        let (res, overflow) = a.overflowing_sub(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), PG_INT128_TYPE))]
+    {
+        let res: i128 = a as i128 - b as i128;
+
+        if res > PG_INT64_MAX as i128 || res < PG_INT64_MIN as i128 {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int64;
+        false
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), not(PG_INT128_TYPE)))]
+    {
+        /*
+         * Note: overflow is also possible when a == 0 and b < 0 (specifically,
+         * when b == PG_INT64_MIN).
+         */
+        if (a < 0 && b > 0 && a < PG_INT64_MIN + b) || (a >= 0 && b < 0 && a > PG_INT64_MAX + b) {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = a.wrapping_sub(b);
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_mul_s64_overflow(int64 a, int64 b, int64 *result)
+/// ```
+///
+/// Branches as in pg_add_s64_overflow().
+#[inline(always)]
+pub unsafe fn pg_mul_s64_overflow(a: int64, b: int64, result: *mut int64) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_mul_overflow(): the wrapped product, and whether it wrapped */
+        let (res, overflow) = a.overflowing_mul(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), PG_INT128_TYPE))]
+    {
+        let res: i128 = a as i128 * b as i128;
+
+        if res > PG_INT64_MAX as i128 || res < PG_INT64_MIN as i128 {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int64;
+        false
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), not(PG_INT128_TYPE)))]
+    {
+        /*
+         * Overflow can only happen if at least one value is outside the range
+         * sqrt(min)..sqrt(max) so check that first as the division can be quite a
+         * bit more expensive than the multiplication.
+         *
+         * Multiplying by 0 or 1 can't overflow of course and checking for 0
+         * separately avoids any risk of dividing by 0.  Be careful about dividing
+         * INT_MIN by -1 also, note reversing the a and b to ensure we're always
+         * dividing it by a positive value.
+         *
+         */
+        if (a > PG_INT32_MAX as int64
+            || a < PG_INT32_MIN as int64
+            || b > PG_INT32_MAX as int64
+            || b < PG_INT32_MIN as int64)
+            && a != 0
+            && a != 1
+            && b != 0
+            && b != 1
+            && ((a > 0 && b > 0 && a > PG_INT64_MAX / b)
+                || (a > 0 && b < 0 && b < PG_INT64_MIN / a)
+                || (a < 0 && b > 0 && a < PG_INT64_MIN / b)
+                || (a < 0 && b < 0 && a < PG_INT64_MAX / b))
+        {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = a.wrapping_mul(b);
+        false
+    }
+}
+
+/// ```c
+/// static inline uint64
+/// pg_abs_s64(int64 a)
+/// {
+///     if (unlikely(a == PG_INT64_MIN))
+///         return (uint64) PG_INT64_MAX + 1;
+///     return (uint64) i64abs(a);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn pg_abs_s64(a: int64) -> uint64 {
+    if unlikely(a == PG_INT64_MIN) {
+        return PG_INT64_MAX as uint64 + 1;
+    }
+    i64abs(a) as uint64
+}
+
+/*
  * UINT16
  */
 

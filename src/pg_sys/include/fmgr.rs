@@ -101,6 +101,12 @@ pub unsafe fn PG_GETARG_NAME(fcinfo: FunctionCallInfo, n: usize) -> Name {
     DatumGetName(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_FLOAT4(n) DatumGetFloat4(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_FLOAT4(fcinfo: FunctionCallInfo, n: usize) -> float4 {
+    DatumGetFloat4(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_FLOAT8(n) DatumGetFloat8(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_FLOAT8(fcinfo: FunctionCallInfo, n: usize) -> float8 {
@@ -179,6 +185,30 @@ pub unsafe fn PG_GETARG_BYTEA_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut byt
 #[inline(always)]
 pub unsafe fn PG_GETARG_TEXT_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut text {
     DatumGetTextPP(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define DatumGetBpCharPP(X) ((BpChar *) PG_DETOAST_DATUM_PACKED(X))`
+#[inline(always)]
+pub unsafe fn DatumGetBpCharPP(X: Datum) -> *mut BpChar {
+    PG_DETOAST_DATUM_PACKED(X)
+}
+
+/// `#define DatumGetVarCharPP(X) ((VarChar *) PG_DETOAST_DATUM_PACKED(X))`
+#[inline(always)]
+pub unsafe fn DatumGetVarCharPP(X: Datum) -> *mut VarChar {
+    PG_DETOAST_DATUM_PACKED(X)
+}
+
+/// `#define PG_GETARG_BPCHAR_PP(n) DatumGetBpCharPP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_BPCHAR_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut BpChar {
+    DatumGetBpCharPP(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define PG_GETARG_VARCHAR_PP(n) DatumGetVarCharPP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_VARCHAR_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut VarChar {
+    DatumGetVarCharPP(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define DatumGetTextP(X) ((text *) PG_DETOAST_DATUM(X))`

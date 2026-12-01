@@ -491,6 +491,19 @@ pub fn isascii(_c: c_int) -> c_int {
     ((_c & !0x7F) == 0) as c_int
 }
 
+/// `<ctype.h>` (glibc), where isascii is a macro whenever `__USE_MISC` is
+/// defined, as it is in every Postgres build:
+///
+/// ```c
+/// # define __isascii(c)	(((c) & ~0x7f) == 0)	/* If C is a 7 bit value.  */
+/// # define isascii(c)	__isascii (c)
+/// ```
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub fn isascii(c: c_int) -> c_int {
+    ((c & !0x7f) == 0) as c_int
+}
+
 /// `<xlocale/_ctype.h>` (macOS):
 ///
 /// ```c

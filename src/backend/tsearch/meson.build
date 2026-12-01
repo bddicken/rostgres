@@ -5,7 +5,6 @@ backend_sources += files(
   'spell.c',
   'to_tsany.c',
   'ts_parse.c',
-  'wparser_def.c',
 )
 
 install_subdir('dicts',

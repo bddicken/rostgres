@@ -14,3 +14,4 @@ pub mod ts_selfuncs;
 pub mod ts_typanalyze;
 pub mod ts_utils;
 pub mod wparser;
+pub mod wparser_def;

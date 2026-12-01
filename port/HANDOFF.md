@@ -62,9 +62,11 @@ larger and more entangled.
 
 Updated 2026-12-01, during work on the second development machine.
 
-- The working branch is `phase-a`. `origin` has the state of 2026-11-30
-  (commit `cdc9dbfa20`); everything since is local and is pushed when the
-  owner asks.
+- The working branch is `phase-a`. Since 2026-12-01 every stage is pushed
+  once its commit has passed the gate, to `origin/phase-a` and, as a
+  fast-forward, to `origin/main` (the owner asked for a push to main after
+  each tested stage; the two branches have been the same commit since
+  2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
   the `acl.c` commit: 118 of 898 C files, 59 of 454 segments, all in phase A
@@ -237,7 +239,7 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 | A064 | `timestamp.c` | 7,011 | In flight, three parts. |
 | A065 | `arrayfuncs.c` | 7,016 | In flight, three parts. |
 | A066 | `selfuncs.c` | 9,251 | In flight, four parts. |
-| A067 | `numeric.c` | 12,201 | |
+| A067 | `numeric.c` | 12,201 | In flight, five parts. |
 | A068 | `ruleutils.c` | 13,899 | |
 
 Then `utils/mb`, `utils/sort`, `utils/hash`, `regex` and `tsearch` finish
@@ -255,10 +257,11 @@ its last part is back and every part is reviewed.
 | `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`); 3 with its porter | 1 clean; 2 clean (of the evaluation-order places in part 2 only `line_contain_point` can show: `float8_pl(float8_mul(A,x), float8_mul(B,y))`, underflow against overflow); when it lands, add to the x86-64 open item that `line_interpt_line` and `box_lt`/`gt`/`eq`/`le`/`ge` pass two calls that can raise different errors (overflow, underflow) as arguments of one call: C leaves the order open, clang and gcc on arm64 go left to right as Rust does, gcc on x86-64 was not checked |
 | `varlena.c` | `ad32b03428a6` | 1 (`347b511c5d14`), 2 (`6b24a62516b0`); 3 with its porter | 1 and 2 clean. Part 3 also exports the two functions of `levenshtein.rs` (staged since phase A began): land `levenshtein.c` with `varlena.c`. `memchr` in `libc.rs` may be declared twice after the merge |
 | `jsonfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `elements_scalar`; 2: to before `sn_object_start`; 3: the rest) | |
-| `formatting.c` | `a68fd2b0bd2c` | 1 (`0398ad873f6a`, to `from_char_seq_search`); 2 with its porter (to `do_to_timestamp`); 3: the NUM half | 1 with its reviewer; the porter asks for a close read of `seq_search_localized` (one seeded mistake there survived). The root `Cargo.toml` gains `cfg(DEBUG_TO_FROM_CHAR)` |
-| `timestamp.c` | `a68fd2b0bd2c` | 1 (`1861d3cbea7e`, to `SetEpochTimestamp`); 2 with its porter (to `interval_sum`); 3: the rest | 1 not yet reviewed. `pg_sys` gains `gettimeofday`/`timeval` through `system_headers.h`: not yet built on Linux |
-| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `array_get_slice`; 2: to `arraycontained`; 3: the rest) | |
+| `formatting.c` | `a68fd2b0bd2c` | 1 (`0398ad873f6a`, to `from_char_seq_search`); 2 with its porter (to `do_to_timestamp`); 3: the NUM half | 1 clean (the reviewer gives an ICU Lithuanian input that would catch the seeded mistake in `seq_search_localized` the tests missed: worth adding to a later part's test). The root `Cargo.toml` gains `cfg(DEBUG_TO_FROM_CHAR)` |
+| `timestamp.c` | `a68fd2b0bd2c` | 1 (`1861d3cbea7e`, to `SetEpochTimestamp`); 2 with its porter (to `interval_sum`); 3: the rest | 1 clean. `pg_sys` gains `gettimeofday`/`timeval` through `system_headers.h`: not yet built on Linux |
+| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`): its porter's session failed after the tests and before the report, so the integrator took the tree from its worktree and the part 2 porter rechecks and reports on it; 2 with its porter (to `arraycontained`); 3: the rest | 1 not yet reviewed |
 | `selfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `rowcomparesel`; 2: to `estimate_multivariate_ndistinct`; 3: to `get_actual_variable_endpoint`; 4: the index cost estimators). Part 2 has a `simplehash.h` instantiation and must extend `lib/simplehash.rs` first | |
+| `numeric.c` | `ef47d75f0b4b` | 1 with its porter (to `hash_numeric_extended`; 2: to `numeric_pg_lsn`; 3: the aggregates, to `int2int4_sum`; 4: `dump_numeric` to `div_var`; 5: the rest). Parts 1 to 3 call the `*_var` statics of parts 4 and 5 through stubs | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -289,6 +292,12 @@ its harness was built.
   constant (`DTK_DATE_M`) missing from the generated bindings; a rerun was
   clean. Seen once, cause not investigated (bindgen falls back to clang to
   evaluate macros it cannot parse itself).
+- A porter that ends its turn while a background test is still running can
+  be lost: its session then depends on being woken for every notification,
+  and one failed wake-up ended the first `arrayfuncs.c` porter after its work
+  was done and before its report. Briefs now say to wait in the foreground.
+  If it happens again: the work is in the agent's worktree (the thread's
+  `worktreePath`); `git add -A && git write-tree` there gives the tree.
 - Not carried over because the platform is not a target and would not
   compile anyway: the `#if defined(_AIX)` block of `dlgamma` (`float.rs`),
   and `HAVE_BUGGY_STRTOF` (`pg_strtof` on Cygwin and MinGW) in float input.
@@ -324,6 +333,8 @@ its harness was built.
 - Commits are signed where the owner's key is set up. On the second machine
   (no signing key) the owner allowed unsigned commits on 2026-11-30.
   Sub-agents never commit either way.
-- Push only when asked.
+- Push after every stage, once the gate has passed on the commit:
+  `git push origin phase-a phase-a:main` (owner, 2026-12-01; before that,
+  only when asked). Never force.
 - Explain testing jargon the first time it is used.
 - A difference from 19.0 is a bug even when the new behaviour looks better.

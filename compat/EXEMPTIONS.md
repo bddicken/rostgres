@@ -38,6 +38,8 @@ two runs of the same binary, so comparing them would only produce noise.
 | Message positions listed in `compat/regress.volatile` (timestamps and statistics counters the regression tests read back) | `compat compare --volatile` |
 | Attribute versions: the number after `pg_attver=` in `pg_attribute.attoptions`. It is the WAL position at which the column was created, and the amount of WAL written before a statement depends on timing: a transaction that writes only its commit record (`NOTIFY`, `pg_current_xact_id()`) commits asynchronously, hint bits for nearby transactions wait until the WAL writer has flushed it, and with data checksums a hint bit set later costs a full-page record that one set earlier did not. Found by the behavior suite comparing the oracle with itself. | `Runner::mask` in `compat/src/behavior/mod.rs`; `compat/behavior/probe.sql` |
 
+| The size of a GiST index and the `relpages`, `reltuples`, `relallvisible` that `pg_class` records for it. Where several pages suit a new entry equally well, `gistchoose` picks one with a random number, so the same statements build a different index each time. Found by the behavior suite comparing the oracle with itself. What the index answers is compared as usual. | `compat/behavior/probe.sql` |
+
 ## Differences in values PostgreSQL does not define
 
 | What | Why |

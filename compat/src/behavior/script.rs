@@ -69,6 +69,9 @@ pub enum Action {
     Final,
     /// End of test: compare what pg_dump writes.
     Dump,
+    /// End of test: load that dump into a new database, and compare what
+    /// loading it says, the state probe there, and pg_dump of it.
+    Restore,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +89,9 @@ pub struct Script {
     pub steps: Vec<Step>,
     /// Lines for postgresql.conf, from `--@ config`.
     pub config: Vec<String>,
+    /// `--@ errors unchecked`: the test does not say which of its statements
+    /// fail.  For generated tests, which try inputs to see what happens.
+    pub errors_unchecked: bool,
 }
 
 pub const DEFAULT_SESSION: &str = "main";
@@ -547,6 +553,12 @@ impl Parser<'_> {
                     return Err("config needs 'name = value'".into());
                 }
                 self.script.config.push(rest.to_owned());
+            }
+            "errors" => {
+                if rest != "unchecked" {
+                    return Err("the only form is 'errors unchecked'".into());
+                }
+                self.script.errors_unchecked = true;
             }
             "session" => {
                 self.no_pending(name)?;

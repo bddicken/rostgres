@@ -63,6 +63,13 @@ pub struct Options {
     /// Extra postgresql.conf lines for the second server only: a way to
     /// make it differ on purpose, to see the suite notice.
     conf_b: Vec<String>,
+    /// Extra postgresql.conf lines and initdb arguments for both servers:
+    /// the same tests under other settings.  Given directly or by the name
+    /// of a variant in the suite's `variants` file.
+    conf: Vec<String>,
+    initdb: Vec<String>,
+    variant: Option<String>,
+    restore: bool,
     keep: bool,
     step_timeout: Duration,
     dump: bool,
@@ -72,7 +79,8 @@ pub struct Options {
 
 pub const USAGE: &str =
     "compat behavior --a PREFIX --b PREFIX --suite DIR [--client PREFIX] [--out DIR]
-      [--work DIR] [--jobs N] [--protocol simple|extended|binary] [--conf-b 'name = value']...
+      [--work DIR] [--jobs N] [--protocol simple|extended|binary] [--variant NAME]
+      [--conf 'name = value']... [--initdb ARG]... [--conf-b 'name = value']... [--no-restore]
       [--step-timeout SECONDS] [--max-report N] [--no-dump] [--keep] [TEST...]";
 
 impl Options {
@@ -95,6 +103,10 @@ impl Options {
                 .clamp(1, 8),
             forced: Forced::No,
             conf_b: Vec::new(),
+            conf: Vec::new(),
+            initdb: Vec::new(),
+            variant: None,
+            restore: true,
             keep: false,
             step_timeout: Duration::from_secs(120),
             dump: true,
@@ -129,6 +141,10 @@ impl Options {
                     }
                 }
                 "--conf-b" => options.conf_b.push(value()?),
+                "--conf" => options.conf.push(value()?),
+                "--initdb" => options.initdb.push(value()?),
+                "--variant" => options.variant = Some(value()?),
+                "--no-restore" => options.restore = false,
                 "--step-timeout" => {
                     options.step_timeout = Duration::from_secs(number(value()?)? as u64)
                 }
@@ -144,7 +160,59 @@ impl Options {
         options.suite = suite.ok_or("--suite is required")?;
         options.client = client.unwrap_or_else(|| options.a.clone());
         options.out = out.unwrap_or_else(|| PathBuf::from("target/behavior"));
+        options.apply_variant()?;
         Ok(options)
+    }
+}
+
+impl Options {
+    /// Add the settings of the variant named by `--variant`, from the
+    /// suite's `variants` file: sections `[name]` holding lines
+    /// `conf name = value` and `initdb --argument`.
+    fn apply_variant(&mut self) -> Result<(), String> {
+        let Some(name) = self.variant.clone() else {
+            return Ok(());
+        };
+        let path = self.suite.join("variants");
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut names = Vec::new();
+        let mut inside = false;
+        for line in text.lines().map(str::trim) {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                inside = section == name;
+                names.push(section.to_owned());
+            } else if let Some(setting) = line.strip_prefix("conf ") {
+                if inside {
+                    self.conf.push(setting.trim().to_owned());
+                }
+            } else if let Some(argument) = line.strip_prefix("initdb ") {
+                if inside {
+                    self.initdb.push(argument.trim().to_owned());
+                }
+            } else {
+                return Err(format!("{}: cannot read line: {line}", path.display()));
+            }
+        }
+        if !names.contains(&name) {
+            return Err(format!(
+                "no variant '{name}' in {}; there are: {}",
+                path.display(),
+                names.join(", ")
+            ));
+        }
+        self.out = self.out.join(&name);
+        Ok(())
+    }
+
+    /// Whether a test's `--@ error` marks are checked against the reference
+    /// server.  They describe the default run; another protocol or other
+    /// settings may legitimately change which statements fail, and then the
+    /// run only compares the two servers.
+    fn marks_checked(&self) -> bool {
+        self.forced == Forced::No && self.conf.is_empty() && self.initdb.is_empty()
     }
 }
 
@@ -192,6 +260,8 @@ struct Runner<'a> {
     in_flight: BTreeMap<String, InFlight>,
     /// The runner's own connection, for asking whether a backend waits.
     control: Option<Conn>,
+    /// What pg_dump wrote, kept for the restore step.
+    dumped: Vec<u8>,
     probe: &'a [Statement],
 }
 
@@ -240,10 +310,8 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// Is this backend waiting for a lock?  Asked over the runner's own
-    /// connection, which the test's sessions can see in pg_stat_activity
-    /// under the application name "runner".
-    fn waiting(&mut self, pid: u32) -> Result<bool, String> {
+    /// The runner's own connection, made when first needed.
+    fn control(&mut self) -> Result<&mut Conn, String> {
         if self.control.is_none() {
             let (_, conn) = Conn::connect(
                 &self.cluster.root,
@@ -256,9 +324,55 @@ impl Runner<'_> {
             .map_err(|e| format!("cannot connect: {e}"))?;
             self.control = conn;
         }
-        let Some(control) = self.control.as_mut() else {
-            return Err("the runner's own connection was refused".into());
-        };
+        self.control
+            .as_mut()
+            .ok_or_else(|| "the runner's own connection was refused".to_owned())
+    }
+
+    /// The binary form of a value of the type with this OID, from its text
+    /// form: the server's own input and send functions make it, on the
+    /// runner's connection, so that the test's session is not disturbed.
+    /// None if that fails, as it does for input the type refuses; the
+    /// parameter then goes in text format and the test's statement fails
+    /// where it would have anyway.
+    fn encode(&mut self, oid: u32, text: &str) -> Option<Vec<u8>> {
+        fn first_column(msgs: &[client::Msg]) -> Option<Vec<u8>> {
+            if msgs.iter().any(|m| m.kind == b'E') {
+                return None;
+            }
+            let row = &msgs.iter().find(|m| m.kind == b'D')?.payload;
+            let len = i32::from_be_bytes(row.get(2..6)?.try_into().ok()?);
+            Some(row.get(6..6 + usize::try_from(len).ok()?)?.to_vec())
+        }
+        let control = self.control().ok()?;
+        let (msgs, end) = control.run(
+            &format!("SELECT pg_catalog.format_type({oid}, NULL)"),
+            &Protocol::Simple,
+            None,
+        );
+        let name = (end == End::Ready).then(|| first_column(&msgs)).flatten();
+        let encoded = name.and_then(|name| {
+            let (msgs, end) = control.run(
+                &format!("SELECT $1::{}", String::from_utf8_lossy(&name)),
+                &Protocol::Extended {
+                    params: vec![Some(text.to_owned())],
+                    binary: true,
+                },
+                None,
+            );
+            (end == End::Ready).then(|| first_column(&msgs)).flatten()
+        });
+        if encoded.is_none() && !matches!(self.control.as_mut().map(|c| c.alive()), Some(true)) {
+            self.control = None;
+        }
+        encoded
+    }
+
+    /// Is this backend waiting for a lock?  Asked over the runner's own
+    /// connection, which the test's sessions can see in pg_stat_activity
+    /// under the application name "runner".
+    fn waiting(&mut self, pid: u32) -> Result<bool, String> {
+        let control = self.control()?;
         let sql = format!(
             "SELECT wait_event_type = 'Lock' OR wait_event = 'SafeSnapshot' \
              FROM pg_catalog.pg_stat_activity WHERE pid = {pid}"
@@ -380,11 +494,27 @@ impl Runner<'_> {
             },
         };
         let sql = st.sql.replace("@RUN@", &self.root);
-        let conn = self.sessions.get_mut(session).expect("connected above");
         if !st.asynchronous {
-            let (msgs, end) = conn.run(&sql, &protocol, st.copy_data.as_deref());
+            let mut conn = self.sessions.remove(session).expect("connected above");
+            let (msgs, end) = match &protocol {
+                /* --protocol binary: parameters go in binary format too,
+                 * where the runner's connection sees the same types and
+                 * the same encoding as the session */
+                Protocol::Extended { params, .. }
+                    if self.options.forced == Forced::Binary
+                        && !params.is_empty()
+                        && conn.utf8
+                        && dbname == script::DEFAULT_DBNAME =>
+                {
+                    let mut encode = |oid: u32, text: &str| self.encode(oid, text);
+                    conn.run_binary(&sql, params, st.copy_data.as_deref(), &mut encode)
+                }
+                _ => conn.run(&sql, &protocol, st.copy_data.as_deref()),
+            };
+            self.sessions.insert(session.to_owned(), conn);
             return self.answer(session, msgs, end, st.unordered, out);
         }
+        let conn = self.sessions.get_mut(session).expect("connected above");
 
         /* Send it, then go on as soon as it has either finished or come to
          * rest in a lock queue.  Until one of the two is the case, the next
@@ -419,20 +549,14 @@ impl Runner<'_> {
         }
     }
 
-    /// The state probe, in a connection of its own.
-    fn snapshot(&mut self, out: &mut Output) -> Result<(), String> {
+    /// The state probe, in a connection of its own to this database.
+    fn snapshot(&mut self, dbname: &str, out: &mut Output) -> Result<(), String> {
         const SESSION: &str = script::PROBE_SESSION;
         let probe = self.probe;
         for st in probe {
             out.lines
                 .push(format!("-- {}", st.sql.lines().next().unwrap_or("")));
-            self.statement(
-                SESSION,
-                script::DEFAULT_USER,
-                script::DEFAULT_DBNAME,
-                st,
-                out,
-            )?;
+            self.statement(SESSION, script::DEFAULT_USER, dbname, st, out)?;
         }
         if let Some(conn) = self.sessions.remove(SESSION) {
             if !conn.close() {
@@ -442,15 +566,24 @@ impl Runner<'_> {
         Ok(())
     }
 
-    fn dump(&mut self, out: &mut Output) -> Result<(), String> {
-        let mut pg_dump = cluster::command(&self.options.client.join("bin/pg_dump"));
-        pg_dump
+    /// A client program of the reference installation, pointed at this
+    /// cluster.
+    fn client(&self, program: &str, dbname: &str) -> std::process::Command {
+        let mut command = cluster::command(&self.options.client.join("bin").join(program));
+        command
             .arg("--host")
             .arg(&self.cluster.root)
             .args(["--port", &cluster::PORT.to_string()])
             .args(["--username", script::DEFAULT_USER])
-            .args(["--restrict-key", "behavior"])
-            .arg(script::DEFAULT_DBNAME);
+            .args(["--dbname", dbname]);
+        command
+    }
+
+    /// What pg_dump writes for this database, as lines to compare; the
+    /// unchanged bytes are returned.
+    fn dump(&mut self, dbname: &str, out: &mut Output) -> Result<Vec<u8>, String> {
+        let mut pg_dump = self.client("pg_dump", dbname);
+        pg_dump.args(["--restrict-key", "behavior"]);
         let result = pg_dump
             .output()
             .map_err(|e| format!("cannot run pg_dump: {e}"))?;
@@ -462,6 +595,56 @@ impl Runner<'_> {
         if !result.status.success() {
             out.lines.push(format!("<pg_dump: {}>", result.status));
         }
+        Ok(result.stdout)
+    }
+
+    /// Load the dump into a new database and look at the result three ways.
+    fn restore(&mut self, out: &mut Output) -> Result<(), String> {
+        const DBNAME: &str = "behavior_restored";
+        let file = self.cluster.root.join("dump.sql");
+        fs::write(&file, &self.dumped).map_err(|e| format!("{}: {e}", file.display()))?;
+        let create = Statement {
+            sql: format!("CREATE DATABASE {DBNAME} TEMPLATE template0"),
+            copy_data: None,
+            protocol: Protocol::Simple,
+            unordered: false,
+            error: None,
+            asynchronous: false,
+        };
+        self.statement(
+            script::PROBE_SESSION,
+            script::DEFAULT_USER,
+            script::DEFAULT_DBNAME,
+            &create,
+            out,
+        )?;
+        if let Some(conn) = self.sessions.remove(script::PROBE_SESSION) {
+            if !conn.close() {
+                return Err("the probe session did not close".into());
+            }
+        }
+
+        out.lines.push("-- psql".into());
+        let mut psql = self.client("psql", DBNAME);
+        psql.args(["--no-psqlrc", "--quiet", "--file"]).arg(&file);
+        let result = psql.output().map_err(|e| format!("cannot run psql: {e}"))?;
+        for text in [&result.stdout, &result.stderr] {
+            for line in String::from_utf8_lossy(text).lines() {
+                out.lines.push(self.mask(line.to_owned()));
+            }
+        }
+        if !result.status.success() {
+            out.lines.push(format!("<psql: {}>", result.status));
+        }
+
+        /* The probe's errors here are compared but do not make the test
+         * invalid: a dump that does not load is the servers' doing, and the
+         * same on both. */
+        let mut probed = Output::default();
+        self.snapshot(DBNAME, &mut probed)?;
+        out.lines.append(&mut probed.lines);
+        out.lines.push("-- pg_dump".into());
+        self.dump(DBNAME, out)?;
         Ok(())
     }
 
@@ -528,12 +711,16 @@ impl Runner<'_> {
                 out.lines.push("<restarted>".into());
                 Ok(())
             }
-            Action::Snapshot => self.snapshot(out),
+            Action::Snapshot => self.snapshot(script::DEFAULT_DBNAME, out),
             Action::Final => {
                 self.close_all()?;
-                self.snapshot(out)
+                self.snapshot(script::DEFAULT_DBNAME, out)
             }
-            Action::Dump => self.dump(out),
+            Action::Dump => {
+                self.dumped = self.dump(script::DEFAULT_DBNAME, out)?;
+                Ok(())
+            }
+            Action::Restore => self.restore(out),
         }
     }
 }
@@ -591,6 +778,7 @@ fn run_side(
         sessions: BTreeMap::new(),
         in_flight: BTreeMap::new(),
         control: None,
+        dumped: Vec::new(),
         probe,
     };
     for (index, step) in script.steps.iter().enumerate() {
@@ -819,6 +1007,9 @@ fn describe(step: &Step) -> String {
         ),
         Action::Snapshot | Action::Final => "-- state probe (compat/behavior/probe.sql)".into(),
         Action::Dump => "-- pg_dump".into(),
+        Action::Restore => {
+            "-- the dump loaded into a new database: psql, state probe, pg_dump".into()
+        }
     }
 }
 
@@ -864,7 +1055,7 @@ fn announced(index: usize, steps: &[Step], outputs: &[Output]) -> Result<(), Str
             errors.extend_from_slice(&outputs[index].errors);
             (at(&steps[*of], *of), st, errors)
         }
-        Action::Snapshot | Action::Final => {
+        Action::Snapshot | Action::Final | Action::Restore => {
             return match outputs[index].errors.first() {
                 None => Ok(()),
                 Some(code) => Err(format!(
@@ -928,6 +1119,9 @@ fn run_test(
     closing(Action::Final);
     if options.dump {
         closing(Action::Dump);
+        if options.restore {
+            closing(Action::Restore);
+        }
     }
     result.steps = script.steps.len();
 
@@ -943,7 +1137,7 @@ fn run_test(
     if let Some(reason) = &run_a.aborted {
         invalid.push(reason.clone());
     }
-    if options.forced == Forced::No && run_a.aborted.is_none() {
+    if options.marks_checked() && !script.errors_unchecked && run_a.aborted.is_none() {
         for index in 0..script.steps.len() {
             if let Err(e) = announced(index, &script.steps, &run_a.outputs) {
                 invalid.push(e);
@@ -1140,28 +1334,43 @@ pub fn run(options: &Options) -> Result<bool, String> {
         server_version(&options.b)
     );
 
+    if !options.conf.is_empty() || !options.initdb.is_empty() {
+        println!(
+            "both with: {}",
+            options
+                .conf
+                .iter()
+                .chain(&options.initdb)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
+
     let templates = [work.join("template-a"), work.join("template-b")];
     let (made_a, made_b) = thread::scope(|scope| {
-        let a = scope.spawn(|| cluster::make_template(&options.a, &templates[0]));
-        let b = scope.spawn(|| cluster::make_template(&options.b, &templates[1]));
+        let a = scope.spawn(|| cluster::make_template(&options.a, &templates[0], &options.initdb));
+        let b = scope.spawn(|| cluster::make_template(&options.b, &templates[1], &options.initdb));
         (a.join().expect("initdb a"), b.join().expect("initdb b"))
     });
     made_a.map_err(|e| format!("server a: {e}"))?;
     made_b.map_err(|e| format!("server b: {e}"))?;
+    let mut config_b = options.conf.clone();
+    config_b.extend_from_slice(&options.conf_b);
     let sides = [
         Side {
             name: 'a',
             prefix: &options.a,
             other_prefix: &options.b,
             template: &templates[0],
-            extra_config: &[],
+            extra_config: &options.conf,
         },
         Side {
             name: 'b',
             prefix: &options.b,
             other_prefix: &options.a,
             template: &templates[1],
-            extra_config: &options.conf_b,
+            extra_config: &config_b,
         },
     ];
 

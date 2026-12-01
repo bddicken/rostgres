@@ -15,7 +15,13 @@
 #                    gives the same answers twice.
 #   --protocol MODE  simple (default), extended, or binary: send every
 #                    statement through the extended query protocol, with
-#                    results in text or in binary format
+#                    results (and, for binary, parameters) in text or in
+#                    binary format
+#   --variant NAME   run under the settings of that section of
+#                    compat/behavior/variants, on both servers
+#   --all-variants   the default run, then every variant in turn
+#   --conf LINE      a postgresql.conf line for both servers
+#   --no-restore     do not load each test's dump into a new database
 #   --jobs N         tests to run at a time (two servers each)
 #   --conf-b LINE    a postgresql.conf line for server b only, to make it
 #                    differ on purpose
@@ -38,6 +44,7 @@ fi
 
 a=$oracle
 b=$top/build/install
+all=false
 n=$#
 while [ "$n" -gt 0 ]; do
 	n=$((n - 1))
@@ -45,6 +52,7 @@ while [ "$n" -gt 0 ]; do
 	--a) a=$2; n=$((n - 1)); shift 2 ;;
 	--b) b=$2; n=$((n - 1)); shift 2 ;;
 	--self) b=; shift ;;
+	--all-variants) all=true; shift ;;
 	*) set -- "$@" "$1"; shift ;;
 	esac
 done
@@ -59,5 +67,22 @@ done
 
 (cd "$top" && cargo build --quiet --release --offline --package compat)
 
-exec "$top/target/release/compat" behavior \
-	--a "$a" --b "$b" --suite "$top/compat/behavior" --out "$top/target/behavior" "$@"
+run() {
+	"$top/target/release/compat" behavior \
+		--a "$a" --b "$b" --suite "$top/compat/behavior" --out "$top/target/behavior" "$@"
+}
+
+if ! $all; then
+	run "$@"
+	exit $?
+fi
+
+# Every variant, whatever the earlier ones found; the worst status wins.
+status=0
+run "$@" || status=$?
+for variant in $(sed -n 's/^\[\(.*\)\]$/\1/p' "$top/compat/behavior/variants"); do
+	echo
+	echo "== variant $variant"
+	run --variant "$variant" "$@" || { rc=$?; [ $rc -gt $status ] && status=$rc; }
+done
+exit $status

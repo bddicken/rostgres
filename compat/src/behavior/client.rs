@@ -37,6 +37,9 @@ pub struct Conn {
     key: Vec<u8>,
     /// Whether the statement being answered went by the extended protocol.
     extended: bool,
+    /// Whether the session's client_encoding is still UTF8, as it is at
+    /// the start; the server reports every change.
+    pub utf8: bool,
 }
 
 fn put(buf: &mut Vec<u8>, kind: u8, body: &[u8]) {
@@ -113,6 +116,7 @@ impl Conn {
             pid: 0,
             key: Vec::new(),
             extended: false,
+            utf8: true,
         };
         let mut msgs = Vec::new();
         loop {
@@ -160,6 +164,11 @@ impl Conn {
         self.reader
             .read_exact(&mut payload)
             .map_err(|e| classify(&e))?;
+        if head[0] == b'S' {
+            if let Some(value) = payload.strip_prefix(b"client_encoding\0") {
+                self.utf8 = value == b"UTF8\0";
+            }
+        }
         Ok(Msg {
             kind: head[0],
             payload,
@@ -308,6 +317,101 @@ impl Conn {
         (msgs, end)
     }
 
+    /// Run one statement by the extended protocol, sending each parameter in
+    /// binary format where `encode` can supply the bytes for the type the
+    /// server expects (given by OID), and in text format where it cannot.
+    /// The messages exchanged are the same as in `run`, in two flights: the
+    /// statement has to be described before its parameters can be encoded.
+    pub fn run_binary(
+        &mut self,
+        sql: &str,
+        params: &[Option<String>],
+        copy: Option<&[u8]>,
+        encode: &mut dyn FnMut(u32, &str) -> Option<Vec<u8>>,
+    ) -> (Vec<Msg>, End) {
+        self.extended = true;
+        let mut out = Vec::new();
+        let mut body = vec![0];
+        cstr(&mut body, sql);
+        body.extend_from_slice(&0u16.to_be_bytes());
+        put(&mut out, b'P', &body);
+        put(&mut out, b'D', b"S\0");
+        put(&mut out, b'H', &[]);
+        self.send(&out);
+
+        /* ParseComplete, ParameterDescription, then RowDescription or
+         * NoData; or an error, after which the server waits for Sync */
+        let mut msgs = Vec::new();
+        let mut types: Vec<u32> = Vec::new();
+        let mut failed = false;
+        loop {
+            let msg = match self.read() {
+                Ok(msg) => msg,
+                Err(end) => return (msgs, end),
+            };
+            let kind = msg.kind;
+            if kind == b't' {
+                types = msg
+                    .payload
+                    .get(2..)
+                    .unwrap_or(&[])
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from_be_bytes(*b))
+                    .collect();
+            }
+            msgs.push(msg);
+            match kind {
+                b'E' => {
+                    failed = true;
+                    break;
+                }
+                b'T' | b'n' => break,
+                _ => {}
+            }
+        }
+
+        let mut out = Vec::new();
+        if !failed {
+            let values: Vec<(u16, Option<Vec<u8>>)> = params
+                .iter()
+                .enumerate()
+                .map(|(i, param)| match param {
+                    None => (0, None),
+                    Some(text) => match types.get(i).and_then(|&oid| encode(oid, text)) {
+                        Some(bytes) => (1, Some(bytes)),
+                        None => (0, Some(text.clone().into_bytes())),
+                    },
+                })
+                .collect();
+            let mut body = vec![0, 0];
+            body.extend_from_slice(&(values.len() as u16).to_be_bytes());
+            for (format, _) in &values {
+                body.extend_from_slice(&format.to_be_bytes());
+            }
+            body.extend_from_slice(&(values.len() as u16).to_be_bytes());
+            for (_, value) in &values {
+                match value {
+                    None => body.extend_from_slice(&(-1i32).to_be_bytes()),
+                    Some(bytes) => {
+                        body.extend_from_slice(&(bytes.len() as i32).to_be_bytes());
+                        body.extend_from_slice(bytes);
+                    }
+                }
+            }
+            body.extend_from_slice(&1u16.to_be_bytes());
+            body.extend_from_slice(&1u16.to_be_bytes());
+            put(&mut out, b'B', &body);
+            put(&mut out, b'D', b"P\0");
+            put(&mut out, b'E', &[0, 0, 0, 0, 0]);
+        }
+        put(&mut out, b'S', &[]);
+        self.send(&out);
+        let end = self.finish(&mut msgs, copy);
+        (msgs, end)
+    }
+
     /// Ask the server, over a connection made for the purpose, to cancel
     /// what this connection's backend is doing.  Returns when the server has
     /// dealt with the request.
@@ -323,6 +427,12 @@ impl Conn {
         let mut rest = Vec::new();
         stream.read_to_end(&mut rest)?;
         Ok(())
+    }
+
+    /// Whether the server is still there: a statement that does nothing
+    /// gets its answer.
+    pub fn alive(&mut self) -> bool {
+        self.run("", &Protocol::Simple, None).1 == End::Ready
     }
 
     /// Say goodbye and wait until the server closes the connection.  A

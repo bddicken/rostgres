@@ -85,7 +85,8 @@ fn append(path: &Path, text: &str) -> Result<(), String> {
 }
 
 /// Make the template data directory for the server installed at `prefix`.
-pub fn make_template(prefix: &Path, dir: &Path) -> Result<(), String> {
+/// `extra` are further arguments for `initdb`, from a variant.
+pub fn make_template(prefix: &Path, dir: &Path, extra: &[String]) -> Result<(), String> {
     let mut initdb = command(&prefix.join("bin/initdb"));
     initdb.arg("-D").arg(dir).args([
         "--username=postgres",
@@ -96,6 +97,7 @@ pub fn make_template(prefix: &Path, dir: &Path) -> Result<(), String> {
         "--no-sync",
         "--no-instructions",
     ]);
+    initdb.args(extra);
     run(initdb, "initdb")?;
     append(&dir.join("postgresql.conf"), BASE_CONFIG)
 }

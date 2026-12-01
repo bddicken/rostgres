@@ -1,0 +1,57 @@
+# Variants: the whole suite again under other settings, the same on both
+# servers.  compat/run-behavior.sh --variant NAME
+#
+# A variant run only compares the two servers.  The tests' "--@ error" marks
+# describe the default settings and are not checked.
+#
+#   conf LINE      a line for postgresql.conf
+#   initdb ARG     an argument for initdb
+
+# Every query that can run in a parallel worker does.
+[parallel]
+conf debug_parallel_query = on
+
+# Sorts, hashes and index builds get almost no memory and spill.
+[spill]
+conf work_mem = 64kB
+conf hash_mem_multiplier = 1
+conf maintenance_work_mem = 1MB
+
+# Pages are evicted and read back all the time.
+[smallbuf]
+conf shared_buffers = 2MB
+
+# Prepared statements are planned once, without their parameter values.
+[generic]
+conf plan_cache_mode = force_generic_plan
+
+# The planner has to do without hashing.
+[nohash]
+conf enable_hashjoin = off
+conf enable_hashagg = off
+conf enable_memoize = off
+
+# ... without index scans of any kind where a sequential scan will do.
+[noindex]
+conf enable_indexscan = off
+conf enable_indexonlyscan = off
+conf enable_bitmapscan = off
+
+# ... without sequential scans and explicit sorts where an index will do.
+[noseq]
+conf enable_seqscan = off
+conf enable_sort = off
+
+# Bulk loads into new tables write no WAL.
+[minimal]
+conf wal_level = minimal
+conf max_wal_senders = 0
+
+# The default collation is ICU's, not C.
+[icu]
+initdb --locale-provider=icu
+initdb --icu-locale=en-US
+
+# Pages carry no checksums, so hint bits cost no WAL.
+[nochecksums]
+initdb --no-data-checksums

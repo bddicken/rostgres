@@ -17,7 +17,9 @@ compat/run-behavior.sh                     # every test: oracle against this tre
 compat/run-behavior.sh shop                # the tests in tests/shop
 compat/run-behavior.sh shop/order_lifecycle
 compat/run-behavior.sh --self shop         # oracle against itself (see "A new test")
-compat/run-behavior.sh --protocol binary   # same tests, extended protocol, binary results
+compat/run-behavior.sh --protocol binary   # same tests, extended protocol, binary both ways
+compat/run-behavior.sh --variant spill     # same tests, both servers with almost no work_mem
+compat/run-behavior.sh --all-variants      # the default run, then every variant
 ```
 
 ## How it works
@@ -46,6 +48,32 @@ Three things are compared, in this order:
    `pg_class` rows of the test's relations; sequence values; and the next
    transaction ID. The probe changes nothing.
 3. **`pg_dump`** of the database, by the oracle's `pg_dump` against both.
+4. **The dump, loaded again.** Each server's dump goes into a new database
+   on that server with `psql`; what `psql` says, the state probe in the new
+   database, and `pg_dump` of it are compared. This is the path every
+   upgrade and migration takes, and it rebuilds every table and index from
+   scratch.
+
+### The same tests, other ways
+
+Three switches rerun every test without a line of it changing:
+
+- `--protocol extended` sends each statement as Parse/Bind/Execute, which is
+  how drivers talk; `--protocol binary` also asks for results in binary
+  format and sends `--@ bind` parameters in binary, so that every type's
+  send and receive functions run. (The runner gets a parameter's binary form
+  from the server itself, on a connection of its own: text in, binary out.)
+- `--variant NAME` gives both servers the settings of a section of the
+  `variants` file: forced parallel workers, almost no `work_mem`, tiny
+  `shared_buffers`, generic plans, planner methods switched off,
+  `wal_level = minimal`, an ICU default collation, no checksums. The plans
+  change, sometimes the answers' order or an error; both servers must change
+  alike.
+- `--@ restart ... swap` inside a test hands the data directory to the other
+  server.
+
+In these runs the two servers are compared as always, but the tests'
+`--@ error` marks are not checked: they describe the default run.
 
 The only things masked are the ones `compat/EXEMPTIONS.md` lists (source file
 and line of error reports, backend process IDs, attribute versions) and the
@@ -97,6 +125,7 @@ starting with `--@` are directives:
 | `--@ cancel [NAME]` | Send a cancel request, as a client does over a second connection, for the session's `--@ async` statement. |
 | `--@ snapshot` | Run the state probe here as well as at the end. |
 | `--@ config NAME = VALUE` | A `postgresql.conf` line for this test's cluster, e.g. `max_prepared_transactions = 5`. |
+| `--@ errors unchecked` | For generated tests only: this file does not mark its failing statements, and `--@ error` marks in it are ignored. What each statement does is still compared; what is lost is the check that a statement does what its author meant. |
 
 The directives for one statement (`error`, `unordered`, `bind`, `extended`,
 `binary`, `async`) can be combined, each on its own line before the statement.
@@ -216,11 +245,12 @@ and the one after that reconnects.
   `SET max_parallel_maintenance_workers = 0`. B-tree builds are exact.
 - Show parallel plans with plain `EXPLAIN`; under `EXPLAIN ANALYZE` the
   per-worker numbers vary. Run the query itself both ways and compare.
-- A GiST index that grows by insertion (and one built on a type without a
-  sorted build, such as `box` or a range) breaks ties between equally good
-  pages with a random number, so its size and page contents differ from run
-  to run. Compare what it answers, not its pages, and `REINDEX` it before the
-  end of the test, where index sizes are compared.
+- A GiST index is never the same twice: the server breaks ties between
+  equally good pages with a random number, whether the index grows by
+  insertion or is built or rebuilt in one go. The state probe therefore
+  leaves the size and page counts of GiST indexes out. In a test, compare
+  what a GiST index answers, never `pg_relation_size`, `relpages` or its
+  pages.
 - A table bigger than a quarter of `shared_buffers` (32 MB) is scanned from
   wherever the last scan of it was reported to be. After a parallel scan that
   is a matter of timing: `SET synchronize_seqscans = off` in tests with

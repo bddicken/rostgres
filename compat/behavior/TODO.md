@@ -95,6 +95,53 @@ against the oracle itself and against this tree).
 - [x] L4. `recovery/other_binary`: the same kinds of story, with each
   restart switching to the other server's binaries.
 
+## Round 2 (2026-12-01): making it more robust
+
+Every area of the server counts the same: the port will replace all of it.
+
+### Multiply what the existing tests do
+
+- [x] M1. Variants: run the whole suite under other server settings, the
+  same on both servers (forced parallel workers, tiny `work_mem`, small
+  `shared_buffers`, generic plans, planner methods switched off,
+  `wal_level = minimal`, an ICU default collation, no data checksums).
+- [x] M2. Binary input: in `--protocol binary`, send parameters in binary
+  format, so that the types' receive functions are exercised.
+- [x] M3. Restore: load each test's `pg_dump` output into a fresh database
+  on each server and compare that database's state and dump as well.
+
+### Generated tests
+
+- [ ] G1. Every function and operator in the catalog against boundary values
+  of its argument types.
+- [ ] G2. Every cast in `pg_cast`; every type's text and binary round trip.
+- [ ] G3. Every aggregate under every window frame mode.
+- [ ] G4. Seeded random queries over the shop fixture.
+
+### More scenario tests
+
+- [ ] S1. `stories/timeseries` (partitions rolling in and out) and
+  `stories/job_queue`.
+- [ ] S2. `stories/multi_tenant` (row-level security), `stories/ledger`,
+  `stories/document_store` (jsonb).
+- [ ] S3. `soak/`: several thousand seeded operations on one schema, with the
+  state probe every few hundred steps; the generator is checked in.
+- [ ] S4. `queries/temporal_keys`, `queries/partitionwise`,
+  `queries/explain_formats`, and `COPY ... FREEZE`.
+- [ ] S5. `contrib/data_types`: hstore, ltree, citext, pg_trgm, cube,
+  intarray, pgcrypto, btree_gin/gist, unaccent, fuzzystrmatch, seg, isn.
+- [ ] S6. `types/full_text_search`, `types/geometric`.
+- [ ] S7. `volume/large_values`: single values near the size limits, very
+  wide tables and rows.
+- [ ] S8. Split the tests above 400 statements so a failure points at less.
+- [ ] S9. Page-level checks (`pageinspect`) in the write-heavy tests.
+
+### Protocol, needs runner work first
+
+- [ ] P1. Named prepared statements and portals, fetching in pieces.
+- [ ] P2. Pipelining.
+- [ ] P3. Password and SCRAM authentication, `pg_hba.conf` rules.
+
 ## Found in pristine PostgreSQL 19.0
 
 Not differences between the two servers: both do the same. Candidates for

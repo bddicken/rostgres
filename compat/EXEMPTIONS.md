@@ -41,6 +41,7 @@ two runs of the same binary, so comparing them would only produce noise.
 | What | Why |
 |---|---|
 | The magnitude, not the sign, of the integer returned by comparison support functions that return `memcmp()` or `strcmp()` directly, such as `uuid_cmp(a, b)` | C defines only the sign. A C compiler that inlines the comparison returns -1, 0 or 1 (clang on arm64 does, for a 16-byte `memcmp`); the C library's function returns a byte difference. PostgreSQL builds already differ from one another here, and nothing may depend on the magnitude. The port calls the C library's function. |
+| The sign bit and payload of a NaN that results from a floating-point operation on two NaN operands. Found in `line_in` for a line given by two points with NaN coordinates, such as `'((-nan,-3),(2,nan))'`: the `C` coefficient is NaN in both, with a different sign bit. Visible only in binary output (`line_send`); the text form is `NaN` either way. | C and IEEE 754 do not say which operand's NaN an operation returns. The CPU returns one of them according to operand order (arm64 `fmul` the first), and a C compiler may order the operands of a commutative operation as it likes: in the oracle's binary clang inlined `line_construct` into `line_in` and swapped the operands of `m * pt->x`; the same source compiled out of line does not. PostgreSQL builds already differ from one another here. The port keeps the operand order of the C source. Decided by the integrator on 2026-12-01 while the owner was away; to be confirmed. |
 
 ## Differences from a stock build on arm64 only
 

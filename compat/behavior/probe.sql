@@ -16,6 +16,9 @@
 DO $probe$
 DECLARE
     root text := regexp_replace(current_setting('data_directory'), '/data$', '');
+    -- Spelled in two parts: the runner replaces the whole word, in this
+    -- file too, by the directory, and the mask would then be no mask.
+    mask text := '@RUN' || '@';
     r record;
     n bigint;
     h numeric;
@@ -33,12 +36,12 @@ BEGIN
             EXECUTE format(
                 $$SELECT count(*),
                          coalesce(sum(hashtextextended(t.ctid::text || t.xmin::text
-                                      || replace(%s, %L, '@RUN@'), 0)::numeric), 0)
+                                      || replace(%s, %L, %L), 0)::numeric), 0)
                   FROM ONLY %s t$$,
                 CASE WHEN r.relkind = 't'
                      THEN $$t.chunk_id::text || ' ' || t.chunk_seq::text || ' ' || t.chunk_data::text$$
                      ELSE 't::text' END,
-                root, r.name)
+                root, mask, r.name)
             INTO n, h;
             RAISE NOTICE 'table % bytes % rows % hash %', r.name, pg_relation_size(r.oid), n, h;
         END IF;
@@ -52,6 +55,7 @@ $probe$;
 DO $probe$
 DECLARE
     root text := regexp_replace(current_setting('data_directory'), '/data$', '');
+    mask text := '@RUN' || '@';
     r record;
     n bigint;
     h numeric;
@@ -63,12 +67,12 @@ BEGIN
     LOOP
         EXECUTE format(
             $$SELECT count(*),
-                     coalesce(sum(hashtextextended(replace(%s, %L, '@RUN@'), 0)::numeric), 0)
+                     coalesce(sum(hashtextextended(replace(%s, %L, %L), 0)::numeric), 0)
               FROM pg_catalog.%I t$$,
             CASE WHEN r.relname = 'pg_attribute'
                  THEN $$regexp_replace(t::text, 'pg_attver=[0-9A-F/]+', 'pg_attver=', 'g')$$
                  ELSE 't::text' END,
-            root, r.relname)
+            root, mask, r.relname)
         INTO n, h;
         RAISE NOTICE 'catalog % rows % hash %', r.relname, n, h;
     END LOOP;

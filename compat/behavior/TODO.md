@@ -53,47 +53,86 @@ against the oracle itself and against this tree).
 
 ## Wave 2: areas the suite does not touch at all
 
-- [~] A1. `encodings/encodings`: databases in LATIN1, EUC_JP, SQL_ASCII and
+- [x] A1. `encodings/encodings`: databases in LATIN1, EUC_JP, SQL_ASCII and
   others; `client_encoding` conversion in both directions; characters that do
   not convert; invalid byte sequences; `convert`, `convert_from`,
   `convert_to`; string functions on multibyte text.
-- [~] A2. `extensibility/user_defined`: user-defined aggregates (plain,
+- [x] A2. `extensibility/user_defined`: user-defined aggregates (plain,
   ordered-set, moving, with combine functions), operators, operator classes
   and families, casts, range and multirange types, domains over everything.
-- [~] A3. `extensibility/rules_and_event_triggers`: rewrite rules of every
+- [x] A3. `extensibility/rules_and_event_triggers`: rewrite rules of every
   kind, views built on rules, event triggers for `ddl_command_start`,
   `ddl_command_end`, `sql_drop`, `table_rewrite`.
-- [~] A4. `sqljson/sql_json`: `JSON_TABLE`, `JSON_VALUE`, `JSON_QUERY`,
+- [x] A4. `sqljson/sql_json`: `JSON_TABLE`, `JSON_VALUE`, `JSON_QUERY`,
   `JSON_EXISTS`, the constructors, `IS JSON`, with every `ON EMPTY`/`ON ERROR`
   clause; jsonpath in depth.
-- [~] A5. `xml/xml`: the `xml` type, `XMLPARSE`, `XMLSERIALIZE`, the
+- [x] A5. `xml/xml`: the `xml` type, `XMLPARSE`, `XMLSERIALIZE`, the
   constructors, `xpath`, `XMLTABLE`, `xmlagg`, `table_to_xml` and friends,
   malformed documents.
-- [~] A6. `foreign/foreign_data`: `file_fdw`, `postgres_fdw` looping back to
+- [x] A6. `foreign/foreign_data`: `file_fdw`, `postgres_fdw` looping back to
   the same server (reads, writes, pushdown shown by `EXPLAIN VERBOSE`,
   `IMPORT FOREIGN SCHEMA`), user mappings, `dblink`.
-- [~] A7. `objects/large_objects`: create, write, read, seek, truncate,
+- [x] A7. `objects/large_objects`: create, write, read, seek, truncate,
   unlink, import and export under `@RUN@`, ownership and privileges,
   `pg_largeobject` contents.
-- [~] A8. `queries/tablesample`: `BERNOULLI` and `SYSTEM` with `REPEATABLE`,
+- [x] A8. `queries/tablesample`: `BERNOULLI` and `SYSTEM` with `REPEATABLE`,
   `tsm_system_rows`, sampling under joins and in views.
 
 ## Wave 3: needs the runner features above
 
-- [~] L1. `sessions/lock_waits`: lock waits and the order in which waiters
+- [x] L1. `sessions/lock_waits`: lock waits and the order in which waiters
   are served, every table lock mode against every other, row locks with
   waiting, deadlocks, `lock_timeout`, `statement_timeout`,
   `idle_in_transaction_session_timeout`, cancel requests,
   `pg_cancel_backend`, `pg_terminate_backend`, blocked DDL.
-- [~] L2. `sessions/concurrent_writes`: what a waiting `UPDATE`/`DELETE`/
+- [x] L2. `sessions/concurrent_writes`: what a waiting `UPDATE`/`DELETE`/
   `INSERT ... ON CONFLICT`/`MERGE` does once the other transaction commits or
   rolls back, at each isolation level; unique-key waits; foreign-key locks.
-- [~] L3. `recovery/crash_matrix`: a crash at many points in the life of a
+- [x] L3. `recovery/crash_matrix`: a crash at many points in the life of a
   table (mid-load, after `TRUNCATE`, during index build, with two-phase
   transactions, with subtransactions), with pages inspected through
   `pageinspect` afterwards.
-- [~] L4. `recovery/other_binary`: the same kinds of story, with each
+- [x] L4. `recovery/other_binary`: the same kinds of story, with each
   restart switching to the other server's binaries.
+
+## Found in pristine PostgreSQL 19.0
+
+Not differences between the two servers: both do the same. Candidates for
+reports upstream, and things the port has to reproduce until then.
+
+- **A server that will not start after a crash.** Roll back a transaction
+  that truncated (or created) an unlogged table, then crash within the
+  moment before the WAL writer flushes the abort record. Recovery ends with
+  `FATAL: could not create file "base/5/NNNNN": File exists` and the
+  postmaster exits; a second start succeeds. Eleven lines reproduce it every
+  time on macOS:
+
+  ```sql
+  CREATE UNLOGGED TABLE u (k int PRIMARY KEY, v text NOT NULL);
+  INSERT INTO u SELECT g, 'v' || g FROM generate_series(1, 500) g;
+  CREATE TABLE marker (n int);
+  --@ session v
+  BEGIN;
+  TRUNCATE u;
+  --@ session main
+  INSERT INTO marker VALUES (1);
+  --@ disconnect v
+  --@ restart immediate
+  SELECT count(*) FROM u;
+  ```
+
+  Probable mechanism, not confirmed in the source: the abort removes the new
+  init fork at once but leaves the new main fork as an empty file until the
+  next checkpoint; replay re-creates the init fork and, with no abort record,
+  nothing removes either; the step that copies init forks over main forks
+  then finds the main fork in its way. The test cannot be in the suite as it
+  is, because the reference server itself fails.
+- `JSON_SERIALIZE(jsonb_value RETURNING text)` returns the bytes of jsonb's
+  internal form up to the first zero byte, not JSON text (reported by the
+  author of `sqljson/sql_json`, which pins the behaviour; not looked into).
+- A committed serializable transaction can keep its predicate locks visible
+  in `pg_locks` after a `DEFERRABLE` reader it woke has cleaned up (reported
+  by the author of `sessions/concurrent_writes`, seen once; not looked into).
 
 ## Later, not started
 

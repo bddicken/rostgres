@@ -91,7 +91,7 @@ starting with `--@` are directives:
 | `--@ binary` | Ask for the next statement's results in binary format (implies extended). Can be combined with `bind`. |
 | `--@ session NAME [user=U] [dbname=D]` | Statements from here on go to the session NAME, which is connected when first used. The default session is `main`. The session's `application_name` is its name. |
 | `--@ disconnect [NAME]` | Close a session and wait until its backend has exited. |
-| `--@ restart [fast\|immediate\|smart] [swap]` | Close every session, stop the server in that mode and start it again. `immediate` is a crash: the server recovers from its WAL. With `swap`, the cluster is started on the *other* server's binaries from then on (until the next `swap`): what one server wrote, the other must open, and after `immediate swap` replay. |
+| `--@ restart [fast\|immediate\|smart] [swap]` | Stop the server in that mode and start it again; every session is gone afterwards and reconnects when next used. `fast` and `smart` close the sessions first, so open transactions are rolled back in the ordinary way. `immediate` is a crash: the sessions are still connected and their transactions still open when the server is killed, and it recovers from its WAL. With `swap`, the cluster is started on the *other* server's binaries from then on (until the next `swap`): what one server wrote, the other must open, and after `immediate swap` replay. |
 | `--@ async` | Send the next statement and go on as soon as it has either finished or is waiting for a lock. If it waits, its answer is collected by `--@ await`. |
 | `--@ await [NAME]` | Collect the answer to the session's `--@ async` statement, waiting for it if need be. Required before the session is used again. |
 | `--@ cancel [NAME]` | Send a cancel request, as a client does over a second connection, for the session's `--@ async` statement. |
@@ -132,15 +132,41 @@ that looks for the cycle and fails. Decide it: give the intended victim
 `SET deadlock_timeout = '10ms'` and the other session `'100s'`. Process IDs
 in the report are masked.
 
+`--@ async` is for statements that wait for *another session of the test*.
+Three kinds of statement should be sent the ordinary way even though they
+wait for something:
+
+- One that ends by its own timeout (`lock_timeout`, `statement_timeout`) or
+  as the victim of a deadlock. It comes back by itself, and sent with
+  `--@ async` its answer would land at the `--@ async` step or at the
+  `--@ await` depending on which came first, the answer or the runner's look.
+- One that does not wait at all but takes long or cares about other
+  sessions' snapshots: `VACUUM`, `CREATE INDEX`, `CREATE INDEX CONCURRENTLY`.
+  While an `--@ async` statement runs, the runner asks the server over its
+  own connection whether it waits yet, and each question holds a snapshot
+  for a moment.
+- Under `--protocol extended` an idle transaction keeps the snapshot of its
+  last `SELECT` (the portal stays open until the next statement), which
+  plain protocol does not. A scene that needs a reader holding only a lock
+  should use `LOCK TABLE ... IN ACCESS SHARE MODE`.
+
+`--@ await NAME` and `--@ cancel NAME` act on the named session but do not
+make it the current one.
+
 To ask which session waits for what, join `pg_locks` or `pg_stat_activity`
-on `application_name`, which is the session's name. While a test has
+on `application_name`, which is the session's name. Look only at sessions
+that are waiting or idle, and show `wait_event` only for those whose `state`
+is `active`: an idle session's is set a moment after it answers. While a test has
 `--@ async` statements, the runner keeps a connection of its own open, with
 the application name `runner`; leave it out of what you select.
 
 `tests/smoke/waiting.sql` shows all of this in sixty lines.
 
 In SQL text, `@RUN@` stands for the cluster's own directory, for statements
-that need a file: `COPY t TO '@RUN@/t.csv'`.
+that need a file: `COPY t TO '@RUN@/t.csv'`. The server's socket is in that
+directory too, so a connection from inside the server (`postgres_fdw`,
+`dblink`) uses `host=@RUN@ port=5432 user=postgres`. Say the user: left out,
+it is the name of whoever runs the tests.
 
 `tests/smoke/basics.sql` and `tests/smoke/waiting.sql` between them use every
 directive once and are the shortest complete examples.
@@ -166,6 +192,9 @@ and the one after that reconnects.
   position are all compared.
 - `EXPLAIN` with costs is welcome: it is a very sensitive check of the
   planner. `EXPLAIN ANALYZE` needs `(TIMING OFF, SUMMARY OFF, BUFFERS OFF)`.
+- While writing, `--max-report 100` lists every problem of an INVALID test
+  instead of the first ten, and `--keep` writes the transcript of a passing
+  one, to check that statements return what you think they do.
 
 ### What makes a test give the same answers twice
 
@@ -187,6 +216,11 @@ and the one after that reconnects.
   `SET max_parallel_maintenance_workers = 0`. B-tree builds are exact.
 - Show parallel plans with plain `EXPLAIN`; under `EXPLAIN ANALYZE` the
   per-worker numbers vary. Run the query itself both ways and compare.
+- A GiST index that grows by insertion (and one built on a type without a
+  sorted build, such as `box` or a range) breaks ties between equally good
+  pages with a random number, so its size and page contents differ from run
+  to run. Compare what it answers, not its pages, and `REINDEX` it before the
+  end of the test, where index sizes are compared.
 - A table bigger than a quarter of `shared_buffers` (32 MB) is scanned from
   wherever the last scan of it was reported to be. After a parallel scan that
   is a matter of timing: `SET synchronize_seqscans = off` in tests with

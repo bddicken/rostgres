@@ -182,11 +182,10 @@ TRUNCATE shapes;
 --@ session v
 BEGIN;
 UPDATE bulk SET grp = -1 WHERE id <= 100;
--- Not "TRUNCATE cache" here.  With an uncommitted TRUNCATE of this unlogged
--- table open at the crash, pristine 19.0 on macOS does not come back up:
--- 'FATAL: could not create file "base/5/NNNNN": File exists' at the end of
--- recovery.  That would be a test of its own once it is understood.
-INSERT INTO cache VALUES (2, 'never');
+-- An uncommitted TRUNCATE of an unlogged table, still open when the server
+-- dies.  (Rolled back just before the crash instead, it stops pristine 19.0
+-- from starting again: see "Found in pristine PostgreSQL" in ../../TODO.md.)
+TRUNCATE cache;
 --@ session p
 BEGIN;
 UPDATE ledger SET amount = 0 WHERE id = 3;

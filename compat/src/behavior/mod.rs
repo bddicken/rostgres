@@ -509,8 +509,18 @@ impl Runner<'_> {
                 }
             },
             Action::Restart { mode, swap } => {
-                self.close_all()?;
-                self.cluster.stop(mode)?;
+                if mode == "immediate" {
+                    /* A crash: the sessions are not asked to leave first.
+                     * Saying goodbye would roll their transactions back,
+                     * and nothing would be in flight when the server dies. */
+                    self.cluster.stop(mode)?;
+                    self.in_flight.clear();
+                    self.sessions.clear();
+                    self.control = None;
+                } else {
+                    self.close_all()?;
+                    self.cluster.stop(mode)?;
+                }
                 if *swap {
                     self.cluster.swap();
                 }

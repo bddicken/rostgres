@@ -13,7 +13,10 @@ UPDATE acct SET balance = balance - 10 WHERE id = 1;
 --@ async
 UPDATE acct SET balance = balance + 1 WHERE id = 1 RETURNING *;
 --@ session main
-SELECT application_name, state, wait_event_type, wait_event
+-- (What an idle session is recorded as waiting for is set a moment after it
+-- answers, so only the busy one's wait event is shown.)
+SELECT application_name, state,
+       CASE WHEN state = 'active' THEN wait_event_type || ':' || wait_event END AS waits_for
 FROM pg_stat_activity WHERE application_name IN ('a', 'b') ORDER BY 1;
 --@ session a
 COMMIT;

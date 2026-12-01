@@ -65,3 +65,11 @@ SELECT * FROM t ORDER BY id;
 COPY t TO '@RUN@/t.csv' (FORMAT csv);
 SELECT pg_read_file('@RUN@/t.csv');
 SHOW unix_socket_directories;
+
+-- A catalog row that holds the cluster's directory: the state probe must
+-- see the same thing on both servers all the same.
+CREATE EXTENSION file_fdw;
+CREATE SERVER files FOREIGN DATA WRAPPER file_fdw;
+CREATE FOREIGN TABLE t_file (id int, name text, score numeric)
+    SERVER files OPTIONS (filename '@RUN@/t.csv', format 'csv');
+SELECT * FROM t_file ORDER BY id;

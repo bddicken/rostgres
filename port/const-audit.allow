@@ -1,0 +1,5 @@
+# Constants that port/tools/const-audit.py flags because their C definition
+# contains a cast or sizeof, but whose C type really is int, so the i32 that
+# bindgen emits is right.  One name per line; say why.
+
+VARHDRSZ    # ((int32) sizeof(int32)): the cast makes it an int32

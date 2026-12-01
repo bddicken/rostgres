@@ -66,6 +66,10 @@ You are given one C file. Produce its Rust port, in your own worktree.
   a sub-agent cannot sign. When you are finished, stage everything
   (`git add -A`) and run `git write-tree`; the tree id it prints is what you
   hand back. Never commit with signing turned off.
+- Scratch files (test harnesses, notes) go in a directory of your own, named
+  after your segment or file, under the scratch directory you were given.
+  Other agents share that directory; never write into a path you did not
+  create.
 - In `src/pg_sys` files, import with `use core::ffi::*;` and `use crate::*;`
   rather than itemized lists, so that two ports adding to the same file do
   not conflict on the import lines.

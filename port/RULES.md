@@ -63,6 +63,7 @@ behaviour is defined, including the ones that look like accidents.
   `offsetof(...)` to a bare `i32`. Any constant whose C definition has a cast, a
   suffix, `sizeof` or `offsetof` needs a typed twin, and its name goes in `BLOCKLIST`
   in `src/pg_sys/build.rs`. Check this for every constant a port uses.
+  `port/tools/const-audit.py` (part of the gate) reports uses that were missed.
 - The return type of a twin is the type of the C expression, not what looks tidy.
   Callers do arithmetic on it.
 - A macro local to the `.c` file becomes a private function with the C expression
@@ -82,6 +83,8 @@ behaviour is defined, including the ones that look like accidents.
   signatures, as `pg_check_decl!` requires, and convert the pointer once on entry
   or at the return. A flexible array member is a `[T; 0]` field, addressed with
   `&raw mut`.
+- A macro that pastes tokens gets the pasted name spelled out by the caller:
+  `IsA(ptr, TriggerData)` is `IsA(ptr, T_TriggerData)`.
 - A macro that expands to a comma-separated argument list (`ALLOCSET_SMALL_SIZES`)
   has no twin. Write its elements at the call, each with its conversion, under a
   comment naming the macro, and put the macro's name in `BLOCKLIST`: bindgen

@@ -3,8 +3,8 @@
 
 usage: resolve.py FILE CHOICE [CHOICE...]
 
-One CHOICE per conflict block, in order: "ours", "theirs" or "both" (ours
-first).  The file is staged when every block has been given a choice.
+One CHOICE per conflict block, in order: "ours", "theirs", "both" (ours
+first) or "rboth" (theirs first).  The file is staged when every block has been given a choice.
 """
 
 import subprocess
@@ -22,7 +22,12 @@ for line in open(path, encoding="utf-8").read().split("\n"):
             sys.exit(f"{path}: more conflict blocks than choices")
         choice = choices[n]
         n += 1
-        out += {"ours": ours, "theirs": theirs, "both": ours + theirs}[choice]
+        out += {
+            "ours": ours,
+            "theirs": theirs,
+            "both": ours + theirs,
+            "rboth": theirs + ours,
+        }[choice]
         state = None
     elif state == "ours":
         ours.append(line)

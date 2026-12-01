@@ -7,9 +7,10 @@
 #   1. formatting and lints
 #   2. build and install (the link step catches a ported function whose C
 #      file is still in the build, and a deleted C file with no port)
-#   3. wire-level replay of the regression suite against the oracle
-#   4. every upstream test suite        (skipped with --quick)
-#   5. ledger and queue regenerated
+#   3. no ported file uses a macro constant whose C type bindgen lost
+#   4. wire-level replay of the regression suite against the oracle
+#   5. every upstream test suite        (skipped with --quick)
+#   6. ledger and queue regenerated
 set -eu
 
 top=$(cd "$(dirname "$0")/../.." && pwd)
@@ -26,6 +27,9 @@ PG_BUILD_DIR=$top/build cargo clippy --quiet --offline --workspace -- -D warning
 step "build and install"
 ninja -C build >build/build.log 2>&1 || { tail -40 build/build.log; exit 1; }
 ninja -C build install >build/install.log 2>&1 || { tail -20 build/install.log; exit 1; }
+
+step "constants whose C type bindgen lost"
+python3 port/tools/const-audit.py
 
 step "regression replay against the oracle"
 compat/run-regress.sh

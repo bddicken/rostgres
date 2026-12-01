@@ -13,6 +13,32 @@ pub fn OidIsValid(objectId: Oid) -> bool {
     objectId != InvalidOid
 }
 
+/// `#define atooid(x) ((Oid) strtoul((x), NULL, 10))`
+///
+/// strtoul() returns an unsigned long, which the cast truncates to Oid.
+#[inline(always)]
+pub unsafe fn atooid(x: *const c_char) -> Oid {
+    crate::libc::strtoul(x, core::ptr::null_mut(), 10) as Oid
+}
+
+/// ```c
+/// #ifndef ENABLE_NLS
+/// #define gettext(x) (x)
+/// #endif
+/// #define _(x) gettext(x)
+/// ```
+///
+/// `_` is not a Rust identifier, so a call of `_(x)` is written
+/// `gettext(x)`.  Without NLS the macro yields its argument; the twin takes
+/// and returns the types of libintl's `char *gettext(const char *)`, which
+/// is what bindgen emits (from <libintl.h>, see SYSTEM_ALLOWLIST in build.rs)
+/// when ENABLE_NLS is defined.
+#[cfg(not(ENABLE_NLS))]
+#[inline(always)]
+pub fn gettext(x: *const c_char) -> *mut c_char {
+    x as *mut c_char
+}
+
 /// Historical names for limits in <stdint.h>.
 ///
 /// `#define PG_UINT32_MAX UINT32_MAX`

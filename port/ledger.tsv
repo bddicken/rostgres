@@ -742,7 +742,7 @@ src/backend/utils/adt/lockfuncs.c	ported	1012	466	81.5	73.4			porter ran C and R
 src/backend/utils/adt/mac.c	ported	430	206	87.9	71.2			
 src/backend/utils/adt/mac8.c	ported	569	292	83.2	86.3			porter compared C and Rust in a standalone harness, 1.2 million cases over every function (results, error text, SQLSTATE, soft errors)
 src/backend/utils/adt/mcxtfuncs.c	ported	310	118	90.7	63.1			porter compared C and Rust in a standalone harness over 60 random context trees, backend stubbed
-src/backend/utils/adt/misc.c	c	1097	471	82.4	56.6			
+src/backend/utils/adt/misc.c	ported	1097	471	82.4	56.6			compared side by side against the C on parse_ident, count_nulls, pg_current_logfile, pg_tablespace_databases, pg_get_keywords, pg_get_catalog_foreign_keys and others with no mismatches; the catalog-dependent functions (pg_basetype, pg_relation_is_updatable, pg_input_is_valid, pg_get_replica_identity_index) were checked line by line and by upstream tests only; the WIN32 _setmode block has no declarations yet
 src/backend/utils/adt/multirangetypes.c	c	3009	1448	93.7	71.4			
 src/backend/utils/adt/multirangetypes_selfuncs.c	c	1336	475	86.3	67.4			
 src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch and the SRF protocol included
@@ -755,7 +755,7 @@ src/backend/utils/adt/numeric.c	c	12201	5028	94.7	75.4
 src/backend/utils/adt/numutils.c	c	1311	541	95.4	87.7			
 src/backend/utils/adt/oid.c	ported	418	188	75.5	55.1			
 src/backend/utils/adt/oid8.c	ported	168	72	84.7	100.0			
-src/backend/utils/adt/oracle_compat.c	c	1197	534	89.7	60.2			
+src/backend/utils/adt/oracle_compat.c	ported	1197	534	89.7	60.2			every function compared side by side against the C in UTF8, EUC_JP, LATIN1 and SQL_ASCII, 167,115 cases with misc.c, no mismatches
 src/backend/utils/adt/orderedsetaggs.c	c	1431	671	91.5	51.8			
 src/backend/utils/adt/partitionfuncs.c	ported	238	100	99.0	75.0			
 src/backend/utils/adt/pg_dependencies.c	ported	872	299	93.3	76.1			porter ran C and Rust side by side against the real backend objects on about 200,000 valid and mutated JSON inputs, hard and soft errors; no differences

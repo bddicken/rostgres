@@ -43,6 +43,10 @@ const BLOCKLIST: &[&str] = &[
     "SIZE_T_ALIGN_MASK",
     // common/relpath.h
     "InvalidRelFileNumber",
+    // catalog/system_fk_info.h: a static array, which bindgen would declare
+    // as an extern static that no object file defines.  The table is
+    // generated from the header instead; see sys_fk_relationships() below.
+    "sys_fk_relationships",
     // datatype/timestamp.h
     "USECS_PER_SEC",
     // storage/block.h
@@ -100,8 +104,12 @@ const BLOCKLIST: &[&str] = &[
 /// with it.
 const SYSTEM_ALLOWLIST: &[&str] = &[
     // <stdio.h>
-    "fread", "feof", "ferror", "fseeko", "SEEK_SET", "SEEK_END", // <sys/stat.h>
+    "fread", "feof", "ferror", "fseeko", "SEEK_SET", "SEEK_END", "fgets",
+    // <sys/stat.h>
     "stat", "S_IFMT", "S_IFDIR", "S_IFREG",
+    // <libintl.h>, which c.h includes only when ENABLE_NLS is defined; GNU
+    // libintl may give gettext a different link name.
+    "gettext",
 ];
 
 /// Symbols of pg_config.h that make a header declare something differently,
@@ -111,6 +119,8 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
 /// pg_config.h defines it: `#if defined(X) || defined(Y)` in the header is
 /// `#[cfg(any(X, Y))]` in the twin.
 const CONFIG_CFGS: &[&str] = &[
+    // c.h: gettext() and _()
+    "ENABLE_NLS",
     // common/int.h
     "HAVE__BUILTIN_OP_OVERFLOW",
     // port/pg_bitutils.h
@@ -247,6 +257,18 @@ fn main() {
     );
     fs::write(out_dir.join("lwlocknames.rs"), twins).unwrap();
 
+    // catalog/system_fk_info.h is generated at build time by genbki.pl.  It
+    // defines a static const array, sys_fk_relationships[], which bindgen
+    // does not emit.  Generate the Rust table from the header itself, so
+    // that its contents and order are the C's.
+    let system_fk_info_h = build_include.join("catalog/system_fk_info.h");
+    println!("cargo:rerun-if-changed={}", system_fk_info_h.display());
+    let text = fs::read_to_string(&system_fk_info_h)
+        .unwrap_or_else(|e| panic!("{}: {e}", system_fk_info_h.display()));
+    let table = sys_fk_relationships(&text)
+        .unwrap_or_else(|e| panic!("{}: {e}", system_fk_info_h.display()));
+    fs::write(out_dir.join("system_fk_info.rs"), table).unwrap();
+
     // Whether the C side was built with assertions.  The Rust Assert! macro
     // must agree with it, independently of the Cargo profile.
     let pg_config = fs::read_to_string(&pg_config_h)
@@ -269,6 +291,105 @@ fn main() {
             println!("cargo:rustc-cfg={name}");
         }
     }
+}
+
+/// The Rust twin of `sys_fk_relationships[]` in catalog/system_fk_info.h,
+/// whose initializer has one line per element:
+///
+/// ```text
+/// { /* pg_proc */ 1255, /* pg_namespace */ 2615, "{pronamespace}", "{oid}", false, false},
+/// ```
+///
+/// Any line of another form is an error, so that a change in the header's
+/// format cannot silently drop or alter an element.
+fn sys_fk_relationships(header: &str) -> Result<String, String> {
+    const START: &str = "static const SysFKRelationship sys_fk_relationships[] = {";
+    let mut lines = header.lines().skip_while(|l| l.trim() != START);
+    if lines.next().is_none() {
+        return Err(format!(
+            "no line \"{START}\"; has the header's format changed?"
+        ));
+    }
+    let mut elems: Vec<String> = Vec::new();
+    for line in lines {
+        let line = line.trim();
+        if line == "};" {
+            if elems.is_empty() {
+                return Err("sys_fk_relationships[] is empty".into());
+            }
+            return Ok(format!(
+                "/// `static const SysFKRelationship sys_fk_relationships[]`, generated\n\
+                 /// from catalog/system_fk_info.h by build.rs.\n\
+                 pub static sys_fk_relationships: [SysFKRelationship; {}] = [\n{}];\n",
+                elems.len(),
+                elems.concat()
+            ));
+        }
+        let bad = || format!("unexpected line in sys_fk_relationships[]: {line}");
+        let body = line
+            .strip_prefix('{')
+            .and_then(|l| l.strip_suffix("},"))
+            .ok_or_else(bad)?;
+        // Drop the /* catalog name */ comments.
+        let mut plain = String::new();
+        let mut rest = body;
+        while let Some(i) = rest.find("/*") {
+            plain.push_str(&rest[..i]);
+            let j = rest[i..].find("*/").ok_or_else(bad)?;
+            rest = &rest[i + j + 2..];
+        }
+        plain.push_str(rest);
+        // Split at the commas outside the string literals: a column list
+        // such as "{adrelid, adnum}" has commas of its own.
+        let mut fields: Vec<&str> = Vec::new();
+        let mut in_string = false;
+        let mut field_start = 0;
+        for (i, c) in plain.char_indices() {
+            match c {
+                '"' => in_string = !in_string,
+                ',' if !in_string => {
+                    fields.push(plain[field_start..i].trim());
+                    field_start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        if in_string {
+            return Err(bad());
+        }
+        fields.push(plain[field_start..].trim());
+        let [fk_table, pk_table, fk_columns, pk_columns, is_array, is_opt] = fields[..] else {
+            return Err(bad());
+        };
+        for oid in [fk_table, pk_table] {
+            oid.parse::<u32>().map_err(|_| bad())?;
+        }
+        for s in [fk_columns, pk_columns] {
+            let inner = s
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .ok_or_else(bad)?;
+            if inner.contains(['"', '\\']) {
+                return Err(bad());
+            }
+        }
+        for b in [is_array, is_opt] {
+            if b != "true" && b != "false" {
+                return Err(bad());
+            }
+        }
+        elems.push(format!(
+            "    SysFKRelationship {{\n\
+             \x20       fk_table: {fk_table},\n\
+             \x20       pk_table: {pk_table},\n\
+             \x20       fk_columns: c{fk_columns}.as_ptr(),\n\
+             \x20       pk_columns: c{pk_columns}.as_ptr(),\n\
+             \x20       is_array: {is_array},\n\
+             \x20       is_opt: {is_opt},\n\
+             \x20   }},\n"
+        ));
+    }
+    Err("sys_fk_relationships[] has no closing \"};\"".into())
 }
 
 /// Whether pg_config.h has a `#define` line for exactly this name.

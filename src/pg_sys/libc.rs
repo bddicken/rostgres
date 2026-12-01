@@ -352,6 +352,7 @@ unsafe extern "C" {
 
     /* <math.h> */
     pub fn exp(x: c_double) -> c_double;
+    pub fn ceil(x: c_double) -> c_double;
     pub fn hypot(x: c_double, y: c_double) -> c_double;
     pub fn log(x: c_double) -> c_double;
     pub fn pow(x: c_double, y: c_double) -> c_double;

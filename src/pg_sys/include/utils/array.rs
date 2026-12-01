@@ -72,6 +72,28 @@ pub unsafe fn ARR_DIMS(a: *const ArrayType) -> *mut c_int {
     (a as *mut c_char).add(size_of::<ArrayType>()) as *mut c_int
 }
 
+/// ```c
+/// #define ARR_NULLBITMAP(a) \
+///         (ARR_HASNULL(a) ? \
+///          (uint8 *) (((char *) (a)) + sizeof(ArrayType) + \
+///                     2 * sizeof(int) * ARR_NDIM(a)) \
+///          : (uint8 *) NULL)
+/// ```
+///
+/// The int ARR_NDIM is converted to size_t for the multiplication, and the
+/// offset is computed in size_t, wrapping.
+#[inline(always)]
+pub unsafe fn ARR_NULLBITMAP(a: *const ArrayType) -> *mut uint8 {
+    if ARR_HASNULL(a) {
+        (a as *mut c_char).wrapping_add(
+            size_of::<ArrayType>()
+                .wrapping_add((2 * size_of::<c_int>()).wrapping_mul(ARR_NDIM(a) as usize)),
+        ) as *mut uint8
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
 /// The total array header size (in bytes) for an array with the specified
 /// number of dimensions and total number of items.
 ///

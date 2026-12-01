@@ -60,6 +60,7 @@ mod include {
     pub mod catalog {
         pub mod pg_class;
         pub mod pg_type;
+        pub mod system_fk_info;
     }
     pub mod commands {
         pub mod trigger;
@@ -67,6 +68,7 @@ mod include {
     pub mod common {
         pub mod hashfn;
         pub mod int;
+        pub mod kwlookup;
         pub mod pg_prng;
         pub mod relpath;
     }
@@ -160,9 +162,11 @@ pub use include::access::xlogdefs::*;
 pub use include::c::*;
 pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_type::*;
+pub use include::catalog::system_fk_info::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
 pub use include::common::int::*;
+pub use include::common::kwlookup::*;
 pub use include::common::pg_prng::*;
 pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;

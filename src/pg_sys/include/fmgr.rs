@@ -289,6 +289,15 @@ pub unsafe fn FunctionCall2(flinfo: *mut FmgrInfo, arg1: Datum, arg2: Datum) -> 
 }
 
 /// ```c
+/// #define FunctionCall3(flinfo, arg1, arg2, arg3) \
+///     FunctionCall3Coll(flinfo, InvalidOid, arg1, arg2, arg3)
+/// ```
+#[inline(always)]
+pub unsafe fn FunctionCall3(flinfo: *mut FmgrInfo, arg1: Datum, arg2: Datum, arg3: Datum) -> Datum {
+    FunctionCall3Coll(flinfo, InvalidOid, arg1, arg2, arg3)
+}
+
+/// ```c
 /// #define OidFunctionCall1(functionId, arg1) \
 ///     OidFunctionCall1Coll(functionId, InvalidOid, arg1)
 /// ```

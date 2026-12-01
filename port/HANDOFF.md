@@ -250,7 +250,18 @@ In `regex`, seven files are `#include`d by `regcomp.c` or `regexec.c`
 rather than compiled on their own (`regc_lex.c`, `regc_color.c`,
 `regc_nfa.c`, `regc_cvec.c`, `regc_pg_locale.c`, `regc_locale.c`,
 `rege_dfa.c`): their ports stay unexported ("staged" in the ledger) until
-the including file is ported, as `levenshtein.c` did for `varlena.c`. `PG_ENSURE_ERROR_CLEANUP` still needs a twin, built the way
+the including file is ported, as `levenshtein.c` did for `varlena.c`. The
+order chosen on 2026-12-01: first the four files that are compiled on their
+own (`regfree.c`, `regerror.c`, `regprefix.c`, `regexport.c`) together with
+a complete twin file for the internal header `regex/regguts.h`
+(`src/pg_sys/include/regex/regguts.rs`), which every later regex port
+needs; then, from that tree and in parallel, `regexec.c` with `rege_dfa.c`
+as one job, and `regcomp.c` with its six included files as one file in
+parts (`regcomp.c` first, with stubs for the statics of the included files;
+then `regc_nfa.c` in two parts, `regc_lex.c` with `regc_cvec.c`,
+`regc_color.c`, `regc_locale.c` with `regc_pg_locale.c`), each included
+file in a module of its own name. The queue's segments A081 to A086 group
+the files differently; the ledger follows the files. `PG_ENSURE_ERROR_CLEANUP` still needs a twin, built the way
 `port/RULES.md` section 7 describes, when the first port needs it.
 
 ## In flight
@@ -268,6 +279,7 @@ its last part is back and every part is reviewed.
 | `tsearch`: `ts_parse.c`, `to_tsany.c`, `dict_thesaurus.c` (A089) | `61ae26118d8d` | three files, one porter | |
 | `tsearch/wparser_def.c` (A090) | `61ae26118d8d` | whole file, with its porter | |
 | `tsearch/spell.c` (A091) | `65565378eac8` | whole file, with its porter | |
+| `regex`: `regfree.c`, `regerror.c`, `regprefix.c`, `regexport.c`, and the twins of `regex/regguts.h` | `ac4cec5f7418` | four files and the shared internals, one porter | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

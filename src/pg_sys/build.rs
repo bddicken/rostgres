@@ -162,6 +162,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "SEEK_SET",
     "SEEK_END",
     "fgets",
+    // <fcntl.h>, from c.h: utils/sort/logtape.c and sharedtuplestore.c pass
+    // O_RDONLY to BufFileOpenFileSet().
+    "O_RDONLY",
     // <sys/stat.h>
     "stat",
     "S_IFMT",

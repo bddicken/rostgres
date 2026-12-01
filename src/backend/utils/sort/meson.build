@@ -1,10 +1,7 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'logtape.c',
   'qsort_interruptible.c',
-  'sharedtuplestore.c',
-  'sortsupport.c',
   'tuplesort.c',
   'tuplestore.c',
 )

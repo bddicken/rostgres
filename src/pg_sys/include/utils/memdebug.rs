@@ -19,3 +19,24 @@ use crate::*;
 #[cfg(not(USE_VALGRIND))]
 #[inline(always)]
 pub fn VALGRIND_CHECK_MEM_IS_DEFINED<T>(_addr: *const T, _size: Size) {}
+
+/// ```c
+/// #ifdef USE_VALGRIND
+/// #include <valgrind/memcheck.h>
+/// #else
+/// ...
+/// #define VALGRIND_MAKE_MEM_DEFINED(addr, size) do {} while (0)
+/// ...
+/// #endif
+/// ```
+///
+/// USE_VALGRIND is a developer-only symbol of pg_config_manual.h (commented
+/// out there) that no supported build defines.  Valgrind's client requests
+/// are magic instruction sequences with no Rust twin yet, so a build with
+/// `--cfg USE_VALGRIND` fails to compile here instead of silently losing
+/// them.  The caller writes the conversion of size to Size.
+#[cfg(not(USE_VALGRIND))]
+#[inline(always)]
+pub fn VALGRIND_MAKE_MEM_DEFINED<T>(addr: *const T, size: Size) {
+    let _ = (addr, size);
+}

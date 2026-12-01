@@ -3,4 +3,8 @@
 //! One module per ported C file, with the same base name.
 
 #![no_std]
+
+pub mod logtape;
+pub mod sharedtuplestore;
+pub mod sortsupport;
 pub mod tuplesortvariants;

@@ -75,7 +75,7 @@ A072	A	src/backend/utils/mb	5	825	0	todo	conversion_procs/utf8_and_cyrillic/utf8
 A073	A	src/backend/utils/mb	5	1842	0	todo	conversion_procs/utf8_and_gb18030/utf8_and_gb18030.c conversion_procs/euc_jp_and_sjis/euc_jp_and_sjis.c conversion_procs/euc_tw_and_big5/big5.c conversion_procs/euc2004_sjis2004/euc2004_sjis2004.c conversion_procs/cyrillic/cyrillic.c
 A074	A	src/backend/utils/mb	1	600	1	done	conv.c
 A075	A	src/backend/utils/mb	1	1977	1	done	mbutils.c
-A076	A	src/backend/utils/sort	3	1992	0	todo	sortsupport.c sharedtuplestore.c logtape.c
+A076	A	src/backend/utils/sort	3	1992	3	done	sortsupport.c sharedtuplestore.c logtape.c
 A077	A	src/backend/utils/sort	1	1680	0	todo	tuplestore.c
 A078	A	src/backend/utils/sort	1	2109	1	done	tuplesortvariants.c
 A079	A	src/backend/utils/sort	1	3486	0	todo	tuplesort.c

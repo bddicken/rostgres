@@ -17,6 +17,9 @@ pub const SHRT_MAX: c_int = c_short::MAX as c_int;
 /// `<limits.h>`: number of bits in a char.  An int, as in C.
 pub const CHAR_BIT: c_int = 8;
 
+/// `<limits.h>`: the maximum value of an `int`.
+pub const INT_MAX: c_int = c_int::MAX;
+
 /// `<limits.h>`: the minimum and maximum values of a `signed char`.  Each
 /// has type `int`, like SHRT_MAX.
 pub const SCHAR_MIN: c_int = c_schar::MIN as c_int;
@@ -82,6 +85,10 @@ unsafe extern "C" {
 
     pub fn abs(j: c_int) -> c_int;
 
+    pub fn atoi(nptr: *const c_char) -> c_int;
+
+    pub fn isdigit(c: c_int) -> c_int;
+
     pub fn getpid() -> c_int;
 
     pub fn isspace(c: c_int) -> c_int;
@@ -105,6 +112,10 @@ unsafe extern "C" {
         link_name = "__stderrp"
     )]
     pub static stderr: *mut FILE;
+
+    /// `<stdio.h>`.  Variadic: the format checker does not cover it, so each
+    /// call's arguments must be checked against its format by hand.
+    pub fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
 
     pub fn strcmp(s1: *const c_char, s2: *const c_char) -> c_int;
 

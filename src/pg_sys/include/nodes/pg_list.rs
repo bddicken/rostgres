@@ -55,6 +55,16 @@ pub unsafe fn lfirst_oid(lc: *const ListCell) -> Oid {
     (*lc).oid_value
 }
 
+/// `#define lfirst_node(type,lc) castNode(type, lfirst(lc))`
+///
+/// As for castNode, the caller writes the type as the type parameter and
+/// the tag out: `lfirst_node(A_Indices, lc)` becomes
+/// `lfirst_node::<A_Indices>(T_A_Indices, lc)`.
+#[inline(always)]
+pub unsafe fn lfirst_node<T>(_type_: NodeTag, lc: *const ListCell) -> *mut T {
+    castNode::<T, c_void>(_type_, *lfirst(lc))
+}
+
 /// `#define linitial_oid(l) lfirst_oid(list_nth_cell(l, 0))`
 #[inline(always)]
 pub unsafe fn linitial_oid(l: *const List) -> Oid {
@@ -146,7 +156,7 @@ pub unsafe fn list_nth_oid(list: *const List, n: c_int) -> Oid {
 /// ```
 ///
 /// The C macro is the head of a `for` statement.  The twin takes the loop
-/// body as its third argument:
+/// body as its last argument:
 ///
 /// ```ignore
 /// foreach!(l, search_path, {
@@ -158,19 +168,32 @@ pub unsafe fn list_nth_oid(list: *const List, n: c_int) -> Oid {
 /// `continue` still runs the `for` statement's step (`cell##__state.i++`),
 /// the step is done at the top of every iteration but the first, instead of
 /// at the bottom of the body.
+///
+/// The C macro's state variable is `cell##__state`, which the macros that
+/// look inside the loop (foreach_current_index) paste together from the
+/// cell's name.  A body that needs it names it, spelled out, as an extra
+/// argument before the body:
+///
+/// ```ignore
+/// foreach!(lc, list, lc__state, {
+///     let i: c_int = foreach_current_index!(lc__state);
+/// });
+/// ```
+///
+/// Without it, the state variable is local to the macro, as before.
 #[macro_export]
 macro_rules! foreach {
-    ($cell:ident, $lst:expr, $body:block) => {{
-        let mut __state = $crate::ForEachState { l: $lst, i: 0 };
+    ($cell:ident, $lst:expr, $state:ident, $body:block) => {{
+        let mut $state = $crate::ForEachState { l: $lst, i: 0 };
         let mut __first: bool = true;
         #[allow(unused_assignments)]
         loop {
             if !__first {
-                __state.i += 1;
+                $state.i += 1;
             }
             __first = false;
-            if !__state.l.is_null() && __state.i < (*__state.l).length {
-                $cell = (*__state.l).elements.offset(__state.i as isize);
+            if !$state.l.is_null() && $state.i < (*$state.l).length {
+                $cell = (*$state.l).elements.offset($state.i as isize);
             } else {
                 $cell = ::core::ptr::null_mut();
                 break;
@@ -178,6 +201,9 @@ macro_rules! foreach {
             $body
         }
     }};
+    ($cell:ident, $lst:expr, $body:block) => {
+        $crate::foreach!($cell, $lst, __state, $body)
+    };
 }
 
 /// foreach_current_index -
@@ -186,13 +212,20 @@ macro_rules! foreach {
 ///
 /// `#define foreach_current_index(var_or_cell) (var_or_cell##__state.i)`
 ///
+/// Beware of using this after foreach_delete_current(); the value will be
+/// out of sync for the rest of the current loop iteration.  Anyway, since
+/// you just deleted the current element, the value is pretty meaningless.
+///
 /// The C macro pastes `__state` onto the iterator's name.  Rust has no token
 /// pasting, so the caller writes the state variable's name out, the same one
-/// it gave to the foreach_*! macro: `foreach_current_index(i)` becomes
-/// `foreach_current_index!(i__state)`.
+/// it gave to the foreach!/foreach_*! macro: `foreach_current_index(i)`
+/// becomes `foreach_current_index!(i__state)`.
 ///
-/// The foreach! twin keeps its state in a variable the caller cannot name,
-/// so this works only inside the foreach_*! twins.
+/// This works inside every member of the family: the foreach_*! twins
+/// always take the state variable's name, and foreach! takes it as an
+/// optional third argument (`foreach!(lc, list, lc__state, { ... })`).  The
+/// three-argument foreach! keeps its state in a variable the caller cannot
+/// name, so a loop that needs the index uses the four-argument form.
 #[macro_export]
 macro_rules! foreach_current_index {
     ($state:ident) => {

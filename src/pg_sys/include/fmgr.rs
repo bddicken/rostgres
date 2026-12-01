@@ -261,3 +261,106 @@ pub unsafe fn DirectFunctionCall3(
 pub unsafe fn OidFunctionCall1(functionId: Oid, arg1: Datum) -> Datum {
     OidFunctionCall1Coll(functionId, InvalidOid, arg1)
 }
+
+/// Space needed for a FunctionCallInfoBaseData struct with sufficient space
+/// for `nargs` arguments.
+///
+/// ```c
+/// #define SizeForFunctionCallInfo(nargs) \
+///     (offsetof(FunctionCallInfoBaseData, args) + \
+///      sizeof(NullableDatum) * (nargs))
+/// ```
+///
+/// nargs is converted to size_t by the multiplication, and the sum is a
+/// size_t.  A `const fn`, because LOCAL_FCINFO uses it as an array length.
+#[inline(always)]
+pub const fn SizeForFunctionCallInfo(nargs: c_int) -> usize {
+    core::mem::offset_of!(FunctionCallInfoBaseData, args)
+        .wrapping_add(core::mem::size_of::<NullableDatum>().wrapping_mul(nargs as usize))
+}
+
+/// The anonymous union LOCAL_FCINFO declares, with the size of its char
+/// array as a parameter: `N` is `SizeForFunctionCallInfo(nargs)`.
+///
+/// ```c
+/// union
+/// {
+///     FunctionCallInfoBaseData fcinfo;
+///     /* ensure enough space for nargs args is available */
+///     char fcinfo_data[SizeForFunctionCallInfo(nargs)];
+/// } name##data;
+/// ```
+#[repr(C)]
+pub union LocalFcinfoData<const N: usize> {
+    pub fcinfo: core::mem::ManuallyDrop<FunctionCallInfoBaseData>,
+    /* ensure enough space for nargs args is available */
+    pub fcinfo_data: [c_char; N],
+}
+
+/// This macro ensures that `name` points to a stack-allocated
+/// FunctionCallInfoBaseData struct with sufficient space for `nargs` arguments.
+///
+/// ```c
+/// #define LOCAL_FCINFO(name, nargs) \
+///     /* use union with FunctionCallInfoBaseData to guarantee alignment */ \
+///     union \
+///     { \
+///         FunctionCallInfoBaseData fcinfo; \
+///         /* ensure enough space for nargs args is available */ \
+///         char fcinfo_data[SizeForFunctionCallInfo(nargs)]; \
+///     } name##data; \
+///     FunctionCallInfo name = &name##data.fcinfo
+/// ```
+///
+/// Used as a statement, `LOCAL_FCINFO!(locfcinfo, 3);`, it declares the
+/// pointer `name` in the caller's scope.  The union is uninitialized, as in
+/// C; it is a hidden local of the macro that lives as long as `name` does.
+/// `nargs` must be a constant expression, as it must be in C.
+#[macro_export]
+macro_rules! LOCAL_FCINFO {
+    ($name:ident, $nargs:expr) => {
+        let mut __fcinfo_data = ::core::mem::MaybeUninit::<
+            $crate::LocalFcinfoData<{ $crate::SizeForFunctionCallInfo($nargs) }>,
+        >::uninit();
+        let $name: $crate::FunctionCallInfo = __fcinfo_data
+            .as_mut_ptr()
+            .cast::<$crate::FunctionCallInfoBaseData>();
+    };
+}
+
+/// This macro initializes all the fields of a FunctionCallInfoBaseData except
+/// for the args[] array.
+///
+/// ```c
+/// #define InitFunctionCallInfoData(Fcinfo, Flinfo, Nargs, Collation, Context, Resultinfo) \
+///     do { \
+///         (Fcinfo).flinfo = (Flinfo); \
+///         (Fcinfo).context = (Context); \
+///         (Fcinfo).resultinfo = (Resultinfo); \
+///         (Fcinfo).fncollation = (Collation); \
+///         (Fcinfo).isnull = false; \
+///         (Fcinfo).nargs = (Nargs); \
+///     } while (0)
+/// ```
+///
+/// The C macro takes the struct itself, an lvalue; the twin takes its
+/// address: `InitFunctionCallInfoData(*fcinfo, ...)` is written
+/// `InitFunctionCallInfoData(fcinfo, ...)`.  Nargs is assigned to a short
+/// field; the twin takes it in that type.  Context and Resultinfo go to
+/// fields of type fmNodePtr, which is `struct Node *`.
+#[inline(always)]
+pub unsafe fn InitFunctionCallInfoData(
+    Fcinfo: FunctionCallInfo,
+    Flinfo: *mut FmgrInfo,
+    Nargs: c_short,
+    Collation: Oid,
+    Context: *mut Node,
+    Resultinfo: *mut Node,
+) {
+    (*Fcinfo).flinfo = Flinfo;
+    (*Fcinfo).context = Context;
+    (*Fcinfo).resultinfo = Resultinfo;
+    (*Fcinfo).fncollation = Collation;
+    (*Fcinfo).isnull = false;
+    (*Fcinfo).nargs = Nargs;
+}

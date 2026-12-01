@@ -54,3 +54,17 @@ pub unsafe fn pg_add_s32_overflow(a: int32, b: int32, result: *mut int32) -> boo
 pub fn pg_cmp_s32(a: int32, b: int32) -> c_int {
     (a > b) as c_int - (a < b) as c_int
 }
+
+/// ```c
+/// static inline int
+/// pg_cmp_u32(uint32 a, uint32 b)
+/// {
+///     return (a > b) - (a < b);
+/// }
+/// ```
+///
+/// Each comparison is an int, 0 or 1.
+#[inline(always)]
+pub fn pg_cmp_u32(a: uint32, b: uint32) -> c_int {
+    (a > b) as c_int - (a < b) as c_int
+}

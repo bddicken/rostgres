@@ -24,8 +24,12 @@ const BLOCKLIST: &[&str] = &[
     "SizeofHeapTupleHeader",
     // access/multixact.h
     "FirstMultiXactId",
+    "InvalidMultiXactId",
     // access/multixact_internal.h
     "MULTIXACT_MEMBERGROUP_SIZE",
+    // access/transam.h
+    "InvalidTransactionId",
+    "FirstNormalTransactionId",
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",

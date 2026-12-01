@@ -103,3 +103,17 @@ pub unsafe fn ARR_DATA_OFFSET(a: *const ArrayType) -> usize {
 pub unsafe fn ARR_DATA_PTR(a: *const ArrayType) -> *mut c_char {
     (a as *mut c_char).add(ARR_DATA_OFFSET(a))
 }
+
+/// ```c
+/// #define ARR_LBOUND(a) \
+///     ((int *) (((char *) (a)) + sizeof(ArrayType) + \
+///               sizeof(int) * ARR_NDIM(a)))
+/// ```
+///
+/// ARR_NDIM is an int, converted to size_t by the multiplication.
+#[inline(always)]
+pub unsafe fn ARR_LBOUND(a: *const ArrayType) -> *mut c_int {
+    (a as *mut c_char)
+        .add(size_of::<ArrayType>())
+        .add(size_of::<c_int>().wrapping_mul(ARR_NDIM(a) as usize)) as *mut c_int
+}

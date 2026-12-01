@@ -48,6 +48,7 @@ mod include {
         pub mod htup_details;
         pub mod multixact;
         pub mod multixact_internal;
+        pub mod transam;
     }
     pub mod catalog {
         pub mod pg_class;
@@ -77,9 +78,11 @@ mod include {
     pub mod nodes {
         pub mod memnodes;
         /* src/include/nodes/nodes.h */
+        pub mod miscnodes;
         #[allow(clippy::module_inception)]
         pub mod nodes;
         pub mod pg_list;
+        pub mod value;
     }
     pub mod storage {
         pub mod bufpage;
@@ -87,6 +90,7 @@ mod include {
         pub mod proc;
     }
     pub mod tsearch {
+        pub mod ts_locale;
         pub mod ts_type;
         pub mod ts_utils;
     }
@@ -97,14 +101,18 @@ mod include {
         pub mod dsa;
         pub mod elog;
         pub mod expandeddatum;
+        pub mod float;
         pub mod inet;
         pub mod jsonb;
         pub mod memutils;
+        pub mod multirangetypes;
         pub mod numeric;
         pub mod palloc;
         pub mod pg_lsn;
+        pub mod rangetypes;
         pub mod syscache;
         pub mod timestamp;
+        pub mod xid8;
     }
 }
 
@@ -114,6 +122,7 @@ pub use include::access::htup::*;
 pub use include::access::htup_details::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
+pub use include::access::transam::*;
 pub use include::c::*;
 pub use include::catalog::pg_class::*;
 pub use include::commands::trigger::*;
@@ -130,8 +139,10 @@ pub use include::libpq::pqformat::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
 pub use include::nodes::memnodes::*;
+pub use include::nodes::miscnodes::*;
 pub use include::nodes::nodes::*;
 pub use include::nodes::pg_list::*;
+pub use include::nodes::value::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::*;
@@ -139,6 +150,7 @@ pub use include::postgres::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::off::*;
 pub use include::storage::proc::*;
+pub use include::tsearch::ts_locale::*;
 pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;
 pub use include::utils::array::*;
@@ -147,12 +159,16 @@ pub use include::utils::date::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;
+pub use include::utils::float::*;
 pub use include::utils::inet::*;
 pub use include::utils::jsonb::*;
 pub use include::utils::memutils::*;
+pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
 pub use include::utils::pg_lsn::*;
+pub use include::utils::rangetypes::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
+pub use include::utils::xid8::*;
 pub use include::varatt::*;

@@ -31,3 +31,20 @@ pub unsafe fn EOHPGetRWDatum(eohptr: *const ExpandedObjectHeader) -> Datum {
 pub unsafe fn EOHPGetRODatum(eohptr: *const ExpandedObjectHeader) -> Datum {
     PointerGetDatum((&raw const (*eohptr).eoh_ro_ptr).cast::<c_char>())
 }
+
+/// ```c
+/// #define MakeExpandedObjectReadOnly(d, isnull, typlen) \
+///     (((isnull) || (typlen) != -1) ? (d) : \
+///      MakeExpandedObjectReadOnlyInternal(d))
+/// ```
+///
+/// typlen is an int16 at every call site so far; it is promoted to int for
+/// the comparison with -1.
+#[inline(always)]
+pub unsafe fn MakeExpandedObjectReadOnly(d: Datum, isnull: bool, typlen: int16) -> Datum {
+    if isnull || typlen as c_int != -1 {
+        d
+    } else {
+        MakeExpandedObjectReadOnlyInternal(d)
+    }
+}

@@ -23,3 +23,17 @@ pub const SizeofHeapTupleHeader: usize = offset_of!(HeapTupleHeaderData, t_bits)
 pub unsafe fn HeapTupleHeaderGetNatts(tup: *const HeapTupleHeaderData) -> c_int {
     (*tup).t_infomask2 as c_int & HEAP_NATTS_MASK
 }
+
+/// GETSTRUCT - given a HeapTuple pointer, return address of the user data
+///
+/// ```c
+/// static inline void *
+/// GETSTRUCT(const HeapTupleData *tuple)
+/// {
+///     return ((char *) (tuple->t_data) + tuple->t_data->t_hoff);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn GETSTRUCT(tuple: *const HeapTupleData) -> *mut c_void {
+    ((*tuple).t_data as *mut c_char).add((*(*tuple).t_data).t_hoff as usize) as *mut c_void
+}

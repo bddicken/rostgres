@@ -1,9 +1,33 @@
 //! Twins of the macros and inline functions in
 //! src/include/tsearch/ts_utils.h.
 
+use core::ffi::*;
 use core::mem::size_of;
 
 use crate::*;
+
+/// phrase operator begins with '<'
+///
+/// ```c
+/// #define ISOPERATOR(x) (*(x) == '!' || \
+///                        *(x) == '&' || \
+///                        *(x) == '|' || \
+///                        *(x) == '(' || \
+///                        *(x) == ')' || \
+///                        *(x) == '<')
+/// ```
+///
+/// The char and each character constant are both promoted to int; all the
+/// constants are ASCII, so comparing as char is the same.
+#[inline(always)]
+pub unsafe fn ISOPERATOR(x: *const c_char) -> bool {
+    *x == b'!' as c_char
+        || *x == b'&' as c_char
+        || *x == b'|' as c_char
+        || *x == b'(' as c_char
+        || *x == b')' as c_char
+        || *x == b'<' as c_char
+}
 
 /// `#define TSQS_SIGLEN (sizeof(TSQuerySign)*BITS_PER_BYTE)`
 ///

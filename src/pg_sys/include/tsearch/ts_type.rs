@@ -5,6 +5,54 @@ use core::mem::size_of;
 
 use crate::*;
 
+/* Macros for getting/setting the fields of a WordEntryPos */
+
+/// `#define WEP_GETWEIGHT(x) ( (x) >> 14 )`
+///
+/// The uint16 is promoted to int, so the result is an int.
+#[inline(always)]
+pub fn WEP_GETWEIGHT(x: WordEntryPos) -> c_int {
+    (x as c_int) >> 14
+}
+
+/// `#define WEP_GETPOS(x) ( (x) & 0x3fff )`
+///
+/// The uint16 is promoted to int, so the result is an int.
+#[inline(always)]
+pub fn WEP_GETPOS(x: WordEntryPos) -> c_int {
+    (x as c_int) & 0x3fff
+}
+
+/// `#define WEP_SETWEIGHT(x,v) ( (x) = ( (v) << 14 ) | ( (x) & 0x3fff ) )`
+///
+/// The C macro assigns to the lvalue x; the twin takes its address.  The
+/// expression is computed in int (x is promoted; the caller converts v to
+/// int, as the usual arithmetic conversions do for the types callers pass)
+/// and the assignment converts it back to uint16.
+#[inline(always)]
+pub unsafe fn WEP_SETWEIGHT(x: *mut WordEntryPos, v: c_int) {
+    *x = ((v << 14) | ((*x as c_int) & 0x3fff)) as WordEntryPos;
+}
+
+/// `#define WEP_SETPOS(x,v) ( (x) = ( (x) & 0xc000 ) | ( (v) & 0x3fff ) )`
+///
+/// As WEP_SETWEIGHT: x by address, computed in int, stored as uint16.
+#[inline(always)]
+pub unsafe fn WEP_SETPOS(x: *mut WordEntryPos, v: c_int) {
+    *x = (((*x as c_int) & 0xc000) | (v & 0x3fff)) as WordEntryPos;
+}
+
+/// Macro for clamping a position to what will fit in WordEntryPos pos field
+///
+/// `#define LIMITPOS(x) ( ( (x) >= MAXENTRYPOS ) ? (MAXENTRYPOS-1) : (x) )`
+///
+/// MAXENTRYPOS is an int; the twin takes x as an int, and the caller writes
+/// any conversion the comparison applies.
+#[inline(always)]
+pub fn LIMITPOS(x: c_int) -> c_int {
+    if x >= MAXENTRYPOS { MAXENTRYPOS - 1 } else { x }
+}
+
 /// pointer to start of a tsvector's WordEntry array
 ///
 /// `#define ARRPTR(tsv) ( (tsv)->entries )`
@@ -120,4 +168,16 @@ pub unsafe fn PG_GETARG_TSQUERY(fcinfo: FunctionCallInfo, n: usize) -> TSQuery {
 #[inline(always)]
 pub unsafe fn PG_GETARG_TSQUERY_COPY(fcinfo: FunctionCallInfo, n: usize) -> TSQuery {
     DatumGetTSQueryCopy(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/// `#define COMPUTESIZE(size, lenofoperand) ( HDRSIZETQ + (size) * sizeof(QueryItem) + (lenofoperand) )`
+///
+/// HDRSIZETQ is a size_t, so the whole sum is computed in size_t: size and
+/// lenofoperand are converted to it, with sign extension, and it wraps.  The
+/// twin takes both as the int32 they are at every call site so far.
+#[inline(always)]
+pub fn COMPUTESIZE(size: int32, lenofoperand: int32) -> usize {
+    HDRSIZETQ
+        .wrapping_add((size as usize).wrapping_mul(size_of::<QueryItem>()))
+        .wrapping_add(lenofoperand as usize)
 }

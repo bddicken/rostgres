@@ -1,8 +1,9 @@
-//! Twins of the macros in src/include/utils/inet.h.
+//! Twins of the macros and inline functions in src/include/utils/inet.h.
 
 use core::ffi::*;
 
 use crate::libc::AF_INET;
+use crate::*;
 
 /*
  * We use these values for the "family" field.
@@ -25,3 +26,38 @@ pub const PGSQL_AF_INET: c_int = AF_INET + 0;
 
 /// `#define PGSQL_AF_INET6 (AF_INET + 1)`
 pub const PGSQL_AF_INET6: c_int = AF_INET + 1;
+
+/// macaddr is a fixed-length pass-by-reference datatype
+///
+/// ```c
+/// static inline macaddr *
+/// DatumGetMacaddrP(Datum X)
+/// {
+///     return (macaddr *) DatumGetPointer(X);
+/// }
+/// ```
+#[inline(always)]
+pub fn DatumGetMacaddrP(X: Datum) -> *mut macaddr {
+    DatumGetPointer(X) as *mut macaddr
+}
+
+/// ```c
+/// static inline Datum
+/// MacaddrPGetDatum(const macaddr *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+///
+/// `#define PG_RETURN_MACADDR_P(x) return MacaddrPGetDatum(x)` is written
+/// `return MacaddrPGetDatum(x)`.
+#[inline(always)]
+pub fn MacaddrPGetDatum(X: *const macaddr) -> Datum {
+    PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_MACADDR_P(n) DatumGetMacaddrP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_MACADDR_P(fcinfo: FunctionCallInfo, n: usize) -> *mut macaddr {
+    DatumGetMacaddrP(PG_GETARG_DATUM(fcinfo, n))
+}

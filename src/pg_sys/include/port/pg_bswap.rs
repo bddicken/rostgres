@@ -39,3 +39,44 @@ pub fn pg_hton64(x: uint64) -> uint64 {
 pub fn pg_hton64(x: uint64) -> uint64 {
     pg_bswap64(x)
 }
+
+/// implementation of uint32 pg_bswap32(uint32)
+///
+/// As for pg_bswap64, the header's three bodies (`__builtin_bswap32(x)`,
+/// `_byteswap_ulong(x)`, and shifts and masks) all reverse the byte order of
+/// `x` for every input; `swap_bytes()` is the builtin.
+#[inline(always)]
+pub fn pg_bswap32(x: uint32) -> uint32 {
+    x.swap_bytes()
+}
+
+/// `#define pg_hton32(x) (x)`
+#[cfg(target_endian = "big")]
+#[inline(always)]
+pub fn pg_hton32(x: uint32) -> uint32 {
+    x
+}
+
+/// `#define pg_hton32(x) pg_bswap32(x)`
+#[cfg(target_endian = "little")]
+#[inline(always)]
+pub fn pg_hton32(x: uint32) -> uint32 {
+    pg_bswap32(x)
+}
+
+/// Rearrange the bytes of a Datum from big-endian order into the native byte
+/// order.  On big-endian machines, this does nothing at all.
+///
+/// `#define DatumBigEndianToNative(x) (x)`
+#[cfg(target_endian = "big")]
+#[inline(always)]
+pub fn DatumBigEndianToNative(x: Datum) -> Datum {
+    x
+}
+
+/// `#define DatumBigEndianToNative(x) UInt64GetDatum(pg_bswap64(DatumGetUInt64(x)))`
+#[cfg(target_endian = "little")]
+#[inline(always)]
+pub fn DatumBigEndianToNative(x: Datum) -> Datum {
+    UInt64GetDatum(pg_bswap64(DatumGetUInt64(x)))
+}

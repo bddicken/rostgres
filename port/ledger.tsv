@@ -708,7 +708,7 @@ src/backend/utils/adt/date.c	c	3302	1520	74.9	56.1
 src/backend/utils/adt/datetime.c	c	5425	2544	88.5	74.6			
 src/backend/utils/adt/datum.c	c	594	231	92.6	73.3			
 src/backend/utils/adt/dbsize.c	c	1046	489	55.4	45.5			
-src/backend/utils/adt/domains.c	c	437	147	78.9	64.4			
+src/backend/utils/adt/domains.c	ported	437	147	78.9	64.4			
 src/backend/utils/adt/encode.c	c	1034	444	94.4	69.7			
 src/backend/utils/adt/enum.c	c	616	257	80.9	44.1			
 src/backend/utils/adt/expandeddatum.c	ported	145	42	100.0	60.0			
@@ -730,16 +730,16 @@ src/backend/utils/adt/jsonb.c	c	2095	1003	89.0	63.8
 src/backend/utils/adt/jsonb_gin.c	c	1427	624	86.5	63.9			
 src/backend/utils/adt/jsonb_op.c	ported	335	183	80.9	60.0			branch coverage 60%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/jsonb_util.c	c	2116	871	92.0	62.9			
-src/backend/utils/adt/jsonbsubs.c	c	414	140	87.1	62.5			
+src/backend/utils/adt/jsonbsubs.c	ported	414	140	87.1	62.5			
 src/backend/utils/adt/jsonfuncs.c	c	6096	2709	96.5	75.4			
 src/backend/utils/adt/jsonpath.c	c	1638	730	91.4	81.6			
 src/backend/utils/adt/jsonpath_exec.c	c	4851	2104	92.5	70.5			
-src/backend/utils/adt/levenshtein.c	c	406	140	97.1	70.3			
+src/backend/utils/adt/levenshtein.c	staged	406	140	97.1	70.3			
 src/backend/utils/adt/like.c	c	448	177	91.0	50.0			
 src/backend/utils/adt/like_match.c	c	521	167	96.4	32.9			
 src/backend/utils/adt/like_support.c	c	1849	774	84.9	69.1			
 src/backend/utils/adt/lockfuncs.c	c	1012	466	81.5	73.4			
-src/backend/utils/adt/mac.c	c	430	206	87.9	71.2			
+src/backend/utils/adt/mac.c	ported	430	206	87.9	71.2			
 src/backend/utils/adt/mac8.c	c	569	292	83.2	86.3			
 src/backend/utils/adt/mcxtfuncs.c	ported	310	118	90.7	63.1			porter compared C and Rust in a standalone harness over 60 random context trees, backend stubbed
 src/backend/utils/adt/misc.c	c	1097	471	82.4	56.6			
@@ -753,7 +753,7 @@ src/backend/utils/adt/network_selfuncs.c	c	990	367	8.7	4.9
 src/backend/utils/adt/network_spgist.c	c	714	302	39.7	43.1			
 src/backend/utils/adt/numeric.c	c	12201	5028	94.7	75.4			
 src/backend/utils/adt/numutils.c	c	1311	541	95.4	87.7			
-src/backend/utils/adt/oid.c	c	418	188	75.5	55.1			
+src/backend/utils/adt/oid.c	ported	418	188	75.5	55.1			
 src/backend/utils/adt/oid8.c	ported	168	72	84.7	100.0			
 src/backend/utils/adt/oracle_compat.c	c	1197	534	89.7	60.2			
 src/backend/utils/adt/orderedsetaggs.c	c	1431	671	91.5	51.8			
@@ -774,7 +774,7 @@ src/backend/utils/adt/rangetypes.c	c	3210	1543	87.9	67.8
 src/backend/utils/adt/rangetypes_gist.c	c	1798	713	86.3	75.0			
 src/backend/utils/adt/rangetypes_selfuncs.c	c	1223	442	83.7	58.6			
 src/backend/utils/adt/rangetypes_spgist.c	c	1000	377	87.0	68.6			
-src/backend/utils/adt/rangetypes_typanalyze.c	c	427	191	95.3	84.3			
+src/backend/utils/adt/rangetypes_typanalyze.c	ported	427	191	95.3	84.3			
 src/backend/utils/adt/regexp.c	c	2082	834	93.2	73.9			
 src/backend/utils/adt/regproc.c	c	2163	855	82.3	60.4			
 src/backend/utils/adt/ri_triggers.c	c	4209	1530	94.3	64.5			
@@ -788,7 +788,7 @@ src/backend/utils/adt/trigfuncs.c	ported	84	29	86.2	34.2			low upstream branch c
 src/backend/utils/adt/tsginidx.c	ported	359	150	86.0	53.2			branch coverage 53%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsgistidx.c	c	813	415	78.6	60.7			
 src/backend/utils/adt/tsquery.c	c	1415	675	74.1	58.0			
-src/backend/utils/adt/tsquery_cleanup.c	c	446	198	76.8	62.9			
+src/backend/utils/adt/tsquery_cleanup.c	ported	446	198	76.8	62.9			
 src/backend/utils/adt/tsquery_gist.c	ported	277	141	20.6	15.2			low upstream coverage; porter compared C and Rust in a standalone harness, 292,000 cases (6,000 random picksplits up to 2,100 entries)
 src/backend/utils/adt/tsquery_op.c	ported	359	196	91.8	52.0			branch coverage 52%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsquery_rewrite.c	c	462	229	90.4	59.2			
@@ -796,7 +796,7 @@ src/backend/utils/adt/tsquery_util.c	c	455	219	98.2	81.1
 src/backend/utils/adt/tsrank.c	c	1053	539	73.5	50.3			
 src/backend/utils/adt/tsvector.c	c	569	314	67.5	46.4			
 src/backend/utils/adt/tsvector_op.c	c	2917	1397	89.7	63.3			
-src/backend/utils/adt/tsvector_parser.c	c	383	168	86.9	69.3			
+src/backend/utils/adt/tsvector_parser.c	ported	383	168	86.9	69.3			
 src/backend/utils/adt/uuid.c	c	812	316	82.0	58.9			
 src/backend/utils/adt/varbit.c	c	1894	861	87.6	63.2			
 src/backend/utils/adt/varchar.c	c	1227	533	79.2	53.8			
@@ -804,7 +804,7 @@ src/backend/utils/adt/varlena.c	c	5839	2492	91.1	67.7
 src/backend/utils/adt/version.c	ported	24	2	100.0				
 src/backend/utils/adt/waitfuncs.c	ported	113	41	95.1	60.0			porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
 src/backend/utils/adt/windowfuncs.c	c	726	282	96.1	86.0			
-src/backend/utils/adt/xid.c	c	413	185	70.8	60.0			
+src/backend/utils/adt/xid.c	ported	413	185	70.8	60.0			
 src/backend/utils/adt/xid8funcs.c	c	684	267	78.3	62.9			
 src/backend/utils/adt/xml.c	c	5196	2229	83.8	58.8			
 src/backend/utils/cache/attoptcache.c	c	206	71	97.2	73.1			

@@ -61,6 +61,7 @@ mod include {
         pub mod xlogdefs;
     }
     pub mod catalog {
+        pub mod namespace;
         pub mod objectaccess;
         pub mod pg_aggregate;
         pub mod pg_class;
@@ -111,6 +112,11 @@ mod include {
     }
     pub mod parser {
         pub mod parsetree;
+    }
+    pub mod regex {
+        /* src/include/regex/regex.h */
+        #[allow(clippy::module_inception)]
+        pub mod regex;
     }
     pub mod replication {
         pub mod slot;
@@ -182,6 +188,7 @@ pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
 pub use include::access::xlogdefs::*;
 pub use include::c::*;
+pub use include::catalog::namespace::*;
 pub use include::catalog::objectaccess::*;
 pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_class::*;
@@ -218,6 +225,7 @@ pub use include::port::pg_bswap::*;
 pub use include::port::simd::*;
 pub use include::port::*;
 pub use include::postgres::*;
+pub use include::regex::regex::*;
 pub use include::replication::slot::*;
 pub use include::storage::block::*;
 pub use include::storage::bufpage::*;

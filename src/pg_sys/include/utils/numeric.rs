@@ -21,3 +21,15 @@ pub fn NumericGetDatum(X: Numeric) -> Datum {
 pub unsafe fn PG_GETARG_NUMERIC(fcinfo: FunctionCallInfo, n: usize) -> Numeric {
     DatumGetNumeric(PG_GETARG_DATUM(fcinfo, n))
 }
+
+/// ```c
+/// static inline Numeric
+/// DatumGetNumericCopy(Datum X)
+/// {
+///     return (Numeric) PG_DETOAST_DATUM_COPY(X);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn DatumGetNumericCopy(X: Datum) -> Numeric {
+    PG_DETOAST_DATUM_COPY(X) as Numeric
+}

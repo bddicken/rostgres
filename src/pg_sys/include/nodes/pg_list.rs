@@ -135,6 +135,15 @@ pub unsafe fn list_make1<T>(x1: *mut T) -> *mut List {
     list_make1_impl(T_List, list_make_ptr_cell(x1))
 }
 
+/// ```c
+/// #define list_make2(x1,x2) \
+///     list_make2_impl(T_List, list_make_ptr_cell(x1), list_make_ptr_cell(x2))
+/// ```
+#[inline(always)]
+pub unsafe fn list_make2<T, U>(x1: *mut T, x2: *mut U) -> *mut List {
+    list_make2_impl(T_List, list_make_ptr_cell(x1), list_make_ptr_cell(x2))
+}
+
 /// Locate the n'th cell (counting from 0) of the list.
 /// It is an assertion failure if there is no such cell.
 ///

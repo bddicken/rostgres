@@ -39,3 +39,11 @@ pub unsafe fn CHECK_FOR_INTERRUPTS() {
         ProcessInterrupts();
     }
 }
+
+/// `#define IsBootstrapProcessingMode() (Mode == BootstrapProcessing)`
+///
+/// Mode is a plain global: every evaluation reads it.
+#[inline(always)]
+pub unsafe fn IsBootstrapProcessingMode() -> bool {
+    core::ptr::read(&raw const crate::Mode) == crate::BootstrapProcessing
+}

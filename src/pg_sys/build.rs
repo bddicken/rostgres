@@ -49,6 +49,14 @@ const BLOCKLIST: &[&str] = &[
     "sys_fk_relationships",
     // datatype/timestamp.h
     "USECS_PER_SEC",
+    // regex/regex.h: macros that the system's <regex.h> also defines, so
+    // that bindgen drops Postgres's definition on some platforms and not on
+    // others.  See include/regex/regex.rs.
+    "REG_EXTENDED",
+    "REG_ICASE",
+    "REG_NOSUB",
+    "REG_NEWLINE",
+    "REG_NOMATCH",
     // storage/block.h
     "InvalidBlockNumber",
     // storage/bufpage.h
@@ -81,6 +89,9 @@ const BLOCKLIST: &[&str] = &[
     "JSONPATH_LAX",
     // utils/jsonpath.h: offsetof, a size_t in C.
     "JSONPATH_HDRSZ",
+    // utils/jsonb.h: 0x80000000 is an unsigned int in C; bindgen makes it
+    // an i64.
+    "JENTRY_HAS_OFF",
     // utils/memutils.h
     "MaxAllocSize",
     // Each of these expands to three comma-separated arguments.  Bindgen

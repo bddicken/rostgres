@@ -44,10 +44,10 @@ A041	A	src/backend/utils/adt	1	1970	0	todo	pg_locale.c
 A042	A	src/backend/utils/adt	1	2037	1	done	network.c
 A043	A	src/backend/utils/adt	1	2052	1	done	rowtypes.c
 A044	A	src/backend/utils/adt	1	2054	0	todo	array_userfuncs.c
-A045	A	src/backend/utils/adt	1	2082	0	todo	regexp.c
-A046	A	src/backend/utils/adt	1	2095	0	todo	jsonb.c
-A047	A	src/backend/utils/adt	1	2116	0	todo	jsonb_util.c
-A048	A	src/backend/utils/adt	1	2163	0	todo	regproc.c
+A045	A	src/backend/utils/adt	1	2082	1	done	regexp.c
+A046	A	src/backend/utils/adt	1	2095	1	done	jsonb.c
+A047	A	src/backend/utils/adt	1	2116	1	done	jsonb_util.c
+A048	A	src/backend/utils/adt	1	2163	1	done	regproc.c
 A049	A	src/backend/utils/adt	1	2367	0	todo	pgstatfuncs.c
 A050	A	src/backend/utils/adt	1	2917	0	todo	tsvector_op.c
 A051	A	src/backend/utils/adt	1	3009	0	todo	multirangetypes.c

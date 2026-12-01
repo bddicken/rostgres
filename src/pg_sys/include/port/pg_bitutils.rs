@@ -88,3 +88,19 @@ pub unsafe fn pg_popcount(mut buf: *const c_char, mut bytes: c_int) -> uint64 {
     #[cfg(not(any(HAVE_X86_64_POPCNTQ, USE_SVE_POPCNT_WITH_RUNTIME_CHECK)))]
     return pg_popcount_optimized(buf, bytes);
 }
+
+/// ```c
+/// static inline uint32
+/// pg_rotate_left32(uint32 word, int n)
+/// {
+///     return (word << n) | (word >> (32 - n));
+/// }
+/// ```
+///
+/// As in C, n must be in 1..31; outside that the C shift is undefined and
+/// the cassert profile traps.  The C body is kept rather than rotate_left().
+#[inline(always)]
+#[allow(clippy::manual_rotate)]
+pub fn pg_rotate_left32(word: uint32, n: c_int) -> uint32 {
+    (word << n) | (word >> (32 - n))
+}

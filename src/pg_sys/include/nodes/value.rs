@@ -11,3 +11,11 @@ use crate::*;
 pub unsafe fn intVal<T>(v: *const T) -> c_int {
     (*castNode::<Integer, T>(T_Integer, v)).ival
 }
+
+/// `#define strVal(v) (castNode(String, v)->sval)`
+///
+/// The twin is the macro read as a value.
+#[inline(always)]
+pub unsafe fn strVal<T>(v: *const T) -> *mut c_char {
+    (*castNode::<crate::String, T>(T_String, v)).sval
+}

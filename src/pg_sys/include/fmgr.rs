@@ -384,3 +384,15 @@ pub unsafe fn InitFunctionCallInfoData(
     (*Fcinfo).isnull = false;
     (*Fcinfo).nargs = Nargs;
 }
+
+/// `#define PG_HAS_OPCLASS_OPTIONS() has_fn_opclass_options(fcinfo->flinfo)`
+#[inline(always)]
+pub unsafe fn PG_HAS_OPCLASS_OPTIONS(fcinfo: FunctionCallInfo) -> bool {
+    has_fn_opclass_options((*fcinfo).flinfo)
+}
+
+/// `#define PG_GET_OPCLASS_OPTIONS() get_fn_opclass_options(fcinfo->flinfo)`
+#[inline(always)]
+pub unsafe fn PG_GET_OPCLASS_OPTIONS(fcinfo: FunctionCallInfo) -> *mut bytea {
+    get_fn_opclass_options((*fcinfo).flinfo)
+}

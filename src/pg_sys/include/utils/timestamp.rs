@@ -56,3 +56,27 @@ pub unsafe fn PG_GETARG_TIMESTAMP(fcinfo: FunctionCallInfo, n: usize) -> Timesta
 pub unsafe fn PG_GETARG_TIMESTAMPTZ(fcinfo: FunctionCallInfo, n: usize) -> TimestampTz {
     DatumGetTimestampTz(PG_GETARG_DATUM(fcinfo, n))
 }
+
+/// ```c
+/// static inline Interval *
+/// DatumGetIntervalP(Datum X)
+/// ```
+#[inline(always)]
+pub fn DatumGetIntervalP(X: Datum) -> *mut Interval {
+    DatumGetPointer(X) as *mut Interval
+}
+
+/// ```c
+/// static inline Datum
+/// IntervalPGetDatum(const Interval *X)
+/// ```
+#[inline(always)]
+pub fn IntervalPGetDatum(X: *const Interval) -> Datum {
+    PointerGetDatum(X)
+}
+
+/// `#define PG_GETARG_INTERVAL_P(n) DatumGetIntervalP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_INTERVAL_P(fcinfo: FunctionCallInfo, n: usize) -> *mut Interval {
+    DatumGetIntervalP(PG_GETARG_DATUM(fcinfo, n))
+}

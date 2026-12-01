@@ -29,6 +29,40 @@ pub const INT_MAX: c_int = c_int::MAX;
 pub const SCHAR_MIN: c_int = c_schar::MIN as c_int;
 pub const SCHAR_MAX: c_int = c_schar::MAX as c_int;
 
+/// `<limits.h>`: the maximum value of an `unsigned char`.  It has type
+/// `int`, like USHRT_MAX.
+pub const UCHAR_MAX: c_int = c_uchar::MAX as c_int;
+
+/// `<time.h>`: `time_t` is a `long` on every 64-bit platform Postgres
+/// supports except Windows (`__darwin_time_t` on macOS, `__time_t` in glibc
+/// and musl).
+#[cfg(not(windows))]
+pub type time_t = c_long;
+
+/// `<time.h>`: `struct timespec`, the same two fields on macOS, FreeBSD,
+/// glibc and musl for 64-bit targets.
+#[cfg(not(windows))]
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub struct timespec {
+    pub tv_sec: time_t,
+    pub tv_nsec: c_long,
+}
+
+/// `<time.h>`: the clock identifier type.  An enum in the macOS SDK
+/// (`typedef enum { _CLOCK_REALTIME = 0, ... } clockid_t`), whose values are
+/// all nonnegative, so its type is unsigned int; an int in glibc, musl and
+/// FreeBSD.
+#[cfg(target_vendor = "apple")]
+pub type clockid_t = c_uint;
+#[cfg(all(not(target_vendor = "apple"), not(windows)))]
+pub type clockid_t = c_int;
+
+/// `<time.h>`: `#define CLOCK_REALTIME _CLOCK_REALTIME` on macOS and
+/// `#define CLOCK_REALTIME 0` in glibc, musl and FreeBSD: 0 everywhere.
+#[cfg(not(windows))]
+pub const CLOCK_REALTIME: clockid_t = 0;
+
 /// `<math.h>`: isnan() for a double argument.
 ///
 /// isnan() is a type-generic macro that compilers expand in line, so there
@@ -294,6 +328,10 @@ unsafe extern "C" {
     pub fn abs(j: c_int) -> c_int;
 
     pub fn atoi(nptr: *const c_char) -> c_int;
+
+    /// `<time.h>`.
+    #[cfg(not(windows))]
+    pub fn clock_gettime(clock_id: clockid_t, tp: *mut timespec) -> c_int;
 
     /// `<stdlib.h>`.  port.h does not replace it, unlike qsort.
     pub fn bsearch(

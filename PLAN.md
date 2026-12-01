@@ -216,6 +216,7 @@ Each 19.x minor release is merged. For a C file that is already ported, the merg
 ## 12. Open questions
 
 - CI: where the Linux full and nightly tiers run once a laptop is not enough.
+- `src/pg_sys/libc.rs` declares `struct timespec`, `clockid_t` and `CLOCK_REALTIME` by hand (for `uuid.c`). They are correct on the supported 64-bit platforms, but the rule is to take platform-specific system types from bindgen through `system_headers.h`; move them.
 - x86-64. Everything so far has been built and tested on arm64 (macOS and the Linux container). Most Postgres installations run on x86-64, where the C compiler takes different `#if` branches and undefined conversions behave differently. It needs its own baseline and test runs.
 - Whether the repository will be public, and under what name the binaries ship. The PostgreSQL License and copyright notice stay either way.
 - Tolerance for the performance gate (my starting proposal: within 5% of C on pgbench and on each hot-path micro-benchmark).

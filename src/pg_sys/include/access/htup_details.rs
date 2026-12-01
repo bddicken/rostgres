@@ -96,3 +96,13 @@ pub unsafe fn HeapTupleHeaderGetNatts(tup: *const HeapTupleHeaderData) -> c_int 
 pub unsafe fn GETSTRUCT(tuple: *const HeapTupleData) -> *mut c_void {
     ((*tuple).t_data as *mut c_char).add((*(*tuple).t_data).t_hoff as usize) as *mut c_void
 }
+
+/// MaxHeapTupleSize is the maximum allowed size of a heap tuple, including
+/// header and MAXALIGN alignment padding.
+///
+/// `#define MaxHeapTupleSize  (BLCKSZ - MAXALIGN(SizeOfPageHeaderData + sizeof(ItemIdData)))`
+///
+/// MAXALIGN yields a uintptr_t, so BLCKSZ (an int) is converted to it and
+/// the result is a size_t.
+pub const MaxHeapTupleSize: Size =
+    (BLCKSZ as usize).wrapping_sub(MAXALIGN(SizeOfPageHeaderData + size_of::<ItemIdData>()));

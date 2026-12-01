@@ -16,7 +16,7 @@ A013	A	src/backend/utils/adt	4	2293	4	done	inet_net_pton.c mac8.c tsvector.c hba
 A014	A	src/backend/utils/adt	3	1822	3	done	datum.c arraysubs.c enum.c
 A015	A	src/backend/utils/adt	3	2124	3	done	xid8funcs.c network_spgist.c windowfuncs.c
 A016	A	src/backend/utils/adt	3	2364	3	done	genfile.c array_typanalyze.c network_gist.c
-A017	A	src/backend/utils/adt	3	2476	0	todo	uuid.c tsgistidx.c pg_ndistinct.c
+A017	A	src/backend/utils/adt	3	2476	3	done	uuid.c tsgistidx.c pg_ndistinct.c
 A018	A	src/backend/utils/adt	2	1757	2	done	pg_dependencies.c geo_spgist.c
 A019	A	src/backend/utils/adt	2	1990	0	todo	network_selfuncs.c rangetypes_spgist.c
 A020	A	src/backend/utils/adt	2	2046	0	todo	lockfuncs.c encode.c

@@ -20,7 +20,13 @@ use std::process::Command;
 /// definition carries a cast, a suffix, sizeof or offsetof belongs here, with
 /// a correctly typed twin under include/.
 const BLOCKLIST: &[&str] = &[
+    // access/gist.h
+    "GISTMaxIndexTupleSize",
+    "GISTMaxIndexKeySize",
+    // access/heaptoast.h
+    "TOAST_INDEX_TARGET",
     // access/htup_details.h
+    "MaxHeapTupleSize",
     "SizeofHeapTupleHeader",
     // access/multixact.h
     "FirstMultiXactId",
@@ -34,6 +40,9 @@ const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",
+    "SIZE_T_ALIGN_MASK",
+    // datatype/timestamp.h
+    "USECS_PER_SEC",
     // storage/bufpage.h
     "SizeOfPageHeaderData",
     // storage/off.h

@@ -764,7 +764,7 @@ src/backend/utils/adt/pg_locale_builtin.c	ported	308	116	90.5	55.0			no header d
 src/backend/utils/adt/pg_locale_icu.c	c	1316	433	63.0	27.0			
 src/backend/utils/adt/pg_locale_libc.c	c	1375	417	44.6	23.7			
 src/backend/utils/adt/pg_lsn.c	ported	307	133	90.2	76.3			porter compared C and Rust in a standalone harness, 4.2 million cases; numeric calls stubbed and compared by argument
-src/backend/utils/adt/pg_ndistinct.c	c	851	303	93.4	75.8			
+src/backend/utils/adt/pg_ndistinct.c	ported	851	303	93.4	75.8			porter ran C and Rust side by side on 250,000 valid and mutated JSON inputs, no mismatches
 src/backend/utils/adt/pg_upgrade_support.c	ported	483	235	92.8	22.7			low upstream coverage (runs only inside pg_upgrade); porter ran C and Rust side by side for all 21 functions with the flag off and on, null patterns included, no mismatches
 src/backend/utils/adt/pgstatfuncs.c	c	2367	1091	68.2	48.0			
 src/backend/utils/adt/pseudorandomfuncs.c	ported	273	93	93.5	60.9			
@@ -786,7 +786,7 @@ src/backend/utils/adt/tid.c	ported	470	211	83.4	60.5			porter ran C and Rust sid
 src/backend/utils/adt/timestamp.c	c	7011	3088	77.9	57.2			
 src/backend/utils/adt/trigfuncs.c	ported	84	29	86.2	34.2			low upstream branch coverage; porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
 src/backend/utils/adt/tsginidx.c	ported	359	150	86.0	53.2			branch coverage 53%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
-src/backend/utils/adt/tsgistidx.c	c	813	415	78.6	60.7			
+src/backend/utils/adt/tsgistidx.c	ported	813	415	78.6	60.7			porter ran C and Rust side by side on 469,794 checks across all support functions and signature lengths, no mismatches
 src/backend/utils/adt/tsquery.c	c	1415	675	74.1	58.0			
 src/backend/utils/adt/tsquery_cleanup.c	ported	446	198	76.8	62.9			
 src/backend/utils/adt/tsquery_gist.c	ported	277	141	20.6	15.2			low upstream coverage; porter compared C and Rust in a standalone harness, 292,000 cases (6,000 random picksplits up to 2,100 entries)
@@ -797,7 +797,7 @@ src/backend/utils/adt/tsrank.c	c	1053	539	73.5	50.3
 src/backend/utils/adt/tsvector.c	ported	569	314	67.5	46.4			low upstream coverage; porter compared C and Rust byte for byte in a standalone harness (same parser, qsort and stubs), 396,000 cases of in/out/send/recv including the MAXSTRLEN, MAXSTRPOS and MAXNUMPOS boundaries; off-by-one mutants of each limit were caught
 src/backend/utils/adt/tsvector_op.c	c	2917	1397	89.7	63.3			
 src/backend/utils/adt/tsvector_parser.c	ported	383	168	86.9	69.3			
-src/backend/utils/adt/uuid.c	c	812	316	82.0	58.9			
+src/backend/utils/adt/uuid.c	ported	812	316	82.0	58.9			porter ran C and Rust side by side on 2.6 million checks including the v7 generator over a fake clock; uuid_cmp differs from the clang-built oracle in magnitude only (see compat/EXEMPTIONS.md)
 src/backend/utils/adt/varbit.c	c	1894	861	87.6	63.2			
 src/backend/utils/adt/varchar.c	c	1227	533	79.2	53.8			
 src/backend/utils/adt/varlena.c	c	5839	2492	91.1	67.7			

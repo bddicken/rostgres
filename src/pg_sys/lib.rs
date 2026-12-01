@@ -29,6 +29,7 @@ pub use bindings::*;
 
 include!(concat!(env!("OUT_DIR"), "/config.rs"));
 
+pub mod cconv;
 pub mod libc;
 pub mod printf;
 
@@ -45,6 +46,7 @@ mod include {
     pub mod access {
         pub mod gin;
         pub mod gist;
+        pub mod heaptoast;
         pub mod htup;
         pub mod htup_details;
         pub mod multixact;
@@ -127,17 +129,20 @@ mod include {
         pub mod multirangetypes;
         pub mod numeric;
         pub mod palloc;
+        pub mod pg_crc;
         pub mod pg_lsn;
         pub mod rangetypes;
         pub mod rel;
         pub mod syscache;
         pub mod timestamp;
+        pub mod uuid;
         pub mod xid8;
     }
 }
 
 pub use include::access::gin::*;
 pub use include::access::gist::*;
+pub use include::access::heaptoast::*;
 pub use include::access::htup::*;
 pub use include::access::htup_details::*;
 pub use include::access::multixact::*;
@@ -200,11 +205,13 @@ pub use include::utils::memutils::*;
 pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
+pub use include::utils::pg_crc::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
+pub use include::utils::uuid::*;
 pub use include::utils::xid8::*;
 pub use include::varatt::*;
 pub use include::windowapi::*;

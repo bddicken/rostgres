@@ -49,3 +49,22 @@ pub unsafe fn gistentryinit(
     (*e).offset = o;
     (*e).leafkey = l;
 }
+
+/// Maximum size of index tuple which can be stored on a GiST page.
+///
+/// ```c
+/// #define GISTMaxIndexTupleSize    \
+///     MAXALIGN_DOWN((BLCKSZ - SizeOfPageHeaderData - sizeof(GISTPageOpaqueData)) / \
+///                   4 - sizeof(ItemIdData))
+/// ```
+///
+/// BLCKSZ (an int) is converted to size_t for the subtraction of
+/// SizeOfPageHeaderData; the result is a uintptr_t from MAXALIGN_DOWN.
+pub const GISTMaxIndexTupleSize: usize = MAXALIGN_DOWN(
+    ((BLCKSZ as usize) - SizeOfPageHeaderData - size_of::<GISTPageOpaqueData>()) / 4
+        - size_of::<ItemIdData>(),
+);
+
+/// `#define GISTMaxIndexKeySize (GISTMaxIndexTupleSize - MAXALIGN(sizeof(IndexTupleData)))`
+pub const GISTMaxIndexKeySize: usize =
+    GISTMaxIndexTupleSize - MAXALIGN(size_of::<IndexTupleData>());

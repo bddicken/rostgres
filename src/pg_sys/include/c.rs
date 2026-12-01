@@ -151,6 +151,93 @@ pub const fn MAXALIGN(LEN: usize) -> usize {
     TYPEALIGN(MAXIMUM_ALIGNOF as usize, LEN)
 }
 
+/// `#define TYPEALIGN_DOWN(ALIGNVAL,LEN) (((uintptr_t) (LEN)) & ~((uintptr_t) ((ALIGNVAL) - 1)))`
+///
+/// As for TYPEALIGN, both arguments are taken as uintptr_t and the caller
+/// writes the conversions.
+#[inline(always)]
+pub const fn TYPEALIGN_DOWN(ALIGNVAL: usize, LEN: usize) -> usize {
+    LEN & !(ALIGNVAL.wrapping_sub(1))
+}
+
+/// `#define MAXALIGN_DOWN(LEN) TYPEALIGN_DOWN(MAXIMUM_ALIGNOF, (LEN))`
+#[inline(always)]
+pub const fn MAXALIGN_DOWN(LEN: usize) -> usize {
+    TYPEALIGN_DOWN(MAXIMUM_ALIGNOF as usize, LEN)
+}
+
+/// Get a bit mask of the bits set in non-size_t aligned addresses
+///
+/// `#define SIZE_T_ALIGN_MASK (sizeof(size_t) - 1)`
+pub const SIZE_T_ALIGN_MASK: usize = size_of::<usize>() - 1;
+
+/// MemSet
+///    Exactly the same as standard library function memset(), but considerably
+///    faster for zeroing small size_t-aligned structures (such as parsetree
+///    nodes).  This has to be a macro because the main point is to avoid
+///    function-call overhead.  However, we have also found that the loop is
+///    faster than native libc memset() on some platforms, even those with
+///    assembler memset() functions.  More research needs to be done, perhaps
+///    with MEMSET_LOOP_LIMIT tests in configure.
+///
+/// ```c
+/// #define MemSet(start, val, len) \
+///     do \
+///     { \
+///         /* must be void* because we don't know if it is size_t aligned yet */ \
+///         void   *_vstart = (void *) (start); \
+///         int     _val = (val); \
+///         Size    _len = (len); \
+///
+///         if ((((uintptr_t) _vstart) & SIZE_T_ALIGN_MASK) == 0 && \
+///             (_len & SIZE_T_ALIGN_MASK) == 0 && \
+///             _val == 0 && \
+///             _len <= MEMSET_LOOP_LIMIT && \
+///             MEMSET_LOOP_LIMIT != 0) \
+///         { \
+///             size_t *_start = (size_t *) _vstart; \
+///             size_t *_stop = (size_t *) ((char *) _start + _len); \
+///             while (_start < _stop) \
+///                 *_start++ = 0; \
+///         } \
+///         else \
+///             memset(_vstart, _val, _len); \
+///     } while (0)
+/// ```
+///
+/// The macro converts its arguments as the initializations of its locals
+/// do; the twin's parameters have those types, and the caller writes the
+/// conversions.  MEMSET_LOOP_LIMIT is a plain int; it is converted to Size
+/// for the comparison with _len.
+#[inline(always)]
+pub unsafe fn MemSet<T>(start: *mut T, val: c_int, len: Size) {
+    /* must be void* because we don't know if it is size_t aligned yet */
+    let _vstart: *mut c_void = start as *mut c_void;
+    let _val: c_int = val;
+    let _len: Size = len;
+
+    #[allow(clippy::absurd_extreme_comparisons)]
+    if ((_vstart as usize) & SIZE_T_ALIGN_MASK) == 0
+        && (_len & SIZE_T_ALIGN_MASK) == 0
+        && _val == 0
+        && _len <= MEMSET_LOOP_LIMIT as Size
+        /*
+         *	If MEMSET_LOOP_LIMIT == 0, optimizer should find
+         *	the whole "if" false at compile time.
+         */
+        && MEMSET_LOOP_LIMIT != 0
+    {
+        let mut _start: *mut usize = _vstart as *mut usize;
+        let _stop: *mut usize = (_start as *mut c_char).add(_len) as *mut usize;
+        while _start < _stop {
+            *_start = 0;
+            _start = _start.add(1);
+        }
+    } else {
+        crate::libc::memset(_vstart, _val, _len);
+    }
+}
+
 /// `#define IS_HIGHBIT_SET(ch) ((unsigned char)(ch) & HIGHBIT)`
 ///
 /// The result is an int, as the C expression is: HIGHBIT or zero.  Callers

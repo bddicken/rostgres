@@ -36,6 +36,12 @@ two runs of the same binary, so comparing them would only produce noise.
 | The per-run work directory, wherever it appears in a message | `apply_masks`, `--mask` |
 | Message positions listed in `compat/regress.volatile` (timestamps and statistics counters the regression tests read back) | `compat compare --volatile` |
 
+## Differences in values PostgreSQL does not define
+
+| What | Why |
+|---|---|
+| The magnitude, not the sign, of the integer returned by comparison support functions that return `memcmp()` or `strcmp()` directly, such as `uuid_cmp(a, b)` | C defines only the sign. A C compiler that inlines the comparison returns -1, 0 or 1 (clang on arm64 does, for a 16-byte `memcmp`); the C library's function returns a byte difference. PostgreSQL builds already differ from one another here, and nothing may depend on the magnitude. The port calls the C library's function. |
+
 ## Differences from a stock build on arm64 only
 
 | What | Why |

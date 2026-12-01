@@ -38,6 +38,8 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfPageHeaderData",
     // storage/off.h
     "FirstOffsetNumber",
+    // storage/procnumber.h
+    "MAX_BACKENDS",
     // tsearch/ts_type.h
     "DATAHDRSIZE",
     "HDRSIZETQ",
@@ -168,6 +170,46 @@ fn main() {
     for path in depfile_prerequisites(&deps) {
         println!("cargo:rerun-if-changed={path}");
     }
+
+    // storage/lwlocknames.h is generated at build time and consists of
+    // macros of the form
+    //     #define NameLock (&MainLWLockArray[N].lock)
+    // which bindgen cannot translate.  Generate the twins from the header
+    // itself, so no lock number is ever copied by hand.
+    let lwlocknames_h = build_include.join("storage/lwlocknames.h");
+    println!("cargo:rerun-if-changed={}", lwlocknames_h.display());
+    let text = fs::read_to_string(&lwlocknames_h)
+        .unwrap_or_else(|e| panic!("{}: {e}", lwlocknames_h.display()));
+    let mut twins = String::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("#define ") else {
+            continue;
+        };
+        let mut words = rest.split_whitespace();
+        let (Some(name), Some(value)) = (words.next(), words.next()) else {
+            continue;
+        };
+        let Some(index) = value
+            .strip_prefix("(&MainLWLockArray[")
+            .and_then(|v| v.strip_suffix("].lock)"))
+            .and_then(|v| v.parse::<usize>().ok())
+        else {
+            continue;
+        };
+        twins.push_str(&format!(
+            "/// `#define {name} (&MainLWLockArray[{index}].lock)`\n\
+             #[inline(always)]\n\
+             pub unsafe fn {name}() -> *mut LWLock {{\n\
+             \x20   &raw mut (*MainLWLockArray.add({index})).lock\n\
+             }}\n\n"
+        ));
+    }
+    assert!(
+        !twins.is_empty(),
+        "{}: no lock definitions found; has the header's format changed?",
+        lwlocknames_h.display()
+    );
+    fs::write(out_dir.join("lwlocknames.rs"), twins).unwrap();
 
     // Whether the C side was built with assertions.  The Rust Assert! macro
     // must agree with it, independently of the Cargo profile.

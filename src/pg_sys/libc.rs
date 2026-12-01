@@ -207,6 +207,15 @@ unsafe extern "C" {
 
     pub fn atoi(nptr: *const c_char) -> c_int;
 
+    /// `<stdlib.h>`.  port.h does not replace it, unlike qsort.
+    pub fn bsearch(
+        key: *const c_void,
+        base: *const c_void,
+        nmemb: usize,
+        size: usize,
+        compar: Option<unsafe extern "C" fn(*const c_void, *const c_void) -> c_int>,
+    ) -> *mut c_void;
+
     pub fn isdigit(c: c_int) -> c_int;
 
     pub fn getpid() -> c_int;
@@ -257,4 +266,6 @@ unsafe extern "C" {
     pub fn strspn(s: *const c_char, accept: *const c_char) -> usize;
 
     pub fn strtoul(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulong;
+
+    pub fn strtoull(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulonglong;
 }

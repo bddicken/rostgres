@@ -750,7 +750,7 @@ src/backend/utils/adt/name.c	ported	355	150	94.0	56.2			branch coverage 56%; por
 src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
 src/backend/utils/adt/network_gist.c	c	811	309	61.2	52.3			
 src/backend/utils/adt/network_selfuncs.c	c	990	367	8.7	4.9			
-src/backend/utils/adt/network_spgist.c	c	714	302	39.7	43.1			
+src/backend/utils/adt/network_spgist.c	ported	714	302	39.7	43.1			low upstream coverage: porter compared C and Rust in a standalone harness, 4 million random calls (config, choose, picksplit, inner and leaf consistent; 1- and 4-byte varlena headers); 99% of the port's branches reached, 8 of 9 seeded mutants caught (the 9th is equivalent)
 src/backend/utils/adt/numeric.c	c	12201	5028	94.7	75.4			
 src/backend/utils/adt/numutils.c	c	1311	541	95.4	87.7			
 src/backend/utils/adt/oid.c	ported	418	188	75.5	55.1			
@@ -803,9 +803,9 @@ src/backend/utils/adt/varchar.c	c	1227	533	79.2	53.8
 src/backend/utils/adt/varlena.c	c	5839	2492	91.1	67.7			
 src/backend/utils/adt/version.c	ported	24	2	100.0				
 src/backend/utils/adt/waitfuncs.c	ported	113	41	95.1	60.0			porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
-src/backend/utils/adt/windowfuncs.c	c	726	282	96.1	86.0			
+src/backend/utils/adt/windowfuncs.c	ported	726	282	96.1	86.0			porter compared C and Rust over 300,000 simulated partitions with a stubbed window API (results, order of window API calls, errors) plus the support functions; every branch of the port reached
 src/backend/utils/adt/xid.c	ported	413	185	70.8	60.0			
-src/backend/utils/adt/xid8funcs.c	c	684	267	78.3	62.9			
+src/backend/utils/adt/xid8funcs.c	ported	684	267	78.3	62.9			porter compared C and Rust in a standalone harness with stubbed callees, 400,000 cases (text and binary I/O, visibility, current snapshot, the SRF, pg_xact_status with lock and clog call order, error reports); every branch of the port reached except a NULL test the C never takes
 src/backend/utils/adt/xml.c	c	5196	2229	83.8	58.8			
 src/backend/utils/cache/attoptcache.c	c	206	71	97.2	73.1			
 src/backend/utils/cache/catcache.c	c	2502	841	93.2	71.3			

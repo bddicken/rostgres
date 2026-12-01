@@ -116,6 +116,14 @@ pub unsafe fn PG_DETOAST_DATUM(datum: Datum) -> *mut varlena {
     pg_detoast_datum(DatumGetPointer(datum) as *mut varlena)
 }
 
+/// `#define PG_GETARG_VARLENA_P(n) PG_DETOAST_DATUM(PG_GETARG_DATUM(n))`
+///
+/// use this if you want the input datum de-toasted
+#[inline(always)]
+pub unsafe fn PG_GETARG_VARLENA_P(fcinfo: FunctionCallInfo, n: usize) -> *mut varlena {
+    PG_DETOAST_DATUM(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_OID8(n) DatumGetObjectId8(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_OID8(fcinfo: FunctionCallInfo, n: usize) -> Oid8 {

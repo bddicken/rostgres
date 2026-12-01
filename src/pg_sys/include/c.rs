@@ -192,3 +192,35 @@ macro_rules! pg_check_decl {
         };
     };
 }
+
+/// Thin wrappers that convert strings to exactly 64-bit integers, matching our
+/// definition of int64.  (For the naming, compare that POSIX has
+/// strtoimax()/strtoumax() which return intmax_t/uintmax_t.)
+///
+/// ```c
+/// #if SIZEOF_LONG == 8
+/// #define strtou64(str, endptr, base) ((uint64) strtoul(str, endptr, base))
+/// #elif SIZEOF_LONG_LONG == 8
+/// #define strtou64(str, endptr, base) ((uint64) strtoull(str, endptr, base))
+/// #else
+/// #error "cannot find integer type of the same size as int64_t"
+/// #endif
+/// ```
+///
+/// SIZEOF_LONG is a value in pg_config.h, not a defined-or-not symbol, so the
+/// `#if` is written as a test of the size of `c_ulong`, which is what
+/// SIZEOF_LONG measures; the `#error` is the assertion below.  The test is a
+/// constant, so only the taken branch is compiled into the code.
+#[inline(always)]
+pub unsafe fn strtou64(str: *const c_char, endptr: *mut *mut c_char, base: c_int) -> uint64 {
+    if size_of::<c_ulong>() == 8 {
+        crate::libc::strtoul(str, endptr, base) as uint64
+    } else {
+        crate::libc::strtoull(str, endptr, base) as uint64
+    }
+}
+
+const _: () = assert!(
+    size_of::<c_ulong>() == 8 || size_of::<c_ulonglong>() == 8,
+    "cannot find integer type of the same size as int64_t"
+);

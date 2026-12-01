@@ -27,6 +27,89 @@ pub const PGSQL_AF_INET: c_int = AF_INET + 0;
 /// `#define PGSQL_AF_INET6 (AF_INET + 1)`
 pub const PGSQL_AF_INET6: c_int = AF_INET + 1;
 
+/*
+ *	Access macros.  We use VARDATA_ANY so that we can process short-header
+ *	varlena values without detoasting them.  This requires a trick:
+ *	VARDATA_ANY assumes the varlena header is already filled in, which is
+ *	not the case when constructing a new value (until SET_INET_VARSIZE is
+ *	called, which we typically can't do till the end).  Therefore, we
+ *	always initialize the newly-allocated value to zeroes (using palloc0).
+ *	A zero length word will look like the not-1-byte case to VARDATA_ANY,
+ *	and so we correctly construct an uncompressed value.
+ *
+ *	Note that ip_addrsize(), ip_maxbits(), and SET_INET_VARSIZE() require
+ *	the family field to be set correctly.
+ *
+ * ip_family(), ip_bits() and ip_addr() are lvalues in C (network.c assigns
+ * through them), so their twins return the address of the field, to be
+ * dereferenced where the C reads or assigns it.  The fields are unsigned
+ * char; where the C reads one in an expression it is promoted to int, and
+ * the caller writes that promotion.  ip_addr() names an array, which decays
+ * to a pointer to its first byte wherever the C uses it, so its twin returns
+ * that pointer and is not dereferenced.
+ */
+
+/// `#define ip_family(inetptr) (((inet_struct *) VARDATA_ANY(inetptr))->family)`
+#[inline(always)]
+pub unsafe fn ip_family(inetptr: *const inet) -> *mut c_uchar {
+    &raw mut (*(VARDATA_ANY(inetptr) as *mut inet_struct)).family
+}
+
+/// `#define ip_bits(inetptr) (((inet_struct *) VARDATA_ANY(inetptr))->bits)`
+#[inline(always)]
+pub unsafe fn ip_bits(inetptr: *const inet) -> *mut c_uchar {
+    &raw mut (*(VARDATA_ANY(inetptr) as *mut inet_struct)).bits
+}
+
+/// `#define ip_addr(inetptr) (((inet_struct *) VARDATA_ANY(inetptr))->ipaddr)`
+#[inline(always)]
+pub unsafe fn ip_addr(inetptr: *const inet) -> *mut c_uchar {
+    (&raw mut (*(VARDATA_ANY(inetptr) as *mut inet_struct)).ipaddr).cast::<c_uchar>()
+}
+
+/// `#define ip_maxbits(inetptr) (ip_family(inetptr) == PGSQL_AF_INET ? 32 : 128)`
+///
+/// The family is promoted to int for the comparison; the result is an int.
+#[inline(always)]
+pub unsafe fn ip_maxbits(inetptr: *const inet) -> c_int {
+    if *ip_family(inetptr) as c_int == PGSQL_AF_INET {
+        32
+    } else {
+        128
+    }
+}
+
+/*
+ * fmgr interface macros
+ */
+
+/// ```c
+/// static inline inet *
+/// DatumGetInetPP(Datum X)
+/// {
+///     return (inet *) PG_DETOAST_DATUM_PACKED(X);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn DatumGetInetPP(X: Datum) -> *mut inet {
+    PG_DETOAST_DATUM_PACKED(X) as *mut inet
+}
+
+/// ```c
+/// static inline Datum
+/// InetPGetDatum(const inet *X)
+/// {
+///     return PointerGetDatum(X);
+/// }
+/// ```
+///
+/// `#define PG_RETURN_INET_P(x) return InetPGetDatum(x)` is written
+/// `return InetPGetDatum(x)`.
+#[inline(always)]
+pub fn InetPGetDatum(X: *const inet) -> Datum {
+    PointerGetDatum(X)
+}
+
 /// macaddr is a fixed-length pass-by-reference datatype
 ///
 /// ```c

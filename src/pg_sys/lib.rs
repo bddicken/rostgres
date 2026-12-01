@@ -40,6 +40,7 @@ mod include {
     pub mod port;
     pub mod postgres;
     pub mod varatt;
+    pub mod windowapi;
 
     pub mod access {
         pub mod gin;
@@ -73,6 +74,7 @@ mod include {
         pub mod ilist;
         pub mod pairingheap;
         pub mod qunique;
+        pub mod stringinfo;
     }
     pub mod libpq {
         pub mod pqformat;
@@ -100,8 +102,10 @@ mod include {
         pub mod block;
         pub mod bufpage;
         pub mod itemptr;
+        pub mod lwlocknames;
         pub mod off;
         pub mod proc;
+        pub mod procnumber;
     }
     pub mod tsearch {
         pub mod ts_locale;
@@ -155,6 +159,7 @@ pub use include::funcapi::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::lib::qunique::*;
+/* include::lib::stringinfo has only #[macro_export] macros, at the crate root */
 pub use include::libpq::pqformat::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
@@ -173,8 +178,10 @@ pub use include::replication::slot::*;
 pub use include::storage::block::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::itemptr::*;
+pub use include::storage::lwlocknames::*;
 pub use include::storage::off::*;
 pub use include::storage::proc::*;
+pub use include::storage::procnumber::*;
 pub use include::tsearch::ts_locale::*;
 pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;
@@ -198,3 +205,4 @@ pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
 pub use include::utils::xid8::*;
 pub use include::varatt::*;
+pub use include::windowapi::*;

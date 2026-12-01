@@ -14,7 +14,7 @@ A011	A	src/backend/utils/adt	5	2287	5	done	like.c array_expanded.c tsquery_util.
 A012	A	src/backend/utils/adt	4	1962	4	done	tid.c pg_upgrade_support.c format_type.c like_match.c
 A013	A	src/backend/utils/adt	4	2293	4	done	inet_net_pton.c mac8.c tsvector.c hbafuncs.c
 A014	A	src/backend/utils/adt	3	1822	3	done	datum.c arraysubs.c enum.c
-A015	A	src/backend/utils/adt	3	2124	0	todo	xid8funcs.c network_spgist.c windowfuncs.c
+A015	A	src/backend/utils/adt	3	2124	3	done	xid8funcs.c network_spgist.c windowfuncs.c
 A016	A	src/backend/utils/adt	3	2364	0	todo	genfile.c array_typanalyze.c network_gist.c
 A017	A	src/backend/utils/adt	3	2476	0	todo	uuid.c tsgistidx.c pg_ndistinct.c
 A018	A	src/backend/utils/adt	2	1757	0	todo	pg_dependencies.c geo_spgist.c

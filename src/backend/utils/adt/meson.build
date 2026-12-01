@@ -45,7 +45,6 @@ backend_sources += files(
   'network.c',
   'network_gist.c',
   'network_selfuncs.c',
-  'network_spgist.c',
   'numutils.c',
   'oracle_compat.c',
   'orderedsetaggs.c',
@@ -74,8 +73,6 @@ backend_sources += files(
   'varbit.c',
   'varchar.c',
   'varlena.c',
-  'windowfuncs.c',
-  'xid8funcs.c',
   'xml.c',
 )
 

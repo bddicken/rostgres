@@ -16,6 +16,7 @@
 #include "access/multixact_internal.h"
 #include "access/nbtree.h"
 #include "access/relation.h"
+#include "access/spgist.h"
 #include "access/stratnum.h"
 #include "access/sysattr.h"
 #include "access/table.h"
@@ -134,5 +135,6 @@
 #include "utils/wait_event.h"
 #include "utils/xid8.h"
 #include "varatt.h"
+#include "windowapi.h"
 
 #include "extra_decls.h"

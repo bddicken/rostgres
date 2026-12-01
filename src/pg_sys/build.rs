@@ -160,6 +160,7 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "ferror",
     "fseeko",
     "SEEK_SET",
+    "SEEK_CUR",
     "SEEK_END",
     "fgets",
     // <fcntl.h>, from c.h: utils/sort/logtape.c and sharedtuplestore.c pass

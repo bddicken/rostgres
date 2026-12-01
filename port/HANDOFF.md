@@ -69,15 +69,16 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `tuplestore.c` commit: 133 of 898 C files, 71 of 454 segments, all in phase A
+  the first `tsearch` commit: 143 of 898 C files, 73 of 454 segments, all in phase A
   (`src/backend/lib`, `src/backend/utils/adt`, and the first files of
-  `utils/mb`, `utils/hash`, `utils/sort`).
+  `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
-  after the commits that touched platform code, last on the `dynahash.c`
-  commit (the first with the spinlock and CRC twins, built there by GCC): 372 OK and the six failures pristine 19.0 has in that container
+  after the commits that touched platform code and every fifth segment,
+  last on the `tuplestore.c` commit (the `dynahash.c` commit was the first
+  with the spinlock and CRC twins built by GCC): 372 OK and the six failures pristine 19.0 has in that container
   (`port/BASELINE.md`).
 - Every port was compared side by side against the original C by its porter
   and then read against the C by a separate reviewer. No reviewer has found a
@@ -262,11 +263,11 @@ its last part is back and every part is reviewed.
 |---|---|---|---|
 | `selfuncs.c` | `a68fd2b0bd2c` | 1 (`59723b2e3c96`, to `rowcomparesel`), 2 (`763124458215`, to `estimate_multivariate_ndistinct`), 3 (`beaf8072a1f0`, to `get_actual_variable_endpoint`; one stub left, `find_join_input_rel`); 4 with its porter (the index cost estimators, the whole-file test and the ledger note) | 1, 2 and 3 clean. The part 2 reviewer showed that two seeded mistakes the porter's test missed are real gaps in the test (probing the MCV hash table with the build side's hash function; swapping the arguments of `mcvs_equal`); both show only with a cross-type join whose MCV lists sum to the hash threshold or more. The port is right on both; the part 4 brief has the porter add `float4 = float8`, `name = text` and `int4 = int8` joins with 150 MCVs a side and rerun |
 | `numeric.c` | `ef47d75f0b4b` | 1 (`d150f062659c`, to `hash_numeric_extended`), 2 (`48e7f305244e`, to `numeric_pg_lsn`), 3 (`1f6095909ea1`, the aggregates, to `int2int4_sum`; 46 stubs left); 4 with its porter (`dump_numeric` to `div_var`); 5: `div_var_int` to the end | 1, 2 and 3 clean (the part 3 reviewer confirmed the alignment fix by probe and by reading all 20 accesses). Part 3 found that C's `int128` is 8-byte aligned and Rust's `i128` 16: `Int128AggState` is `#[repr(C, packed(8))]` and the `int128.rs` twins that take a pointer read and write unaligned. At merge: the chain carries its own `common/int128.rs` (keep the chain's, it is main's plus the new twins and the unaligned accesses); root `Cargo.toml` gains `cfg(NUMERIC_DEBUG)` |
-| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`, to `decompile_column_index_array`; 19 stubs for later statics); 2 with its porter (`pg_get_expr` to `get_rtable_name`); 3: `set_deparse_plan` to `get_utility_query_def`; 4: `get_variable` to `get_json_expr_options`; 5: `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end | 1 clean: all 19 stub signatures and the three struct layouts checked |
+| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`, to `decompile_column_index_array`), 2 (`b288e61aff68`, `pg_get_expr` to `get_rtable_name`; 17 stubs left); 3 with its porter (`set_deparse_plan` to `get_utility_query_def`, the query deparser); 4: `get_variable` to `get_json_expr_options`; 5: `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end | 1 and 2 clean. At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) duplicates the one the `selfuncs.c` chain adds: keep one |
 | `utils/sort/tuplesort.c` (A079) | `8cf028bf5a3f` | 1 with its porter (top to `tuplesort_skiptuples`, and the first Rust form of `lib/sort_template.h`, as a macro in `pg_sys`); 2: `tuplesort_merge_order` to the end | |
-| `tsearch`: `dict.c`, `dict_simple.c`, `ts_utils.c`, `dict_ispell.c`, `ts_locale.c`, `dict_synonym.c`, `regis.c`, `ts_selfuncs.c`, `wparser.c`, `ts_typanalyze.c` (A087, A088) | `262310e558b9` | ten files, one porter | |
 | `tsearch`: `ts_parse.c`, `to_tsany.c`, `dict_thesaurus.c` (A089) | `61ae26118d8d` | three files, one porter | |
 | `tsearch/wparser_def.c` (A090) | `61ae26118d8d` | whole file, with its porter | |
+| `tsearch/spell.c` (A091) | `65565378eac8` | whole file, with its porter | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

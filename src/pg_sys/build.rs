@@ -84,6 +84,8 @@ const BLOCKLIST: &[&str] = &[
     "FirstOffsetNumber",
     // storage/procnumber.h
     "MAX_BACKENDS",
+    // tsearch/dicts/regis.h: offsetof, a size_t in C.
+    "RNHDRSZ",
     // tsearch/ts_type.h
     "DATAHDRSIZE",
     "HDRSIZETQ",

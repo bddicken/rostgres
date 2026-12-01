@@ -654,20 +654,20 @@ src/backend/tcop/fastpath.c	c	458	176	72.2	32.8
 src/backend/tcop/postgres.c	c	5324	1896	79.5	55.1			
 src/backend/tcop/pquery.c	c	1792	692	93.9	75.6			
 src/backend/tcop/utility.c	c	3805	1637	78.6	67.2			
-src/backend/tsearch/dict.c	c	85	36	97.2	91.7			
-src/backend/tsearch/dict_ispell.c	c	155	74	78.4	39.3			
-src/backend/tsearch/dict_simple.c	c	106	43	53.5	15.6			
-src/backend/tsearch/dict_synonym.c	c	242	105	88.6	59.1			
+src/backend/tsearch/dict.c	ported	85	36	97.2	91.7			porter compared ts_lexize side by side in the 19.0 oracle (r_ vs c_ copies, through r_/c_ dictionary templates and the C thesaurus for the getnext path) on 3,000+ words per dictionary in five databases, and a scratch postgres matched the oracle byte for byte on the whole regression schedule (256 result files) and a 4,500-statement text search workload in five databases; identical; the seeded mistakes are in the other files
+src/backend/tsearch/dict_ispell.c	ported	155	74	78.4	39.3			porter compared dispell_init/dispell_lexize side by side (r_/c_ templates over 17 option sets: ispell and hunspell samples, stop words, every missing/multiple/unrecognized option, bad files; 3,000+ words) in five databases and on the scratch postgres against the oracle, identical; spell.c stays C
+src/backend/tsearch/dict_simple.c	ported	106	43	53.5	15.6			porter compared dsimple_init/dsimple_lexize side by side (r_/c_ templates, 25 option sets including every option error, 3,000+ words, five databases) and on a scratch postgres against the oracle (regression schedule and own workload), identical; a seeded inverted accept test was caught by the side-by-side lexize comparison
+src/backend/tsearch/dict_synonym.c	ported	242	105	88.6	59.1			porter compared dsynonym_init/dsynonym_lexize side by side (16 option sets: prefix '*', one-word and empty lines, tabs, CRLF, 3,000-line and 100 kB-line files, case sensitivity, every option error, invalid UTF-8) on 3,000+ words in five databases and on the scratch postgres, identical; a seeded loss of the TSL_PREFIX flag was caught through plainto_tsquery in the side-by-side SQL comparison
 src/backend/tsearch/dict_thesaurus.c	c	880	455	87.9	59.3			
-src/backend/tsearch/regis.c	c	252	141	80.1	54.1			
+src/backend/tsearch/regis.c	ported	252	141	80.1	54.1			porter compared RS_isRegis/RS_compile (node lists, lengths, bit-fields, errors)/RS_execute/RS_free side by side over every pattern up to length 5-6 of three alphabets with multibyte letters in C, libc, ICU, LATIN1 databases (up to 137,257 patterns and 6.3M executes per run), 0 mismatches; a seeded off-by-one in the suffix offset was caught
 src/backend/tsearch/spell.c	c	2730	1384	92.6	69.5			
 src/backend/tsearch/to_tsany.c	c	740	367	96.5	68.2			
-src/backend/tsearch/ts_locale.c	c	195	50	72.0	61.1			
+src/backend/tsearch/ts_locale.c	ported	195	50	72.0	61.1			porter compared all eight class functions side by side over every character of UTF8 (C, libc, ICU, builtin locales), LATIN1 (C, libc) and EUC_JP databases (8.9M calls per UTF8 database, 0 mismatches) and tsearch_readline over 57 files (long lines, invalid and truncated UTF-8, no final newline, NUL, CR-only) with errors raised mid-file for both context forms, 1,140 cases in five databases, identical
 src/backend/tsearch/ts_parse.c	c	696	337	92.9	80.6			
-src/backend/tsearch/ts_selfuncs.c	c	457	144	89.6	61.4			
-src/backend/tsearch/ts_typanalyze.c	c	553	176	86.9	62.3			
-src/backend/tsearch/ts_utils.c	c	146	55	90.9	51.2			
-src/backend/tsearch/wparser.c	c	542	281	96.4	59.4			
+src/backend/tsearch/ts_selfuncs.c	ported	457	144	89.6	61.4			porter compared mcelem_tsquery_selec bit for bit on 12,150 query/statistics pairs (30 generated MCELEM sets incl. unsorted, bad nnumbers, extreme frequencies; 406 random tsqueries with prefix, phrase, NOT), tsquerysel on real pg_statistic tuples at targets 1/100/1000 and without stats (3,007 queries each), and tsmatchsel/tsmatchjoinsel through r_/c_ operators in EXPLAIN, identical; a seeded OR formula without the product term was caught
+src/backend/tsearch/ts_typanalyze.c	ported	553	176	86.9	62.3			porter compared ts_typanalyze plus compute_tsvector_stats side by side over the whole VacAttrStats result (bit patterns of every float, value arrays, the DEBUG3 line) for 115 generated columns (1 to 60,000 rows, targets -1 to 1000, nulls, empty, compressed values) and through ANALYZE on r_/c_ domains, and pg_stats/EXPLAIN on the scratch postgres, identical; target 0 not run (ANALYZE never passes it, the C reads sort_table[-1]); a seeded prune with < for <= was caught by the DEBUG3 hashtable size
+src/backend/tsearch/ts_utils.c	ported	146	55	90.9	51.2			porter compared get_tsearch_config_filename/readstoplist/searchstoplist side by side on 20 file names (bad names, missing, invalid UTF-8, long lines, 5,000 words, empty) with and without lower-casing and with probes in UTF8/LATIN1/EUC_JP databases, plus the dictionary workloads, identical; the error after a word was trimmed by multibyte steps only reached through the files given
+src/backend/tsearch/wparser.c	ported	542	281	96.4	59.4			porter compared ts_token_type/ts_parse (by id and name, errors, missing lextype) and every ts_headline form for text, json and jsonb (11 option strings incl. errors, 8 queries, 3 configurations, documents without strings, a parser without headline) side by side in five databases and on the scratch postgres against the oracle, identical
 src/backend/tsearch/wparser_def.c	c	2698	721	90.6	63.0			
 src/backend/utils/activity/backend_progress.c	c	163	60	91.7	55.4			
 src/backend/utils/activity/backend_status.c	c	1288	410	93.2	65.9			

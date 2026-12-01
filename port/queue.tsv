@@ -86,8 +86,8 @@ A083	A	src/backend/regex	2	2310	0	todo	rege_dfa.c regc_color.c
 A084	A	src/backend/regex	1	1516	0	todo	regexec.c
 A085	A	src/backend/regex	1	2652	0	todo	regcomp.c
 A086	A	src/backend/regex	1	3900	0	todo	regc_nfa.c
-A087	A	src/backend/tsearch	5	687	0	todo	dict.c dict_simple.c ts_utils.c dict_ispell.c ts_locale.c
-A088	A	src/backend/tsearch	5	2046	0	todo	dict_synonym.c regis.c ts_selfuncs.c wparser.c ts_typanalyze.c
+A087	A	src/backend/tsearch	5	687	5	done	dict.c dict_simple.c ts_utils.c dict_ispell.c ts_locale.c
+A088	A	src/backend/tsearch	5	2046	5	done	dict_synonym.c regis.c ts_selfuncs.c wparser.c ts_typanalyze.c
 A089	A	src/backend/tsearch	3	2316	0	todo	ts_parse.c to_tsany.c dict_thesaurus.c
 A090	A	src/backend/tsearch	1	2698	0	todo	wparser_def.c
 A091	A	src/backend/tsearch	1	2730	0	todo	spell.c

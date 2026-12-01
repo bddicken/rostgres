@@ -389,6 +389,15 @@ pub unsafe fn DirectFunctionCall5(
 }
 
 /// ```c
+/// #define FunctionCall1(flinfo, arg1) \
+///     FunctionCall1Coll(flinfo, InvalidOid, arg1)
+/// ```
+#[inline(always)]
+pub unsafe fn FunctionCall1(flinfo: *mut FmgrInfo, arg1: Datum) -> Datum {
+    FunctionCall1Coll(flinfo, InvalidOid, arg1)
+}
+
+/// ```c
 /// #define FunctionCall2(flinfo, arg1, arg2) \
 ///     FunctionCall2Coll(flinfo, InvalidOid, arg1, arg2)
 /// ```
@@ -404,6 +413,21 @@ pub unsafe fn FunctionCall2(flinfo: *mut FmgrInfo, arg1: Datum, arg2: Datum) -> 
 #[inline(always)]
 pub unsafe fn FunctionCall3(flinfo: *mut FmgrInfo, arg1: Datum, arg2: Datum, arg3: Datum) -> Datum {
     FunctionCall3Coll(flinfo, InvalidOid, arg1, arg2, arg3)
+}
+
+/// ```c
+/// #define FunctionCall4(flinfo, arg1, arg2, arg3, arg4) \
+///     FunctionCall4Coll(flinfo, InvalidOid, arg1, arg2, arg3, arg4)
+/// ```
+#[inline(always)]
+pub unsafe fn FunctionCall4(
+    flinfo: *mut FmgrInfo,
+    arg1: Datum,
+    arg2: Datum,
+    arg3: Datum,
+    arg4: Datum,
+) -> Datum {
+    FunctionCall4Coll(flinfo, InvalidOid, arg1, arg2, arg3, arg4)
 }
 
 /// ```c

@@ -22,12 +22,18 @@ sub-agents it starts.
 4. For each finished port, start a reviewer. Send its findings back to the
    porter, or fix them directly when they are small.
 5. Bring the ports into the main checkout: the `.rs` files and any additions
-   to `src/pg_sys`. Where two porters added the same twin, keep one and check
-   it against the C header. Then `port/tools/land.py <file.c>...`.
+   to `src/pg_sys` (`git cherry-pick -n <commit>`, or apply the worktree's
+   staged diff with `git apply --3way --index`). The shared files conflict
+   because every port appends to them: `port/tools/fix-wrapper.py` resolves
+   `wrapper.h`, `port/tools/union-merge.py` the others. Compile afterwards;
+   where two porters added the same twin, keep one and check it against the C
+   header. Then `port/tools/land.py <file.c>...`.
 6. `port/tools/gate.sh`. If it fails, find the port responsible (land them one
    at a time with `gate.sh --quick`), fix or drop it, and repeat.
-7. Commit, one commit per ported file, then one for the regenerated ledger and
-   queue. Every fifth segment, also run `port/docker/test.sh`.
+7. Commit the segment: the ports, their `pg_sys` additions, and the
+   regenerated ledger and queue, in one commit. Changes to the tooling or the
+   rules go in a commit of their own. Every fifth segment, also run
+   `port/docker/test.sh`.
 
 A file that cannot be ported cleanly yet (it needs something that does not
 exist, such as PG_TRY support) is skipped: say why in the ledger's notes
@@ -55,7 +61,12 @@ You are given one C file. Produce its Rust port, in your own worktree.
   meson or the test scripts. The integrator does that with all the segment's
   ports together.
 - Commit everything on your worktree's branch (`git add -A && git commit`).
-  Do not push.
+  Do not push. Commits in this repository are signed through 1Password. If
+  the commit fails because the signer does not answer, leave everything
+  staged and say so in your report; never commit with signing turned off.
+- In `src/pg_sys` files, import with `use core::ffi::*;` and `use crate::*;`
+  rather than itemized lists, so that two ports adding to the same file do
+  not conflict on the import lines.
 - Report: the commit, every twin and header you added to `pg_sys`, each place
   where you were unsure the Rust matches the C, and anything in the C you
   could not express under the rules.

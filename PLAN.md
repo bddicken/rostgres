@@ -191,7 +191,7 @@ Not in the queue yet: the Windows-only and otherwise unbuilt files (73), the gen
 5. Fuzz the Rust against the oracle's C version of the same functions.
 6. Independent review by a second agent that sees only the C and the Rust, not the porter's reasoning.
 7. Run the full tier and, for hot paths, the performance gate.
-8. One commit per file or function group, so `git bisect` stays useful. Update the ledger.
+8. One commit per segment (a few files, or one function group of a large file), which is the unit the gate tests, so `git bisect` stays useful. Update the ledger.
 
 Sessions work in parallel in separate worktrees, one directory per session so they never touch the same files, and merge through a queue that requires the full tier.
 
@@ -216,5 +216,6 @@ Each 19.x minor release is merged. For a C file that is already ported, the merg
 ## 12. Open questions
 
 - CI: where the Linux full and nightly tiers run once a laptop is not enough.
+- x86-64. Everything so far has been built and tested on arm64 (macOS and the Linux container). Most Postgres installations run on x86-64, where the C compiler takes different `#if` branches and undefined conversions behave differently. It needs its own baseline and test runs.
 - Whether the repository will be public, and under what name the binaries ship. The PostgreSQL License and copyright notice stay either way.
 - Tolerance for the performance gate (my starting proposal: within 5% of C on pgbench and on each hot-path micro-benchmark).

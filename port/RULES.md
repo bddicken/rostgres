@@ -1,6 +1,7 @@
 # Porting rules
 
-Version 1, written from the first four ports (`ilist`, `pairingheap`, `bool`, `quote`).
+Version 1, written from the first four ports (`ilist`, `pairingheap`, `bool`, `quote`),
+with additions from the ports since.
 These rules bind every port until the cleanup phase (PLAN.md, phase F). When a port
 teaches something new, add it here in the same change.
 
@@ -10,8 +11,9 @@ behaviour is defined, including the ones that look like accidents.
 
 ## 1. Unit of work
 
-- One C file per commit, or one group of functions from a large file. The `.c` file is
-  deleted (`git rm`) and removed from its `meson.build` in the same commit.
+- One segment of the queue per commit: a few files, or one group of functions from a
+  large file. That is the unit the gate tests. Each `.c` file is deleted (`git rm`)
+  and removed from its `meson.build` in the commit that adds its port.
 - Meson is the only supported build. The Makefiles are left as upstream has them, to
   keep merges clean, and are expected not to work.
 - The Rust file sits next to the C it replaces and has the same base name:
@@ -63,6 +65,19 @@ behaviour is defined, including the ones that look like accidents.
   in `src/pg_sys/build.rs`. Check this for every constant a port uses.
 - The return type of a twin is the type of the C expression, not what looks tidy.
   Callers do arithmetic on it.
+- A twin of `Min`, `Max` or any other macro that mixes operand types takes both
+  arguments in one type. The caller writes out the usual arithmetic conversions.
+- Where a header chooses between declarations with an `#if` on a `pg_config.h`
+  symbol, bindgen follows the `#if` and the twin must too. List the symbol in
+  `CONFIG_CFGS` in `src/pg_sys/build.rs`; it becomes a cfg of the same name inside
+  `pg_sys`. Write both branches.
+- A struct the header only declares (`typedef struct bloom_filter bloom_filter;`,
+  defined in the `.c`) is an opaque type in the bindings. The port defines the
+  struct itself, `#[repr(C)]`, under the same name, which shadows the opaque one in
+  that file. Exported functions are written with `pg_sys::name` in their
+  signatures, as `pg_check_decl!` requires, and convert the pointer once on entry
+  or at the return. A flexible array member is a `[T; 0]` field, addressed with
+  `&raw mut`.
 - A macro that expands to a comma-separated argument list (`ALLOCSET_SMALL_SIZES`)
   has no twin. Write its elements at the call, each with its conversion, under a
   comment naming the macro, and put the macro's name in `BLOCKLIST`: bindgen
@@ -86,6 +101,19 @@ C's rules apply, written out.
   overflow traps instead of silently diverging from the C.
 - `char` is `c_char`, whose signedness differs by platform, as in C. Compare against
   `b'x' as c_char`. Pass to `isspace()` and friends as `c as c_uchar as c_int`.
+
+### Floating point
+
+- Keep the C's order of operations and write each int/double conversion as `as`,
+  where C applies it.
+- `<math.h>` functions are called from `pg_sys::libc`, never replaced by `f64`
+  methods.
+- `(int) d` is `d as c_int`. It agrees with C wherever C defines the result. Out of
+  range or NaN, C is undefined and Rust saturates (NaN gives 0). What compiled C
+  does in practice differs by CPU: arm64 saturates like Rust, x86-64 yields
+  `INT_MIN`. If such a conversion can be reached with an out-of-range value by
+  anything other than test code, say so in the port's report; it needs a decision,
+  not a silent `as`.
 
 ## 6. Memory
 

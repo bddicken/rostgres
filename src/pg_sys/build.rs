@@ -29,6 +29,7 @@ const BLOCKLIST: &[&str] = &[
     "MULTIXACT_MEMBERGROUP_SIZE",
     // access/transam.h
     "InvalidTransactionId",
+    "FrozenTransactionId",
     "FirstNormalTransactionId",
     // c.h / postgres_ext.h
     "InvalidOid",

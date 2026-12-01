@@ -9,6 +9,65 @@ use crate::*;
 pub const SizeofHeapTupleHeader: usize = offset_of!(HeapTupleHeaderData, t_bits);
 
 /// ```c
+/// static inline TransactionId
+/// HeapTupleHeaderGetRawXmin(const HeapTupleHeaderData *tup)
+/// {
+///     return tup->t_choice.t_heap.t_xmin;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetRawXmin(tup: *const HeapTupleHeaderData) -> TransactionId {
+    (*tup).t_choice.t_heap.t_xmin
+}
+
+/// ```c
+/// static inline TransactionId
+/// HeapTupleHeaderGetXmin(const HeapTupleHeaderData *tup)
+/// {
+///     return HeapTupleHeaderXminFrozen(tup) ?
+///         FrozenTransactionId : HeapTupleHeaderGetRawXmin(tup);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetXmin(tup: *const HeapTupleHeaderData) -> TransactionId {
+    if HeapTupleHeaderXminFrozen(tup) {
+        FrozenTransactionId
+    } else {
+        HeapTupleHeaderGetRawXmin(tup)
+    }
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderXminCommitted(const HeapTupleHeaderData *tup)
+/// {
+///     return (tup->t_infomask & HEAP_XMIN_COMMITTED) != 0;
+/// }
+/// ```
+///
+/// t_infomask is a uint16, promoted to int before the mask (an int) is
+/// applied.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderXminCommitted(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask as c_int & HEAP_XMIN_COMMITTED) != 0
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderXminFrozen(const HeapTupleHeaderData *tup)
+/// {
+///     return (tup->t_infomask & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN;
+/// }
+/// ```
+///
+/// `#define HEAP_XMIN_FROZEN (HEAP_XMIN_COMMITTED|HEAP_XMIN_INVALID)`, an
+/// int; t_infomask is promoted to int.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderXminFrozen(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask as c_int & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN
+}
+
+/// ```c
 /// #define HeapTupleHeaderGetNatts(tup) \
 ///     ((tup)->t_infomask2 & HEAP_NATTS_MASK)
 /// ```

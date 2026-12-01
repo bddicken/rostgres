@@ -1,13 +1,14 @@
 //! src/backend/utils/adt: built-in data types and their functions.
 //!
 //! One module per ported C file, with the same base name.  `bool` and `char`
-//! are also the names of primitive types, so those two modules get a trailing
-//! underscore; the file names still match the C.
+//! are also the names of primitive types, and `enum` is a keyword, so those
+//! modules get a trailing underscore; the file names still match the C.
 
 #![no_std]
 
 pub mod amutils;
 pub mod array_expanded;
+pub mod arraysubs;
 pub mod arrayutils;
 pub mod ascii;
 #[path = "bool.rs"]
@@ -15,7 +16,10 @@ pub mod bool_;
 #[path = "char.rs"]
 pub mod char_;
 pub mod cryptohashfuncs;
+pub mod datum;
 pub mod domains;
+#[path = "enum.rs"]
+pub mod enum_;
 pub mod expandeddatum;
 pub mod format_type;
 pub mod geo_selfuncs;

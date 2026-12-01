@@ -8,8 +8,9 @@ For each file, which must already have its .rs next to it:
   - git rm it
   - add "pub mod <name>;" to the directory's crate.rs, keeping the list sorted
 
-The directory must already be a crate.  bool.c and char.c need their module
-declared by hand (see src/backend/utils/adt/crate.rs).
+The directory must already be a crate.  A file whose name cannot be a Rust
+module name (bool.c, char.c, enum.c) needs its module declared by hand with
+a #[path] attribute first (see src/backend/utils/adt/crate.rs).
 
 Only the standard library is used, so this runs with any Python 3.
 """
@@ -46,7 +47,10 @@ def land(rel):
     with open(crate, encoding="utf-8") as f:
         lines = f.read().split("\n")
     decl = f"pub mod {name};"
-    if decl not in lines and name not in ("bool", "char"):
+    # A module whose name is a keyword or a primitive type (bool, char, enum)
+    # is declared by hand with a #[path] attribute; leave those alone.
+    by_path = f'#[path = "{name}.rs"]' in lines
+    if decl not in lines and not by_path:
         mods = [i for i, l in enumerate(lines) if re.match(r"pub mod \w+;$", l)]
         if not mods:
             sys.exit(f"{directory}/crate.rs has no 'pub mod' list to add to")

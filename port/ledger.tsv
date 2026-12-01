@@ -696,7 +696,7 @@ src/backend/utils/adt/array_selfuncs.c	c	1201	440	81.1	63.1
 src/backend/utils/adt/array_typanalyze.c	c	807	290	92.4	65.7			
 src/backend/utils/adt/array_userfuncs.c	c	2054	961	88.0	51.6			
 src/backend/utils/adt/arrayfuncs.c	c	7016	3179	94.3	68.7			
-src/backend/utils/adt/arraysubs.c	c	612	221	88.2	62.3			
+src/backend/utils/adt/arraysubs.c	ported	612	221	88.2	62.3			no side-by-side test; checked line by line by the porter and by an independent reviewer
 src/backend/utils/adt/arrayutils.c	ported	264	94	91.5	54.4			
 src/backend/utils/adt/ascii.c	ported	199	72	16.7	15.7			low upstream coverage; porter compared C and Rust byte for byte in a standalone harness, 24,153 cases, and the four translation tables literal by literal
 src/backend/utils/adt/bool.c	ported	410	177	89.3	71.6			
@@ -706,11 +706,11 @@ src/backend/utils/adt/char.c	ported	254	103	84.5	60.9
 src/backend/utils/adt/cryptohashfuncs.c	ported	169	73	90.4	23.8			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch reachable from SQL included
 src/backend/utils/adt/date.c	c	3302	1520	74.9	56.1			
 src/backend/utils/adt/datetime.c	c	5425	2544	88.5	74.6			
-src/backend/utils/adt/datum.c	c	594	231	92.6	73.3			
+src/backend/utils/adt/datum.c	ported	594	231	92.6	73.3			porter ran C and Rust side by side on 138,092 cases, no mismatches
 src/backend/utils/adt/dbsize.c	c	1046	489	55.4	45.5			
 src/backend/utils/adt/domains.c	ported	437	147	78.9	64.4			
 src/backend/utils/adt/encode.c	c	1034	444	94.4	69.7			
-src/backend/utils/adt/enum.c	c	616	257	80.9	44.1			
+src/backend/utils/adt/enum.c	ported	616	257	80.9	44.1			low upstream branch coverage and no side-by-side test; checked line by line by the porter and by an independent reviewer
 src/backend/utils/adt/expandeddatum.c	ported	145	42	100.0	60.0			
 src/backend/utils/adt/expandedrecord.c	c	1533	579	95.2	71.5			
 src/backend/utils/adt/float.c	c	4447	1792	85.4	64.3			

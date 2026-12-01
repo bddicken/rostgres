@@ -10,6 +10,9 @@ use crate::*;
 /// `#define InvalidTransactionId ((TransactionId) 0)`
 pub const InvalidTransactionId: TransactionId = 0;
 
+/// `#define FrozenTransactionId ((TransactionId) 2)`
+pub const FrozenTransactionId: TransactionId = 2;
+
 /// `#define FirstNormalTransactionId ((TransactionId) 3)`
 pub const FirstNormalTransactionId: TransactionId = 3;
 

@@ -22,13 +22,32 @@ use std::process::Command;
 const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
+    "PG_UINT32_MAX",
     // utils/memutils.h
     "MaxAllocSize",
+    // Each of these expands to three comma-separated arguments.  Bindgen
+    // evaluates that as a comma expression and emits the last one as the
+    // value.  See AllocSetContextCreate in include/utils/memutils.rs.
+    "ALLOCSET_DEFAULT_SIZES",
+    "ALLOCSET_SMALL_SIZES",
+    "ALLOCSET_START_SMALL_SIZES",
     // varatt.h
     "VARHDRSZ_EXTERNAL",
     "VARHDRSZ_COMPRESSED",
     "VARHDRSZ_SHORT",
     "VARLENA_EXTSIZE_MASK",
+];
+
+/// Symbols of pg_config.h that make a header declare something differently,
+/// so that the header's twin has to choose the same way the `#if` does.
+///
+/// Each is passed to the pg_sys crate as a cfg of the same name when
+/// pg_config.h defines it: `#if defined(X) || defined(Y)` in the header is
+/// `#[cfg(any(X, Y))]` in the twin.
+const CONFIG_CFGS: &[&str] = &[
+    // port/pg_bitutils.h
+    "HAVE_X86_64_POPCNTQ",
+    "USE_SVE_POPCNT_WITH_RUNTIME_CHECK",
 ];
 
 fn main() {
@@ -130,6 +149,21 @@ fn main() {
         ),
     )
     .unwrap();
+
+    for name in CONFIG_CFGS {
+        println!("cargo:rustc-check-cfg=cfg({name})");
+        if pg_config_defines(&pg_config, name) {
+            println!("cargo:rustc-cfg={name}");
+        }
+    }
+}
+
+/// Whether pg_config.h has a `#define` line for exactly this name.
+fn pg_config_defines(pg_config: &str, name: &str) -> bool {
+    pg_config.lines().any(|l| {
+        let mut words = l.split_whitespace();
+        words.next() == Some("#define") && words.next() == Some(name)
+    })
 }
 
 /// The prerequisites listed in a make-style dependency file

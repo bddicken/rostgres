@@ -1,0 +1,69 @@
+//! Twins of the inline functions in src/include/port/pg_bitutils.h.
+//!
+//! The header chooses each function's body with #ifdefs: a compiler builtin
+//! where configure found one, _BitScanReverse and friends under MSVC, and a
+//! table-driven loop otherwise.  The twins here carry over the builtin
+//! branch, which is the one gcc and clang builds take.  The assertion below
+//! fails the build if pg_config.h says this platform takes another.
+
+use core::ffi::*;
+
+use crate::*;
+
+const _: () = assert!(HAVE__BUILTIN_CLZ == 1);
+
+/// pg_leftmost_one_pos32
+///      Returns the position of the most significant set bit in "word",
+///      measured from the least significant bit.  word must not be 0.
+///
+/// The C is `31 - __builtin_clz(word)`.  For a nonzero word that is exactly
+/// `31 - word.leading_zeros()`.
+///
+/// __builtin_clz(0) is undefined.  In an assert-enabled build the Assert
+/// traps first, as in C.  Without assertions the twin returns -1
+/// (leading_zeros() of zero is 32), which is what the C function compiled
+/// on its own returns on aarch64, where the clz instruction gives 32.  The C
+/// compiler is free to produce something else where it inlines the function,
+/// so no caller may depend on that value, here or in C.
+#[inline(always)]
+pub unsafe fn pg_leftmost_one_pos32(word: uint32) -> c_int {
+    Assert!(word != 0);
+
+    31 - word.leading_zeros() as c_int
+}
+
+/// Returns the number of 1-bits in buf.
+///
+/// If there aren't many bytes to process, the function call overhead of the
+/// optimized versions isn't worth taking, so we inline a loop that consults
+/// pg_number_of_ones in that case.  If there are many bytes to process, we
+/// accept the function call overhead because the optimized versions are likely
+/// to be faster.
+#[inline(always)]
+pub unsafe fn pg_popcount(mut buf: *const c_char, mut bytes: c_int) -> uint64 {
+    /*
+     * We set the threshold to the point at which we'll first use special
+     * instructions in the optimized version.
+     */
+    if bytes < 8 {
+        let mut popcnt: uint64 = 0;
+
+        /* while (bytes--): bytes is not read after the loop */
+        while bytes != 0 {
+            bytes = bytes.wrapping_sub(1);
+            popcnt += pg_number_of_ones[*buf as c_uchar as usize] as uint64;
+            buf = buf.add(1);
+        }
+        return popcnt;
+    }
+
+    /*
+     * The header declares pg_popcount_optimized as a function pointer when
+     * the implementation is chosen by a runtime CPU check, and as a function
+     * otherwise.  C calls either with the same expression; Rust does not.
+     */
+    #[cfg(any(HAVE_X86_64_POPCNTQ, USE_SVE_POPCNT_WITH_RUNTIME_CHECK))]
+    return pg_popcount_optimized.unwrap_unchecked()(buf, bytes);
+    #[cfg(not(any(HAVE_X86_64_POPCNTQ, USE_SVE_POPCNT_WITH_RUNTIME_CHECK)))]
+    return pg_popcount_optimized(buf, bytes);
+}

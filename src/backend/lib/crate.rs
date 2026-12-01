@@ -4,5 +4,9 @@
 
 #![no_std]
 
+pub mod bipartite_match;
+pub mod bloomfilter;
+pub mod hyperloglog;
 pub mod ilist;
+pub mod knapsack;
 pub mod pairingheap;

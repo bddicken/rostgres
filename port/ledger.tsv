@@ -333,13 +333,13 @@ src/backend/jit/llvm/llvmjit.c	not-built	1289
 src/backend/jit/llvm/llvmjit_deform.c	not-built	770						
 src/backend/jit/llvm/llvmjit_expr.c	not-built	3120						
 src/backend/jit/llvm/llvmjit_types.c	not-built	195						
-src/backend/lib/bipartite_match.c	c	180	87	96.6	78.3			
-src/backend/lib/bloomfilter.c	c	294	76	93.4	88.5			
+src/backend/lib/bipartite_match.c	ported	180	87	96.6	78.3			
+src/backend/lib/bloomfilter.c	ported	294	76	93.4	88.5			
 src/backend/lib/dshash.c	c	1136	408	81.9	53.4			
-src/backend/lib/hyperloglog.c	c	255	73	74.0	48.6			
+src/backend/lib/hyperloglog.c	ported	255	73	74.0	48.6			low upstream coverage; porter compared C and Rust bit for bit in a standalone harness, 35,594 cases
 src/backend/lib/ilist.c	ported	129	13	100.0	66.7			
 src/backend/lib/integerset.c	c	1041	319	98.1	79.5			
-src/backend/lib/knapsack.c	c	105	33	100.0	75.0			
+src/backend/lib/knapsack.c	ported	105	33	100.0	75.0			
 src/backend/lib/pairingheap.c	ported	347	108	96.3	86.8			
 src/backend/lib/rbtree.c	c	832	308	99.0	90.2			
 src/backend/libpq/auth-oauth.c	c	1167	354	0.0	0.0			

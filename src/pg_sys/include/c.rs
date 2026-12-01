@@ -2,10 +2,15 @@
 
 use core::ffi::c_char;
 
-use crate::{ASSERT_CHECKING, Oid, libc};
+use crate::{ASSERT_CHECKING, Oid, libc, uint32};
 
 /// `#define InvalidOid ((Oid) 0)`
 pub const InvalidOid: Oid = 0;
+
+/// Historical names for limits in <stdint.h>.
+///
+/// `#define PG_UINT32_MAX UINT32_MAX`
+pub const PG_UINT32_MAX: uint32 = 0xffffffff;
 
 /// Assert
 ///      Generates a fatal exception if the given condition is false.
@@ -50,6 +55,44 @@ pub unsafe fn pg_unreachable() -> ! {
     } else {
         core::hint::unreachable_unchecked()
     }
+}
+
+/// Hints to the compiler about the likelihood of a branch. Both likely() and
+/// unlikely() return the boolean value of the contained expression.
+///
+/// `#define unlikely(x) __builtin_expect((x) != 0, 0)`
+///
+/// The `!= 0` is written by the caller when `x` is not already a boolean.
+#[inline(always)]
+pub fn unlikely(x: bool) -> bool {
+    if x {
+        core::hint::cold_path();
+    }
+    x
+}
+
+/// Max
+///      Return the maximum of two numbers.
+///
+/// `#define Max(x, y) ((x) > (y) ? (x) : (y))`
+///
+/// The C macro's result has the type its two arguments are brought to by the
+/// usual arithmetic conversions.  The twin takes both in that type: the
+/// caller writes the conversions out, as for any other C operator.
+#[inline(always)]
+pub fn Max<T: PartialOrd>(x: T, y: T) -> T {
+    if x > y { x } else { y }
+}
+
+/// Min
+///      Return the minimum of two numbers.
+///
+/// `#define Min(x, y) ((x) < (y) ? (x) : (y))`
+///
+/// See Max for how the operands' types are handled.
+#[inline(always)]
+pub fn Min<T: PartialOrd>(x: T, y: T) -> T {
+    if x < y { x } else { y }
 }
 
 /// `#define SQL_STR_DOUBLE(ch, escape_backslash)`

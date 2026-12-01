@@ -2,7 +2,7 @@
 
 use core::mem::size_of;
 
-use crate::{palloc, palloc0};
+use crate::{CurrentMemoryContext, MemoryContext, palloc, palloc0};
 
 /// `#define palloc_object(type) ((type *) palloc(sizeof(type)))`
 ///
@@ -16,4 +16,16 @@ pub unsafe fn palloc_object<T>() -> *mut T {
 #[inline(always)]
 pub unsafe fn palloc0_object<T>() -> *mut T {
     palloc0(size_of::<T>()).cast()
+}
+
+/// ```c
+/// static inline MemoryContext
+/// MemoryContextSwitchTo(MemoryContext context)
+/// ```
+#[inline(always)]
+pub unsafe fn MemoryContextSwitchTo(context: MemoryContext) -> MemoryContext {
+    let old: MemoryContext = CurrentMemoryContext;
+
+    CurrentMemoryContext = context;
+    old
 }

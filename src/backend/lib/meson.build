@@ -1,11 +1,7 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'bipartite_match.c',
-  'bloomfilter.c',
   'dshash.c',
-  'hyperloglog.c',
   'integerset.c',
-  'knapsack.c',
   'rbtree.c',
 )

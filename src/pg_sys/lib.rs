@@ -35,6 +35,7 @@ pub mod printf;
 mod include {
     pub mod c;
     pub mod fmgr;
+    pub mod miscadmin;
     pub mod postgres;
     pub mod varatt;
 
@@ -47,6 +48,9 @@ mod include {
     }
     pub mod libpq {
         pub mod pqformat;
+    }
+    pub mod port {
+        pub mod pg_bitutils;
     }
     pub mod utils {
         pub mod elog;
@@ -61,6 +65,8 @@ pub use include::fmgr::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::libpq::pqformat::*;
+pub use include::miscadmin::*;
+pub use include::port::pg_bitutils::*;
 pub use include::postgres::*;
 pub use include::utils::elog::*;
 pub use include::utils::memutils::*;

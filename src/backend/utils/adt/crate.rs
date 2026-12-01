@@ -20,6 +20,8 @@ pub mod inet_cidr_ntop;
 pub mod jsonb_op;
 pub mod jsonbsubs;
 pub mod levenshtein;
+pub mod like;
+pub mod like_match;
 pub mod mac;
 pub mod mcxtfuncs;
 pub mod multixactfuncs;

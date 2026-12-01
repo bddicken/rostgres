@@ -23,8 +23,13 @@ exec docker run --rm \
 	--volume "$top/port/tools":/tools:ro \
 	--volume "$volume":/work \
 	oxigres-dev sh -euc '
-		if [ ! -f /work/build/build.ninja ]; then
+		# Configure from scratch when there is no build yet, or when the
+		# configure script has changed since this one was configured.
+		sum=$(cksum </tools/pg-configure.sh)
+		if [ ! -f /work/build/build.ninja ] || [ "$(cat /work/configured-with 2>/dev/null)" != "$sum" ]; then
+			rm -rf /work/build
 			/tools/pg-configure.sh /src /work/build /work/install
+			echo "$sum" >/work/configured-with
 		fi
 		ninja -C /work/build
 		exec meson test -C /work/build --print-errorlogs "$@"

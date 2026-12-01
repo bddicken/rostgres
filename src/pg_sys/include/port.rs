@@ -44,6 +44,28 @@ macro_rules! sprintf {
     };
 }
 
+/// Fold a character to lower case, following C/POSIX locale rules.
+///
+/// ```c
+/// static inline unsigned char
+/// pg_ascii_tolower(unsigned char ch)
+/// {
+///     if (ch >= 'A' && ch <= 'Z')
+///         ch += 'a' - 'A';
+///     return ch;
+/// }
+/// ```
+///
+/// The addition is done in int and stored back into the unsigned char; ch is
+/// at most 'Z' there, so it cannot exceed 255.
+#[inline(always)]
+pub fn pg_ascii_tolower(mut ch: c_uchar) -> c_uchar {
+    if ch >= b'A' && ch <= b'Z' {
+        ch = (ch as c_int + (b'a' as c_int - b'A' as c_int)) as c_uchar;
+    }
+    ch
+}
+
 /// `#define qsort(a,b,c,d) pg_qsort(a,b,c,d)`
 ///
 /// port.h replaces the C library's qsort() with src/port/qsort.c.  The

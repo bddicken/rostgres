@@ -37,6 +37,9 @@ Things to know when reproducing:
 |---|---|
 | `meson test`, 8 processes | 398 tests in about 11 minutes: 372 OK, 6 failed, 20 skipped |
 
+(Re-measured with a clean build after 44 files were ported and the C was
+switched to `-ffp-contract=off`: the same 372, 6 and 20.)
+
 Pristine 19.0 and this tree fail the same six tests, so the failures belong to
 the container, not to either tree. Until the container is fixed, "passes on
 Linux" means exactly these six fail and nothing else:

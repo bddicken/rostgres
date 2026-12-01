@@ -45,7 +45,6 @@ backend_sources += files(
   'jsonfuncs.c',
   'jsonpath.c',
   'jsonpath_exec.c',
-  'like.c',
   'like_support.c',
   'lockfuncs.c',
   'mac8.c',

@@ -52,6 +52,8 @@ const BLOCKLIST: &[&str] = &[
     "DATEVAL_NOEND",
     // utils/dsa.h
     "InvalidDsaPointer",
+    // utils/geo_decls.h: a double constant that bindgen does not emit.
+    "EPSILON",
     // utils/inet.h: defined in terms of AF_INET from <sys/socket.h>, which
     // bindgen evaluates on some platforms and not on others.
     "PGSQL_AF_INET",

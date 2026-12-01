@@ -313,6 +313,7 @@ unsafe extern "C" {
     pub fn isxdigit(c: c_int) -> c_int;
 
     /* <math.h> */
+    pub fn hypot(x: c_double, y: c_double) -> c_double;
     pub fn log(x: c_double) -> c_double;
     pub fn pow(x: c_double, y: c_double) -> c_double;
     pub fn rint(x: c_double) -> c_double;

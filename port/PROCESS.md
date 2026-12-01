@@ -66,6 +66,14 @@ You are given one C file. Produce its Rust port, in your own worktree.
 - Do not delete the C file, do not edit any `meson.build`, do not run ninja,
   meson or the test scripts. The integrator does that with all the segment's
   ports together.
+- A side-by-side test of your port against the original C is not required
+  but is the strongest check there is, and most porters build one. The best
+  form found so far links both against the real backend instead of stubs:
+  compile the original C file with its exported names prefixed `c_`, and link
+  it with your port's static library and every object in
+  `build/src/backend/postgres_lib.a.p` except `main.c` and the files being
+  compared. Both versions then call the real callees. Say in your report what
+  the test covered and that a deliberate mistake was caught by it.
 - Do not commit. Commits in this repository are signed by the owner's key and
   a sub-agent cannot sign. When you are finished, stage everything
   (`git add -A`) and run `git write-tree`; the tree id it prints is what you

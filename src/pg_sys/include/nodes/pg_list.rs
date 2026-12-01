@@ -88,6 +88,15 @@ pub unsafe fn linitial_oid(l: *const List) -> Oid {
     lfirst_oid(list_nth_cell(l, 0))
 }
 
+/// `#define llast_int(l) lfirst_int(list_last_cell(l))`
+///
+/// An lvalue, like lfirst_int: the twin returns the address of the cell's
+/// int, which the caller dereferences.
+#[inline(always)]
+pub unsafe fn llast_int(l: *const List) -> *mut c_int {
+    lfirst_int(list_last_cell(l))
+}
+
 /// `#define llast_oid(l) lfirst_oid(list_last_cell(l))`
 #[inline(always)]
 pub unsafe fn llast_oid(l: *const List) -> Oid {
@@ -160,6 +169,23 @@ pub unsafe fn list_last_cell(list: *const List) -> *mut ListCell {
 pub unsafe fn list_nth(list: *const List, n: c_int) -> *mut c_void {
     Assert!(IsA(list, T_List));
     *lfirst(list_nth_cell(list, n))
+}
+
+/// Return the integer value contained in the n'th element of the
+/// specified list.
+///
+/// ```c
+/// static inline int
+/// list_nth_int(const List *list, int n)
+/// {
+///     Assert(IsA(list, IntList));
+///     return lfirst_int(list_nth_cell(list, n));
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn list_nth_int(list: *const List, n: c_int) -> c_int {
+    Assert!(IsA(list, T_IntList));
+    *lfirst_int(list_nth_cell(list, n))
 }
 
 /// Return the OID value contained in the n'th element of the specified

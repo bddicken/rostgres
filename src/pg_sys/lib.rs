@@ -120,6 +120,7 @@ mod include {
         pub mod elog;
         pub mod expandeddatum;
         pub mod float;
+        pub mod geo_decls;
         pub mod inet;
         pub mod jsonb;
         pub mod memutils;
@@ -192,6 +193,7 @@ pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;
 pub use include::utils::float::*;
+pub use include::utils::geo_decls::*;
 pub use include::utils::inet::*;
 pub use include::utils::jsonb::*;
 pub use include::utils::memutils::*;

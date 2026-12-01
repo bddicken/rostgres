@@ -45,6 +45,33 @@ pub use crate::pg_char_to_encoding_private as pg_char_to_encoding;
 /// `#define pg_encoding_to_char pg_encoding_to_char_private`
 pub use crate::pg_encoding_to_char_private as pg_encoding_to_char;
 
+/// `static inline bool is_valid_unicode_codepoint(char32_t c)`
+#[inline(always)]
+pub fn is_valid_unicode_codepoint(c: char32_t) -> bool {
+    c > 0 && c <= 0x10FFFF
+}
+
+/// `static inline bool is_utf16_surrogate_first(char32_t c)`
+#[inline(always)]
+pub fn is_utf16_surrogate_first(c: char32_t) -> bool {
+    c >= 0xD800 && c <= 0xDBFF
+}
+
+/// `static inline bool is_utf16_surrogate_second(char32_t c)`
+#[inline(always)]
+pub fn is_utf16_surrogate_second(c: char32_t) -> bool {
+    c >= 0xDC00 && c <= 0xDFFF
+}
+
+/// `static inline char32_t surrogate_pair_to_codepoint(char16_t first, char16_t second)`
+///
+/// Both char16_t operands are promoted to int; the int sum is converted to
+/// char32_t on return.  It cannot overflow: at most 0x10FFFF.
+#[inline(always)]
+pub fn surrogate_pair_to_codepoint(first: char16_t, second: char16_t) -> char32_t {
+    (((first as c_int & 0x3FF) << 10) + 0x10000 + (second as c_int & 0x3FF)) as char32_t
+}
+
 /// Convert a UTF-8 character to a Unicode code point.
 /// This is a one-character version of pg_utf2wchar_with_len.
 ///
@@ -70,6 +97,32 @@ pub unsafe fn utf8_to_unicode(c: *const c_uchar) -> char32_t {
         /* that is an invalid code on purpose */
         0xffffffff
     }
+}
+
+/// Map a Unicode code point to UTF-8.  utf8string must have at least
+/// unicode_utf8len(c) bytes available.
+///
+/// Each expression is computed in char32_t (unsigned int) and converted to
+/// unsigned char by the assignment, which keeps the low byte.
+#[inline(always)]
+pub unsafe fn unicode_to_utf8(c: char32_t, utf8string: *mut c_uchar) -> *mut c_uchar {
+    if c <= 0x7F {
+        *utf8string.add(0) = c as c_uchar;
+    } else if c <= 0x7FF {
+        *utf8string.add(0) = (0xC0 | ((c >> 6) & 0x1F)) as c_uchar;
+        *utf8string.add(1) = (0x80 | (c & 0x3F)) as c_uchar;
+    } else if c <= 0xFFFF {
+        *utf8string.add(0) = (0xE0 | ((c >> 12) & 0x0F)) as c_uchar;
+        *utf8string.add(1) = (0x80 | ((c >> 6) & 0x3F)) as c_uchar;
+        *utf8string.add(2) = (0x80 | (c & 0x3F)) as c_uchar;
+    } else {
+        *utf8string.add(0) = (0xF0 | ((c >> 18) & 0x07)) as c_uchar;
+        *utf8string.add(1) = (0x80 | ((c >> 12) & 0x3F)) as c_uchar;
+        *utf8string.add(2) = (0x80 | ((c >> 6) & 0x3F)) as c_uchar;
+        *utf8string.add(3) = (0x80 | (c & 0x3F)) as c_uchar;
+    }
+
+    utf8string
 }
 
 /// `#define pg_utf_mblen pg_utf_mblen_private`

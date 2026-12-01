@@ -60,7 +60,7 @@ A057	A	src/backend/utils/adt	1	5196	1	done	xml.c
 A058	A	src/backend/utils/adt	1	5425	1	done	datetime.c
 A059	A	src/backend/utils/adt	1	5713	0	todo	geo_ops.c
 A060	A	src/backend/utils/adt	1	5791	1	done	acl.c
-A061	A	src/backend/utils/adt	1	5839	0	todo	varlena.c
+A061	A	src/backend/utils/adt	1	5839	1	done	varlena.c
 A062	A	src/backend/utils/adt	1	6096	0	todo	jsonfuncs.c
 A063	A	src/backend/utils/adt	1	7002	0	todo	formatting.c
 A064	A	src/backend/utils/adt	1	7011	0	todo	timestamp.c

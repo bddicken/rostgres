@@ -110,3 +110,32 @@ pub unsafe fn pq_sendint32(buf: StringInfo, i: uint32) {
     enlargeStringInfo(buf, size_of::<uint32>() as c_int);
     pq_writeint32(buf, i);
 }
+
+/// Append a binary integer of 1, 2 or 4 bytes to a StringInfo buffer
+///
+/// This function is deprecated; prefer use of the functions above.
+#[inline(always)]
+pub unsafe fn pq_sendint(buf: StringInfo, i: uint32, b: c_int) {
+    crate::pg_func!(pq_sendint);
+    match b {
+        1 => {
+            pq_sendint8(buf, i as uint8);
+        }
+        2 => {
+            pq_sendint16(buf, i as uint16);
+        }
+        4 => {
+            pq_sendint32(buf, i as uint32);
+        }
+        _ => {
+            /*
+             * elog(ERROR, "unsupported integer size %d", b), written out as
+             * the elog! macro expands it (see typalign_to_alignby()).
+             */
+            crate::ereport!(
+                ERROR,
+                crate::__pg_printf!((crate::errmsg_internal) () "unsupported integer size %d", b)
+            );
+        }
+    }
+}

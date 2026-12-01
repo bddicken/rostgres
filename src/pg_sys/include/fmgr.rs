@@ -271,6 +271,12 @@ pub unsafe fn DatumGetTextPCopy(X: Datum) -> *mut text {
     PG_DETOAST_DATUM_COPY(X) as *mut text
 }
 
+/// `#define DatumGetTextPSlice(X,m,n) ((text *) PG_DETOAST_DATUM_SLICE(X,m,n))`
+#[inline(always)]
+pub unsafe fn DatumGetTextPSlice(X: Datum, m: int32, n: int32) -> *mut text {
+    PG_DETOAST_DATUM_SLICE(X, m, n) as *mut text
+}
+
 /// `#define PG_GETARG_TEXT_P_COPY(n) DatumGetTextPCopy(PG_GETARG_DATUM(n))`
 ///
 /// And we also offer variants that return an OK-to-write copy

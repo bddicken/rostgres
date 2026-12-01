@@ -843,6 +843,8 @@ unsafe extern "C" {
     pub fn tanh(x: c_double) -> c_double;
     pub fn tgamma(x: c_double) -> c_double;
 
+    pub fn memchr(s: *const c_void, c: c_int, n: usize) -> *mut c_void;
+
     pub fn memcmp(s1: *const c_void, s2: *const c_void, n: usize) -> c_int;
 
     pub fn memcpy(dest: *mut c_void, src: *const c_void, n: usize) -> *mut c_void;

@@ -34,15 +34,14 @@
  * #defines do.  varstr_levenshtein() and varstr_levenshtein_less_equal() are
  * the two instantiations, with the C signatures.
  *
- * varlena.c is still C and still defines both symbols, so they are not
- * exported from here (no #[no_mangle], no pg_check_decl!): that would be a
- * duplicate symbol.  They come into use when varlena.c is ported, which
- * should add the #[unsafe(no_mangle)] and pg_check_decl! lines.
+ * The two functions are exported from here, with the C names and
+ * signatures, as varlena.o exports them.
  *
  * The two inline helpers that varlena.c defines before the inclusion,
- * rest_of_char_same() and levenshtein_result(), are carried over below as
- * private functions, so that this module stands on its own.  When varlena.c
- * is ported they can move there.
+ * rest_of_char_same() and levenshtein_result(), are in varlena.rs, at their
+ * place in varlena.c, visible to this module within the crate.
+ * MAX_LEVENSHTEIN_STRLEN, which levenshtein.c defines and varlena.c uses
+ * after the inclusion, is defined here and visible to varlena.rs.
  *
  *-------------------------------------------------------------------------
  */
@@ -53,43 +52,12 @@ use core::ptr::null_mut;
 
 use pg_sys::*;
 
-const MAX_LEVENSHTEIN_STRLEN: c_int = 255;
+use crate::varlena::{levenshtein_result, rest_of_char_same};
 
-/*
- * Helper function for Levenshtein distance functions. Faster than memcmp(),
- * for this use case.
- *
- * (static inline in varlena.c)
- */
-#[inline(always)]
-unsafe fn rest_of_char_same(s1: *const c_char, s2: *const c_char, mut len: c_int) -> bool {
-    while len > 0 {
-        len -= 1;
-        if *s1.offset(len as isize) != *s2.offset(len as isize) {
-            return false;
-        }
-    }
-    true
-}
+pg_check_decl!(varstr_levenshtein(_, _, _, _, _, _, _, _));
+pg_check_decl!(varstr_levenshtein_less_equal(_, _, _, _, _, _, _, _, _));
 
-/*
- * Helper function for checking return value of Levenshtein distance functions.
- * We calculate it as an int64, but the distance functions return an int32.
- *
- * (static inline in varlena.c)
- */
-#[inline(always)]
-unsafe fn levenshtein_result(res: int64) -> c_int {
-    pg_func!(levenshtein_result);
-    if unlikely(res < PG_INT32_MIN as int64 || res > PG_INT32_MAX as int64) {
-        ereport!(
-            ERROR,
-            errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-            errmsg!("levenshtein distance out of range")
-        );
-    }
-    res as c_int
-}
+pub(crate) const MAX_LEVENSHTEIN_STRLEN: c_int = 255;
 
 /*
  * Calculates Levenshtein distance metric between supplied strings, which are
@@ -129,7 +97,7 @@ unsafe fn levenshtein_result(res: int64) -> c_int {
  * identify the portion of the matrix close to the diagonal which can still
  * affect the final answer.
  */
-#[allow(dead_code)] /* comes into use when varlena.c is ported */
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn varstr_levenshtein(
     source: *const c_char,
     slen: c_int,
@@ -144,7 +112,7 @@ pub unsafe extern "C" fn varstr_levenshtein(
     levenshtein_internal::<false>(source, slen, target, tlen, ins_c, del_c, sub_c, -1, trusted)
 }
 
-#[allow(dead_code)] /* comes into use when varlena.c is ported */
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn varstr_levenshtein_less_equal(
     source: *const c_char,
     slen: c_int,

@@ -112,6 +112,7 @@ pub mod tsvector_parser;
 pub mod uuid;
 pub mod varbit;
 pub mod varchar;
+pub mod varlena;
 pub mod version;
 pub mod waitfuncs;
 pub mod windowfuncs;

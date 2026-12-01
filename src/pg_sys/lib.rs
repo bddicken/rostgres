@@ -47,6 +47,7 @@ mod include {
     pub mod windowapi;
 
     pub mod access {
+        pub mod detoast;
         pub mod gin;
         pub mod gist;
         pub mod heaptoast;
@@ -197,6 +198,7 @@ mod include {
     }
 }
 
+pub use include::access::detoast::*;
 pub use include::access::gin::*;
 pub use include::access::gist::*;
 pub use include::access::heaptoast::*;

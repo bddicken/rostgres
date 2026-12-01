@@ -69,7 +69,7 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `acl.c` commit: 118 of 898 C files, 59 of 454 segments, all in phase A
+  the `varlena.c` commit: 119 of 898 C files, 60 of 454 segments, all in phase A
   (`src/backend/lib` and `src/backend/utils/adt`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
@@ -233,7 +233,6 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 | Segment | File | Lines | Note |
 |---|---|---|---|
 | A059 | `geo_ops.c` | 5,713 | In flight, three parts. |
-| A061 | `varlena.c` | 5,839 | In flight, three parts. |
 | A062 | `jsonfuncs.c` | 6,096 | In flight, three parts. |
 | A063 | `formatting.c` | 7,002 | In flight, three parts. |
 | A064 | `timestamp.c` | 7,011 | In flight, three parts. |
@@ -255,12 +254,11 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 | `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`); 3 with its porter | 1 clean; 2 clean (of the evaluation-order places in part 2 only `line_contain_point` can show: `float8_pl(float8_mul(A,x), float8_mul(B,y))`, underflow against overflow); when it lands, add to the x86-64 open item that `line_interpt_line` and `box_lt`/`gt`/`eq`/`le`/`ge` pass two calls that can raise different errors (overflow, underflow) as arguments of one call: C leaves the order open, clang and gcc on arm64 go left to right as Rust does, gcc on x86-64 was not checked |
-| `varlena.c` | `ad32b03428a6` | 1 (`347b511c5d14`), 2 (`6b24a62516b0`); 3 with its porter | 1 and 2 clean. Part 3 also exports the two functions of `levenshtein.rs` (staged since phase A began): land `levenshtein.c` with `varlena.c`. `memchr` in `libc.rs` may be declared twice after the merge |
-| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `elements_scalar`; 2: to before `sn_object_start`; 3: the rest) | |
+| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 (`ded473ade767`, to `elements_scalar`); 2 with its porter (to before `sn_object_start`); 3: the rest | 1 not yet reviewed. `pg_sys` gains the first `errcontext!` twin (`utils/elog.rs`): keep one if another chain adds its own |
 | `formatting.c` | `a68fd2b0bd2c` | 1 (`0398ad873f6a`, to `from_char_seq_search`); 2 with its porter (to `do_to_timestamp`); 3: the NUM half | 1 clean (the reviewer gives an ICU Lithuanian input that would catch the seeded mistake in `seq_search_localized` the tests missed: worth adding to a later part's test). The root `Cargo.toml` gains `cfg(DEBUG_TO_FROM_CHAR)` |
 | `timestamp.c` | `a68fd2b0bd2c` | 1 (`1861d3cbea7e`, to `SetEpochTimestamp`); 2 with its porter (to `interval_sum`); 3: the rest | 1 clean. `pg_sys` gains `gettimeofday`/`timeval` through `system_headers.h`: not yet built on Linux |
 | `arrayfuncs.c` | `a68fd2b0bd2c` | 1 (`9fabf815fcd8`, to `array_get_slice`): its porter's session failed after the tests and before the report, so the integrator took the tree from its worktree and the part 2 porter rechecks and reports on it; 2 with its porter (to `arraycontained`); 3: the rest | 1 not yet reviewed |
-| `selfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `rowcomparesel`; 2: to `estimate_multivariate_ndistinct`; 3: to `get_actual_variable_endpoint`; 4: the index cost estimators). Part 2 has a `simplehash.h` instantiation and must extend `lib/simplehash.rs` first | |
+| `selfuncs.c` | `a68fd2b0bd2c` | 1 (`59723b2e3c96`, to `rowcomparesel`, with the `simplehash.h` instantiation and `SH_DESTROY`/`SH_LOOKUP` added to `lib/simplehash.rs`, not yet run by anything); 2 with its porter (to `estimate_multivariate_ndistinct`); 3: to `get_actual_variable_endpoint`; 4: the index cost estimators | 1 clean, the new `simplehash` functions included |
 | `numeric.c` | `ef47d75f0b4b` | 1 with its porter (to `hash_numeric_extended`; 2: to `numeric_pg_lsn`; 3: the aggregates, to `int2int4_sum`; 4: `dump_numeric` to `div_var`; 5: the rest). Parts 1 to 3 call the `*_var` statics of parts 4 and 5 through stubs | |
 
 The trees are unreferenced git objects in the second machine's repository;

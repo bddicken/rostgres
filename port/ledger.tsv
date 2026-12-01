@@ -783,7 +783,7 @@ src/backend/utils/adt/ruleutils.c	c	13899	6701	91.9	70.7
 src/backend/utils/adt/selfuncs.c	c	9251	3483	90.3	75.2			
 src/backend/utils/adt/skipsupport.c	ported	61	18	100.0	100.0			
 src/backend/utils/adt/tid.c	ported	470	211	83.4	60.5			porter ran C and Rust side by side for parsing, I/O, hashing and comparison (about 21,000 inputs); the currtid lookup paths were checked by reading only
-src/backend/utils/adt/timestamp.c	c	7011	3088	77.9	57.2			
+src/backend/utils/adt/timestamp.c	ported	7011	3088	77.9	57.2			Ported in three parts, each compared side by side with the 19.0 C in the oracle (c_ against r_ copies, about 1.9G calls under 8 to 18 session zones: random cases, boundary, DST-transition and ISO-week grids, generate_series and its row estimates through SQL, the interval aggregates as real aggregates; no differences; 75 of 78 seeded mistakes caught, the other 3 cannot change any result), then as a whole file in a scratch postgres: the full regression schedule, the date/time tests under 4 more TimeZone/DateStyle/IntervalStyle settings and a COPY/index/generate_series workload under 6, byte-identical to the oracle.
 src/backend/utils/adt/trigfuncs.c	ported	84	29	86.2	34.2			low upstream branch coverage; porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
 src/backend/utils/adt/tsginidx.c	ported	359	150	86.0	53.2			branch coverage 53%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsgistidx.c	ported	813	415	78.6	60.7			porter ran C and Rust side by side on 469,794 checks across all support functions and signature lengths, no mismatches

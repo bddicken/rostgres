@@ -134,3 +134,46 @@ pub fn IS_VALID_DATE(d: c_int) -> bool {
 pub fn IS_VALID_TIMESTAMP(t: int64) -> bool {
     MIN_TIMESTAMP <= t && t < END_TIMESTAMP
 }
+
+/// ```c
+/// #define INTERVAL_NOBEGIN(i)    \
+///     do {    \
+///         (i)->time = PG_INT64_MIN;    \
+///         (i)->day = PG_INT32_MIN;    \
+///         (i)->month = PG_INT32_MIN;    \
+///     } while (0)
+/// ```
+///
+/// Infinite intervals are represented by setting all fields to the minimum
+/// or maximum integer values.
+#[inline(always)]
+pub unsafe fn INTERVAL_NOBEGIN(i: *mut Interval) {
+    (*i).time = PG_INT64_MIN;
+    (*i).day = PG_INT32_MIN;
+    (*i).month = PG_INT32_MIN;
+}
+
+/// ```c
+/// #define INTERVAL_NOEND(i)    \
+///     do {    \
+///         (i)->time = PG_INT64_MAX;    \
+///         (i)->day = PG_INT32_MAX;    \
+///         (i)->month = PG_INT32_MAX;    \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn INTERVAL_NOEND(i: *mut Interval) {
+    (*i).time = PG_INT64_MAX;
+    (*i).day = PG_INT32_MAX;
+    (*i).month = PG_INT32_MAX;
+}
+
+/// `#define TSROUND(j) (rint(((double) (j)) * TS_PREC_INV) / TS_PREC_INV)`
+///
+/// Round off to MAX_TIMESTAMP_PRECISION decimal places.  TS_PREC_INV is the
+/// double literal 1000000.0, which bindgen carries as `f64`.  Every caller
+/// passes a double.
+#[inline(always)]
+pub unsafe fn TSROUND(j: c_double) -> c_double {
+    crate::libc::rint(j * TS_PREC_INV) / TS_PREC_INV
+}

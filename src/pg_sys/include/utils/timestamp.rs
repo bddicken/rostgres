@@ -97,3 +97,31 @@ pub unsafe fn timestamptz_cmp_internal(dt1: TimestampTz, dt2: TimestampTz) -> c_
 pub const fn INTERVAL_MASK(b: c_int) -> c_int {
     1 << b
 }
+
+/// `#define INTERVAL_TYPMOD(p,r) ((((r) & INTERVAL_RANGE_MASK) << 16) | ((p) & INTERVAL_PRECISION_MASK))`
+///
+/// The expression has type `int`.  Every caller passes `int` or `int32`
+/// operands.  `(r & 0x7FFF) << 16` is at most 0x7FFF0000, so the shift
+/// cannot overflow.
+#[inline(always)]
+pub const fn INTERVAL_TYPMOD(p: c_int, r: c_int) -> c_int {
+    ((r & INTERVAL_RANGE_MASK) << 16) | (p & INTERVAL_PRECISION_MASK)
+}
+
+/// `#define INTERVAL_PRECISION(t) ((t) & INTERVAL_PRECISION_MASK)`
+///
+/// The expression has type `int`; every caller passes an `int32` typmod.
+#[inline(always)]
+pub const fn INTERVAL_PRECISION(t: c_int) -> c_int {
+    t & INTERVAL_PRECISION_MASK
+}
+
+/// `#define INTERVAL_RANGE(t) (((t) >> 16) & INTERVAL_RANGE_MASK)`
+///
+/// The expression has type `int`; every caller passes an `int32` typmod.
+/// `>>` of a negative int is an arithmetic shift in the compiled C and in
+/// Rust alike.
+#[inline(always)]
+pub const fn INTERVAL_RANGE(t: c_int) -> c_int {
+    (t >> 16) & INTERVAL_RANGE_MASK
+}

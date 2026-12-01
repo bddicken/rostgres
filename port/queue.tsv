@@ -63,7 +63,7 @@ A060	A	src/backend/utils/adt	1	5791	1	done	acl.c
 A061	A	src/backend/utils/adt	1	5839	1	done	varlena.c
 A062	A	src/backend/utils/adt	1	6096	0	todo	jsonfuncs.c
 A063	A	src/backend/utils/adt	1	7002	1	done	formatting.c
-A064	A	src/backend/utils/adt	1	7011	0	todo	timestamp.c
+A064	A	src/backend/utils/adt	1	7011	1	done	timestamp.c
 A065	A	src/backend/utils/adt	1	7016	0	todo	arrayfuncs.c
 A066	A	src/backend/utils/adt	1	9251	0	todo	selfuncs.c
 A067	A	src/backend/utils/adt	1	12201	0	todo	numeric.c

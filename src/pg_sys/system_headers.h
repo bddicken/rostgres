@@ -11,6 +11,9 @@
 /* utils/adt/genfile.c: struct stat and stat(), S_IFMT, S_IFDIR, S_IFREG */
 #include <sys/stat.h>
 
+/* utils/adt/timestamp.c: gettimeofday() and struct timeval */
+#include <sys/time.h>
+
 /*
  * utils/adt/pg_locale_icu.c: the ICU headers it includes, under the same
  * #ifdef.  Bindgen emits only the items build.rs names in ICU_FUNCTIONS and

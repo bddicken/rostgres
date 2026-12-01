@@ -97,6 +97,7 @@ pub mod ri_triggers;
 pub mod rowtypes;
 pub mod skipsupport;
 pub mod tid;
+pub mod timestamp;
 pub mod trigfuncs;
 pub mod tsginidx;
 pub mod tsgistidx;

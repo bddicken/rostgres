@@ -16,7 +16,6 @@ backend_sources += files(
   'jsonfuncs.c',
   'ruleutils.c',
   'selfuncs.c',
-  'timestamp.c',
 )
 
 

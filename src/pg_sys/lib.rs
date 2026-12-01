@@ -76,6 +76,7 @@ mod include {
     pub mod common {
         pub mod hashfn;
         pub mod int;
+        pub mod int128;
         pub mod kwlookup;
         pub mod pg_prng;
         pub mod relpath;
@@ -222,6 +223,7 @@ pub use include::catalog::system_fk_info::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
 pub use include::common::int::*;
+pub use include::common::int128::*;
 pub use include::common::kwlookup::*;
 pub use include::common::pg_prng::*;
 pub use include::common::relpath::*;

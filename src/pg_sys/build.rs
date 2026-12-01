@@ -249,6 +249,10 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "__maskrune_l",
     "___tolower_l",
     "___toupper_l",
+    // utils/adt/timestamp.c: <sys/time.h>, gettimeofday() and struct
+    // timeval, whose tv_usec is an int on macOS and a long in glibc.
+    "gettimeofday",
+    "timeval",
 ];
 
 /// Symbols of pg_config.h that make a header declare something differently,

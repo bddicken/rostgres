@@ -58,6 +58,7 @@ mod include {
         pub mod xlogdefs;
     }
     pub mod catalog {
+        pub mod pg_aggregate;
         pub mod pg_class;
         pub mod pg_type;
         pub mod system_fk_info;
@@ -75,6 +76,12 @@ mod include {
     pub mod datatype {
         pub mod timestamp;
     }
+    pub mod executor {
+        /* src/include/executor/executor.h */
+        #[allow(clippy::module_inception)]
+        pub mod executor;
+        pub mod tuptable;
+    }
     pub mod lib {
         pub mod ilist;
         pub mod pairingheap;
@@ -91,6 +98,7 @@ mod include {
         pub mod memnodes;
         /* src/include/nodes/nodes.h */
         pub mod miscnodes;
+        pub mod nodeFuncs;
         #[allow(clippy::module_inception)]
         pub mod nodes;
         pub mod pg_list;
@@ -132,6 +140,7 @@ mod include {
         pub mod geo_decls;
         pub mod inet;
         pub mod jsonb;
+        pub mod jsonpath;
         pub mod memutils;
         pub mod multirangetypes;
         pub mod numeric;
@@ -161,6 +170,7 @@ pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
 pub use include::access::xlogdefs::*;
 pub use include::c::*;
+pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_type::*;
 pub use include::catalog::system_fk_info::*;
@@ -171,6 +181,8 @@ pub use include::common::kwlookup::*;
 pub use include::common::pg_prng::*;
 pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;
+pub use include::executor::executor::*;
+pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;
 pub use include::lib::ilist::*;
@@ -182,6 +194,7 @@ pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
 pub use include::nodes::memnodes::*;
 pub use include::nodes::miscnodes::*;
+pub use include::nodes::nodeFuncs::*;
 pub use include::nodes::nodes::*;
 pub use include::nodes::pg_list::*;
 pub use include::nodes::primnodes::*;
@@ -217,6 +230,7 @@ pub use include::utils::float::*;
 pub use include::utils::geo_decls::*;
 pub use include::utils::inet::*;
 pub use include::utils::jsonb::*;
+pub use include::utils::jsonpath::*;
 pub use include::utils::memutils::*;
 pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;

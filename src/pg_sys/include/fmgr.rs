@@ -163,6 +163,37 @@ pub unsafe fn PG_DETOAST_DATUM_PACKED(datum: Datum) -> *mut varlena {
     pg_detoast_datum_packed(DatumGetPointer(datum) as *mut varlena)
 }
 
+/// ```c
+/// #define PG_DETOAST_DATUM_SLICE(datum,f,c) \
+///     pg_detoast_datum_slice((varlena *) DatumGetPointer(datum), \
+///     (int32) (f), (int32) (c))
+/// ```
+///
+/// The twin takes `f` and `c` as int32; the caller writes the `(int32)`
+/// conversion where its operands have another type.
+#[inline(always)]
+pub unsafe fn PG_DETOAST_DATUM_SLICE(datum: Datum, f: int32, c: int32) -> *mut varlena {
+    pg_detoast_datum_slice(DatumGetPointer(datum) as *mut varlena, f, c)
+}
+
+/// `#define DatumGetByteaPCopy(X) ((bytea *) PG_DETOAST_DATUM_COPY(X))`
+#[inline(always)]
+pub unsafe fn DatumGetByteaPCopy(X: Datum) -> *mut bytea {
+    PG_DETOAST_DATUM_COPY(X) as *mut bytea
+}
+
+/// `#define DatumGetByteaPSlice(X,m,n) ((bytea *) PG_DETOAST_DATUM_SLICE(X,m,n))`
+#[inline(always)]
+pub unsafe fn DatumGetByteaPSlice(X: Datum, m: int32, n: int32) -> *mut bytea {
+    PG_DETOAST_DATUM_SLICE(X, m, n) as *mut bytea
+}
+
+/// `#define PG_GETARG_BYTEA_P_COPY(n) DatumGetByteaPCopy(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_BYTEA_P_COPY(fcinfo: FunctionCallInfo, n: usize) -> *mut bytea {
+    DatumGetByteaPCopy(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define DatumGetByteaPP(X) ((bytea *) PG_DETOAST_DATUM_PACKED(X))`
 #[inline(always)]
 pub unsafe fn DatumGetByteaPP(X: Datum) -> *mut bytea {
@@ -307,6 +338,22 @@ pub unsafe fn DirectFunctionCall3(
     arg3: Datum,
 ) -> Datum {
     DirectFunctionCall3Coll(Some(func), InvalidOid, arg1, arg2, arg3)
+}
+
+/// ```c
+/// #define DirectFunctionCall5(func, arg1, arg2, arg3, arg4, arg5) \
+///     DirectFunctionCall5Coll(func, InvalidOid, arg1, arg2, arg3, arg4, arg5)
+/// ```
+#[inline(always)]
+pub unsafe fn DirectFunctionCall5(
+    func: unsafe extern "C" fn(FunctionCallInfo) -> Datum,
+    arg1: Datum,
+    arg2: Datum,
+    arg3: Datum,
+    arg4: Datum,
+    arg5: Datum,
+) -> Datum {
+    DirectFunctionCall5Coll(Some(func), InvalidOid, arg1, arg2, arg3, arg4, arg5)
 }
 
 /// ```c

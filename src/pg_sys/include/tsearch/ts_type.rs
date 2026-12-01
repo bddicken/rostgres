@@ -282,3 +282,26 @@ pub fn TSQUERY_TOO_BIG(size: usize, lenofoperand: usize) -> bool {
     lenofoperand > MaxAllocSize - HDRSIZETQ
         || size > (MaxAllocSize - HDRSIZETQ - lenofoperand) / size_of::<QueryItem>()
 }
+
+/// get operation priority by its code
+///
+/// `#define OP_PRIORITY(x) ( tsearch_op_priority[(x) - 1] )`
+///
+/// The argument is an int8 operator code at every call site, promoted to
+/// int; the twin takes the int, and the caller writes the promotion.  The
+/// element is read through a pointer, as the C subscript does, without a
+/// bounds check.
+#[inline(always)]
+pub unsafe fn OP_PRIORITY(x: c_int) -> c_int {
+    *(&raw const tsearch_op_priority)
+        .cast::<c_int>()
+        .offset((x - 1) as isize)
+}
+
+/// get QueryOperator priority
+///
+/// `#define QO_PRIORITY(x) OP_PRIORITY(((QueryOperator *) (x))->oper)`
+#[inline(always)]
+pub unsafe fn QO_PRIORITY<T>(x: *const T) -> c_int {
+    OP_PRIORITY((*(x as *const QueryOperator)).oper as c_int)
+}

@@ -1,0 +1,110 @@
+//! Twins of the inline functions and macros in src/include/executor/executor.h.
+
+use core::ffi::*;
+
+use crate::*;
+
+/// ExecEvalExprSwitchContext
+///
+/// Same as ExecEvalExpr, but get into the right allocation context explicitly.
+///
+/// ```c
+/// static inline Datum
+/// ExecEvalExprSwitchContext(ExprState *state,
+///                           ExprContext *econtext,
+///                           bool *isNull)
+/// {
+///     Datum       retDatum;
+///     MemoryContext oldContext;
+///
+///     oldContext = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+///     retDatum = state->evalfunc(state, econtext, isNull);
+///     MemoryContextSwitchTo(oldContext);
+///     return retDatum;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecEvalExprSwitchContext(
+    state: *mut ExprState,
+    econtext: *mut ExprContext,
+    isNull: *mut bool,
+) -> Datum {
+    let retDatum: Datum;
+    let oldContext: MemoryContext;
+
+    oldContext = MemoryContextSwitchTo((*econtext).ecxt_per_tuple_memory);
+    retDatum = (*state).evalfunc.unwrap_unchecked()(state, econtext, isNull);
+    MemoryContextSwitchTo(oldContext);
+    retDatum
+}
+
+/// ExecQual - evaluate a qual prepared with ExecInitQual (possibly via
+/// ExecPrepareQual).  Returns true if qual is satisfied, else false.
+///
+/// ```c
+/// static inline bool
+/// ExecQual(ExprState *state, ExprContext *econtext)
+/// {
+///     Datum       ret;
+///     bool        isnull;
+///
+///     /* short-circuit (here and in ExecInitQual) for empty restriction list */
+///     if (state == NULL)
+///         return true;
+///
+///     /* verify that expression was compiled using ExecInitQual */
+///     Assert(state->flags & EEO_FLAG_IS_QUAL);
+///
+///     ret = ExecEvalExprSwitchContext(state, econtext, &isnull);
+///
+///     /* EEOP_QUAL should never return NULL */
+///     Assert(!isnull);
+///
+///     return DatumGetBool(ret);
+/// }
+/// ```
+///
+/// isnull has no initializer in the C; the callee always sets it.
+#[inline(always)]
+pub unsafe fn ExecQual(state: *mut ExprState, econtext: *mut ExprContext) -> bool {
+    let ret: Datum;
+    let mut isnull: bool = false;
+
+    /* short-circuit (here and in ExecInitQual) for empty restriction list */
+    if state.is_null() {
+        return true;
+    }
+
+    /* verify that expression was compiled using ExecInitQual */
+    Assert!(((*state).flags as c_int & EEO_FLAG_IS_QUAL as c_int) != 0);
+
+    ret = ExecEvalExprSwitchContext(state, econtext, &raw mut isnull);
+
+    /* EEOP_QUAL should never return NULL */
+    Assert!(!isnull);
+
+    DatumGetBool(ret)
+}
+
+/// ExecQualAndReset() - evaluate qual with ExecQual() and reset expression
+/// context.
+///
+/// ```c
+/// static inline bool
+/// ExecQualAndReset(ExprState *state, ExprContext *econtext)
+/// {
+///     bool        ret = ExecQual(state, econtext);
+///
+///     /* inline ResetExprContext, to avoid ordering issue in this file */
+///     MemoryContextReset(econtext->ecxt_per_tuple_memory);
+///     return ret;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecQualAndReset(state: *mut ExprState, econtext: *mut ExprContext) -> bool {
+    let ret: bool = ExecQual(state, econtext);
+
+    /* inline ResetExprContext, to avoid ordering issue in this file */
+    MemoryContextReset((*econtext).ecxt_per_tuple_memory);
+    ret
+}

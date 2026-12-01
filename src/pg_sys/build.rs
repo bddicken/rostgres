@@ -76,6 +76,9 @@ const BLOCKLIST: &[&str] = &[
     // bindgen evaluates on some platforms and not on others.
     "PGSQL_AF_INET",
     "PGSQL_AF_INET6",
+    // utils/jsonpath.h: 0x80000000 is an unsigned int in C; bindgen makes
+    // it an i64.
+    "JSONPATH_LAX",
     // utils/memutils.h
     "MaxAllocSize",
     // Each of these expands to three comma-separated arguments.  Bindgen

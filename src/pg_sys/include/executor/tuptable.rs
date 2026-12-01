@@ -1,0 +1,89 @@
+//! Twins of the inline functions and macros in src/include/executor/tuptable.h.
+
+use core::ffi::*;
+
+use crate::*;
+
+/// `#define TTS_EMPTY(slot) (((slot)->tts_flags & TTS_FLAG_EMPTY) != 0)`
+///
+/// tts_flags is a uint16, promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn TTS_EMPTY(slot: *mut TupleTableSlot) -> bool {
+    ((*slot).tts_flags as c_int & TTS_FLAG_EMPTY as c_int) != 0
+}
+
+/// `#define TupIsNull(slot) ((slot) == NULL || TTS_EMPTY(slot))`
+#[inline(always)]
+pub unsafe fn TupIsNull(slot: *mut TupleTableSlot) -> bool {
+    slot.is_null() || TTS_EMPTY(slot)
+}
+
+/// This function forces the entries of the slot's Datum/isnull arrays to be
+/// valid at least up through the attnum'th entry.
+///
+/// ```c
+/// static inline void
+/// slot_getsomeattrs(TupleTableSlot *slot, int attnum)
+/// {
+///     /* Populate slot with attributes up to 'attnum', if it's not already */
+///     if (slot->tts_nvalid < attnum)
+///         slot->tts_ops->getsomeattrs(slot, attnum);
+/// }
+/// ```
+///
+/// tts_nvalid is an AttrNumber (int16), promoted to int for the comparison.
+#[inline(always)]
+pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: c_int) {
+    /* Populate slot with attributes up to 'attnum', if it's not already */
+    if ((*slot).tts_nvalid as c_int) < attnum {
+        (*(*slot).tts_ops).getsomeattrs.unwrap_unchecked()(slot, attnum);
+    }
+}
+
+/// slot_getattr - fetch one attribute of the slot's contents.
+///
+/// ```c
+/// static inline Datum
+/// slot_getattr(TupleTableSlot *slot, int attnum,
+///              bool *isnull)
+/// {
+///     Assert(attnum > 0);
+///
+///     if (attnum > slot->tts_nvalid)
+///         slot_getsomeattrs(slot, attnum);
+///
+///     *isnull = slot->tts_isnull[attnum - 1];
+///
+///     return slot->tts_values[attnum - 1];
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slot_getattr(slot: *mut TupleTableSlot, attnum: c_int, isnull: *mut bool) -> Datum {
+    Assert!(attnum > 0);
+
+    if attnum > (*slot).tts_nvalid as c_int {
+        slot_getsomeattrs(slot, attnum);
+    }
+
+    *isnull = *(*slot).tts_isnull.offset((attnum - 1) as isize);
+
+    *(*slot).tts_values.offset((attnum - 1) as isize)
+}
+
+/// ExecClearTuple - clear the slot's contents
+///
+/// ```c
+/// static inline TupleTableSlot *
+/// ExecClearTuple(TupleTableSlot *slot)
+/// {
+///     slot->tts_ops->clear(slot);
+///
+///     return slot;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot {
+    (*(*slot).tts_ops).clear.unwrap_unchecked()(slot);
+
+    slot
+}

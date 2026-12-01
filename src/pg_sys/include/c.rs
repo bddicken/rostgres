@@ -288,6 +288,19 @@ pub fn FLOAT8_FITS_IN_INT64(num: float8) -> bool {
 }
 
 /// ```c
+/// #define FLOAT4_FITS_IN_INT64(num) \
+///     ((num) >= (float4) PG_INT64_MIN && (num) < -((float4) PG_INT64_MIN))
+/// ```
+///
+/// Range check for converting a float4 to int64.  The macro is applied to a
+/// float4, and both comparisons are made in float4; PG_INT64_MIN is a power
+/// of 2, exact in float4.  A NaN fails both comparisons.
+#[inline(always)]
+pub fn FLOAT4_FITS_IN_INT64(num: float4) -> bool {
+    num >= PG_INT64_MIN as float4 && num < -(PG_INT64_MIN as float4)
+}
+
+/// ```c
 /// #if SIZEOF_LONG == 8
 /// #define i64abs(i) ((int64) labs(i))
 /// #elif SIZEOF_LONG_LONG == 8

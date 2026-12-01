@@ -291,3 +291,16 @@ pub fn DatumGetFloat8(X: Datum) -> float8 {
 pub fn Float8GetDatum(X: float8) -> Datum {
     Int64GetDatum(X.to_bits() as int64)
 }
+
+/// Float8GetDatumFast
+///
+/// ```c
+/// #define Float8GetDatumFast(X) \
+///     (StaticAssertVariableIsOfTypeMacro(X, double), Float8GetDatum(X))
+/// ```
+///
+/// The static assertion is the parameter's type.
+#[inline(always)]
+pub fn Float8GetDatumFast(X: float8) -> Datum {
+    Float8GetDatum(X)
+}

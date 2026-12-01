@@ -14,6 +14,10 @@ use crate::FILE;
 /// constant for a type narrower than int, it has type `int`.
 pub const SHRT_MAX: c_int = c_short::MAX as c_int;
 
+/// `<limits.h>`: the minimum value of a `short`, of type `int` like
+/// SHRT_MAX.
+pub const SHRT_MIN: c_int = c_short::MIN as c_int;
+
 /// `<limits.h>`: the maximum value of an `unsigned short`.  It has type
 /// `int`, like SHRT_MAX, since every unsigned short value fits in an int.
 pub const USHRT_MAX: c_int = c_ushort::MAX as c_int;
@@ -395,6 +399,7 @@ unsafe extern "C" {
     /* <math.h> */
     pub fn exp(x: c_double) -> c_double;
     pub fn ceil(x: c_double) -> c_double;
+    pub fn floor(x: c_double) -> c_double;
     pub fn hypot(x: c_double, y: c_double) -> c_double;
     pub fn log(x: c_double) -> c_double;
     pub fn pow(x: c_double, y: c_double) -> c_double;

@@ -82,6 +82,14 @@ pub unsafe fn lsecond(l: *const List) -> *mut *mut c_void {
     lfirst(list_nth_cell(l, 1))
 }
 
+/// `#define lthird(l) lfirst(list_nth_cell(l, 2))`
+///
+/// An lvalue, like linitial.
+#[inline(always)]
+pub unsafe fn lthird(l: *const List) -> *mut *mut c_void {
+    lfirst(list_nth_cell(l, 2))
+}
+
 /// `#define linitial_oid(l) lfirst_oid(list_nth_cell(l, 0))`
 #[inline(always)]
 pub unsafe fn linitial_oid(l: *const List) -> Oid {

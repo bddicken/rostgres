@@ -50,3 +50,43 @@ pub unsafe fn castNode<T, U>(type_: NodeTag, nodeptr: *const U) -> *mut T {
     Assert!(nodeptr.is_null() || nodeTag(nodeptr) == type_);
     nodeptr as *mut T
 }
+
+/// newNode -
+///   create a new node of the specified size and tag the node with the
+///   specified tag.
+///
+/// !WARNING!: Avoid using newNode directly. You should be using the
+///   macro makeNode.  eg. to create a Query node, use makeNode(Query)
+///
+/// ```c
+/// static inline Node *
+/// newNode(size_t size, NodeTag tag)
+/// {
+///     Node       *result;
+///
+///     Assert(size >= sizeof(Node));   /* need the tag, at least */
+///     result = (Node *) palloc0(size);
+///     result->type = tag;
+///
+///     return result;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn newNode(size: usize, tag: NodeTag) -> *mut Node {
+    let result: *mut Node;
+
+    Assert!(size >= core::mem::size_of::<Node>()); /* need the tag, at least */
+    result = palloc0(size) as *mut Node;
+    (*result).type_ = tag;
+
+    result
+}
+
+/// `#define makeNode(_type_) ((_type_ *) newNode(sizeof(_type_),T_##_type_))`
+///
+/// As for IsA, the caller writes the type as the type parameter and the
+/// tag out: `makeNode(Aggref)` becomes `makeNode::<Aggref>(T_Aggref)`.
+#[inline(always)]
+pub unsafe fn makeNode<T>(tag: NodeTag) -> *mut T {
+    newNode(core::mem::size_of::<T>(), tag) as *mut T
+}

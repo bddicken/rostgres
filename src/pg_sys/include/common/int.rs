@@ -10,6 +10,103 @@ use core::ffi::*;
 use crate::*;
 
 /*
+ * INT16
+ */
+
+/// ```c
+/// static inline bool
+/// pg_add_s16_overflow(int16 a, int16 b, int16 *result)
+/// ```
+///
+/// If a + b overflows, return true, otherwise store the result of a + b
+/// into *result.  The content of *result is implementation defined in case
+/// of overflow.
+#[inline(always)]
+pub unsafe fn pg_add_s16_overflow(a: int16, b: int16, result: *mut int16) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_add_overflow(): the wrapped sum, and whether it wrapped */
+        let (res, overflow) = a.overflowing_add(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: int32 = a as int32 + b as int32;
+
+        if res > PG_INT16_MAX || res < PG_INT16_MIN {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int16;
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_sub_s16_overflow(int16 a, int16 b, int16 *result)
+/// ```
+///
+/// If a - b overflows, return true, otherwise store the result of a - b
+/// into *result.  The content of *result is implementation defined in case
+/// of overflow.
+#[inline(always)]
+pub unsafe fn pg_sub_s16_overflow(a: int16, b: int16, result: *mut int16) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_sub_overflow(): the wrapped difference, and whether it wrapped */
+        let (res, overflow) = a.overflowing_sub(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: int32 = a as int32 - b as int32;
+
+        if res > PG_INT16_MAX || res < PG_INT16_MIN {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int16;
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_mul_s16_overflow(int16 a, int16 b, int16 *result)
+/// ```
+///
+/// If a * b overflows, return true, otherwise store the result of a * b
+/// into *result.  The content of *result is implementation defined in case
+/// of overflow.
+#[inline(always)]
+pub unsafe fn pg_mul_s16_overflow(a: int16, b: int16, result: *mut int16) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_mul_overflow(): the wrapped product, and whether it wrapped */
+        let (res, overflow) = a.overflowing_mul(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: int32 = a as int32 * b as int32;
+
+        if res > PG_INT16_MAX || res < PG_INT16_MIN {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int16;
+        false
+    }
+}
+
+/*
  * INT32
  */
 
@@ -38,6 +135,37 @@ pub unsafe fn pg_add_s32_overflow(a: int32, b: int32, result: *mut int32) -> boo
     #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
     {
         let res: int64 = a as int64 + b as int64;
+
+        if res > PG_INT32_MAX as int64 || res < PG_INT32_MIN as int64 {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as int32;
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_sub_s32_overflow(int32 a, int32 b, int32 *result)
+/// ```
+///
+/// If a - b overflows, return true, otherwise store the result of a - b
+/// into *result.  The content of *result is implementation defined in case
+/// of overflow.
+#[inline(always)]
+pub unsafe fn pg_sub_s32_overflow(a: int32, b: int32, result: *mut int32) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_sub_overflow(): the wrapped difference, and whether it wrapped */
+        let (res, overflow) = a.overflowing_sub(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: int64 = a as int64 - b as int64;
 
         if res > PG_INT32_MAX as int64 || res < PG_INT32_MIN as int64 {
             *result = 0x5EED; /* to avoid spurious warnings */

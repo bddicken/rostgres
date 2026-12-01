@@ -700,7 +700,7 @@ src/backend/utils/adt/arraysubs.c	ported	612	221	88.2	62.3			no side-by-side tes
 src/backend/utils/adt/arrayutils.c	ported	264	94	91.5	54.4			
 src/backend/utils/adt/ascii.c	ported	199	72	16.7	15.7			low upstream coverage; porter compared C and Rust byte for byte in a standalone harness, 24,153 cases, and the four translation tables literal by literal
 src/backend/utils/adt/bool.c	ported	410	177	89.3	71.6			
-src/backend/utils/adt/bytea.c	c	1367	601	92.8	68.3			
+src/backend/utils/adt/bytea.c	ported	1367	601	92.8	68.3			compared side by side against the C inside a running server, about 1.1M paired calls including real TOAST inputs, the string_agg aggregate and sort-support abbreviation, no mismatches; defines the bytea_output GUC variable in Rust
 src/backend/utils/adt/cash.c	ported	1248	578	79.4	61.4			compared side by side against the C under 60 lc_monetary locales, no mismatches; cash_out sign_posn 0 and 3, some sep_by_space arms and the lconv range fallbacks had no runtime test (no macOS locale uses them) and were checked line by line only
 src/backend/utils/adt/char.c	ported	254	103	84.5	60.9			
 src/backend/utils/adt/cryptohashfuncs.c	ported	169	73	90.4	23.8			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch reachable from SQL included
@@ -723,11 +723,11 @@ src/backend/utils/adt/geo_spgist.c	ported	885	356	98.3	87.8			porter ran C and R
 src/backend/utils/adt/hbafuncs.c	ported	593	271	54.6	37.1			low upstream coverage; not run by the porter beyond compiling: needs a careful line-by-line review against the C
 src/backend/utils/adt/inet_cidr_ntop.c	ported	294	135	77.8	64.0			porter compared C and Rust byte for byte in a standalone harness, 5.9 million cases (output buffer, return value and errno)
 src/backend/utils/adt/inet_net_pton.c	ported	562	312	77.6	65.1			porter compared C and Rust in a standalone harness, 2.16 million cases (return value, errno, 40-byte output buffer; C, en_US.UTF-8 and ISO8859-1 locales)
-src/backend/utils/adt/int.c	c	1679	751	86.3	61.2			
-src/backend/utils/adt/int8.c	c	1573	703	96.7	74.2			
+src/backend/utils/adt/int.c	ported	1679	751	86.3	61.2			compared side by side against the C inside a running server: every function at boundary and random arguments in hard and soft error mode, int2vector I/O on invalid and corrupted input, no mismatches; int2 shifts are computed in promoted int as in C
+src/backend/utils/adt/int8.c	ported	1573	703	96.7	74.2			compared side by side against the C inside a running server: every function at boundary and random arguments in hard and soft error mode, the set-returning protocol and both planner support requests, no mismatches; a shift count outside 0..63 is taken modulo 64, as the compiled C does on arm64 and x86-64
 src/backend/utils/adt/json.c	c	1924	853	93.3	72.5			
 src/backend/utils/adt/jsonb.c	c	2095	1003	89.0	63.8			
-src/backend/utils/adt/jsonb_gin.c	c	1427	624	86.5	63.9			
+src/backend/utils/adt/jsonb_gin.c	ported	1427	624	86.5	63.9			compared side by side against the C inside a running server, about 3.1M paired calls per seed covering both operator classes, every strategy, the jsonpath query trees and all consistent/triConsistent combinations, no mismatches; three elog defaults cannot be reached from SQL
 src/backend/utils/adt/jsonb_op.c	ported	335	183	80.9	60.0			branch coverage 60%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/jsonb_util.c	c	2116	871	92.0	62.9			
 src/backend/utils/adt/jsonbsubs.c	ported	414	140	87.1	62.5			
@@ -756,7 +756,7 @@ src/backend/utils/adt/numutils.c	ported	1311	541	95.4	87.7			compared side by si
 src/backend/utils/adt/oid.c	ported	418	188	75.5	55.1			
 src/backend/utils/adt/oid8.c	ported	168	72	84.7	100.0			
 src/backend/utils/adt/oracle_compat.c	ported	1197	534	89.7	60.2			every function compared side by side against the C in UTF8, EUC_JP, LATIN1 and SQL_ASCII, 167,115 cases with misc.c, no mismatches
-src/backend/utils/adt/orderedsetaggs.c	c	1431	671	91.5	51.8			
+src/backend/utils/adt/orderedsetaggs.c	ported	1431	671	91.5	51.8			compared side by side against the C inside a running server through SQL, about 5,200 statements including external sorts and shared-state rescans, identical; the only unrun paths are elog sanity checks SQL cannot reach
 src/backend/utils/adt/partitionfuncs.c	ported	238	100	99.0	75.0			
 src/backend/utils/adt/pg_dependencies.c	ported	872	299	93.3	76.1			porter ran C and Rust side by side against the real backend objects on about 200,000 valid and mutated JSON inputs, hard and soft errors; no differences
 src/backend/utils/adt/pg_locale.c	c	1970	641	81.4	55.2			
@@ -787,7 +787,7 @@ src/backend/utils/adt/timestamp.c	c	7011	3088	77.9	57.2
 src/backend/utils/adt/trigfuncs.c	ported	84	29	86.2	34.2			low upstream branch coverage; porter ran C and Rust side by side on 2,000,000 random inputs with stubbed callees, no differences
 src/backend/utils/adt/tsginidx.c	ported	359	150	86.0	53.2			branch coverage 53%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/tsgistidx.c	ported	813	415	78.6	60.7			porter ran C and Rust side by side on 469,794 checks across all support functions and signature lengths, no mismatches
-src/backend/utils/adt/tsquery.c	c	1415	675	74.1	58.0			
+src/backend/utils/adt/tsquery.c	ported	1415	675	74.1	58.0			compared side by side against the C inside a running server, about 150,000 calls including soft errors, NOTICEs and fuzzed binary input, UTF8 and LATIN1, 97.7% of lines, no mismatches
 src/backend/utils/adt/tsquery_cleanup.c	ported	446	198	76.8	62.9			
 src/backend/utils/adt/tsquery_gist.c	ported	277	141	20.6	15.2			low upstream coverage; porter compared C and Rust in a standalone harness, 292,000 cases (6,000 random picksplits up to 2,100 entries)
 src/backend/utils/adt/tsquery_op.c	ported	359	196	91.8	52.0			branch coverage 52%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical

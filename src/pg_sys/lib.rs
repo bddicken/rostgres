@@ -48,11 +48,15 @@ mod include {
         pub mod htup_details;
         pub mod multixact;
         pub mod multixact_internal;
+        pub mod tableam;
         pub mod transam;
+        pub mod tupdesc;
         pub mod tupmacs;
+        pub mod xlogdefs;
     }
     pub mod catalog {
         pub mod pg_class;
+        pub mod pg_type;
     }
     pub mod commands {
         pub mod trigger;
@@ -83,10 +87,19 @@ mod include {
         #[allow(clippy::module_inception)]
         pub mod nodes;
         pub mod pg_list;
+        pub mod primnodes;
         pub mod value;
     }
+    pub mod parser {
+        pub mod parsetree;
+    }
+    pub mod replication {
+        pub mod slot;
+    }
     pub mod storage {
+        pub mod block;
         pub mod bufpage;
+        pub mod itemptr;
         pub mod off;
         pub mod proc;
     }
@@ -111,6 +124,7 @@ mod include {
         pub mod palloc;
         pub mod pg_lsn;
         pub mod rangetypes;
+        pub mod rel;
         pub mod syscache;
         pub mod timestamp;
         pub mod xid8;
@@ -123,10 +137,14 @@ pub use include::access::htup::*;
 pub use include::access::htup_details::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
+pub use include::access::tableam::*;
 pub use include::access::transam::*;
+pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
+pub use include::access::xlogdefs::*;
 pub use include::c::*;
 pub use include::catalog::pg_class::*;
+pub use include::catalog::pg_type::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
 pub use include::common::int::*;
@@ -144,12 +162,17 @@ pub use include::nodes::memnodes::*;
 pub use include::nodes::miscnodes::*;
 pub use include::nodes::nodes::*;
 pub use include::nodes::pg_list::*;
+pub use include::nodes::primnodes::*;
 pub use include::nodes::value::*;
+pub use include::parser::parsetree::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::*;
 pub use include::postgres::*;
+pub use include::replication::slot::*;
+pub use include::storage::block::*;
 pub use include::storage::bufpage::*;
+pub use include::storage::itemptr::*;
 pub use include::storage::off::*;
 pub use include::storage::proc::*;
 pub use include::tsearch::ts_locale::*;
@@ -170,6 +193,7 @@ pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::rangetypes::*;
+pub use include::utils::rel::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
 pub use include::utils::xid8::*;

@@ -8,6 +8,27 @@ use core::ffi::*;
 
 use crate::*;
 
+/// Relation kinds that have physical storage. These relations normally have
+/// relfilenode set to non-zero, but it can also be zero if the relation is
+/// mapped.
+///
+/// ```c
+/// #define RELKIND_HAS_STORAGE(relkind) \
+///     ((relkind) == RELKIND_RELATION || \
+///      (relkind) == RELKIND_INDEX || \
+///      (relkind) == RELKIND_SEQUENCE || \
+///      (relkind) == RELKIND_TOASTVALUE || \
+///      (relkind) == RELKIND_MATVIEW)
+/// ```
+#[inline(always)]
+pub fn RELKIND_HAS_STORAGE(relkind: c_char) -> bool {
+    relkind == RELKIND_RELATION as c_char
+        || relkind == RELKIND_INDEX as c_char
+        || relkind == RELKIND_SEQUENCE as c_char
+        || relkind == RELKIND_TOASTVALUE as c_char
+        || relkind == RELKIND_MATVIEW as c_char
+}
+
 /// ```c
 /// #define RELKIND_HAS_PARTITIONS(relkind) \
 ///     ((relkind) == RELKIND_PARTITIONED_TABLE || \

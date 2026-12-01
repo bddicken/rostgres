@@ -1,0 +1,64 @@
+//! Twins of the macros in src/include/utils/rel.h.
+
+use core::ffi::*;
+
+use crate::*;
+
+/// RelationGetRelid
+///      Returns the OID of the relation
+///
+/// `#define RelationGetRelid(relation) ((relation)->rd_id)`
+#[inline(always)]
+pub unsafe fn RelationGetRelid(relation: Relation) -> Oid {
+    (*relation).rd_id
+}
+
+/// RelationGetDescr
+///      Returns tuple descriptor for a relation.
+///
+/// `#define RelationGetDescr(relation) ((relation)->rd_att)`
+#[inline(always)]
+pub unsafe fn RelationGetDescr(relation: Relation) -> TupleDesc {
+    (*relation).rd_att
+}
+
+/// RelationGetRelationName
+///      Returns the rel's name.
+///
+/// Note that the name is only unique within the containing namespace.
+///
+/// ```c
+/// #define RelationGetRelationName(relation) \
+///     (NameStr((relation)->rd_rel->relname))
+/// ```
+#[inline(always)]
+pub unsafe fn RelationGetRelationName(relation: Relation) -> *mut c_char {
+    NameStr(&raw const (*(*relation).rd_rel).relname)
+}
+
+/// RelationGetNamespace
+///      Returns the rel's namespace OID.
+///
+/// ```c
+/// #define RelationGetNamespace(relation) \
+///     ((relation)->rd_rel->relnamespace)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationGetNamespace(relation: Relation) -> Oid {
+    (*(*relation).rd_rel).relnamespace
+}
+
+/// RelationIsPermanent
+///      True if relation is permanent.
+///
+/// ```c
+/// #define RelationIsPermanent(relation) \
+///     ((relation)->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT)
+/// ```
+///
+/// relpersistence is a char and RELPERSISTENCE_PERMANENT an ASCII character
+/// constant, so comparing as char gives the C's answer.
+#[inline(always)]
+pub unsafe fn RelationIsPermanent(relation: Relation) -> bool {
+    (*(*relation).rd_rel).relpersistence == RELPERSISTENCE_PERMANENT as c_char
+}

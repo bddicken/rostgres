@@ -167,6 +167,18 @@ pub unsafe fn PG_GETARG_TEXT_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut text
     DatumGetTextPP(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define DatumGetTextP(X) ((text *) PG_DETOAST_DATUM(X))`
+#[inline(always)]
+pub unsafe fn DatumGetTextP(X: Datum) -> *mut text {
+    PG_DETOAST_DATUM(X) as *mut text
+}
+
+/// `#define PG_GETARG_TEXT_P(n) DatumGetTextP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TEXT_P(fcinfo: FunctionCallInfo, n: usize) -> *mut text {
+    DatumGetTextP(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define DatumGetTextPCopy(X) ((text *) PG_DETOAST_DATUM_COPY(X))`
 #[inline(always)]
 pub unsafe fn DatumGetTextPCopy(X: Datum) -> *mut text {

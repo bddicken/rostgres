@@ -65,6 +65,29 @@ pub unsafe fn pq_sendbyte(buf: StringInfo, byt: uint8) {
     pq_sendint8(buf, byt);
 }
 
+/// Append a [u]int16 to a StringInfo buffer, which already has enough space
+/// preallocated.
+#[inline(always)]
+pub unsafe fn pq_writeint16(buf: *mut StringInfoData, i: uint16) {
+    let ni: uint16 = pg_hton16(i);
+
+    Assert!((*buf).len + size_of::<uint16>() as c_int <= (*buf).maxlen);
+    core::ptr::copy_nonoverlapping(
+        (&raw const ni).cast::<u8>(),
+        (*buf).data.cast::<u8>().offset((*buf).len as isize),
+        size_of::<uint16>(),
+    );
+    /* int += size_t is computed as size_t and converted back */
+    (*buf).len = ((*buf).len as usize).wrapping_add(size_of::<uint16>()) as c_int;
+}
+
+/// append a binary [u]int16 to a StringInfo buffer
+#[inline(always)]
+pub unsafe fn pq_sendint16(buf: StringInfo, i: uint16) {
+    enlargeStringInfo(buf, size_of::<uint16>() as c_int);
+    pq_writeint16(buf, i);
+}
+
 /// Append a [u]int32 to a StringInfo buffer, which already has enough space
 /// preallocated.
 #[inline(always)]

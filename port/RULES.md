@@ -83,6 +83,10 @@ behaviour is defined, including the ones that look like accidents.
   signatures, as `pg_check_decl!` requires, and convert the pointer once on entry
   or at the return. A flexible array member is a `[T; 0]` field, addressed with
   `&raw mut`.
+- A twin that itself reports an error (`typalign_to_alignby`) cannot use
+  `errmsg!` and friends by name: inside `pg_sys` those generated macros are not
+  nameable. Write `crate::ereport!(ERROR, crate::__pg_printf!((crate::errmsg_internal) () "format", args))`,
+  which keeps the format check.
 - A macro that pastes tokens gets the pasted name spelled out by the caller:
   `IsA(ptr, TriggerData)` is `IsA(ptr, T_TriggerData)`.
 - A macro that expands to a comma-separated argument list (`ALLOCSET_SMALL_SIZES`)

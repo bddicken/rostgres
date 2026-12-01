@@ -14,6 +14,10 @@ use crate::FILE;
 /// constant for a type narrower than int, it has type `int`.
 pub const SHRT_MAX: c_int = c_short::MAX as c_int;
 
+/// `<limits.h>`: the maximum value of an `unsigned short`.  It has type
+/// `int`, like SHRT_MAX, since every unsigned short value fits in an int.
+pub const USHRT_MAX: c_int = c_ushort::MAX as c_int;
+
 /// `<limits.h>`: number of bits in a char.  An int, as in C.
 pub const CHAR_BIT: c_int = 8;
 
@@ -118,6 +122,8 @@ unsafe extern "C" {
     /// `<stdio.h>`.  Variadic: the format checker does not cover it, so each
     /// call's arguments must be checked against its format by hand.
     pub fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
+
+    pub fn strcat(dest: *mut c_char, src: *const c_char) -> *mut c_char;
 
     pub fn strcmp(s1: *const c_char, s2: *const c_char) -> c_int;
 

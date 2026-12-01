@@ -65,6 +65,15 @@ pub unsafe fn lfirst_node<T>(_type_: NodeTag, lc: *const ListCell) -> *mut T {
     castNode::<T, c_void>(_type_, *lfirst(lc))
 }
 
+/// `#define linitial(l) lfirst(list_nth_cell(l, 0))`
+///
+/// An lvalue, like lfirst: the twin returns the address of the cell's
+/// pointer, which the caller dereferences.
+#[inline(always)]
+pub unsafe fn linitial(l: *const List) -> *mut *mut c_void {
+    lfirst(list_nth_cell(l, 0))
+}
+
 /// `#define linitial_oid(l) lfirst_oid(list_nth_cell(l, 0))`
 #[inline(always)]
 pub unsafe fn linitial_oid(l: *const List) -> Oid {
@@ -126,6 +135,23 @@ pub unsafe fn list_last_cell(list: *const List) -> *mut ListCell {
     /* Assert(list != NIL) */
     Assert!(!list.is_null());
     (*list).elements.offset(((*list).length - 1) as isize)
+}
+
+/// Return the pointer value contained in the n'th element of the
+/// specified list. (List elements begin at 0.)
+///
+/// ```c
+/// static inline void *
+/// list_nth(const List *list, int n)
+/// {
+///     Assert(IsA(list, List));
+///     return lfirst(list_nth_cell(list, n));
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn list_nth(list: *const List, n: c_int) -> *mut c_void {
+    Assert!(IsA(list, T_List));
+    *lfirst(list_nth_cell(list, n))
 }
 
 /// Return the OID value contained in the n'th element of the specified

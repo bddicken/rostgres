@@ -18,6 +18,14 @@ pub const FirstNormalTransactionId: TransactionId = 3;
  * ----------------
  */
 
+/// `#define TransactionIdIsValid(xid) ((xid) != InvalidTransactionId)`
+///
+/// As for TransactionIdIsNormal, the twin takes a TransactionId.
+#[inline(always)]
+pub fn TransactionIdIsValid(xid: TransactionId) -> bool {
+    xid != InvalidTransactionId
+}
+
 /// `#define TransactionIdIsNormal(xid) ((xid) >= FirstNormalTransactionId)`
 ///
 /// The C macro compares any integer with the TransactionId constant; every

@@ -19,3 +19,30 @@ pub unsafe fn SearchSysCacheExists1(cacheId: SysCacheIdentifier, key1: Datum) ->
 pub unsafe fn GetSysCacheHashValue1(cacheId: SysCacheIdentifier, key1: Datum) -> uint32 {
     GetSysCacheHashValue(cacheId, key1, 0, 0, 0)
 }
+
+/// ```c
+/// #define GetSysCacheOid1(cacheId, oidcol, key1) \
+///     GetSysCacheOid(cacheId, oidcol, key1, 0, 0, 0)
+/// ```
+///
+/// `oidcol` is an AttrNumber; the caller converts an `Anum_*` constant
+/// (a plain int in C) where the C's argument passing does.
+#[inline(always)]
+pub unsafe fn GetSysCacheOid1(cacheId: SysCacheIdentifier, oidcol: AttrNumber, key1: Datum) -> Oid {
+    GetSysCacheOid(cacheId, oidcol, key1, 0, 0, 0)
+}
+
+/// ```c
+/// #define SearchSysCacheList1(cacheId, key1) \
+///     SearchSysCacheList(cacheId, 1, key1, 0, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheList1(cacheId: SysCacheIdentifier, key1: Datum) -> *mut catclist {
+    SearchSysCacheList(cacheId, 1, key1, 0, 0)
+}
+
+/// `#define ReleaseSysCacheList(x)  ReleaseCatCacheList(x)`
+#[inline(always)]
+pub unsafe fn ReleaseSysCacheList(x: *mut CatCList) {
+    ReleaseCatCacheList(x)
+}

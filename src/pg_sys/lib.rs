@@ -156,6 +156,7 @@ mod include {
         pub mod utypes;
     }
     pub mod utils {
+        pub mod acl;
         pub mod array;
         pub mod builtins;
         pub mod cash;
@@ -272,6 +273,7 @@ pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;
 #[cfg(USE_ICU)]
 pub use include::unicode::utypes::*;
+pub use include::utils::acl::*;
 pub use include::utils::array::*;
 pub use include::utils::builtins::*;
 pub use include::utils::cash::*;

@@ -37,6 +37,10 @@ const BLOCKLIST: &[&str] = &[
     "InvalidTransactionId",
     "FrozenTransactionId",
     "FirstNormalTransactionId",
+    // bootstrap/bootstrap.h: a global whose name ported code uses for
+    // locals (tsvector_op.rs), which a glob import would make a compile
+    // error; no ported code needs the global itself.
+    "numattr",
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",
@@ -81,6 +85,10 @@ const BLOCKLIST: &[&str] = &[
     "HDRSIZETQ",
     // tsearch/ts_utils.h
     "TSQS_SIGLEN",
+    // utils/acl.h: ((AclMode) 0xFFFFFFFF) and ((AclMode) 0xFFFFFFFF << 32)
+    // are uint64 in C; bindgen makes them i64 (the second one negative).
+    "ACLITEM_ALL_PRIV_BITS",
+    "ACLITEM_ALL_GOPTION_BITS",
     // utils/array.h
     "MaxArraySize",
     // utils/date.h

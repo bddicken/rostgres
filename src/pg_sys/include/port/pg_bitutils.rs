@@ -153,3 +153,28 @@ pub unsafe fn pg_nextpower2_64(num: uint64) -> uint64 {
 
     (1 as uint64) << (pg_leftmost_one_pos64(num) + 1)
 }
+
+/// pg_popcount64
+///      Return the number of 1 bits set in word
+///
+/// ```c
+/// static inline int
+/// pg_popcount64(uint64 word)
+/// {
+///     word -= (word >> 1) & UINT64CONST(0x5555555555555555);
+///     word = (word & UINT64CONST(0x3333333333333333)) +
+///         ((word >> 2) & UINT64CONST(0x3333333333333333));
+///     word = (word + (word >> 4)) & UINT64CONST(0xf0f0f0f0f0f0f0f);
+///     return (word * UINT64CONST(0x101010101010101)) >> 56;
+/// }
+/// ```
+///
+/// All arithmetic is in uint64, which wraps in C; the multiplication does
+/// wrap by design.  The result (at most 64) is converted to int on return.
+#[inline(always)]
+pub fn pg_popcount64(mut word: uint64) -> c_int {
+    word = word.wrapping_sub((word >> 1) & 0x5555555555555555_u64);
+    word = (word & 0x3333333333333333_u64).wrapping_add((word >> 2) & 0x3333333333333333_u64);
+    word = word.wrapping_add(word >> 4) & 0xf0f0f0f0f0f0f0f_u64;
+    (word.wrapping_mul(0x101010101010101_u64) >> 56) as c_int
+}

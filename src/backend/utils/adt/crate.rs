@@ -6,6 +6,7 @@
 
 #![no_std]
 
+pub mod acl;
 pub mod amutils;
 pub mod array_expanded;
 pub mod array_selfuncs;

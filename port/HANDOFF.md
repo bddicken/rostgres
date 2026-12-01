@@ -67,7 +67,7 @@ Updated 2026-12-01, during work on the second development machine.
   owner asks.
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `datetime.c` commit: 117 of 898 C files, 58 of 454 segments, all in phase A
+  the `acl.c` commit: 118 of 898 C files, 59 of 454 segments, all in phase A
   (`src/backend/lib` and `src/backend/utils/adt`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
@@ -143,9 +143,11 @@ or read. Run the oracle baseline and the gate there before trusting it.
 `port/PROCESS.md` describes one segment. In practice the work runs in waves,
 which the owner asked for:
 
-1. Take the next four segments from the queue (the owner's limit since
-   2026-11-30 is four sub-agents running at a time, porters and reviewers
-   together). Skip, for the wave, a
+1. Take the next segments from the queue, up to the owner's limit on
+   sub-agents running at a time, porters and reviewers together: eight since
+   2026-12-01 ("8x agent runs in parallel each round", with the build and
+   tests between rounds; it was four on 2026-11-30). Leave a slot or two for
+   reviewers, or reviews pile up behind the porters. Skip, for the wave, a
    file that needs something missing (see "Next" below) and a file over about
    2,500 lines unless it is split into function groups.
 2. `git add -A && git write-tree` gives the base tree. Start one porter
@@ -173,7 +175,8 @@ which the owner asked for:
 **On the second machine** the sub-agents are started through the T3
 `delegate_task` tool (model `claude-opus-5-5`, effort `high`, porters with
 `isolation: "worktree"`); a finished agent wakes the main session. At most
-four run at a time, porters and reviewers together. Each porter is given its
+eight run at a time, porters and reviewers together; with eight on eight
+cores each brief tells its agent to build with 2 jobs. Each porter is given its
 own TCP port for test servers. Docker there is colima
 (`colima start --cpu 4 --memory 6`), and the Linux check runs from a separate
 checkout (`git worktree add --detach .claude/worktrees/linux-check`, moved to
@@ -228,13 +231,12 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 | Segment | File | Lines | Note |
 |---|---|---|---|
 | A059 | `geo_ops.c` | 5,713 | In flight, three parts. |
-| A060 | `acl.c` | 5,791 | In flight, three parts. |
 | A061 | `varlena.c` | 5,839 | In flight, three parts. |
-| A062 | `jsonfuncs.c` | 6,096 | |
-| A063 | `formatting.c` | 7,002 | |
-| A064 | `timestamp.c` | 7,011 | |
-| A065 | `arrayfuncs.c` | 7,016 | |
-| A066 | `selfuncs.c` | 9,251 | |
+| A062 | `jsonfuncs.c` | 6,096 | In flight, three parts. |
+| A063 | `formatting.c` | 7,002 | In flight, three parts. |
+| A064 | `timestamp.c` | 7,011 | In flight, three parts. |
+| A065 | `arrayfuncs.c` | 7,016 | In flight, three parts. |
+| A066 | `selfuncs.c` | 9,251 | In flight, four parts. |
 | A067 | `numeric.c` | 12,201 | |
 | A068 | `ruleutils.c` | 13,899 | |
 
@@ -250,12 +252,13 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`); 2 with its porter | 1 with its reviewer |
-| `acl.c` | `c1db65c8f253` | 1 (`ac65a41ed150`), 2 (`f74ec29b75a1`); 3 with its porter | 1 clean; 2 not yet reviewed |
-| `varlena.c` | `ad32b03428a6` | 1 (`347b511c5d14`); 2 with its porter | 1 not yet reviewed |
-
-At the `acl.c` merge expect `isalnum`/`isalpha` twice in `src/pg_sys/libc.rs`
-(the `datetime.c` port added them too): keep one copy.
+| `geo_ops.c` | `41ddac2314a3` | 1 (`718f9064ebd0`), 2 (`2e514a7fa682`); 3 with its porter | 1 clean; 2 clean (of the evaluation-order places in part 2 only `line_contain_point` can show: `float8_pl(float8_mul(A,x), float8_mul(B,y))`, underflow against overflow); when it lands, add to the x86-64 open item that `line_interpt_line` and `box_lt`/`gt`/`eq`/`le`/`ge` pass two calls that can raise different errors (overflow, underflow) as arguments of one call: C leaves the order open, clang and gcc on arm64 go left to right as Rust does, gcc on x86-64 was not checked |
+| `varlena.c` | `ad32b03428a6` | 1 (`347b511c5d14`), 2 (`6b24a62516b0`); 3 with its porter | 1 and 2 clean. Part 3 also exports the two functions of `levenshtein.rs` (staged since phase A began): land `levenshtein.c` with `varlena.c`. `memchr` in `libc.rs` may be declared twice after the merge |
+| `jsonfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `elements_scalar`; 2: to before `sn_object_start`; 3: the rest) | |
+| `formatting.c` | `a68fd2b0bd2c` | 1 (`0398ad873f6a`, to `from_char_seq_search`); 2 with its porter (to `do_to_timestamp`); 3: the NUM half | 1 with its reviewer; the porter asks for a close read of `seq_search_localized` (one seeded mistake there survived). The root `Cargo.toml` gains `cfg(DEBUG_TO_FROM_CHAR)` |
+| `timestamp.c` | `a68fd2b0bd2c` | 1 (`1861d3cbea7e`, to `SetEpochTimestamp`); 2 with its porter (to `interval_sum`); 3: the rest | 1 not yet reviewed. `pg_sys` gains `gettimeofday`/`timeval` through `system_headers.h`: not yet built on Linux |
+| `arrayfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `array_get_slice`; 2: to `arraycontained`; 3: the rest) | |
+| `selfuncs.c` | `a68fd2b0bd2c` | 1 with its porter (to `rowcomparesel`; 2: to `estimate_multivariate_ndistinct`; 3: to `get_actual_variable_endpoint`; 4: the index cost estimators). Part 2 has a `simplehash.h` instantiation and must extend `lib/simplehash.rs` first | |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -282,6 +285,10 @@ its harness was built.
   to `__exp10`, gcc on Linux calls `pow`. Rust calls `pow`. A reviewer of
   `datetime.c` noted it; no ported code has such a call with a fractional
   exponent so far. A port that does must be compared on both platforms.
+- A porter's first clippy run in a fresh worktree once failed with a
+  constant (`DTK_DATE_M`) missing from the generated bindings; a rerun was
+  clean. Seen once, cause not investigated (bindgen falls back to clang to
+  evaluate macros it cannot parse itself).
 - Not carried over because the platform is not a target and would not
   compile anyway: the `#if defined(_AIX)` block of `dlgamma` (`float.rs`),
   and `HAVE_BUGGY_STRTOF` (`pg_strtof` on Cygwin and MinGW) in float input.
@@ -313,7 +320,7 @@ its harness was built.
 - Work down the queue without asking for a go-ahead per segment; small
   chunks, tested in between; commit after every wave.
 - Sub-agents on Claude Opus 5.5 at high effort; the main session
-  orchestrates only (see "Models" above). At most four sub-agents at a time.
+  orchestrates only (see "Models" above). At most eight sub-agents at a time (owner, 2026-12-01).
 - Commits are signed where the owner's key is set up. On the second machine
   (no signing key) the owner allowed unsigned commits on 2026-11-30.
   Sub-agents never commit either way.

@@ -127,6 +127,21 @@ pub fn list_make_ptr_cell<T>(v: *mut T) -> ListCell {
 }
 
 /// ```c
+/// static inline ListCell
+/// list_make_oid_cell(Oid v)
+/// {
+///     ListCell    c;
+///
+///     c.oid_value = v;
+///     return c;
+/// }
+/// ```
+#[inline(always)]
+pub fn list_make_oid_cell(v: Oid) -> ListCell {
+    ListCell { oid_value: v }
+}
+
+/// ```c
 /// #define list_make1(x1) \
 ///     list_make1_impl(T_List, list_make_ptr_cell(x1))
 /// ```
@@ -142,6 +157,15 @@ pub unsafe fn list_make1<T>(x1: *mut T) -> *mut List {
 #[inline(always)]
 pub unsafe fn list_make2<T, U>(x1: *mut T, x2: *mut U) -> *mut List {
     list_make2_impl(T_List, list_make_ptr_cell(x1), list_make_ptr_cell(x2))
+}
+
+/// ```c
+/// #define list_make1_oid(x1) \
+///     list_make1_impl(T_OidList, list_make_oid_cell(x1))
+/// ```
+#[inline(always)]
+pub unsafe fn list_make1_oid(x1: Oid) -> *mut List {
+    list_make1_impl(T_OidList, list_make_oid_cell(x1))
 }
 
 /// Locate the n'th cell (counting from 0) of the list.
@@ -425,6 +449,33 @@ macro_rules! foreach_int {
     ($var:ident, $state:ident, $lst:expr, $body:block) => {
         $crate::foreach_internal!((::core::ffi::c_int), $var, $state, $lst, lfirst_int, $body)
     };
+}
+
+/// `#define foreach_oid(var, lst) foreach_internal(Oid, , var, lst, lfirst_oid)`
+///
+/// `foreach_oid(roleid, list) { ... }` becomes
+/// `foreach_oid!(roleid, roleid__state, list, { ... });`.
+///
+/// The expansion is foreach_internal's, written out: the lfirst_oid twin
+/// returns the cell's value rather than its address, which foreach_internal
+/// would dereference.
+#[macro_export]
+macro_rules! foreach_oid {
+    ($var:ident, $state:ident, $lst:expr, $body:block) => {{
+        #[allow(unused_assignments)]
+        let mut $var: $crate::Oid = 0 as $crate::Oid;
+        let mut $state: $crate::ForEachState = $crate::ForEachState { l: $lst, i: -1 };
+        loop {
+            $state.i += 1;
+            if !(!$state.l.is_null() && $state.i < (*$state.l).length && {
+                $var = $crate::lfirst_oid((*$state.l).elements.offset($state.i as isize));
+                true
+            }) {
+                break;
+            }
+            $body
+        }
+    }};
 }
 
 /// The internal implementation of the above macros.  Do not use directly.

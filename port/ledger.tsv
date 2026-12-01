@@ -689,7 +689,7 @@ src/backend/utils/activity/pgstat_wal.c	c	177	54	98.1	75.0
 src/backend/utils/activity/pgstat_xact.c	c	387	167	96.4	77.5			
 src/backend/utils/activity/wait_event.c	c	492	169	89.3	53.6			
 src/backend/utils/activity/wait_event_funcs.c	c	119	41	73.2	83.3			
-src/backend/utils/adt/acl.c	c	5791	2511	62.4	56.2			
+src/backend/utils/adt/acl.c	ported	5791	2511	62.4	56.2			Ported in three parts, each compared side by side against the 19.0 C in the oracle server (about 14 million cases, including the role-membership cache across GRANT/REVOKE, role and database-owner changes and a 1,100-role Bloom-filter closure), then linked whole into a scratch postgres: initdb catalogs, 52 regression files and a grant/revoke workload byte-identical to the oracle; 63 of 64 seeded mistakes caught (the other has no effect). Kept from 19.0: recursive_revoke loops forever on ACLs with duplicate (grantee, grantor) entries, and pg_has_role(r, 0, 'MEMBER WITH ADMIN OPTION') fails an Assert in assert-enabled builds.
 src/backend/utils/adt/amutils.c	ported	467	167	84.4	72.9			
 src/backend/utils/adt/array_expanded.c	ported	455	197	95.9	67.5			
 src/backend/utils/adt/array_selfuncs.c	ported	1201	440	81.1	63.1			compared side by side against the C inside a running server, 99% of lines, no mismatches; calc_distr reads uninitialized palloc memory when nmcelem < unique_nitems (upstream behaviour, kept), so the <@ estimate can differ between identical calls

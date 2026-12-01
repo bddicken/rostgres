@@ -33,7 +33,11 @@ behaviour is defined, including the ones that look like accidents.
 - Declare locals where the C declares them, with their C types, and assign where the
   C assigns. Do not merge declaration and first assignment.
 - A C local with no initializer that Rust insists on initializing gets a zero value.
-  A struct that is filled in by a callee is a `MaybeUninit`.
+  A struct that is filled in by a callee is a `MaybeUninit`. A struct whose fields
+  the function itself goes on to read and write, so that `MaybeUninit` would turn
+  every access into `(*x.as_mut_ptr()).f`, may instead be zeroed, with the comment
+  `/* uninitialized in the C */` on the declaration (`jsonpath_exec.rs`,
+  `numeric.rs`); it is still passed on as `&raw mut x`.
 - `use pg_sys::*;` and then use the same identifiers the C uses.
 
 ## 3. Functions

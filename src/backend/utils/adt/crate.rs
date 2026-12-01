@@ -34,6 +34,7 @@ pub mod expandeddatum;
 pub mod expandedrecord;
 pub mod float;
 pub mod format_type;
+pub mod formatting;
 pub mod genfile;
 pub mod geo_selfuncs;
 pub mod geo_spgist;

@@ -36,3 +36,8 @@
 	typedef int PG_ICU_CAT(pg_icu_link_name__##f##__, f);
 #include "icu_link_names.h"
 #endif
+
+/* utils/adt/pg_locale_libc.c: gnu_get_libc_version(), under the same #ifdef */
+#ifdef __GLIBC__
+#include <gnu/libc-version.h>
+#endif

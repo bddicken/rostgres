@@ -61,6 +61,7 @@ mod include {
         pub mod xlogdefs;
     }
     pub mod catalog {
+        pub mod objectaccess;
         pub mod pg_aggregate;
         pub mod pg_class;
         pub mod pg_type;
@@ -149,6 +150,7 @@ mod include {
         pub mod geo_decls;
         pub mod inet;
         pub mod jsonb;
+        pub mod jsonfuncs;
         pub mod jsonpath;
         pub mod memutils;
         pub mod multirangetypes;
@@ -180,6 +182,7 @@ pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
 pub use include::access::xlogdefs::*;
 pub use include::c::*;
+pub use include::catalog::objectaccess::*;
 pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_type::*;
@@ -198,7 +201,7 @@ pub use include::funcapi::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::lib::qunique::*;
-/* include::lib::stringinfo has only #[macro_export] macros, at the crate root */
+pub use include::lib::stringinfo::*;
 pub use include::libpq::pqformat::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
@@ -243,6 +246,7 @@ pub use include::utils::float::*;
 pub use include::utils::geo_decls::*;
 pub use include::utils::inet::*;
 pub use include::utils::jsonb::*;
+pub use include::utils::jsonfuncs::*;
 pub use include::utils::jsonpath::*;
 pub use include::utils::memutils::*;
 pub use include::utils::multirangetypes::*;

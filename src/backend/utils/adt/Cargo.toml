@@ -5,7 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-# pg_config.h's symbols as cfgs (pg_locale_icu.rs: USE_ICU)
+# pg_config.h's symbols as cfgs (pg_locale_icu.rs: USE_ICU; pg_locale_libc.rs:
+# HAVE_MBSTOWCS_L, HAVE_WCSTOMBS_L)
 build = "../../../pg_sys/config_cfgs.rs"
 
 [lib]

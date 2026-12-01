@@ -79,6 +79,8 @@ const BLOCKLIST: &[&str] = &[
     // utils/jsonpath.h: 0x80000000 is an unsigned int in C; bindgen makes
     // it an i64.
     "JSONPATH_LAX",
+    // utils/jsonpath.h: offsetof, a size_t in C.
+    "JSONPATH_HDRSZ",
     // utils/memutils.h
     "MaxAllocSize",
     // Each of these expands to three comma-separated arguments.  Bindgen
@@ -109,12 +111,80 @@ const BLOCKLIST: &[&str] = &[
 /// with it.
 const SYSTEM_ALLOWLIST: &[&str] = &[
     // <stdio.h>
-    "fread", "feof", "ferror", "fseeko", "SEEK_SET", "SEEK_END", "fgets",
+    "fread",
+    "feof",
+    "ferror",
+    "fseeko",
+    "SEEK_SET",
+    "SEEK_END",
+    "fgets",
     // <sys/stat.h>
-    "stat", "S_IFMT", "S_IFDIR", "S_IFREG",
+    "stat",
+    "S_IFMT",
+    "S_IFDIR",
+    "S_IFREG",
     // <libintl.h>, which c.h includes only when ENABLE_NLS is defined; GNU
     // libintl may give gettext a different link name.
     "gettext",
+    // <sys/socket.h> and <netdb.h>, included by libpq/pqcomm.h: constants
+    // whose values differ by platform (AF_INET6 is 30 on macOS, 28 on
+    // FreeBSD, 10 on Linux; NI_NUMERICSERV is 8 on macOS, 2 in glibc).
+    "AF_INET6",
+    "NI_MAXSERV",
+    "NI_NUMERICSERV",
+    // utils/adt/pg_locale_libc.c.  <locale.h> (and <xlocale.h> on macOS)
+    // from c.h, <wctype.h> from tsearch/ts_locale.h, <gnu/libc-version.h>
+    // from system_headers.h.  locale_t is a pointer to an opaque struct on
+    // macOS and to glibc's struct __locale_struct; wint_t is an int on
+    // macOS and an unsigned int in glibc.
+    "newlocale",
+    "freelocale",
+    "uselocale",
+    "LC_COLLATE_MASK",
+    "LC_CTYPE_MASK",
+    "strcoll_l",
+    "strxfrm_l",
+    "mbstowcs",
+    "wcstombs",
+    "wint_t",
+    // macOS only (HAVE_MBSTOWCS_L, HAVE_WCSTOMBS_L); glibc has neither.
+    "mbstowcs_l",
+    "wcstombs_l",
+    // Functions in glibc.  In the macOS SDK they are inline functions of
+    // <xlocale/_ctype.h> and <xlocale/___wctype.h>, which bindgen skips;
+    // their twins are in libc.rs.
+    "isalnum_l",
+    "isalpha_l",
+    "isdigit_l",
+    "isgraph_l",
+    "islower_l",
+    "isprint_l",
+    "ispunct_l",
+    "isspace_l",
+    "isupper_l",
+    "isxdigit_l",
+    "tolower_l",
+    "toupper_l",
+    "iswalnum_l",
+    "iswalpha_l",
+    "iswdigit_l",
+    "iswgraph_l",
+    "iswlower_l",
+    "iswprint_l",
+    "iswpunct_l",
+    "iswspace_l",
+    "iswupper_l",
+    "iswxdigit_l",
+    "towlower_l",
+    "towupper_l",
+    // glibc only: <gnu/libc-version.h>
+    "gnu_get_libc_version",
+    // macOS only: what the inline functions above call, from <runetype.h>
+    // and <xlocale/_ctype.h>
+    "_DefaultRuneLocale",
+    "__maskrune_l",
+    "___tolower_l",
+    "___toupper_l",
 ];
 
 /// Symbols of pg_config.h that make a header declare something differently,
@@ -136,6 +206,10 @@ const CONFIG_CFGS: &[&str] = &[
     // utils/pg_locale.h (the icu member of pg_locale_struct), the ICU
     // headers in system_headers.h, and utils/adt/pg_locale_icu.c
     "USE_ICU",
+    // utils/adt/pg_locale_libc.c: its own mbstowcs_l() and wcstombs_l()
+    // where the C library has none
+    "HAVE_MBSTOWCS_L",
+    "HAVE_WCSTOMBS_L",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -275,6 +349,32 @@ fn main() {
         Vec::new()
     };
 
+    // libpq/libpq-be.h includes the OpenSSL headers when pg_config.h defines
+    // USE_OPENSSL, and libpq/pg-gssapi.h the GSSAPI ones under ENABLE_GSS;
+    // the layout of struct Port depends on both.  These are the compiler
+    // arguments of those dependencies (the `ssl` and `gssapi` variables of
+    // the top-level meson.build), as Meson found them.  Meson may instead
+    // have found the library on the default include path without a
+    // dependency object; then there is nothing to pass.
+    let mut lib_args: Vec<String> = Vec::new();
+    for (symbol, var) in [("USE_OPENSSL", "ssl"), ("ENABLE_GSS", "gssapi")] {
+        if !pg_config_defines(&pg_config, symbol) {
+            continue;
+        }
+        let deps_json = build_dir.join("meson-info/intro-dependencies.json");
+        println!("cargo:rerun-if-changed={}", deps_json.display());
+        let text = fs::read_to_string(&deps_json)
+            .unwrap_or_else(|e| panic!("{}: {e}", deps_json.display()));
+        let args = dep_compile_args(&text, &[var])
+            .unwrap_or_else(|e| panic!("{}: {e}", deps_json.display()))
+            .unwrap_or_default();
+        for a in args {
+            if !lib_args.contains(&a) {
+                lib_args.push(a);
+            }
+        }
+    }
+
     // One typedef per ICU function, named after the function and the name
     // ICU's headers rename it to.  system_headers.h includes this file after
     // the ICU headers, under USE_ICU.
@@ -332,7 +432,8 @@ fn main() {
         .arg(format!("-I{}", src_include.display()))
         .arg(format!("-I{}", build_include.display()))
         .arg(format!("-I{}", out_dir.display()))
-        .args(&icu_args);
+        .args(&icu_args)
+        .args(&lib_args);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
         && let Some(sdk) = macos_sdk_path()
     {
@@ -449,38 +550,58 @@ fn main() {
 /// meson-info/intro-dependencies.json.  Those are what the C files that
 /// include ICU headers are compiled with.
 fn icu_compile_args(json: &str) -> Result<Vec<String>, String> {
+    dep_compile_args(json, &["icu", "icu_i18n"])?
+        .ok_or_else(|| "pg_config.h defines USE_ICU, but there is no ICU dependency".into())
+}
+
+/// The compiler arguments of the Meson dependencies bound to any of the
+/// variables `vars` of the top-level meson.build, from the build's
+/// meson-info/intro-dependencies.json, each argument once; `None` if there
+/// is no such dependency.
+fn dep_compile_args(json: &str, vars: &[&str]) -> Result<Option<Vec<String>>, String> {
     let Json::Array(deps) = parse_json(json)? else {
         return Err("not a JSON array".into());
     };
     let mut args: Vec<String> = Vec::new();
     let mut found = false;
     for dep in &deps {
-        let is_icu = dep
+        let matches = dep
             .get("meson_variables")
             .and_then(Json::as_array)
-            .is_some_and(|vars| {
-                vars.iter()
-                    .any(|v| matches!(v.as_str(), Some("icu" | "icu_i18n")))
+            .is_some_and(|dvars| {
+                dvars
+                    .iter()
+                    .any(|v| v.as_str().is_some_and(|v| vars.contains(&v)))
             });
-        if !is_icu {
+        if !matches {
             continue;
         }
         found = true;
         let compile_args = dep
             .get("compile_args")
             .and_then(Json::as_array)
-            .ok_or("an ICU dependency has no compile_args")?;
+            .ok_or_else(|| format!("the {} dependency has no compile_args", vars.join("/")))?;
         for a in compile_args {
             let a = a.as_str().ok_or("compile_args holds a non-string")?;
             if !args.iter().any(|b| b == a) {
                 args.push(a.to_owned());
             }
         }
+        // Without pkg-config, meson.build declares the dependency from a
+        // library it found plus postgres_inc, so that the headers are
+        // reached through -Dextra_include_dirs: compile_args is then empty
+        // and the directories are listed here.
+        if let Some(dirs) = dep.get("include_directories").and_then(Json::as_array) {
+            for d in dirs {
+                let d = d.as_str().ok_or("include_directories holds a non-string")?;
+                let a = format!("-I{d}");
+                if !args.contains(&a) {
+                    args.push(a);
+                }
+            }
+        }
     }
-    if !found {
-        return Err("pg_config.h defines USE_ICU, but there is no ICU dependency".into());
-    }
-    Ok(args)
+    Ok(found.then_some(args))
 }
 
 /// `pub use` lines that give each ICU function its unsuffixed name.

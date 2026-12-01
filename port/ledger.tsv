@@ -725,14 +725,14 @@ src/backend/utils/adt/inet_cidr_ntop.c	ported	294	135	77.8	64.0			porter compare
 src/backend/utils/adt/inet_net_pton.c	ported	562	312	77.6	65.1			porter compared C and Rust in a standalone harness, 2.16 million cases (return value, errno, 40-byte output buffer; C, en_US.UTF-8 and ISO8859-1 locales)
 src/backend/utils/adt/int.c	ported	1679	751	86.3	61.2			compared side by side against the C inside a running server: every function at boundary and random arguments in hard and soft error mode, int2vector I/O on invalid and corrupted input, no mismatches; int2 shifts are computed in promoted int as in C
 src/backend/utils/adt/int8.c	ported	1573	703	96.7	74.2			compared side by side against the C inside a running server: every function at boundary and random arguments in hard and soft error mode, the set-returning protocol and both planner support requests, no mismatches; a shift count outside 0..63 is taken modulo 64, as the compiled C does on arm64 and x86-64
-src/backend/utils/adt/json.c	c	1924	853	93.3	72.5			
+src/backend/utils/adt/json.c	ported	1924	853	93.3	72.5			compared side by side against the C inside a running server, 5,649 SQL templates per pass across 4 time zones, a non-superuser role and 4 seeds, no mismatches; the SSE2 and no-SIMD branches of the new simd.h twins never ran on this arm64 machine (the no-SIMD logic was checked against a bytewise reference)
 src/backend/utils/adt/jsonb.c	c	2095	1003	89.0	63.8			
 src/backend/utils/adt/jsonb_gin.c	ported	1427	624	86.5	63.9			compared side by side against the C inside a running server, about 3.1M paired calls per seed covering both operator classes, every strategy, the jsonpath query trees and all consistent/triConsistent combinations, no mismatches; three elog defaults cannot be reached from SQL
 src/backend/utils/adt/jsonb_op.c	ported	335	183	80.9	60.0			branch coverage 60%; porter compared C and Rust in a standalone harness with every callee stubbed and logged, outputs identical
 src/backend/utils/adt/jsonb_util.c	c	2116	871	92.0	62.9			
 src/backend/utils/adt/jsonbsubs.c	ported	414	140	87.1	62.5			
 src/backend/utils/adt/jsonfuncs.c	c	6096	2709	96.5	75.4			
-src/backend/utils/adt/jsonpath.c	c	1638	730	91.4	81.6			
+src/backend/utils/adt/jsonpath.c	ported	1638	730	91.4	81.6			compared side by side against the C inside a running server, about 2.3M paired calls: in/out/send/recv with the stored bytes compared exactly, every reader on every item, jspIsMutable with and without variables, no mismatches; the default elogs in flatten and print cannot be reached from SQL
 src/backend/utils/adt/jsonpath_exec.c	c	4851	2104	92.5	70.5			
 src/backend/utils/adt/levenshtein.c	staged	406	140	97.1	70.3			
 src/backend/utils/adt/like.c	ported	448	177	91.0	50.0			low upstream coverage; porter ran the C and the Rust side by side on about 7 million random cases across all four variants, no mismatches (81% and 92% of branches reached)
@@ -747,7 +747,7 @@ src/backend/utils/adt/multirangetypes.c	c	3009	1448	93.7	71.4
 src/backend/utils/adt/multirangetypes_selfuncs.c	ported	1336	475	86.3	67.4			compared side by side against the C with made-up statistics, 100% of lines and 95% of branches, no mismatches; get_len_position third branch tests isinf(hist1) && isinf(hist2) (looks like an upstream typo, kept)
 src/backend/utils/adt/multixactfuncs.c	ported	148	63	93.7	36.1			low upstream coverage; porter linked C and Rust against the same mocked callees in a standalone harness and diffed the call traces, every error branch and the SRF protocol included
 src/backend/utils/adt/name.c	ported	355	150	94.0	56.2			branch coverage 56%; porter compared C and Rust byte for byte (all 64 bytes of every result) in a standalone harness, outputs identical
-src/backend/utils/adt/network.c	c	2037	894	78.9	55.6			
+src/backend/utils/adt/network.c	ported	2037	894	78.9	55.6			compared side by side against the C on about 6M calls, 99% of lines, no mismatches; bitncmp is #[inline(never)] because LLVM otherwise expands its constant-length memcmp and network_cmp would return 1 where the C returns the byte difference; needs libpq-be.h, so build.rs passes the OpenSSL and GSSAPI include arguments to bindgen
 src/backend/utils/adt/network_gist.c	ported	811	309	61.2	52.3			low upstream branch coverage; porter ran C and Rust side by side on about 300,000 calls across all support functions, no mismatches
 src/backend/utils/adt/network_selfuncs.c	ported	990	367	8.7	4.9			upstream tests run only 9% of this file; porter compared C and Rust inside a real server on about 1.86 million comparisons, reaching 96.8% of the C branches, no mismatches
 src/backend/utils/adt/network_spgist.c	ported	714	302	39.7	43.1			low upstream coverage: porter compared C and Rust in a standalone harness, 4 million random calls (config, choose, picksplit, inner and leaf consistent; 1- and 4-byte varlena headers); 99% of the port's branches reached, 8 of 9 seeded mutants caught (the 9th is equivalent)
@@ -762,7 +762,7 @@ src/backend/utils/adt/pg_dependencies.c	ported	872	299	93.3	76.1			porter ran C 
 src/backend/utils/adt/pg_locale.c	c	1970	641	81.4	55.2			
 src/backend/utils/adt/pg_locale_builtin.c	ported	308	116	90.5	55.0			no header declares its two exported functions, so no pg_check_decl; porter compared every ctype method of C and Rust over the code points in a standalone harness
 src/backend/utils/adt/pg_locale_icu.c	ported	1316	433	63.0	27.0			compared side by side against the C across 7 encodings and 16 ICU locales with custom rules, about 1.24M comparisons per encoding, no mismatches; the compatibility code for ICU older than 54/55 is compiled but never runs here, which explains most of the low branch coverage; ICU is bound through ICU_FUNCTIONS in build.rs without naming a version
-src/backend/utils/adt/pg_locale_libc.c	c	1375	417	44.6	23.7			
+src/backend/utils/adt/pg_locale_libc.c	ported	1375	417	44.6	23.7			compared side by side against the C on macOS across 44 locale configurations in 14 encodings, about 62M checks per run, no mismatches; the glibc, Windows and FreeBSD branches had no runtime test; macOS ctype _l calls are SDK inline functions with twins in pg_sys::libc, glibc binds the real functions; upstream quirk kept: the multibyte case-mapping functions memcpy SIZE_MAX bytes when wcstombs fails (EUC locales on macOS)
 src/backend/utils/adt/pg_lsn.c	ported	307	133	90.2	76.3			porter compared C and Rust in a standalone harness, 4.2 million cases; numeric calls stubbed and compared by argument
 src/backend/utils/adt/pg_ndistinct.c	ported	851	303	93.4	75.8			porter ran C and Rust side by side on 250,000 valid and mutated JSON inputs, no mismatches
 src/backend/utils/adt/pg_upgrade_support.c	ported	483	235	92.8	22.7			low upstream coverage (runs only inside pg_upgrade); porter ran C and Rust side by side for all 21 functions with the flag off and on, null patterns included, no mismatches
@@ -778,7 +778,7 @@ src/backend/utils/adt/rangetypes_typanalyze.c	ported	427	191	95.3	84.3
 src/backend/utils/adt/regexp.c	c	2082	834	93.2	73.9			
 src/backend/utils/adt/regproc.c	c	2163	855	82.3	60.4			
 src/backend/utils/adt/ri_triggers.c	c	4209	1530	94.3	64.5			
-src/backend/utils/adt/rowtypes.c	c	2052	1123	81.5	64.4			
+src/backend/utils/adt/rowtypes.c	ported	2052	1123	81.5	64.4			compared side by side against the C inside a running server, 73,436 paired calls in hard and soft error mode with persistent fn_extra caches, 99.85% of lines, no mismatches
 src/backend/utils/adt/ruleutils.c	c	13899	6701	91.9	70.7			
 src/backend/utils/adt/selfuncs.c	c	9251	3483	90.3	75.2			
 src/backend/utils/adt/skipsupport.c	ported	61	18	100.0	100.0			

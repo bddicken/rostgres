@@ -274,6 +274,66 @@ macro_rules! foreach {
     };
 }
 
+/// forboth -
+///    a convenience macro for advancing through two linked lists
+///    simultaneously.  This macro loops through both lists at the same
+///    time, stopping when either list runs out of elements.  Depending
+///    on the requirements of the call site, it may also be wise to
+///    assert that the lengths of the two lists are equal.  (But, if they
+///    are not, some callers rely on the ending cell values being separately
+///    NULL or non-NULL as defined here; don't try to optimize that.)
+///
+/// ```c
+/// #define forboth(cell1, list1, cell2, list2) \
+///     for (ForBothState cell1##__state = {(list1), (list2), 0}; \
+///          multi_for_advance_cell(cell1, cell1##__state, l1, i), \
+///          multi_for_advance_cell(cell2, cell1##__state, l2, i), \
+///          (cell1 != NULL && cell2 != NULL); \
+///          cell1##__state.i++)
+///
+/// #define multi_for_advance_cell(cell, state, l, i) \
+///     (cell = (state.l != NIL && state.i < state.l->length) ? \
+///      &state.l->elements[state.i] : NULL)
+/// ```
+///
+/// As for foreach!, the twin takes the loop body as its last argument, and
+/// the step (`cell1##__state.i++`) is done at the top of every iteration
+/// but the first, so that `continue` in the body still runs it.  Both cells
+/// are assigned before the test, as in C, so after the loop each is NULL or
+/// not separately.
+#[macro_export]
+macro_rules! forboth {
+    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $body:block) => {{
+        let mut __state = $crate::ForBothState {
+            l1: $list1,
+            l2: $list2,
+            i: 0,
+        };
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                __state.i += 1;
+            }
+            __first = false;
+            $cell1 = if !__state.l1.is_null() && __state.i < (*__state.l1).length {
+                (*__state.l1).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell2 = if !__state.l2.is_null() && __state.i < (*__state.l2).length {
+                (*__state.l2).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            if !(!$cell1.is_null() && !$cell2.is_null()) {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
 /// foreach_current_index -
 ///    get the zero-based list index of a surrounding foreach() or foreach_*()
 ///    loop's current element; pass the name of the iterator variable.

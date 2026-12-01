@@ -244,3 +244,158 @@ pub fn BITMAPLEN(NATTS: c_int) -> c_int {
 pub unsafe fn HeapTupleHasExternal(tuple: *const HeapTupleData) -> bool {
     ((*(*tuple).t_data).t_infomask as c_int & HEAP_HASEXTERNAL) != 0
 }
+
+/// ```c
+/// static inline bool
+/// HeapTupleHasNulls(const HeapTupleData *tuple)
+/// {
+///     return (tuple->t_data->t_infomask & HEAP_HASNULL) != 0;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHasNulls(tuple: *const HeapTupleData) -> bool {
+    ((*(*tuple).t_data).t_infomask as c_int & HEAP_HASNULL) != 0
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleNoNulls(const HeapTupleData *tuple)
+/// {
+///     return !HeapTupleHasNulls(tuple);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleNoNulls(tuple: *const HeapTupleData) -> bool {
+    !HeapTupleHasNulls(tuple)
+}
+
+/// fastgetattr
+///
+/// Fetch a user attribute's value as a Datum (might be either a
+/// value, or a pointer into the data area of the tuple).
+///
+/// This must not be used when a system attribute might be requested.
+/// Furthermore, the passed attnum MUST be valid.  Use heap_getattr()
+/// instead, if in doubt.
+///
+/// ```c
+/// static inline Datum
+/// fastgetattr(HeapTuple tup, int attnum, TupleDesc tupleDesc, bool *isnull)
+/// {
+///     Assert(attnum > 0);
+///
+///     *isnull = false;
+///     if (HeapTupleNoNulls(tup))
+///     {
+///         CompactAttribute *att;
+///
+///         att = TupleDescCompactAttr(tupleDesc, attnum - 1);
+///         if (att->attcacheoff >= 0)
+///             return fetchatt(att, (char *) tup->t_data + tup->t_data->t_hoff +
+///                             att->attcacheoff);
+///         else
+///             return nocachegetattr(tup, attnum, tupleDesc);
+///     }
+///     else
+///     {
+///         if (att_isnull(attnum - 1, tup->t_data->t_bits))
+///         {
+///             *isnull = true;
+///             return (Datum) 0;
+///         }
+///         else
+///             return nocachegetattr(tup, attnum, tupleDesc);
+///     }
+/// }
+/// ```
+///
+/// (The header's long comment on why this does not call heap_datum_check()
+/// stays in the C.)  t_hoff (uint8) is promoted to int and added to the
+/// pointer, then attcacheoff (int32).
+#[inline(always)]
+pub unsafe fn fastgetattr(
+    tup: HeapTuple,
+    attnum: c_int,
+    tupleDesc: TupleDesc,
+    isnull: *mut bool,
+) -> Datum {
+    crate::Assert!(attnum > 0);
+
+    *isnull = false;
+    if HeapTupleNoNulls(tup) {
+        let att: *mut CompactAttribute;
+
+        att = TupleDescCompactAttr(tupleDesc, attnum - 1);
+        if (*att).attcacheoff >= 0 {
+            fetchatt(
+                att,
+                ((*tup).t_data as *mut c_char)
+                    .offset((*(*tup).t_data).t_hoff as c_int as isize)
+                    .offset((*att).attcacheoff as isize),
+            )
+        } else {
+            nocachegetattr(tup, attnum, tupleDesc)
+        }
+    } else if att_isnull(
+        attnum - 1,
+        (&raw const (*(*tup).t_data).t_bits).cast::<uint8>(),
+    ) {
+        *isnull = true;
+        0 as Datum
+    } else {
+        nocachegetattr(tup, attnum, tupleDesc)
+    }
+}
+
+/// heap_getattr
+///     Extract an attribute of a heap tuple and return it as a Datum.
+///     This works for either system or user attributes.  The given attnum
+///     is properly range-checked.
+///
+///     If the field in question has a NULL value, we return a zero Datum
+///     and set *isnull == true.  Otherwise, we set *isnull == false.
+///
+/// ```c
+/// static inline Datum
+/// heap_getattr(HeapTuple tup, int attnum, TupleDesc tupleDesc, bool *isnull)
+/// {
+///     if (HeapTupleHeaderIsVersionedDatum(tup->t_data))
+///         heap_datum_check(tup->t_data, tupleDesc);
+///
+///     if (attnum > 0)
+///     {
+///         if (attnum > (int) HeapTupleHeaderGetNatts(tup->t_data))
+///             return getmissingattr(tupleDesc, attnum, isnull);
+///         else
+///             return fastgetattr(tup, attnum, tupleDesc, isnull);
+///     }
+///     else
+///         return heap_getsysattr(tup, attnum, tupleDesc, isnull);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn heap_getattr(
+    tup: HeapTuple,
+    attnum: c_int,
+    tupleDesc: TupleDesc,
+    isnull: *mut bool,
+) -> Datum {
+    /*
+     * It's a bit sad to have an external function call here, but we shouldn't
+     * use it in too many speed critical paths anymore. Separately, the
+     * function looks like it's getting too complicated to be worth inlining.
+     */
+    if HeapTupleHeaderIsVersionedDatum((*tup).t_data) {
+        heap_datum_check((*tup).t_data, tupleDesc);
+    }
+
+    if attnum > 0 {
+        if attnum > HeapTupleHeaderGetNatts((*tup).t_data) {
+            getmissingattr(tupleDesc, attnum, isnull)
+        } else {
+            fastgetattr(tup, attnum, tupleDesc, isnull)
+        }
+    } else {
+        heap_getsysattr(tup, attnum, tupleDesc, isnull)
+    }
+}

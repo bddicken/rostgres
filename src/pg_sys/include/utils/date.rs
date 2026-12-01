@@ -23,6 +23,12 @@ pub fn DATE_IS_NOEND(j: DateADT) -> bool {
     j == DATEVAL_NOEND
 }
 
+/// `#define DATE_NOT_FINITE(j) (DATE_IS_NOBEGIN(j) || DATE_IS_NOEND(j))`
+#[inline(always)]
+pub fn DATE_NOT_FINITE(j: DateADT) -> bool {
+    DATE_IS_NOBEGIN(j) || DATE_IS_NOEND(j)
+}
+
 /*
  * Functions for fmgr-callable functions.
  *
@@ -37,6 +43,30 @@ pub fn DATE_IS_NOEND(j: DateADT) -> bool {
 #[inline(always)]
 pub fn DatumGetDateADT(X: Datum) -> DateADT {
     DatumGetInt32(X) as DateADT
+}
+
+/// ```c
+/// static inline TimeADT
+/// DatumGetTimeADT(Datum X)
+/// {
+///     return (TimeADT) DatumGetInt64(X);
+/// }
+/// ```
+#[inline(always)]
+pub fn DatumGetTimeADT(X: Datum) -> TimeADT {
+    DatumGetInt64(X) as TimeADT
+}
+
+/// ```c
+/// static inline TimeTzADT *
+/// DatumGetTimeTzADTP(Datum X)
+/// {
+///     return (TimeTzADT *) DatumGetPointer(X);
+/// }
+/// ```
+#[inline(always)]
+pub fn DatumGetTimeTzADTP(X: Datum) -> *mut TimeTzADT {
+    DatumGetPointer(X) as *mut TimeTzADT
 }
 
 /// ```c

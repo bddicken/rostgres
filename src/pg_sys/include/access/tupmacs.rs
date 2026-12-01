@@ -5,6 +5,96 @@ use core::ffi::*;
 use crate::libc::strlen;
 use crate::*;
 
+/// Check a tuple's null bitmap to determine whether the attribute is null.
+/// Note that a 0 in the null bitmap indicates a null, while 1 indicates
+/// non-null.
+///
+/// ```c
+/// static inline bool
+/// att_isnull(int ATT, const uint8 *BITS)
+/// {
+///     return !(BITS[ATT >> 3] & (1 << (ATT & 0x07)));
+/// }
+/// ```
+///
+/// The uint8 is promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn att_isnull(ATT: c_int, BITS: *const uint8) -> bool {
+    (*BITS.offset((ATT >> 3) as isize) as c_int & (1 << (ATT & 0x07))) == 0
+}
+
+/// Given an attbyval and an attlen from either a Form_pg_attribute or
+/// CompactAttribute and a pointer into a tuple's data area, return the
+/// correct value or pointer.
+///
+/// `#define fetchatt(A,T) fetch_att(T, (A)->attbyval, (A)->attlen)`
+///
+/// The macro takes either struct; this twin is for a CompactAttribute, the
+/// one fastgetattr passes.  attlen (int16) is promoted to int.
+#[inline(always)]
+pub unsafe fn fetchatt<P>(A: *const CompactAttribute, T: *const P) -> Datum {
+    fetch_att(T, (*A).attbyval, (*A).attlen as c_int)
+}
+
+/// Same, but work from byval/len parameters rather than Form_pg_attribute.
+///
+/// ```c
+/// static inline Datum
+/// fetch_att(const void *T, bool attbyval, int attlen)
+/// {
+///     if (attbyval)
+///     {
+///         switch (attlen)
+///         {
+///             case sizeof(char):
+///                 return CharGetDatum(*((const char *) T));
+///             case sizeof(int16):
+///                 return Int16GetDatum(*((const int16 *) T));
+///             case sizeof(int32):
+///                 return Int32GetDatum(*((const int32 *) T));
+///             case sizeof(int64):
+///                 return Int64GetDatum(*((const int64 *) T));
+///             default:
+///                 elog(ERROR, "unsupported byval length: %d", attlen);
+///                 return 0;
+///         }
+///     }
+///     else
+///         return PointerGetDatum(T);
+/// }
+/// ```
+///
+/// The case labels are size_t constants converted to the int of the switch.
+/// The `return 0` after the error is never reached and is left out.
+#[inline(always)]
+pub unsafe fn fetch_att<P>(T: *const P, attbyval: bool, attlen: c_int) -> Datum {
+    crate::pg_func!(fetch_att);
+    if attbyval {
+        match attlen {
+            1 => return CharGetDatum(*(T as *const c_char)),
+            2 => return Int16GetDatum(*(T as *const int16)),
+            4 => return Int32GetDatum(*(T as *const int32)),
+            8 => return Int64GetDatum(*(T as *const int64)),
+            _ => {
+                /* elog(ERROR, ...); see typalign_to_alignby for the form */
+                crate::ereport!(
+                    ERROR,
+                    crate::__pg_printf!((crate::errmsg_internal) () "unsupported byval length: %d", attlen)
+                );
+            }
+        }
+    } else {
+        PointerGetDatum(T)
+    }
+}
+
+const _: () = assert!(
+    size_of::<c_char>() == 1
+        && size_of::<int16>() == 2
+        && size_of::<int32>() == 4
+        && size_of::<int64>() == 8
+);
+
 /// typalign_to_alignby: map a TYPALIGN_xxx value to the numeric alignment
 /// value it represents.  (We store TYPALIGN_xxx codes not the real alignment
 /// values mainly so that initial catalog contents can be machine-independent.)

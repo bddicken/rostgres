@@ -339,6 +339,342 @@ pub unsafe fn errno() -> *mut c_int {
     __errno_location()
 }
 
+/*
+ * <ctype.h> and <wctype.h>: the character class and case functions that
+ * take a locale_t.
+ *
+ * In glibc each of these is a function, declared in <ctype.h> or
+ * <wctype.h> and bound from the bindings (SYSTEM_ALLOWLIST in build.rs).
+ * glibc's <ctype.h> also makes tolower_l() and toupper_l() macros when an
+ * optimizing GCC-compatible compiler builds the C:
+ *
+ * ```c
+ * #  define __tolower_l(c, locale) \
+ *   __tobody (c, __tolower_l, (locale)->__ctype_tolower, (c, locale))
+ * #  define tolower_l(c, locale)	__tolower_l ((c), (locale))
+ * ```
+ *
+ * __tobody() reads `(locale)->__ctype_tolower[(int) (c)]` when the argument
+ * is one byte wide, and calls the function __tolower_l() otherwise.  The
+ * functions read the same table for every value from -128 to 255
+ * (`c >= -128 && c < 256 ? l->__ctype_tolower[c] : c`), so calling them
+ * gives the macro's result for every argument a caller can pass.
+ *
+ * In the macOS SDK they are all inline functions (<xlocale/_ctype.h>,
+ * <xlocale/___wctype.h>, `__header_inline`, chosen whenever the compiler
+ * defines __GNUC__, as clang does), which bindgen does not translate.  The
+ * twins below carry their bodies over.  What the compiled C calls is
+ * __maskrune_l(), ___tolower_l() and ___toupper_l(), and it reads
+ * _DefaultRuneLocale for ASCII characters: those come from the bindings.
+ *
+ * Other platforms have neither and fail to compile.
+ */
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub use crate::{
+    isalnum_l, isalpha_l, isdigit_l, isgraph_l, islower_l, isprint_l, ispunct_l, isspace_l,
+    isupper_l, iswalnum_l, iswalpha_l, iswdigit_l, iswgraph_l, iswlower_l, iswprint_l, iswpunct_l,
+    iswspace_l, iswupper_l, iswxdigit_l, isxdigit_l, tolower_l, toupper_l, towlower_l, towupper_l,
+};
+
+/// `<_ctype.h>` (macOS): the character class bits of `_RuneLocale`.  Each
+/// is a `long` constant (`#define _CTYPE_A 0x00000100L`).
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_A: c_long = 0x00000100;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_D: c_long = 0x00000400;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_G: c_long = 0x00000800;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_L: c_long = 0x00001000;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_P: c_long = 0x00002000;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_S: c_long = 0x00004000;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_U: c_long = 0x00008000;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_X: c_long = 0x00010000;
+#[cfg(target_vendor = "apple")]
+pub const _CTYPE_R: c_long = 0x00040000;
+
+/// `<_ctype.h>` (macOS):
+///
+/// ```c
+/// __DARWIN_CTYPE_TOP_inline int
+/// isascii(int _c)
+/// {
+///     return ((_c & ~0x7F) == 0);
+/// }
+/// ```
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub fn isascii(_c: c_int) -> c_int {
+    ((_c & !0x7F) == 0) as c_int
+}
+
+/// `<xlocale/_ctype.h>` (macOS):
+///
+/// ```c
+/// __DARWIN_CTYPE_inline int
+/// __istype_l(__darwin_ct_rune_t _c, unsigned long _f, locale_t _l)
+/// {
+///     return !!(isascii(_c) ? (_DefaultRuneLocale.__runetype[_c] & _f)
+///         : __maskrune_l(_c, _f, _l));
+/// }
+/// ```
+///
+/// The two arms of the conditional are an `unsigned long` and an `int`;
+/// `!!` only tests them against zero.  An ASCII character is looked up in
+/// the C locale's table, whatever `_l` is.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn __istype_l(_c: crate::__darwin_ct_rune_t, _f: c_ulong, _l: crate::locale_t) -> c_int {
+    (if isascii(_c) != 0 {
+        /* 0 <= _c <= 127: within the 256 entries of __runetype */
+        ((*(&raw const crate::_DefaultRuneLocale.__runetype as *const crate::__uint32_t)
+            .add(_c as usize)) as c_ulong
+            & _f)
+            != 0
+    } else {
+        crate::__maskrune_l(_c, _f, _l) != 0
+    }) as c_int
+}
+
+/// `<xlocale/_ctype.h>` (macOS):
+///
+/// ```c
+/// __DARWIN_CTYPE_inline __darwin_ct_rune_t
+/// __toupper_l(__darwin_ct_rune_t _c, locale_t _l)
+/// {
+///     return isascii(_c) ? _DefaultRuneLocale.__mapupper[_c]
+///         : ___toupper_l(_c, _l);
+/// }
+/// ```
+///
+/// __mapupper holds `__darwin_rune_t`, an int like `__darwin_ct_rune_t`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn __toupper_l(
+    _c: crate::__darwin_ct_rune_t,
+    _l: crate::locale_t,
+) -> crate::__darwin_ct_rune_t {
+    if isascii(_c) != 0 {
+        /* 0 <= _c <= 127: within the 256 entries of __mapupper */
+        *(&raw const crate::_DefaultRuneLocale.__mapupper as *const crate::__darwin_rune_t)
+            .add(_c as usize)
+    } else {
+        crate::___toupper_l(_c, _l)
+    }
+}
+
+/// `<xlocale/_ctype.h>` (macOS):
+///
+/// ```c
+/// __DARWIN_CTYPE_inline __darwin_ct_rune_t
+/// __tolower_l(__darwin_ct_rune_t _c, locale_t _l)
+/// {
+///     return isascii(_c) ? _DefaultRuneLocale.__maplower[_c]
+///         : ___tolower_l(_c, _l);
+/// }
+/// ```
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn __tolower_l(
+    _c: crate::__darwin_ct_rune_t,
+    _l: crate::locale_t,
+) -> crate::__darwin_ct_rune_t {
+    if isascii(_c) != 0 {
+        /* 0 <= _c <= 127: within the 256 entries of __maplower */
+        *(&raw const crate::_DefaultRuneLocale.__maplower as *const crate::__darwin_rune_t)
+            .add(_c as usize)
+    } else {
+        crate::___tolower_l(_c, _l)
+    }
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `isalnum_l(int c, locale_t l)` is
+/// `__istype_l(c, _CTYPE_A|_CTYPE_D, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isalnum_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, (_CTYPE_A | _CTYPE_D) as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_A, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isalpha_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_A as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_D, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isdigit_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_D as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_G, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isgraph_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_G as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_L, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn islower_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_L as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_R, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isprint_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_R as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_P, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ispunct_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_P as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_S, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isspace_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_S as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_U, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isupper_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_U as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `__istype_l(c, _CTYPE_X, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn isxdigit_l(c: c_int, l: crate::locale_t) -> c_int {
+    __istype_l(c, _CTYPE_X as c_ulong, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `tolower_l(int c, locale_t l)` is
+/// `__tolower_l(c, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn tolower_l(c: c_int, l: crate::locale_t) -> c_int {
+    __tolower_l(c, l)
+}
+
+/// `<xlocale/_ctype.h>` (macOS): `toupper_l(int c, locale_t l)` is
+/// `__toupper_l(c, l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn toupper_l(c: c_int, l: crate::locale_t) -> c_int {
+    __toupper_l(c, l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `iswalnum_l(wint_t _wc, locale_t _l)`
+/// is `__istype_l(_wc, _CTYPE_A|_CTYPE_D, _l)`.  wint_t is an int there,
+/// like `__darwin_ct_rune_t`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswalnum_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, (_CTYPE_A | _CTYPE_D) as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_A, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswalpha_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_A as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_D, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswdigit_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_D as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_G, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswgraph_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_G as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_L, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswlower_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_L as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_R, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswprint_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_R as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_P, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswpunct_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_P as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_S, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswspace_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_S as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_U, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswupper_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_U as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `__istype_l(_wc, _CTYPE_X, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn iswxdigit_l(_wc: crate::wint_t, _l: crate::locale_t) -> c_int {
+    __istype_l(_wc, _CTYPE_X as c_ulong, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS):
+///
+/// ```c
+/// __DARWIN_WCTYPE_TOP_inline wint_t
+/// towlower_l(wint_t _wc, locale_t _l)
+/// {
+///         return (__tolower_l(_wc, _l));
+/// }
+/// ```
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn towlower_l(_wc: crate::wint_t, _l: crate::locale_t) -> crate::wint_t {
+    __tolower_l(_wc, _l)
+}
+
+/// `<xlocale/___wctype.h>` (macOS): `towupper_l(wint_t _wc, locale_t _l)`
+/// is `__toupper_l(_wc, _l)`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn towupper_l(_wc: crate::wint_t, _l: crate::locale_t) -> crate::wint_t {
+    __toupper_l(_wc, _l)
+}
+
 unsafe extern "C" {
     #[cfg_attr(
         any(target_vendor = "apple", target_os = "freebsd"),

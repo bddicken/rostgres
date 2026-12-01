@@ -10,6 +10,11 @@ use crate::*;
 /// gives it an i64.
 pub const JSONPATH_LAX: c_uint = 0x80000000;
 
+/// `#define JSONPATH_HDRSZ (offsetof(JsonPath, data))`
+///
+/// offsetof gives a size_t.
+pub const JSONPATH_HDRSZ: usize = core::mem::offset_of!(JsonPath, data);
+
 /// ```c
 /// static inline JsonPath *
 /// DatumGetJsonPathP(Datum d)

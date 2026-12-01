@@ -133,6 +133,233 @@ pub unsafe fn vector8_broadcast(c: uint8) -> Vector8 {
     return !UINT64CONST(0) / 0xFF * c as uint64;
 }
 
+/// Return true if any elements in the vector are equal to the given scalar.
+///
+/// ```c
+///     bool        result;
+///
+///     /* pre-compute the result for assert checking */
+/// #ifdef USE_ASSERT_CHECKING
+///     bool        assert_result = false;
+///
+///     for (Size i = 0; i < sizeof(Vector8); i++)
+///     {
+///         if (((const uint8 *) &v)[i] == c)
+///         {
+///             assert_result = true;
+///             break;
+///         }
+///     }
+/// #endif                          /* USE_ASSERT_CHECKING */
+///
+/// #if defined(USE_NO_SIMD)
+///     /* any bytes in v equal to c will evaluate to zero via XOR */
+///     result = vector8_has_zero(v ^ vector8_broadcast(c));
+/// #else
+///     result = vector8_is_highbit_set(vector8_eq(v, vector8_broadcast(c)));
+/// #endif
+///
+///     Assert(assert_result == result);
+///     return result;
+/// ```
+#[inline(always)]
+pub unsafe fn vector8_has(v: Vector8, c: uint8) -> bool {
+    let result: bool;
+
+    /* pre-compute the result for assert checking */
+    let mut assert_result: bool = false;
+
+    if ASSERT_CHECKING {
+        let mut i: Size = 0;
+        while i < size_of::<Vector8>() {
+            if *(&raw const v).cast::<uint8>().add(i) == c {
+                assert_result = true;
+                break;
+            }
+            i += 1;
+        }
+    }
+
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon")
+    )))]
+    {
+        /* any bytes in v equal to c will evaluate to zero via XOR */
+        result = vector8_has_zero(v ^ vector8_broadcast(c));
+    }
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon")
+    ))]
+    {
+        result = vector8_is_highbit_set(vector8_eq(v, vector8_broadcast(c)));
+    }
+
+    Assert!(assert_result == result);
+    result
+}
+
+/// Convenience function equivalent to vector8_has(v, 0)
+///
+/// ```c
+/// #if defined(USE_NO_SIMD)
+///     /*
+///      * We cannot call vector8_has() here, because that would lead to a
+///      * circular definition.
+///      */
+///     return vector8_has_le(v, 0);
+/// #else
+///     return vector8_has(v, 0);
+/// #endif
+/// ```
+#[inline(always)]
+pub unsafe fn vector8_has_zero(v: Vector8) -> bool {
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon")
+    )))]
+    {
+        /*
+         * We cannot call vector8_has() here, because that would lead to a
+         * circular definition.
+         */
+        return vector8_has_le(v, 0);
+    }
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon")
+    ))]
+    return vector8_has(v, 0);
+}
+
+/// Return true if any elements in the vector are less than or equal to the
+/// given scalar.
+///
+/// ```c
+///     bool        result = false;
+/// #ifdef USE_SSE2
+///     Vector8     umin;
+///     Vector8     cmpe;
+/// #endif
+///
+///     /* pre-compute the result for assert checking */
+/// #ifdef USE_ASSERT_CHECKING
+///     bool        assert_result = false;
+///
+///     for (Size i = 0; i < sizeof(Vector8); i++)
+///     {
+///         if (((const uint8 *) &v)[i] <= c)
+///         {
+///             assert_result = true;
+///             break;
+///         }
+///     }
+/// #endif                          /* USE_ASSERT_CHECKING */
+///
+/// #if defined(USE_NO_SIMD)
+///
+///     /*
+///      * To find bytes <= c, we can use bitwise operations to find bytes < c+1,
+///      * but it only works if c+1 <= 128 and if the highest bit in v is not set.
+///      * Adapted from
+///      * https://graphics.stanford.edu/~seander/bithacks.html#HasLessInWord
+///      */
+///     if ((int64) v >= 0 && c < 0x80)
+///         result = (v - vector8_broadcast(c + 1)) & ~v & vector8_broadcast(0x80);
+///     else
+///     {
+///         /* one byte at a time */
+///         for (Size i = 0; i < sizeof(Vector8); i++)
+///         {
+///             if (((const uint8 *) &v)[i] <= c)
+///             {
+///                 result = true;
+///                 break;
+///             }
+///         }
+///     }
+/// #elif defined(USE_SSE2)
+///     umin = vector8_min(v, vector8_broadcast(c));
+///     cmpe = vector8_eq(umin, v);
+///     result = vector8_is_highbit_set(cmpe);
+/// #elif defined(USE_NEON)
+///     result = vminvq_u8(v) <= c;
+/// #endif
+///
+///     Assert(assert_result == result);
+///     return result;
+/// ```
+///
+/// No-SIMD branch: `c + 1` is an int (at most 0x80 there) converted to the
+/// uint8 parameter; the uint64 subtraction wraps as unsigned arithmetic does,
+/// and the uint64 result is converted to bool: true when nonzero.
+#[inline(always)]
+#[allow(unused_assignments, unused_mut)]
+pub unsafe fn vector8_has_le(v: Vector8, c: uint8) -> bool {
+    let mut result: bool = false;
+    #[cfg(target_arch = "x86_64")]
+    let umin: Vector8;
+    #[cfg(target_arch = "x86_64")]
+    let cmpe: Vector8;
+
+    /* pre-compute the result for assert checking */
+    let mut assert_result: bool = false;
+
+    if ASSERT_CHECKING {
+        let mut i: Size = 0;
+        while i < size_of::<Vector8>() {
+            if *(&raw const v).cast::<uint8>().add(i) <= c {
+                assert_result = true;
+                break;
+            }
+            i += 1;
+        }
+    }
+
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon")
+    )))]
+    {
+        /*
+         * To find bytes <= c, we can use bitwise operations to find bytes < c+1,
+         * but it only works if c+1 <= 128 and if the highest bit in v is not set.
+         * Adapted from
+         * https://graphics.stanford.edu/~seander/bithacks.html#HasLessInWord
+         */
+        if v as int64 >= 0 && (c as c_int) < 0x80 {
+            result = (v.wrapping_sub(vector8_broadcast((c as c_int + 1) as uint8))
+                & !v
+                & vector8_broadcast(0x80))
+                != 0;
+        } else {
+            /* one byte at a time */
+            let mut i: Size = 0;
+            while i < size_of::<Vector8>() {
+                if *(&raw const v).cast::<uint8>().add(i) <= c {
+                    result = true;
+                    break;
+                }
+                i += 1;
+            }
+        }
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        umin = vector8_min(v, vector8_broadcast(c));
+        cmpe = vector8_eq(umin, v);
+        result = vector8_is_highbit_set(cmpe);
+    }
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    {
+        result = vminvq_u8(v) <= c;
+    }
+
+    Assert!(assert_result == result);
+    result
+}
+
 /// Returns true if any elements in the vector are greater than or equal to the
 /// given scalar.
 ///
@@ -323,6 +550,27 @@ pub unsafe fn vector8_gt(v1: Vector8, v2: Vector8) -> Vector8 {
     return _mm_cmpgt_epi8(v1, v2);
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     return vcgtq_s8(vreinterpretq_s8_u8(v1), vreinterpretq_s8_u8(v2));
+}
+
+/// Given two vectors, return a vector with the minimum element of each.
+///
+/// ```c
+/// #ifdef USE_SSE2
+///     return _mm_min_epu8(v1, v2);
+/// #elif defined(USE_NEON)
+///     return vminq_u8(v1, v2);
+/// #endif
+/// ```
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector8_min(v1: Vector8, v2: Vector8) -> Vector8 {
+    #[cfg(target_arch = "x86_64")]
+    return _mm_min_epu8(v1, v2);
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    return vminq_u8(v1, v2);
 }
 
 /// Interleave elements of low halves (e.g., for SSE2, bits 0-63) of given

@@ -17,6 +17,12 @@ pub fn TIMESTAMP_IS_NOEND(j: Timestamp) -> bool {
     j == DT_NOEND
 }
 
+/// `#define TIMESTAMP_NOT_FINITE(j) (TIMESTAMP_IS_NOBEGIN(j) || TIMESTAMP_IS_NOEND(j))`
+#[inline(always)]
+pub fn TIMESTAMP_NOT_FINITE(j: Timestamp) -> bool {
+    TIMESTAMP_IS_NOBEGIN(j) || TIMESTAMP_IS_NOEND(j)
+}
+
 /// `#define USECS_PER_SEC INT64CONST(1000000)`
 ///
 /// INT64CONST gives the literal type int64; bindgen would emit an i32.

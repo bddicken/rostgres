@@ -242,6 +242,17 @@ pub unsafe fn PG_GETARG_VARCHAR_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut V
     DatumGetVarCharPP(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_HEAPTUPLEHEADER(n) DatumGetHeapTupleHeader(PG_GETARG_DATUM(n))`
+///
+/// DatumGetHeapTupleHeader is a function (heaptuple.c), declared in fmgr.h.
+#[inline(always)]
+pub unsafe fn PG_GETARG_HEAPTUPLEHEADER(
+    fcinfo: FunctionCallInfo,
+    n: usize,
+) -> *mut HeapTupleHeaderData {
+    DatumGetHeapTupleHeader(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define DatumGetTextP(X) ((text *) PG_DETOAST_DATUM(X))`
 #[inline(always)]
 pub unsafe fn DatumGetTextP(X: Datum) -> *mut text {
@@ -484,6 +495,20 @@ pub unsafe fn InitFunctionCallInfoData(
     (*Fcinfo).fncollation = Collation;
     (*Fcinfo).isnull = false;
     (*Fcinfo).nargs = Nargs;
+}
+
+/// This macro invokes a function given a filled-in FunctionCallInfoBaseData
+/// struct.  The macro result is the returned Datum --- but note that
+/// caller must still check fcinfo->isnull!  Also, if function is strict,
+/// it is caller's responsibility to verify that no null arguments are present
+/// before calling.
+///
+/// `#define FunctionCallInvoke(fcinfo) ((* (fcinfo)->flinfo->fn_addr) (fcinfo))`
+///
+/// The C does not test fn_addr for NULL, so neither does the twin.
+#[inline(always)]
+pub unsafe fn FunctionCallInvoke(fcinfo: FunctionCallInfo) -> Datum {
+    (*(*fcinfo).flinfo).fn_addr.unwrap_unchecked()(fcinfo)
 }
 
 /// `#define PG_HAS_OPCLASS_OPTIONS() has_fn_opclass_options(fcinfo->flinfo)`

@@ -17,8 +17,54 @@ pub const SHRT_MAX: c_int = c_short::MAX as c_int;
 /// `<limits.h>`: number of bits in a char.  An int, as in C.
 pub const CHAR_BIT: c_int = 8;
 
+/// `<sys/types.h>`: the BSD names for the unsigned types.
+pub type u_char = c_uchar;
+pub type u_int = c_uint;
+
+/// `<sys/socket.h>`: the IPv4 address family.  2 on every platform Postgres
+/// supports.
+pub const AF_INET: c_int = 2;
+
+/// `<errno.h>`: error numbers.  Only EINVAL has the same value everywhere;
+/// the others are given for the platforms whose values have been checked
+/// against the system header, so that a new platform fails to compile
+/// instead of reporting the wrong error.
+pub const EINVAL: c_int = 22;
+
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const EMSGSIZE: c_int = 40;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const EMSGSIZE: c_int = 90;
+
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const EAFNOSUPPORT: c_int = 47;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const EAFNOSUPPORT: c_int = 97;
+
+/// `<errno.h>`: errno is a macro for an lvalue, `(*__error())` on macOS and
+/// FreeBSD and `(*__errno_location())` in glibc and musl.  The twin returns
+/// the pointer; `errno = EINVAL` is `*errno() = EINVAL`.
+#[inline(always)]
+pub unsafe fn errno() -> *mut c_int {
+    __errno_location()
+}
+
 unsafe extern "C" {
+    #[cfg_attr(
+        any(target_vendor = "apple", target_os = "freebsd"),
+        link_name = "__error"
+    )]
+    fn __errno_location() -> *mut c_int;
+
     pub fn abort() -> !;
+
+    pub fn abs(j: c_int) -> c_int;
 
     pub fn getpid() -> c_int;
 
@@ -53,4 +99,8 @@ unsafe extern "C" {
     pub fn strncmp(s1: *const c_char, s2: *const c_char, n: usize) -> c_int;
 
     pub fn strncpy(dest: *mut c_char, src: *const c_char, n: usize) -> *mut c_char;
+
+    pub fn strspn(s: *const c_char, accept: *const c_char) -> usize;
+
+    pub fn strtoul(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulong;
 }

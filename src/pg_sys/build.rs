@@ -29,12 +29,20 @@ const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
     "PG_UINT32_MAX",
+    // storage/bufpage.h
+    "SizeOfPageHeaderData",
+    // storage/off.h
+    "FirstOffsetNumber",
     // tsearch/ts_type.h
     "HDRSIZETQ",
     // tsearch/ts_utils.h
     "TSQS_SIGLEN",
     // utils/dsa.h
     "InvalidDsaPointer",
+    // utils/inet.h: defined in terms of AF_INET from <sys/socket.h>, which
+    // bindgen evaluates on some platforms and not on others.
+    "PGSQL_AF_INET",
+    "PGSQL_AF_INET6",
     // utils/memutils.h
     "MaxAllocSize",
     // Each of these expands to three comma-separated arguments.  Bindgen

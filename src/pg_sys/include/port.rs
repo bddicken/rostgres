@@ -34,6 +34,16 @@ macro_rules! snprintf {
     };
 }
 
+/// `#define sprintf pg_sprintf`
+///
+/// `sprintf!(str, "format", args...)`.  See fprintf.
+#[macro_export]
+macro_rules! sprintf {
+    ($str:expr, $($args:tt)+) => {
+        $crate::__pg_printf!(($crate::pg_sprintf) ($str) $($args)+)
+    };
+}
+
 /// `#define qsort(a,b,c,d) pg_qsort(a,b,c,d)`
 ///
 /// port.h replaces the C library's qsort() with src/port/qsort.c.  The

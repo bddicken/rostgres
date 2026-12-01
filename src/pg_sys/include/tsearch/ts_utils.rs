@@ -1,4 +1,5 @@
-//! Twins of the macros in src/include/tsearch/ts_utils.h.
+//! Twins of the macros and inline functions in
+//! src/include/tsearch/ts_utils.h.
 
 use core::mem::size_of;
 
@@ -8,3 +9,19 @@ use crate::*;
 ///
 /// BITS_PER_BYTE is an int; multiplied by a size_t, the product is a size_t.
 pub const TSQS_SIGLEN: usize = size_of::<TSQuerySign>() * BITS_PER_BYTE as usize;
+
+#[inline(always)]
+pub fn TSQuerySignGetDatum(X: TSQuerySign) -> Datum {
+    Int64GetDatum(X as int64)
+}
+
+#[inline(always)]
+pub fn DatumGetTSQuerySign(X: Datum) -> TSQuerySign {
+    DatumGetInt64(X) as TSQuerySign
+}
+
+/// `#define PG_GETARG_TSQUERYSIGN(n) DatumGetTSQuerySign(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_TSQUERYSIGN(fcinfo: FunctionCallInfo, n: usize) -> TSQuerySign {
+    DatumGetTSQuerySign(PG_GETARG_DATUM(fcinfo, n))
+}

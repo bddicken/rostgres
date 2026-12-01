@@ -24,6 +24,28 @@ pub unsafe fn list_length(l: *const List) -> c_int {
     if !l.is_null() { (*l).length } else { 0 }
 }
 
+/*
+ * Macros to access the data values within List cells.
+ *
+ * Note that with the exception of the "xxx_node" macros, these are
+ * lvalues and can be assigned to.
+ *
+ * Being lvalues, each twin returns the address of the cell's field, to be
+ * dereferenced where the C reads or assigns it.
+ */
+
+/// `#define lfirst(lc) ((lc)->ptr_value)`
+#[inline(always)]
+pub unsafe fn lfirst(lc: *const ListCell) -> *mut *mut c_void {
+    &raw mut (*(lc as *mut ListCell)).ptr_value
+}
+
+/// `#define lfirst_int(lc) ((lc)->int_value)`
+#[inline(always)]
+pub unsafe fn lfirst_int(lc: *const ListCell) -> *mut c_int {
+    &raw mut (*(lc as *mut ListCell)).int_value
+}
+
 /// `#define lfirst_oid(lc) ((lc)->oid_value)`
 ///
 /// The twin is the macro read as a value.  Where the C assigns through it,
@@ -37,6 +59,30 @@ pub unsafe fn lfirst_oid(lc: *const ListCell) -> Oid {
 #[inline(always)]
 pub unsafe fn linitial_oid(l: *const List) -> Oid {
     lfirst_oid(list_nth_cell(l, 0))
+}
+
+/*
+ * Convenience macros for building fixed-length lists
+ */
+
+/// ```c
+/// static inline ListCell
+/// list_make_ptr_cell(void *v)
+/// ```
+#[inline(always)]
+pub fn list_make_ptr_cell<T>(v: *mut T) -> ListCell {
+    ListCell {
+        ptr_value: v as *mut c_void,
+    }
+}
+
+/// ```c
+/// #define list_make1(x1) \
+///     list_make1_impl(T_List, list_make_ptr_cell(x1))
+/// ```
+#[inline(always)]
+pub unsafe fn list_make1<T>(x1: *mut T) -> *mut List {
+    list_make1_impl(T_List, list_make_ptr_cell(x1))
 }
 
 /// Locate the n'th cell (counting from 0) of the list.
@@ -104,6 +150,98 @@ macro_rules! foreach {
                 $cell = (*__state.l).elements.offset(__state.i as isize);
             } else {
                 $cell = ::core::ptr::null_mut();
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// foreach_current_index -
+///    get the zero-based list index of a surrounding foreach() or foreach_*()
+///    loop's current element; pass the name of the iterator variable.
+///
+/// `#define foreach_current_index(var_or_cell) (var_or_cell##__state.i)`
+///
+/// The C macro pastes `__state` onto the iterator's name.  Rust has no token
+/// pasting, so the caller writes the state variable's name out, the same one
+/// it gave to the foreach_*! macro: `foreach_current_index(i)` becomes
+/// `foreach_current_index!(i__state)`.
+///
+/// The foreach! twin keeps its state in a variable the caller cannot name,
+/// so this works only inside the foreach_*! twins.
+#[macro_export]
+macro_rules! foreach_current_index {
+    ($state:ident) => {
+        $state.i
+    };
+}
+
+/// Convenience macros that loop through a list without needing a separate
+/// "ListCell *" variable.  Instead, the macros declare a locally-scoped loop
+/// variable with the provided name and the appropriate type.
+///
+/// `#define foreach_ptr(type, var, lst) foreach_internal(type, *, var, lst, lfirst)`
+///
+/// `foreach_ptr(MemoryContextData, cur, contexts) { ... }` becomes
+/// `foreach_ptr!(MemoryContextData, cur, cur__state, contexts, { ... });`.
+/// The extra argument is the name the C macro makes by pasting `__state`
+/// onto the variable's; see foreach_internal.
+#[macro_export]
+macro_rules! foreach_ptr {
+    ($type:ty, $var:ident, $state:ident, $lst:expr, $body:block) => {
+        $crate::foreach_internal!((*mut $type), $var, $state, $lst, lfirst, $body)
+    };
+}
+
+/// `#define foreach_int(var, lst) foreach_internal(int, , var, lst, lfirst_int)`
+///
+/// `foreach_int(i, list) { ... }` becomes
+/// `foreach_int!(i, i__state, list, { ... });`.
+#[macro_export]
+macro_rules! foreach_int {
+    ($var:ident, $state:ident, $lst:expr, $body:block) => {
+        $crate::foreach_internal!((::core::ffi::c_int), $var, $state, $lst, lfirst_int, $body)
+    };
+}
+
+/// The internal implementation of the above macros.  Do not use directly.
+///
+/// ```c
+/// #define foreach_internal(type, pointer, var, lst, func) \
+///     for (type pointer var = 0, pointer var##__outerloop = (type pointer) 1; \
+///          var##__outerloop; \
+///          var##__outerloop = 0) \
+///         for (ForEachState var##__state = {(lst), 0}; \
+///              (var##__state.l != NIL && \
+///               var##__state.i < var##__state.l->length && \
+///              (var = (type pointer) func(&var##__state.l->elements[var##__state.i]), true)); \
+///              var##__state.i++)
+/// ```
+///
+/// The C generates two loops only in order to declare two variables of
+/// different types; the outer one runs once.  The twin declares both in a
+/// block of their own, which gives them the same scope.
+///
+/// A Rust `continue` in the body would skip a step written at the end of the
+/// loop, so the step is written at the top instead and the index starts one
+/// lower.  The index has the C's value wherever the C can observe it: in the
+/// condition, in the body, and after a `continue`.  As in C, the list
+/// expression is evaluated once, while the list's length and element array
+/// are read afresh on every iteration, so the body may append to the list.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! foreach_internal {
+    (($type:ty), $var:ident, $state:ident, $lst:expr, $func:ident, $body:block) => {{
+        #[allow(unused_assignments)]
+        let mut $var: $type = 0 as $type;
+        let mut $state: $crate::ForEachState = $crate::ForEachState { l: $lst, i: -1 };
+        loop {
+            $state.i += 1;
+            if !(!$state.l.is_null() && $state.i < (*$state.l).length && {
+                $var = *$crate::$func((*$state.l).elements.offset($state.i as isize)) as $type;
+                true
+            }) {
                 break;
             }
             $body

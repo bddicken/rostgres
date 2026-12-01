@@ -43,6 +43,8 @@ mod include {
 
     pub mod access {
         pub mod gin;
+        pub mod gist;
+        pub mod htup;
         pub mod htup_details;
         pub mod multixact;
         pub mod multixact_internal;
@@ -52,6 +54,7 @@ mod include {
     }
     pub mod common {
         pub mod hashfn;
+        pub mod int;
     }
     pub mod lib {
         pub mod ilist;
@@ -61,11 +64,20 @@ mod include {
     pub mod libpq {
         pub mod pqformat;
     }
+    pub mod mb {
+        pub mod pg_wchar;
+    }
     pub mod nodes {
+        pub mod memnodes;
         /* src/include/nodes/nodes.h */
         #[allow(clippy::module_inception)]
         pub mod nodes;
         pub mod pg_list;
+    }
+    pub mod storage {
+        pub mod bufpage;
+        pub mod off;
+        pub mod proc;
     }
     pub mod tsearch {
         pub mod ts_type;
@@ -73,42 +85,58 @@ mod include {
     }
     pub mod utils {
         pub mod array;
+        pub mod builtins;
         pub mod dsa;
         pub mod elog;
         pub mod expandeddatum;
+        pub mod inet;
         pub mod jsonb;
         pub mod memutils;
+        pub mod numeric;
         pub mod palloc;
+        pub mod pg_lsn;
     }
 }
 
 pub use include::access::gin::*;
+pub use include::access::gist::*;
+pub use include::access::htup::*;
 pub use include::access::htup_details::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
 pub use include::c::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
+pub use include::common::int::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::lib::qunique::*;
 pub use include::libpq::pqformat::*;
+pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
+pub use include::nodes::memnodes::*;
 pub use include::nodes::nodes::*;
 pub use include::nodes::pg_list::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::*;
 pub use include::postgres::*;
+pub use include::storage::bufpage::*;
+pub use include::storage::off::*;
+pub use include::storage::proc::*;
 pub use include::tsearch::ts_type::*;
 pub use include::tsearch::ts_utils::*;
 pub use include::utils::array::*;
+pub use include::utils::builtins::*;
 pub use include::utils::dsa::*;
 pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;
+pub use include::utils::inet::*;
 pub use include::utils::jsonb::*;
 pub use include::utils::memutils::*;
+pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
+pub use include::utils::pg_lsn::*;
 pub use include::varatt::*;

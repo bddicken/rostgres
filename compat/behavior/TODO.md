@@ -120,7 +120,7 @@ Every area of the server counts the same: the port will replace all of it.
   (XX000) on the oracle (`gen/catalog-excluded.tsv`): the port has to raise
   the same ones. Also not generated yet: receive functions, array casts,
   aggregate combine/serialize functions.
-- [ ] G4. Seeded random queries over the shop fixture.
+- [x] G4. Seeded random queries over the shop fixture.
 
 ### More scenario tests
 

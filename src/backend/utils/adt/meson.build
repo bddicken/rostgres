@@ -36,7 +36,6 @@ backend_sources += files(
   'multirangetypes.c',
   'multirangetypes_selfuncs.c',
   'network.c',
-  'numutils.c',
   'orderedsetaggs.c',
   'pg_locale.c',
   'pg_locale_icu.c',

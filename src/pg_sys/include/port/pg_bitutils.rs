@@ -32,6 +32,27 @@ pub unsafe fn pg_leftmost_one_pos32(word: uint32) -> c_int {
     31 - word.leading_zeros() as c_int
 }
 
+/// pg_leftmost_one_pos64
+///      As above, but for a 64-bit word.
+///
+/// The C is `63 - __builtin_clzl(word)` where SIZEOF_LONG is 8 and
+/// `63 - __builtin_clzll(word)` where SIZEOF_LONG_LONG is 8.  Either way the
+/// builtin counts the leading zeros of a 64-bit value, which for a nonzero
+/// word is exactly `word.leading_zeros()`.  As for pg_leftmost_one_pos32, a
+/// zero word traps on the Assert in an assert-enabled build and otherwise
+/// gives -1, a value no caller may depend on.
+#[inline(always)]
+pub unsafe fn pg_leftmost_one_pos64(word: uint64) -> c_int {
+    Assert!(word != 0);
+
+    63 - word.leading_zeros() as c_int
+}
+
+const _: () = assert!(
+    size_of::<c_ulong>() == 8 || size_of::<c_ulonglong>() == 8,
+    "cannot find integer type of the same size as uint64_t"
+);
+
 /// Returns the number of 1-bits in buf.
 ///
 /// If there aren't many bytes to process, the function call overhead of the

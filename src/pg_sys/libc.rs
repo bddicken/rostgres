@@ -24,6 +24,9 @@ pub const CHAR_BIT: c_int = 8;
 /// `<limits.h>`: the maximum value of an `int`.
 pub const INT_MAX: c_int = c_int::MAX;
 
+/// `<limits.h>`: the maximum value of an `unsigned long`, of that type.
+pub const ULONG_MAX: c_ulong = c_ulong::MAX;
+
 /// `<limits.h>`: the minimum and maximum values of a `signed char`.  Each
 /// has type `int`, like SHRT_MAX.
 pub const SCHAR_MIN: c_int = c_schar::MIN as c_int;
@@ -106,6 +109,17 @@ pub const EMSGSIZE: c_int = 40;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub const EMSGSIZE: c_int = 90;
+
+/// ERANGE is 34 in the macOS SDK's sys/errno.h, FreeBSD's and Linux's
+/// asm-generic/errno-base.h; the Linux value has not been checked against a
+/// Linux system here.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const ERANGE: c_int = 34;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const ERANGE: c_int = 34;
 
 #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
 pub const EAFNOSUPPORT: c_int = 47;

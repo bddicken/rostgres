@@ -125,6 +125,17 @@ pub fn unlikely(x: bool) -> bool {
     x
 }
 
+/// `#define likely(x) __builtin_expect((x) != 0, 1)`
+///
+/// The `!= 0` is written by the caller when `x` is not already a boolean.
+#[inline(always)]
+pub fn likely(x: bool) -> bool {
+    if !x {
+        core::hint::cold_path();
+    }
+    x
+}
+
 /// Max
 ///      Return the maximum of two numbers.
 ///

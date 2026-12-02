@@ -12,6 +12,15 @@ pub unsafe fn SearchSysCacheExists1(cacheId: SysCacheIdentifier, key1: Datum) ->
 }
 
 /// ```c
+/// #define SearchSysCacheExists2(cacheId, key1, key2) \
+///     SearchSysCacheExists(cacheId, key1, key2, 0, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheExists2(cacheId: SysCacheIdentifier, key1: Datum, key2: Datum) -> bool {
+    SearchSysCacheExists(cacheId, key1, key2, 0, 0)
+}
+
+/// ```c
 /// #define SearchSysCacheExists3(cacheId, key1, key2, key3) \
 ///     SearchSysCacheExists(cacheId, key1, key2, key3, 0)
 /// ```

@@ -136,15 +136,15 @@ B042	B	src/backend/utils/cache	1	4050	1	done	lsyscache.c
 B043	B	src/backend/utils/cache	1	7095	0	todo	relcache.c
 B044	B	src/backend/parser	5	1424	0	todo	parse_enr.c scansup.c parse_param.c parse_merge.c parse_node.c
 B045	B	src/backend/parser	3	1904	0	todo	parser.c parse_jsontable.c parse_type.c
-B046	B	src/backend/parser	2	2185	0	todo	parse_collate.c parse_oper.c
-B047	B	src/backend/parser	1	1270	0	todo	parse_cte.c
+B046	B	src/backend/parser	2	2185	2	done	parse_collate.c parse_oper.c
+B047	B	src/backend/parser	1	1270	1	done	parse_cte.c
 B048	B	src/backend/parser	1	2043	1	done	parse_target.c
 B049	B	src/backend/parser	1	2405	1	done	parse_agg.c
 B050	B	src/backend/parser	1	2866	1	done	parse_func.c
-B051	B	src/backend/parser	1	3414	0	todo	parse_coerce.c
+B051	B	src/backend/parser	1	3414	1	done	parse_coerce.c
 B052	B	src/backend/parser	1	3760	1	done	analyze.c
 B053	B	src/backend/parser	1	3834	1	done	parse_clause.c
-B054	B	src/backend/parser	1	4000	0	todo	parse_relation.c
+B054	B	src/backend/parser	1	4000	1	done	parse_relation.c
 B055	B	src/backend/parser	1	4874	0	todo	parse_utilcmd.c
 B056	B	src/backend/parser	1	5071	0	todo	parse_expr.c
 B057	B	src/backend/rewrite	4	1760	0	todo	rewriteRemove.c rewriteSupport.c rewriteSearchCycle.c rewriteDefine.c

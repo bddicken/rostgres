@@ -42,6 +42,27 @@ pub unsafe fn list_head(l: *const List) -> *mut ListCell {
     }
 }
 
+/// Fetch address of list's second cell, if it has one, else NULL
+///
+/// ```c
+/// static inline ListCell *
+/// list_second_cell(const List *l)
+/// {
+///     if (l && l->length >= 2)
+///         return &l->elements[1];
+///     else
+///         return NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn list_second_cell(l: *const List) -> *mut ListCell {
+    if !l.is_null() && (*l).length >= 2 {
+        (*l).elements.offset(1)
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
 /*
  * Macros to access the data values within List cells.
  *

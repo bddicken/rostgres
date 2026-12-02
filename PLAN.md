@@ -102,6 +102,7 @@ The suite is proven before it is trusted: the oracle compared with itself, and w
 |---|---|---|
 | Upstream suites, unmodified | Regression, isolation, TAP, contrib, PL and test-module suites through `meson test`. A hard gate. | Every commit |
 | Differential replay | `compat/` puts a recording proxy between any client and each server and compares every protocol message. First workload: upstream's regression suite, run serially (`compat/run-regress.sh`). | Every commit (core), nightly (full) |
+| Behavior suite | Scenario tests written for this project (`compat/behavior/`): long sequences of reads, writes, schema changes, several sessions and restarts on loaded data, sent by a client of our own to a fresh cluster per test and server. Compared per statement, then the state left behind (row placement, catalogs, `pg_dump`). `compat/run-behavior.sh`. | Every commit |
 | Protocol | Raw wire-protocol scripts, byte-compared. | Every commit |
 | Storage and WAL | Cross-binary and byte-level checks. | Every commit once storage work starts, nightly before |
 | Function-level | The C and Rust versions of one function linked into the same harness and fuzzed against each other. | Per ported file |

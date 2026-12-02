@@ -252,6 +252,14 @@ pub fn render_backend(kind: u8, payload: &[u8]) -> String {
                 s
             }
         }),
+        b't' => (|| {
+            let n = r.u16()?;
+            let mut s = format!("ParameterDescription {n}");
+            for _ in 0..n {
+                s.push_str(&format!(" {}", r.u32()?));
+            }
+            r.at_end().then_some(s)
+        })(),
         b'I' if payload.is_empty() => Some(String::from("EmptyQueryResponse")),
         b'1' if payload.is_empty() => Some(String::from("ParseComplete")),
         b'2' if payload.is_empty() => Some(String::from("BindComplete")),

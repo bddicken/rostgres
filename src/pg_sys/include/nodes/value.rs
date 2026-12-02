@@ -20,6 +20,12 @@ pub unsafe fn strVal<T>(v: *const T) -> *mut c_char {
     (*castNode::<crate::String, T>(T_String, v)).sval
 }
 
+/// `#define floatVal(v) atof(castNode(Float, v)->fval)`
+#[inline(always)]
+pub unsafe fn floatVal<T>(v: *const T) -> c_double {
+    crate::libc::atof((*castNode::<Float, T>(T_Float, v)).fval)
+}
+
 /// `#define boolVal(v) (castNode(Boolean, v)->boolval)`
 ///
 /// The twin is the macro read as a value.

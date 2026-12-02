@@ -93,48 +93,48 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `nodeModifyTable.c`: **429 of 898 C files** are Rust. Phase A is done except the loadable
-encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
-and the node-support files (section 8); phase C (planner and executor, 126
-files, 213,595 lines) is under way: 120 of its files are landed. The
-planner (`optimizer/`) is done; of the executor one file is left,
-`execExprInterp.c`: ported, both parts reviewed "take as is", and kept
-out because of the stack-depth comparison (table below and section 6). The five
-files of `pl/plpgsql` (C071 to C074) are skipped: PL/pgSQL is a loadable
+last commit landed `execExprInterp.c`, `foreign.c` and 33 files of
+`commands`: **464 of 898 C files** are Rust. Phase A is done except the
+loadable encoding-conversion modules (A069 to A073); phase B is done except
+`elog.c` and the node-support files (section 8); phase C (planner and
+executor, 126 files, 213,595 lines) is done except the five files of
+`pl/plpgsql` (C071 to C074), which are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
-same open decision as A069 to A073). The queue continues with phase D. After C come D (commands, connections,
-postmaster: 97 files, 165,725 lines), E (storage, access methods, WAL,
-replication: 257 files, 289,662 lines), F and G.
+same open decision as A069 to A073). Phase D (commands, connections,
+postmaster: 97 files, 165,725 lines) is under way: 34 of its files are
+landed. After D come E (storage, access methods, WAL, replication: 257
+files, 289,662 lines), F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
 `utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
 (the scanner and grammar stay generated C until phase F), `catalog`,
 `partitioning`, `statistics`, `optimizer/prep`, `optimizer/util`,
-`optimizer/path`, `optimizer/plan`, `optimizer/geqo` (its seven files whose whole content is
+`optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
+`optimizer/geqo` (its seven files whose whole content is
 compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** `nodeModifyTable.c` and
-`execExprInterp.c` were first gated together. That run passed all 243
-regression tests on this tree and then failed at the wire-level replay on
-one recording, `infinite_recurse`: the Rust `ExecInterpExpr` has a stack
-frame of 192 bytes where the C's has 176, so a recursive SQL function
-reaches `max_stack_depth` about 3% sooner (section 6). `execExprInterp.c`
-was taken out again and went back to its porter to make that one frame
-equal. `nodeModifyTable.c` alone then passed the gate: 378 upstream test
-suites OK, 0 failed, 18 skipped; the replay identical to the oracle over
-586 recordings and 309,177 protocol messages; the behavior suite (our own
-scenario tests, each sent to the oracle and to this tree) 156 tests and
-152,642 steps identical.
+**Test results on that commit.** The gate passed on its first run: 378
+upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
+regression suite identical to the oracle over 586 recordings and 309,177
+protocol messages; the behavior suite (our own scenario tests, each sent to
+the oracle and to this tree) 156 tests and 152,642 steps identical. The
+replay includes `infinite_recurse`, which had kept `execExprInterp.c` out
+of the commit before: the Rust `ExecInterpExpr` now has the C's 176-byte
+frame, by `#[inline(never)]` on `ExecEvalConstraintNotNull` and
+`ExecEvalFuncExprFusage` (the file's port notes say why each; section 6).
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
 ran on `b4ce949755` (428 files): 372 OK, 20 skipped, and the six failures
 pristine 19.0 has in that container. `test_misc/010_index_concurrently_upsert`,
 which had failed once in the full run on `8ea99621d9` (a timeout waiting
 for an injection point) and passed 6 times in 6 when run alone, passed.
-It is taken for a timing failure under load. Not run on this commit.
+It is taken for a timing failure under load. Not run on `c50329a67c`;
+started on this commit right after it (it changes `build.rs`: two more
+`CONFIG_CFGS`, three libc functions in `SYSTEM_ALLOWLIST`, one ICU
+function).
 `instr_time.rs` has x86-64-only code that has never been compiled
 anywhere (the container is arm64).
 
@@ -161,59 +161,49 @@ I = `087945e32a917f6767a6e4950f649cc3d7fa3d9b` (commit `8ea99621d9`),
 J = `59ddc4ce788f7a1760e151922097e91ed99570f6` (I plus the eight empty
 phase D crates; never a commit of its own),
 K = `96bd07a859ba2a0b292298494f5460b65f8bfc3b` (commit `d012c31375`),
-L = `3a1ddc7a801338f5c94bb0dd42bfeb435ed9c341` (commit `b4ce949755`).
+L = `3a1ddc7a801338f5c94bb0dd42bfeb435ed9c341` (commit `b4ce949755`),
+M = `36e8cb2084016c27ad422f7cb9782e7a7361a63a` (commit `c50329a67c`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| interp | `execExprInterp.c`, two parts | H | both parts reviewed: take as is. Kept out: with it the replay of `infinite_recurse` differs (frame of `ExecInterpExpr` 0xc0 against the C's 0xb0). Its porter is working on the frame and reports to `interp3.md` with a new tree; then `take.py H <that tree>` (the twins `TTS_IS_VIRTUAL` and `expanded_record_get_field` are in `main` already), `pub mod execExprInterp;`, and the gate. If the frame cannot be made equal, the file stays C until the owner decides the stack-depth exemption (section 8) | part 2: `38a2ccf2780c748b70445664796318ec23bf99b7` | `interp1.md`, `interp2.md`, their `-review.md`, `interp3.md` |
-| cmd1 | `foreign/foreign.c` and ten small `commands` files (D001 to D003) | J | ported (a side-by-side test for `sequence_xlog.c`: 53,000 cases identical); reviewer running | `28fae334c6a5c5f752b83dd8da7cbd43e1675b85` | `cmd1.md`, `cmd1-review.md` |
-| cmd2 | nine `commands` files (D004, D005) | J | reviewed: take as is; section 4 of the review lists what to add | `4704f3aaaab4189d39c6e0f9756fafcb1f627020` | `cmd2.md`, `cmd2-review.md` |
-| cmd3 | `createas.c`, `explain_format.c`, `operatorcmds.c`, `prepare.c`, `matview.c` (D006, D007) | J | reviewed: take as is; keep both `repack` lines of `wrapper.h`; `main` has `table_tuple_insert`, add only `table_finish_bulk_insert` | `7f092a31c8a64eb4ac82f32082fa94597f00260f` | `cmd3.md`, `cmd3-review.md` |
-| cmd4 | `statscmds.c`, `alter.c`, `collationcmds.c`, `copy.c` (D008, D009) | J | ported; reviewer running. Adds the cfg `ENFORCE_REGRESSION_TEST_NAME_RESTRICTIONS` to the root `Cargo.toml` | `d7cc70317a1a1ecb8e48a7c12ebb8cbdfcae65f4` | `cmd4.md`, `cmd4-review.md` |
-| cmd5 | `variable.c`, `policy.c`, `vacuumparallel.c` (D010 to D012) | J | ported; reviewer running | `7d0885adc7bd6665352dd5b52bd57275ebd22db3` | `cmd5.md`, `cmd5-review.md` |
-| cmd6 | `tablespace.c`, `foreigncmds.c` (D013, D014) | K | ported; reviewer running. Needs the cfg line cmd4 adds; then delete the `#![allow(unexpected_cfgs)]` line and its TODO at the top of `tablespace.rs` | `9e848a58c652961c4f4a07ac7535e8f457aebe33` | `cmd6.md`, `cmd6-review.md` |
 | cmd7 | `copyto.c`, `tsearchcmds.c` (D015, D016) | K | porter running; `TEST: side by side` for `copyto.c` (the bytes COPY TO writes) | | `cmd7.md` |
 | cmd8 | `opclasscmds.c`, `sequence.c` (D017, D018) | L | porter running; `TEST: side by side` for `sequence.c` (values, page, WAL) | | `cmd8.md` |
 | cmd9 | `copyfrom.c`, `copyfromparse.c` (D019, D021) | L | porter running; `TEST: side by side` for the COPY input parser | | `cmd9.md` |
+| cmd10 | `publicationcmds.c`, `event_trigger.c` (D020, D022) | M | porter running | | `cmd10.md` |
+| cmd11 | `functioncmds.c`, `user.c` (D023, D024) | M | porter running | | `cmd11.md` |
+| cmd12 | `vacuum.c` (D025) | M | porter running; a small side-by-side test for `vac_estimate_reltuples` and, if practical, `vacuum_get_cutoffs` | | `cmd12.md` |
+| cmd13 | `analyze.c` (D026) | M | porter running; `TEST: side by side` for the standard statistics functions | | `cmd13.md` |
+| cmd14 | `async.c` (D027) | M | porter running | | `cmd14.md` |
 
 Merge notes already known for these:
 
-- `be_executor` and the four optimizer crates exist in `main`: every job
-  that "creates" one adds registration lines that are already there.
-  After each take, drop repeated crate lines in the root `Cargo.toml`,
-  `src/backend/Cargo.toml` and `src/backend/crate.rs` (a clean three-way
-  apply appends them a second time), and for `Cargo.lock` keep main's
-  side and let cargo rewrite it.
+- Every job adds `pub mod` lines to `src/backend/commands/crate.rs`: the
+  conflict is resolved by taking the sorted union of both sides.
 - Run `take.py` ONCE per port. It stages everything first, so a second
   run on a conflicted checkout stages the conflict markers and piles a
   second set on top (2026-12-02; the cure was `git reset --hard HEAD`,
   possible only because nothing else was in the checkout).
-- The executor jobs wrote twins of the same executor headers; exec5 and
-  later were told to copy the copies of exec1, exec2 and exec3, which
-  are in `main` now. Where a twin file
-  conflicts, keep main's side and append only the items main lacks (take
-  them from `git show "${T}:<file>"`); where git merges two copies of a
-  twin without a conflict the build fails with "defined multiple times":
+- Several jobs add the same twin to the same `pg_sys` file, each told to
+  copy the others' where it could see them. Where a twin file conflicts,
+  keep main's side whole and append only the items main lacks (take them
+  from `git show "${T}:<file>"`); where git merges two copies of a twin
+  without a conflict the build fails with "defined multiple times":
   `dedupfn.py` drops equal second copies and reports copies that differ
-  (compare by hand, keep main's). The exec3 review says, twin by twin,
-  which of its copies are identical to main's: all are in code;
-  `ExecProject`, `ExecScanExtended` and `shm_toc_estimate_chunk` differ
-  only in spelling. exec4's `shm_toc_estimate_*` twins return nothing
-  where main's return `Size`: keep main's.
-- exec4 changes the shared `simplehash.rs` template (six functions
-  added); its reviewer must confirm that nothing the seven existing
-  tables use changed, and the gate's optimised build is what shows a
-  compile-time guard that misfires.
+  (compare by hand, keep main's).
+- cmd8, cmd9 and later jobs were told that other trees hold
+  `table_tuple_insert` and the page twins; `main` has them now.
 
-**Next in the queue** after those: phase D from D020
-(`python3 port/tools/queue.py` lists it): `publicationcmds.c` with
-`event_trigger.c`, `functioncmds.c`, `user.c`, `vacuum.c`, ... two files
-to a job until the
-files reach 3,000 lines, then one file to a job; `trigger.c` (6,771 lines)
-in two parts and `tablecmds.c` (23,438) in six or seven. The crates
-`be_foreign`, `be_commands`, `be_tcop`, `be_libpq`, `be_archive`,
+**Next in the queue** after those: phase D from D028
+(`python3 port/tools/queue.py` lists it), one file to a job:
+`dbcommands.c` (3,466 lines), `subscriptioncmds.c` (3,673), `extension.c`
+(4,263), `repack.c` (4,290), `indexcmds.c` (4,740), `typecmds.c` (4,798),
+`explain.c` (5,324, two parts), `trigger.c` (6,771, two parts),
+`tablecmds.c` (23,438, six or seven parts); then `tcop` (D037 to D040),
+`libpq` (D041 to D048), `archive`, `bootstrap`, `postmaster` (D051 to
+D059) and `main`. Several small files of one directory make one job of
+3,000 to 4,500 lines. The crates `be_tcop`, `be_libpq`, `be_archive`,
 `be_bootstrap`, `be_postmaster` and `be_main` exist, empty: a porter only
 adds its `pub mod` lines. A new porter starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).

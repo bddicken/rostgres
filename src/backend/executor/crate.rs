@@ -8,6 +8,7 @@ pub mod execAmi;
 pub mod execAsync;
 pub mod execCurrent;
 pub mod execExpr;
+pub mod execExprInterp;
 pub mod execGrouping;
 pub mod execIndexing;
 pub mod execJunk;

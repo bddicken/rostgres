@@ -72,3 +72,76 @@ pub unsafe fn BufferIsValid(bufnum: Buffer) -> bool {
 
     bufnum != InvalidBuffer
 }
+
+/// BufferGetBlock
+///     Returns a reference to a disk page image associated with a buffer.
+///
+/// Note:
+///     Assumes buffer is valid.
+///
+/// ```c
+/// static inline Block
+/// BufferGetBlock(Buffer buffer)
+/// {
+///     Assert(BufferIsValid(buffer));
+///
+///     if (BufferIsLocal(buffer))
+///         return LocalBufferBlockPointers[-buffer - 1];
+///     else
+///         return (Block) (BufferBlocks + ((Size) (buffer - 1)) * BLCKSZ);
+/// }
+/// ```
+///
+/// `-buffer - 1` and `buffer - 1` are computed in int, BLCKSZ (an int) is
+/// converted to Size for the product.
+#[inline(always)]
+pub unsafe fn BufferGetBlock(buffer: Buffer) -> Block {
+    Assert!(BufferIsValid(buffer));
+
+    if BufferIsLocal(buffer) {
+        *LocalBufferBlockPointers.offset(buffer.wrapping_neg().wrapping_sub(1) as isize)
+    } else {
+        BufferBlocks.wrapping_add((buffer.wrapping_sub(1) as Size).wrapping_mul(BLCKSZ as Size))
+            as Block
+    }
+}
+
+/// BufferGetPageSize
+///     Returns the page size within a buffer.
+///
+/// Notes:
+///     Assumes buffer is valid.
+///
+///     The buffer can be a raw disk block and need not contain a valid
+///     (formatted) disk page.
+///
+/// XXX should dig out of buffer descriptor
+///
+/// ```c
+/// static inline Size
+/// BufferGetPageSize(Buffer buffer)
+/// {
+///     Assert(BufferIsValid(buffer));
+///     return (Size) BLCKSZ;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn BufferGetPageSize(buffer: Buffer) -> Size {
+    Assert!(BufferIsValid(buffer));
+    BLCKSZ as Size
+}
+
+/// BufferGetPage
+///     Returns the page associated with a buffer.
+///
+/// ```c
+/// static inline Page
+/// BufferGetPage(Buffer buffer)
+/// {
+///     return (Page) BufferGetBlock(buffer);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn BufferGetPage(buffer: Buffer) -> Page {
+    BufferGetBlock(buffer) as Page
+}

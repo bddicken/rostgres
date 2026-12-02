@@ -322,6 +322,26 @@ pub unsafe fn RelationCloseSmgr(relation: Relation) {
     }
 }
 
+/// RelationGetTargetBlock
+///      Fetch relation's current insertion target block.
+///
+/// Returns InvalidBlockNumber if there is no current target block.  Note
+/// that the target block status is discarded on any smgr-level invalidation,
+/// so there's no need to re-open the smgr handle if it's not currently open.
+///
+/// ```c
+/// #define RelationGetTargetBlock(relation) \
+///     ( (relation)->rd_smgr != NULL ? (relation)->rd_smgr->smgr_targblock : InvalidBlockNumber )
+/// ```
+#[inline(always)]
+pub unsafe fn RelationGetTargetBlock(relation: Relation) -> BlockNumber {
+    if !(*relation).rd_smgr.is_null() {
+        (*(*relation).rd_smgr).smgr_targblock
+    } else {
+        InvalidBlockNumber
+    }
+}
+
 /// RelationNeedsWAL
 ///      True if relation needs WAL.
 ///
@@ -365,6 +385,17 @@ pub unsafe fn RELATION_IS_OTHER_TEMP(relation: Relation) -> bool {
 /// `#define RelationIsScannable(relation) ((relation)->rd_rel->relispopulated)`
 #[inline(always)]
 pub unsafe fn RelationIsScannable(relation: Relation) -> bool {
+    (*(*relation).rd_rel).relispopulated
+}
+
+/// RelationIsPopulated
+///      Currently, we don't physically distinguish the "populated" and
+///      "scannable" properties of matviews, but that may change later.
+///      Hence, use the appropriate one of these macros in code tests.
+///
+/// `#define RelationIsPopulated(relation) ((relation)->rd_rel->relispopulated)`
+#[inline(always)]
+pub unsafe fn RelationIsPopulated(relation: Relation) -> bool {
     (*(*relation).rd_rel).relispopulated
 }
 

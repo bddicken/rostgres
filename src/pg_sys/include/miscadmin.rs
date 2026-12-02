@@ -110,6 +110,12 @@ pub unsafe fn AmLogicalSlotSyncWorkerProcess() -> bool {
     core::ptr::read(&raw const crate::MyBackendType) == crate::B_SLOTSYNC_WORKER
 }
 
+/// `#define AmStartupProcess() (MyBackendType == B_STARTUP)`
+#[inline(always)]
+pub unsafe fn AmStartupProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_STARTUP
+}
+
 /// `#define START_CRIT_SECTION()  (CritSectionCount++)`
 ///
 /// CritSectionCount is `volatile uint32`: one load and one store.

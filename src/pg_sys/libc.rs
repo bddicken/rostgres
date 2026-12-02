@@ -932,6 +932,9 @@ unsafe extern "C" {
         function: *const c_char,
     ) -> !;
 
+    /// `<stdlib.h>`.
+    pub fn atof(nptr: *const c_char) -> c_double;
+
     pub fn atoi(nptr: *const c_char) -> c_int;
 
     /// `extern char **environ;`, which utils/misc/ps_status.c declares itself
@@ -1061,6 +1064,9 @@ unsafe extern "C" {
     /// `<string.h>` (POSIX 2008; port.h declares a src/port replacement
     /// where the C library lacks it, no HAVE_STRNLEN)
     pub fn strnlen(s: *const c_char, maxlen: usize) -> usize;
+
+    /// `<string.h>`: commands/tablespace.c
+    pub fn strpbrk(s: *const c_char, accept: *const c_char) -> *mut c_char;
 
     pub fn strrchr(s: *const c_char, c: c_int) -> *mut c_char;
 

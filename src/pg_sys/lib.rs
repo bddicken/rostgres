@@ -145,6 +145,11 @@ mod include {
         pub mod instrument_node;
         pub mod tuptable;
     }
+    pub mod foreign {
+        /* src/include/foreign/foreign.h */
+        #[allow(clippy::module_inception)]
+        pub mod foreign;
+    }
     pub mod lib {
         pub mod binaryheap;
         pub mod dshash;
@@ -156,6 +161,9 @@ mod include {
         pub mod stringinfo;
     }
     pub mod libpq {
+        /* src/include/libpq/libpq.h */
+        #[allow(clippy::module_inception)]
+        pub mod libpq;
         pub mod pqformat;
     }
     /* libxml2's headers (<libxml/...>), in a build with libxml */
@@ -217,6 +225,7 @@ mod include {
     }
     pub mod storage {
         pub mod block;
+        pub mod buf;
         pub mod bufmgr;
         pub mod bufpage;
         pub mod dsm_impl;
@@ -372,6 +381,7 @@ pub use include::executor::hashjoin::*;
 pub use include::executor::instrument_node::*;
 pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
+pub use include::foreign::foreign::*;
 pub use include::funcapi::*;
 pub use include::gramparse::*;
 pub use include::lib::binaryheap::*;
@@ -381,6 +391,7 @@ pub use include::lib::pairingheap::*;
 pub use include::lib::qunique::*;
 pub use include::lib::simplehash::*;
 pub use include::lib::stringinfo::*;
+pub use include::libpq::libpq::*;
 pub use include::libpq::pqformat::*;
 #[cfg(USE_LIBXML)]
 pub use include::libxml::chvalid::*;
@@ -430,6 +441,7 @@ pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
 pub use include::replication::worker_internal::*;
 pub use include::storage::block::*;
+pub use include::storage::buf::*;
 pub use include::storage::bufmgr::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::dsm_impl::*;

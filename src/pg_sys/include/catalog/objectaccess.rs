@@ -37,6 +37,18 @@ pub unsafe fn InvokeObjectPostCreateHookArg(
 }
 
 /// ```c
+/// #define InvokeObjectDropHook(classId,objectId,subId)                \
+///     InvokeObjectDropHookArg((classId),(objectId),(subId),0)
+/// ```
+///
+/// The C passes `subId` as written to the `int` parameter of
+/// RunObjectDropHook; the caller converts.
+#[inline(always)]
+pub unsafe fn InvokeObjectDropHook(classId: Oid, objectId: Oid, subId: core::ffi::c_int) {
+    InvokeObjectDropHookArg(classId, objectId, subId, 0)
+}
+
+/// ```c
 /// #define InvokeObjectDropHookArg(classId,objectId,subId,dropflags)   \
 ///     do {                                                            \
 ///         if (object_access_hook)                                     \

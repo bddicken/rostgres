@@ -312,6 +312,11 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // includes
     "fstat",
     "unlink",
+    // commands/tablespace.c: rmdir() and symlink() from <unistd.h>, chmod()
+    // from <sys/stat.h>
+    "rmdir",
+    "symlink",
+    "chmod",
     // <libintl.h>, which c.h includes only when ENABLE_NLS is defined; GNU
     // libintl may give gettext a different link name.
     "gettext",
@@ -611,6 +616,9 @@ const CONFIG_CFGS: &[&str] = &[
     // utils/misc/stack_depth.c: __builtin_frame_address(0) or the address
     // of a local (see builtins.rs)
     "HAVE__BUILTIN_FRAME_ADDRESS",
+    // commands/variable.c: check_bonjour() and check_ssl_sni()
+    "USE_BONJOUR",
+    "HAVE_SSL_CTX_SET_CLIENT_HELLO_CB",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -667,6 +675,7 @@ const ICU_FUNCTIONS: &[&str] = &[
     "uloc_canonicalize",
     "uloc_countAvailable",
     "uloc_getAvailable",
+    "uloc_getDisplayName",
     "uloc_getLanguage",
     "uloc_toLanguageTag",
     // unicode/ustring.h

@@ -237,25 +237,25 @@ C066	C	src/backend/executor	1	4253	1	done	nodeWindowAgg.c
 C067	C	src/backend/executor	1	4885	1	done	nodeAgg.c
 C068	C	src/backend/executor	1	5089	1	done	execExpr.c
 C069	C	src/backend/executor	1	5592	1	done	nodeModifyTable.c
-C070	C	src/backend/executor	1	6033	0	todo	execExprInterp.c
+C070	C	src/backend/executor	1	6033	1	done	execExprInterp.c
 C071	C	src/pl/plpgsql	2	1207	0	todo	src/pl_handler.c src/pl_scanner.c
 C072	C	src/pl/plpgsql	1	1694	0	todo	src/pl_funcs.c
 C073	C	src/pl/plpgsql	1	2352	0	todo	src/pl_comp.c
 C074	C	src/pl/plpgsql	1	9341	0	todo	src/pl_exec.c
-D001	D	src/backend/foreign	1	903	0	todo	foreign.c
-D002	D	src/backend/commands	5	740	0	todo	discard.c sequence_xlog.c conversioncmds.c constraint.c proclang.c
-D003	D	src/backend/commands	5	1656	0	todo	amcmds.c lockcmds.c explain_dr.c define.c wait.c
-D004	D	src/backend/commands	5	2417	0	todo	schemacmds.c comment.c aggregatecmds.c explain_state.c portalcmds.c
-D005	D	src/backend/commands	4	2205	0	todo	view.c dropcmds.c repack_worker.c seclabel.c
-D006	D	src/backend/commands	3	2094	0	todo	createas.c explain_format.c operatorcmds.c
-D007	D	src/backend/commands	2	1731	0	todo	prepare.c matview.c
-D008	D	src/backend/commands	2	2040	0	todo	statscmds.c alter.c
-D009	D	src/backend/commands	2	2203	0	todo	collationcmds.c copy.c
-D010	D	src/backend/commands	1	1295	0	todo	variable.c
-D011	D	src/backend/commands	1	1308	0	todo	policy.c
-D012	D	src/backend/commands	1	1424	0	todo	vacuumparallel.c
-D013	D	src/backend/commands	1	1595	0	todo	tablespace.c
-D014	D	src/backend/commands	1	1724	0	todo	foreigncmds.c
+D001	D	src/backend/foreign	1	903	1	done	foreign.c
+D002	D	src/backend/commands	5	740	5	done	discard.c sequence_xlog.c conversioncmds.c constraint.c proclang.c
+D003	D	src/backend/commands	5	1656	5	done	amcmds.c lockcmds.c explain_dr.c define.c wait.c
+D004	D	src/backend/commands	5	2417	5	done	schemacmds.c comment.c aggregatecmds.c explain_state.c portalcmds.c
+D005	D	src/backend/commands	4	2205	4	done	view.c dropcmds.c repack_worker.c seclabel.c
+D006	D	src/backend/commands	3	2094	3	done	createas.c explain_format.c operatorcmds.c
+D007	D	src/backend/commands	2	1731	2	done	prepare.c matview.c
+D008	D	src/backend/commands	2	2040	2	done	statscmds.c alter.c
+D009	D	src/backend/commands	2	2203	2	done	collationcmds.c copy.c
+D010	D	src/backend/commands	1	1295	1	done	variable.c
+D011	D	src/backend/commands	1	1308	1	done	policy.c
+D012	D	src/backend/commands	1	1424	1	done	vacuumparallel.c
+D013	D	src/backend/commands	1	1595	1	done	tablespace.c
+D014	D	src/backend/commands	1	1724	1	done	foreigncmds.c
 D015	D	src/backend/commands	1	1780	0	todo	copyto.c
 D016	D	src/backend/commands	1	1870	0	todo	tsearchcmds.c
 D017	D	src/backend/commands	1	1885	0	todo	opclasscmds.c

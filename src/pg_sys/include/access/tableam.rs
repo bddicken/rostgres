@@ -251,6 +251,119 @@ pub unsafe fn table_parallelscan_reinitialize(rel: Relation, pscan: ParallelTabl
         .unwrap_unchecked()(rel, pscan);
 }
 
+/// Prepare to fetch tuples from the relation, as needed when fetching tuples
+/// for an index scan.
+///
+/// flags is a bitmask of ScanOptions. No SO_INTERNAL_FLAGS are permitted.
+///
+/// Tuples for an index scan can then be fetched via table_index_fetch_tuple().
+///
+/// ```c
+/// static inline IndexFetchTableData *
+/// table_index_fetch_begin(Relation rel, uint32 flags)
+/// {
+///     Assert((flags & SO_INTERNAL_FLAGS) == 0);
+///
+///     if (unlikely(TransactionIdIsValid(CheckXidAlive) && !bsysscan))
+///         elog(ERROR, "scan started during logical decoding");
+///
+///     return rel->rd_tableam->index_fetch_begin(rel, flags);
+/// }
+/// ```
+///
+/// SO_INTERNAL_FLAGS is an int (an OR of enumerators); against a uint32 it
+/// is converted to uint32.
+#[inline(always)]
+pub unsafe fn table_index_fetch_begin(rel: Relation, flags: uint32) -> *mut IndexFetchTableData {
+    pg_func!(table_index_fetch_begin);
+
+    Assert!((flags & SO_INTERNAL_FLAGS as uint32) == 0);
+
+    /*
+     * We don't allow scans to be started while CheckXidAlive is set, except
+     * via systable_beginscan() et al.  See detailed comments in xact.c where
+     * these variables are declared.
+     */
+    if unlikely(TransactionIdIsValid(CheckXidAlive) && !bsysscan) {
+        /*
+         * elog(ERROR, "scan started during logical decoding"), as in
+         * table_beginscan_common above.
+         */
+        ereport!(
+            ERROR,
+            errmsg_internal(c"scan started during logical decoding".as_ptr())
+        );
+    }
+
+    (*(*rel).rd_tableam).index_fetch_begin.unwrap_unchecked()(rel, flags)
+}
+
+/// Release resources and deallocate index fetch.
+///
+/// ```c
+/// static inline void
+/// table_index_fetch_end(struct IndexFetchTableData *scan)
+/// {
+///     scan->rel->rd_tableam->index_fetch_end(scan);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_index_fetch_end(scan: *mut IndexFetchTableData) {
+    (*(*(*scan).rel).rd_tableam)
+        .index_fetch_end
+        .unwrap_unchecked()(scan);
+}
+
+/// Fetches, as part of an index scan, tuple at `tid` into `slot`, after doing
+/// a visibility test according to `snapshot`. If a tuple was found and passed
+/// the visibility test, returns true, false otherwise. Note that *tid may be
+/// modified when we return true (see later remarks on multiple row versions
+/// reachable via a single index entry).
+///
+/// *call_again needs to be false on the first call to table_index_fetch_tuple() for
+/// a tid. If there potentially is another tuple matching the tid, *call_again
+/// will be set to true, signaling that table_index_fetch_tuple() should be called
+/// again for the same tid.
+///
+/// *all_dead, if all_dead is not NULL, will be set to true by
+/// table_index_fetch_tuple() iff it is guaranteed that no backend needs to see
+/// that tuple. Index AMs can use that to avoid returning that tid in future
+/// searches.
+///
+/// The difference between this function and table_tuple_fetch_row_version()
+/// is that this function returns the currently visible version of a row if
+/// the AM supports storing multiple row versions reachable via a single index
+/// entry (like heap's HOT). Whereas table_tuple_fetch_row_version() only
+/// evaluates the tuple exactly at `tid`. Outside of index entry ->table tuple
+/// lookups, table_tuple_fetch_row_version() is what's usually needed.
+///
+/// ```c
+/// static inline bool
+/// table_index_fetch_tuple(struct IndexFetchTableData *scan,
+///                         ItemPointer tid,
+///                         Snapshot snapshot,
+///                         TupleTableSlot *slot,
+///                         bool *call_again, bool *all_dead)
+/// {
+///     return scan->rel->rd_tableam->index_fetch_tuple(scan, tid, snapshot,
+///                                                     slot, call_again,
+///                                                     all_dead);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_index_fetch_tuple(
+    scan: *mut IndexFetchTableData,
+    tid: ItemPointer,
+    snapshot: Snapshot,
+    slot: *mut TupleTableSlot,
+    call_again: *mut bool,
+    all_dead: *mut bool,
+) -> bool {
+    (*(*(*scan).rel).rd_tableam)
+        .index_fetch_tuple
+        .unwrap_unchecked()(scan, tid, snapshot, slot, call_again, all_dead)
+}
+
 /// Fetch tuple at `tid` into `slot`, after doing a visibility test according to
 /// `snapshot`. If a tuple was found and passed the visibility test, returns
 /// true, false otherwise.
@@ -1071,4 +1184,24 @@ pub unsafe fn table_scan_bitmap_next_tuple(
     (*(*(*scan).rs_rd).rd_tableam)
         .scan_bitmap_next_tuple
         .unwrap_unchecked()(scan, slot, recheck, lossy_pages, exact_pages)
+}
+
+/// Perform operations necessary to complete insertions made via
+/// tuple_insert and multi_insert with a BulkInsertState specified.
+///
+/// ```c
+/// static inline void
+/// table_finish_bulk_insert(Relation rel, uint32 options)
+/// {
+///     /* optional callback */
+///     if (rel->rd_tableam && rel->rd_tableam->finish_bulk_insert)
+///         rel->rd_tableam->finish_bulk_insert(rel, options);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_finish_bulk_insert(rel: Relation, options: uint32) {
+    /* optional callback */
+    if !(*rel).rd_tableam.is_null() && (*(*rel).rd_tableam).finish_bulk_insert.is_some() {
+        (*(*rel).rd_tableam).finish_bulk_insert.unwrap_unchecked()(rel, options);
+    }
 }

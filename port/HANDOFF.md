@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `nodeModifyTable.c` (2026-12-02): 429 of 898 C
-  files (files landed since `fd279c0b3e` were ported without
+  the commit that landed `execExprInterp.c`, `foreign.c` and 33 files of
+  `commands` (2026-12-02): 464 of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -541,8 +541,13 @@ commit.
   next port on that cycle (`execExprInterp.c`, `execTuples.c`, the
   portal code in phase D) can do it again; the exemption would end that.
   It did, the same day: `execExprInterp.rs` (reviewed, and passing all
-  243 regression tests) has a 192-byte frame in `ExecInterpExpr` against
-  the C's 176, and is kept out of the tree for that alone.
+  243 regression tests) had a 192-byte frame in `ExecInterpExpr` against
+  the C's 176, and was kept out of one commit for that alone. Its porter
+  then made the frame equal with `#[inline(never)]` on two step functions
+  (one of them against what clang does, to give back the 8 bytes the
+  `match` dispatch's jump-table register costs), and it landed. The
+  release profile (no assertions) still has the larger frame; there is no
+  oracle without assertions to compare it with.
 
 ## Working agreements with the owner
 

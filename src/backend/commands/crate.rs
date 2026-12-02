@@ -3,3 +3,37 @@
 //! One module per ported C file, with the same base name.
 
 #![no_std]
+
+pub mod aggregatecmds;
+pub mod alter;
+pub mod amcmds;
+pub mod collationcmds;
+pub mod comment;
+pub mod constraint;
+pub mod conversioncmds;
+pub mod copy;
+pub mod createas;
+pub mod define;
+pub mod discard;
+pub mod dropcmds;
+pub mod explain_dr;
+pub mod explain_format;
+pub mod explain_state;
+pub mod foreigncmds;
+pub mod lockcmds;
+pub mod matview;
+pub mod operatorcmds;
+pub mod policy;
+pub mod portalcmds;
+pub mod prepare;
+pub mod proclang;
+pub mod repack_worker;
+pub mod schemacmds;
+pub mod seclabel;
+pub mod sequence_xlog;
+pub mod statscmds;
+pub mod tablespace;
+pub mod vacuumparallel;
+pub mod variable;
+pub mod view;
+pub mod wait;

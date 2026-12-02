@@ -23,3 +23,9 @@ pub unsafe fn XLogRecGetData(decoder: *mut XLogReaderState) -> *mut c_char {
 pub unsafe fn XLogRecHasAnyBlockRefs(decoder: *mut XLogReaderState) -> bool {
     (*(*decoder).record).max_block_id >= 0
 }
+
+/// `#define XLogRecGetDataLen(decoder) ((decoder)->record->main_data_len)`
+#[inline(always)]
+pub unsafe fn XLogRecGetDataLen(decoder: *mut XLogReaderState) -> uint32 {
+    (*(*decoder).record).main_data_len
+}

@@ -71,6 +71,7 @@ mod include {
         pub mod parallel;
         pub mod stratnum;
         pub mod tableam;
+        pub mod toast_compression;
         pub mod transam;
         pub mod tupdesc;
         pub mod tupmacs;
@@ -84,6 +85,7 @@ mod include {
     pub mod catalog {
         pub mod namespace;
         pub mod objectaccess;
+        pub mod objectaddress;
         pub mod pg_aggregate;
         pub mod pg_class;
         pub mod pg_trigger;
@@ -97,6 +99,7 @@ mod include {
     }
     pub mod common {
         pub mod hashfn;
+        pub mod hashfn_unstable;
         pub mod int;
         pub mod int128;
         pub mod kwlookup;
@@ -233,11 +236,13 @@ mod include {
         pub mod multirangetypes;
         pub mod numeric;
         pub mod palloc;
+        pub mod partcache;
         pub mod pg_crc;
         pub mod pg_locale_c;
         pub mod pg_lsn;
         pub mod pgstat_internal;
         pub mod pgstat_kind;
+        pub mod pgstat_wait_event;
         pub mod portal;
         pub mod ps_status;
         pub mod rangetypes;
@@ -278,6 +283,7 @@ pub use include::access::multixact_internal::*;
 pub use include::access::parallel::*;
 pub use include::access::stratnum::*;
 pub use include::access::tableam::*;
+pub use include::access::toast_compression::*;
 pub use include::access::transam::*;
 pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
@@ -290,6 +296,7 @@ pub use include::access::xlogreader::*;
 pub use include::c::*;
 pub use include::catalog::namespace::*;
 pub use include::catalog::objectaccess::*;
+pub use include::catalog::objectaddress::*;
 pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_trigger::*;
@@ -298,6 +305,7 @@ pub use include::catalog::system_fk_info::*;
 pub use include::commands::event_trigger::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
+pub use include::common::hashfn_unstable::*;
 pub use include::common::int::*;
 pub use include::common::int128::*;
 pub use include::common::kwlookup::*;
@@ -404,11 +412,13 @@ pub use include::utils::memutils_memorychunk::*;
 pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;
+pub use include::utils::partcache::*;
 pub use include::utils::pg_crc::*;
 pub use include::utils::pg_locale_c::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::pgstat_internal::*;
 pub use include::utils::pgstat_kind::*;
+pub use include::utils::pgstat_wait_event::*;
 pub use include::utils::portal::*;
 pub use include::utils::ps_status::*;
 pub use include::utils::rangetypes::*;

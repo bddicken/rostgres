@@ -32,3 +32,23 @@ macro_rules! ShmemRequestStruct {
  * object.
  */
 unsafe impl Sync for ShmemCallbacks {}
+
+/// ```c
+/// #define ShmemRequestHash(...)  \
+///     ShmemRequestHashWithOpts(&(ShmemHashOpts){__VA_ARGS__})
+/// ```
+///
+/// Used as `ShmemRequestHash!(name: n, ptr: p, nelems: e, hash_info: h,
+/// hash_flags: f)`, as ShmemRequestStruct! is.  The C's nested designators
+/// (`.hash_info.keysize = ...`) become a HASHCTL value written out by the
+/// caller with the fields it names and the others zeroed, as the compound
+/// literal zeroes them.
+#[macro_export]
+macro_rules! ShmemRequestHash {
+    ($($field:ident : $value:expr),+ $(,)?) => {
+        $crate::ShmemRequestHashWithOpts(&$crate::ShmemHashOpts {
+            $($field: $value,)+
+            ..unsafe { ::core::mem::zeroed::<$crate::ShmemHashOpts>() }
+        })
+    };
+}

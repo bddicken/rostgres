@@ -21,6 +21,16 @@ pub unsafe fn IsA<T>(nodeptr: *const T, tag: NodeTag) -> bool {
     nodeTag(nodeptr) == tag
 }
 
+/// `#define NodeSetTag(nodeptr,t) (((Node*)(nodeptr))->type = (t))`
+///
+/// The C expression's value (the tag) is never used by callers; the twin
+/// returns it all the same.
+#[inline(always)]
+pub unsafe fn NodeSetTag<T>(nodeptr: *mut T, t: NodeTag) -> NodeTag {
+    (*(nodeptr as *mut Node)).type_ = t;
+    t
+}
+
 /// castNode(type, ptr) casts ptr to "type *", and if assertions are enabled,
 /// verifies that the node has the appropriate type (using its nodeTag()).
 ///

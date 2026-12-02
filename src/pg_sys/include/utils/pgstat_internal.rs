@@ -217,3 +217,88 @@ pub unsafe fn pgstat_copy_changecounted_stats<D, S>(
         }
     }
 }
+
+/* helpers for dshash / simplehash hashtables */
+
+/// ```c
+/// static inline int
+/// pgstat_cmp_hash_key(const void *a, const void *b, size_t size, void *arg)
+/// {
+///     Assert(size == sizeof(PgStat_HashKey) && arg == NULL);
+///     return memcmp(a, b, sizeof(PgStat_HashKey));
+/// }
+/// ```
+#[inline(always)]
+pub unsafe extern "C" fn pgstat_cmp_hash_key(
+    a: *const c_void,
+    b: *const c_void,
+    size: usize,
+    arg: *mut c_void,
+) -> c_int {
+    Assert!(size == core::mem::size_of::<PgStat_HashKey>() && arg.is_null());
+    crate::libc::memcmp(a, b, core::mem::size_of::<PgStat_HashKey>() as _)
+}
+
+/// ```c
+/// static inline uint32
+/// pgstat_hash_hash_key(const void *d, size_t size, void *arg)
+/// {
+///     const char *key = (const char *) d;
+///
+///     Assert(size == sizeof(PgStat_HashKey) && arg == NULL);
+///     return fasthash32(key, size, 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe extern "C" fn pgstat_hash_hash_key(
+    d: *const c_void,
+    size: usize,
+    arg: *mut c_void,
+) -> uint32 {
+    let key: *const c_char = d.cast::<c_char>();
+
+    Assert!(size == core::mem::size_of::<PgStat_HashKey>() && arg.is_null());
+    fasthash32(key, size, 0)
+}
+
+/*
+ * The length of the data portion of a shared memory stats entry (i.e. without
+ * transient data such as refcounts, lwlocks, ...).
+ */
+/// ```c
+/// static inline size_t
+/// pgstat_get_entry_len(PgStat_Kind kind)
+/// {
+///     return pgstat_get_kind_info(kind)->shared_data_len;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_get_entry_len(kind: PgStat_Kind) -> usize {
+    (*pgstat_get_kind_info(kind)).shared_data_len as usize
+}
+
+/*
+ * Returns a pointer to the data portion of a shared memory stats entry.
+ */
+/// ```c
+/// static inline void *
+/// pgstat_get_entry_data(PgStat_Kind kind, PgStatShared_Common *entry)
+/// {
+///     size_t      off = pgstat_get_kind_info(kind)->shared_data_off;
+///
+///     Assert(off != 0 && off < PG_UINT32_MAX);
+///
+///     return ((char *) (entry)) + off;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_get_entry_data(
+    kind: PgStat_Kind,
+    entry: *mut PgStatShared_Common,
+) -> *mut c_void {
+    let off: usize = (*pgstat_get_kind_info(kind)).shared_data_off as usize;
+
+    Assert!(off != 0 && off < PG_UINT32_MAX as usize);
+
+    entry.cast::<c_char>().add(off).cast::<c_void>()
+}

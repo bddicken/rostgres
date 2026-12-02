@@ -69,8 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed five more parser files (`parse_relation.c`,
-  `parse_coerce.c`, `parse_collate.c`, `parse_oper.c`, `parse_cte.c`): 248
+  the commit that landed `parse_utilcmd.c`, `parse_expr.c`, `pgstat.c` and
+  five more `utils/activity` files: 256
   of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -304,21 +304,28 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 
-Running at the commit that landed `catcache.c` and `nodeFuncs.c` (the
-pipeline rolls, so this list is only right as of the commit that last
-touched it); every job below is `TEST: none` unless said. `utils/activity`: `pgstat_shmem.c` with `backend_status.c` (B032).
-`parser`: eight small files (B044, B045). `rewrite`: six files as one job;
-`rewriteHandler.c`. `catalog` in four jobs: fifteen small files (B061 to
-B063); `pg_inherits.c`, `pg_subscription.c`, `catalog.c`, `pg_enum.c`,
-`pg_aggregate.c`; `pg_type.c`, `storage.c`, `pg_operator.c`, `pg_proc.c`;
-`pg_depend.c`, `pg_constraint.c`, `pg_publication.c`.
-Reviewed and waiting for the next batch: `parse_utilcmd.c` (tree
-`dc9a1fa4d8cb`), `parse_expr.c` (tree `61d605e53578`), `pgstat.c` with
-five other `utils/activity` files (tree `70d3f5d85939`; its reviewer's
-report lists which twin of each duplicated pair to keep).
-Next in line: the rest of `catalog` (`pg_shdepend.c`, `dependency.c`,
-`index.c`, `heap.c`, `aclchk.c`, `namespace.c`, `objectaddress.c`), `relcache.c` and `guc.c` in two parts each,
-`catalog`. `elog.c` waits: it defines variadic C functions (`errmsg` and
+Running at the commit that landed `parse_utilcmd.c`, `parse_expr.c` and
+`pgstat.c` (the pipeline rolls, so this list is only right as of the commit
+that last touched it); every job below is `TEST: none` unless said.
+`catalog` porters: `pg_inherits.c`, `pg_subscription.c`, `catalog.c`,
+`pg_enum.c`, `pg_aggregate.c`; `pg_type.c`, `storage.c`, `pg_operator.c`,
+`pg_proc.c`; `pg_depend.c`, `pg_constraint.c`, `pg_publication.c`;
+`pg_shdepend.c` with `dependency.c`; `index.c`; `heap.c` (the last three
+start from tree `76e2a71848da`).
+In review: fifteen small `catalog` files (B061 to B063; base tree
+`f239b744e44d`, tree `f0a72433f65d`); eight small `parser` files (B044,
+B045; base `f7e6d24695b7`, tree `c9f1acb983d5`; it adds a second bindgen
+run for `gram.h`, needs `backend_parser` in the `depends:` of
+`oxigres_backend`, and `parser.c` must be taken out of `parser_sources` by
+hand).
+Reviewed ("take as is") and waiting for the next batch: `pgstat_shmem.c`
+with `backend_status.c` (base `f7e6d24695b7`, tree `0e209e50446f`; keep
+main's copies of the duplicated twins, see the reviewer's list); six
+`rewrite` files (base `a70d6498780a`, tree `9f4d83b3d8e4`);
+`rewriteHandler.c` (base `f239b744e44d`, tree `5840b6d54641`).
+Next in line: `aclchk.c`, `namespace.c`, `objectaddress.c`, `relcache.c`
+and `guc.c` (two parts each or one big job), then phase C.
+`elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it
 needs a decision (a C shim for those entry points, or leaving the file C
 until the callers are Rust). The five node-support files (`copyfuncs.c`,

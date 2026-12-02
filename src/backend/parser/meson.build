@@ -2,13 +2,11 @@
 
 backend_sources += files(
   'parse_enr.c',
-  'parse_expr.c',
   'parse_jsontable.c',
   'parse_merge.c',
   'parse_node.c',
   'parse_param.c',
   'parse_type.c',
-  'parse_utilcmd.c',
   'scansup.c',
 )
 

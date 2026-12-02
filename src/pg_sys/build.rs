@@ -20,6 +20,8 @@ use std::process::Command;
 /// definition carries a cast, a suffix, sizeof or offsetof belongs here, with
 /// a correctly typed twin under include/.
 const BLOCKLIST: &[&str] = &[
+    // common/hashfn_unstable.h
+    "FH_SIZEOF_ACCUM",
     // access/brin_page.h
     "REVMAP_CONTENT_SIZE",
     "REVMAP_PAGE_MAXITEMS",
@@ -205,9 +207,17 @@ const BLOCKLIST: &[&str] = &[
     "INVALID_TUPLEDESC_IDENTIFIER",
     // utils/varbit.h
     "VARBITHDRSZ",
-    // utils/wait_classes.h: 0x...U is an unsigned int in C; bindgen makes
-    // them i32.  See include/utils/wait_classes.rs.
+    // utils/wait_classes.h: each has a U suffix, an unsigned int in C;
+    // bindgen makes them i32.
+    "PG_WAIT_LWLOCK",
+    "PG_WAIT_LOCK",
+    "PG_WAIT_BUFFER",
+    "PG_WAIT_ACTIVITY",
+    "PG_WAIT_CLIENT",
     "PG_WAIT_EXTENSION",
+    "PG_WAIT_IPC",
+    "PG_WAIT_TIMEOUT",
+    "PG_WAIT_IO",
     "PG_WAIT_INJECTIONPOINT",
     // libxml/globals.h: the variable xmlFree, which has the name of the
     // function-like macro its twin stands for (xmlFree(ptr), a call through
@@ -246,6 +256,12 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "SEEK_CUR",
     "SEEK_END",
     "fgets",
+    // utils/activity/pgstat.c: the stats file is written with fputc() and
+    // read with fgetc(), skipped over with fseek(), and ends at EOF.
+    "fgetc",
+    "fputc",
+    "fseek",
+    "EOF",
     // 1024 on macOS, 8192 in glibc: spell.c sizes its buffers with it.
     "BUFSIZ",
     // <fcntl.h>, from c.h: utils/sort/logtape.c and sharedtuplestore.c pass
@@ -1084,6 +1100,20 @@ fn main() {
         .unwrap_or_else(|e| panic!("{}: {e}", wait_event_funcs_data_c.display()));
     fs::write(out_dir.join("wait_event_funcs_data.rs"), table).unwrap();
 
+    // utils/pgstat_wait_event.c is generated at build time by
+    // src/backend/utils/activity/generate-wait_event_types.pl, and
+    // wait_event.c #includes it: one static function per wait event class,
+    // a switch from the class's enum constants to the events' names.
+    // Generate the Rust functions from the file itself, so that their cases,
+    // names and order are the C's.
+    let pgstat_wait_event_c = build_include.join("utils/pgstat_wait_event.c");
+    println!("cargo:rerun-if-changed={}", pgstat_wait_event_c.display());
+    let text = fs::read_to_string(&pgstat_wait_event_c)
+        .unwrap_or_else(|e| panic!("{}: {e}", pgstat_wait_event_c.display()));
+    let funcs = pgstat_wait_event_functions(&text)
+        .unwrap_or_else(|e| panic!("{}: {e}", pgstat_wait_event_c.display()));
+    fs::write(out_dir.join("pgstat_wait_event.rs"), funcs).unwrap();
+
     // Whether the C side was built with assertions.  The Rust Assert! macro
     // must agree with it, independently of the Cargo profile.
     let cassert = pg_config
@@ -1777,6 +1807,134 @@ fn wait_event_funcs_data(file: &str) -> Result<String, String> {
         elems.len(),
         elems.concat()
     ))
+}
+
+/// The Rust twins of the static functions in utils/pgstat_wait_event.c,
+/// each of which has exactly this form:
+///
+/// ```text
+/// static const char *
+/// pgstat_get_wait_activity(WaitEventActivity w)
+/// {
+///     const char *event_name = "unknown wait event";
+///
+///     switch (w)
+///     {
+///          case WAIT_EVENT_ARCHIVER_MAIN:
+///              event_name = "ArchiverMain";
+///              break;
+///              /* no default case, so that compiler will warn */
+///     }
+///
+///     return event_name;
+/// }
+/// ```
+///
+/// Any line of another form is an error, so that a change in the file's
+/// format cannot silently drop or alter a case.
+fn pgstat_wait_event_functions(file: &str) -> Result<String, String> {
+    // Skip the header comment, up to and including its closing line.
+    let mut lines = file.lines().map(str::trim).peekable();
+    loop {
+        match lines.next() {
+            Some("*/") => break,
+            Some(_) => {}
+            None => return Err("no end of the header comment".into()),
+        }
+    }
+    let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let mut out = String::new();
+    let mut nfuncs = 0;
+    loop {
+        // blank lines between functions
+        while lines.peek() == Some(&"") {
+            lines.next();
+        }
+        let Some(first) = lines.next() else { break };
+        let bad = |l: &str| format!("unexpected line: {l}");
+        if first != "static const char *" {
+            return Err(bad(first));
+        }
+        // pgstat_get_wait_activity(WaitEventActivity w)
+        let decl = lines.next().ok_or("unexpected end of file")?;
+        let (fname, rest) = decl.split_once('(').ok_or_else(|| bad(decl))?;
+        let argtype = rest.strip_suffix(" w)").ok_or_else(|| bad(decl))?;
+        if !fname.starts_with("pgstat_get_wait_") || !ident(fname) || !ident(argtype) {
+            return Err(bad(decl));
+        }
+        let mut expect = |want: &str| -> Result<(), String> {
+            match lines.next() {
+                Some(l) if l == want => Ok(()),
+                Some(l) => Err(bad(l)),
+                None => Err("unexpected end of file".into()),
+            }
+        };
+        expect("{")?;
+        expect("const char *event_name = \"unknown wait event\";")?;
+        expect("")?;
+        expect("switch (w)")?;
+        expect("{")?;
+        let mut arms = String::new();
+        loop {
+            let l = lines.next().ok_or("unexpected end of file")?;
+            if l == "/* no default case, so that compiler will warn */" {
+                break;
+            }
+            let constant = l
+                .strip_prefix("case ")
+                .and_then(|c| c.strip_suffix(':'))
+                .filter(|c| ident(c))
+                .ok_or_else(|| bad(l))?;
+            let l = lines.next().ok_or("unexpected end of file")?;
+            let name = l
+                .strip_prefix("event_name = \"")
+                .and_then(|n| n.strip_suffix("\";"))
+                .filter(|n| ident(n))
+                .ok_or_else(|| bad(l))?;
+            let l = lines.next().ok_or("unexpected end of file")?;
+            if l != "break;" {
+                return Err(bad(l));
+            }
+            arms.push_str(&format!(
+                "        {constant} => {{\n            event_name = c\"{name}\".as_ptr();\n        }}\n"
+            ));
+        }
+        let mut expect = |want: &str| -> Result<(), String> {
+            match lines.next() {
+                Some(l) if l == want => Ok(()),
+                Some(l) => Err(bad(l)),
+                None => Err("unexpected end of file".into()),
+            }
+        };
+        expect("}")?;
+        expect("")?;
+        expect("return event_name;")?;
+        expect("}")?;
+        if arms.is_empty() {
+            return Err(format!("{fname}() has no cases"));
+        }
+        out.push_str(&format!(
+            "/// `static const char *{fname}({argtype} w)`, generated from\n\
+             /// utils/pgstat_wait_event.c by build.rs.  The C's switch has no\n\
+             /// default case; a value with no case leaves event_name as it was\n\
+             /// initialized.\n\
+             pub fn {fname}(w: {argtype}) -> *const c_char {{\n\
+             \x20   let mut event_name: *const c_char = c\"unknown wait event\".as_ptr();\n\
+             \n\
+             \x20   match w {{\n\
+             {arms}\
+             \x20       _ => {{}}\n\
+             \x20   }}\n\
+             \n\
+             \x20   event_name\n\
+             }}\n\n"
+        ));
+        nfuncs += 1;
+    }
+    if nfuncs == 0 {
+        return Err("no functions found; has the file's format changed?".into());
+    }
+    Ok(out)
 }
 
 /// Whether pg_config.h has a `#define` line for exactly this name.

@@ -276,6 +276,21 @@ pub unsafe fn list_make2<T, U>(x1: *mut T, x2: *mut U) -> *mut List {
 }
 
 /// ```c
+/// #define list_make3(x1,x2,x3) \
+///     list_make3_impl(T_List, list_make_ptr_cell(x1), list_make_ptr_cell(x2), \
+///                     list_make_ptr_cell(x3))
+/// ```
+#[inline(always)]
+pub unsafe fn list_make3<T, U, V>(x1: *mut T, x2: *mut U, x3: *mut V) -> *mut List {
+    list_make3_impl(
+        T_List,
+        list_make_ptr_cell(x1),
+        list_make_ptr_cell(x2),
+        list_make_ptr_cell(x3),
+    )
+}
+
+/// ```c
 /// #define list_make1_int(x1) \
 ///     list_make1_impl(T_IntList, list_make_int_cell(x1))
 /// ```

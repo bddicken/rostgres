@@ -278,6 +278,22 @@ pub unsafe fn dlist_head_node(head: *mut dlist_head) -> *mut dlist_node {
     dlist_head_element_off(head, 0) as *mut dlist_node
 }
 
+/// Return the next node in the list (there must be one).
+///
+/// ```c
+/// static inline dlist_node *
+/// dlist_next_node(dlist_head *head, dlist_node *node)
+/// {
+///     Assert(dlist_has_next(head, node));
+///     return node->next;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_next_node(head: *mut dlist_head, node: *mut dlist_node) -> *mut dlist_node {
+    Assert!(dlist_has_next(head, node));
+    (*node).next
+}
+
 /// Return the containing struct of 'type' where 'membername' is the dlist_node
 /// pointed at by 'ptr'.
 ///

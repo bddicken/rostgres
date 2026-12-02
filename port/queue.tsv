@@ -120,10 +120,10 @@ B026	B	src/backend/utils/init	2	1638	2	done	usercontext.c postinit.c
 B027	B	src/backend/utils/init	1	1901	1	done	miscinit.c
 B028	B	src/backend/utils/activity	5	651	5	done	pgstat_archiver.c wait_event_funcs.c pgstat_bgwriter.c pgstat_checkpointer.c pgstat_subscription.c
 B029	B	src/backend/utils/activity	5	980	5	done	pgstat_lock.c backend_progress.c pgstat_wal.c pgstat_slru.c pgstat_function.c
-B030	B	src/backend/utils/activity	5	2057	0	todo	pgstat_replslot.c pgstat_xact.c pgstat_backend.c wait_event.c pgstat_database.c
+B030	B	src/backend/utils/activity	5	2057	5	done	pgstat_replslot.c pgstat_xact.c pgstat_backend.c wait_event.c pgstat_database.c
 B031	B	src/backend/utils/activity	2	1565	2	done	pgstat_io.c pgstat_relation.c
 B032	B	src/backend/utils/activity	2	2487	0	todo	pgstat_shmem.c backend_status.c
-B033	B	src/backend/utils/activity	1	2180	0	todo	pgstat.c
+B033	B	src/backend/utils/activity	1	2180	1	done	pgstat.c
 B034	B	src/backend/utils/time	2	2370	2	done	combocid.c snapmgr.c
 B035	B	src/backend/utils/cache	5	1399	5	done	attoptcache.c spccache.c relfilenumbermap.c evtcache.c partcache.c
 B036	B	src/backend/utils/cache	3	2142	3	done	funccache.c ts_cache.c syscache.c
@@ -145,8 +145,8 @@ B051	B	src/backend/parser	1	3414	1	done	parse_coerce.c
 B052	B	src/backend/parser	1	3760	1	done	analyze.c
 B053	B	src/backend/parser	1	3834	1	done	parse_clause.c
 B054	B	src/backend/parser	1	4000	1	done	parse_relation.c
-B055	B	src/backend/parser	1	4874	0	todo	parse_utilcmd.c
-B056	B	src/backend/parser	1	5071	0	todo	parse_expr.c
+B055	B	src/backend/parser	1	4874	1	done	parse_utilcmd.c
+B056	B	src/backend/parser	1	5071	1	done	parse_expr.c
 B057	B	src/backend/rewrite	4	1760	0	todo	rewriteRemove.c rewriteSupport.c rewriteSearchCycle.c rewriteDefine.c
 B058	B	src/backend/rewrite	1	947	0	todo	rowsecurity.c
 B059	B	src/backend/rewrite	1	1981	0	todo	rewriteManip.c

@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `execTuples.c`, `nodeHash.c`, `nodeAgg.c` and
-  `execExpr.c` (2026-12-02): 428 of 898 C files (files landed since `fd279c0b3e` were ported without
+  the commit that landed `nodeModifyTable.c` (2026-12-02): 429 of 898 C
+  files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -99,10 +99,11 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `functions.c` and twelve more executor
-  files (`8ea99621d9`, 421 files: the six known failures and one more,
+  last on the commit that landed `execTuples.c` and `execExpr.c`
+  (`b4ce949755`, 428 files, expected result); before it `8ea99621d9`, 421
+  files: the six known failures and one more,
   `test_misc/010_index_concurrently_upsert`, which passed 6 times in 6
-  when run alone); before it `1695997a38`, 398 files, expected result;
+  when run alone and passed in the next full run; before it `1695997a38`, 398 files, expected result;
   before it `9ea18cf697`, 388 files, `ae9ccfb23e`, 356 files, and
   `b984102eaa`, 339
   files, and `72ab71b1b4`, 309
@@ -539,6 +540,9 @@ commit.
   restored equality. The replay compares that context in full, so the
   next port on that cycle (`execExprInterp.c`, `execTuples.c`, the
   portal code in phase D) can do it again; the exemption would end that.
+  It did, the same day: `execExprInterp.rs` (reviewed, and passing all
+  243 regression tests) has a 192-byte frame in `ExecInterpExpr` against
+  the C's 176, and is kept out of the tree for that alone.
 
 ## Working agreements with the owner
 

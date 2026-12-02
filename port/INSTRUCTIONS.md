@@ -93,14 +93,13 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `execTuples.c`, `nodeHash.c`, `nodeAgg.c` and
-`execExpr.c`: **428 of 898 C files** are Rust. Phase A is done except the loadable
+last commit landed `nodeModifyTable.c`: **429 of 898 C files** are Rust. Phase A is done except the loadable
 encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
 and the node-support files (section 8); phase C (planner and executor, 126
-files, 213,595 lines) is under way: 119 of its files are landed. The
-planner (`optimizer/`) is done; of the executor two files are left,
-`nodeModifyTable.c` (ported and reviewed) and `execExprInterp.c` (ported;
-its second part is with a reviewer). The five
+files, 213,595 lines) is under way: 120 of its files are landed. The
+planner (`optimizer/`) is done; of the executor one file is left,
+`execExprInterp.c`: ported, both parts reviewed "take as is", and kept
+out because of the stack-depth comparison (table below and section 6). The five
 files of `pl/plpgsql` (C071 to C074) are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). The queue continues with phase D. After C come D (commands, connections,
@@ -117,22 +116,25 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** The gate passed on its first run: 378
-upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
-regression suite identical to the oracle over 586 recordings and 309,177
-protocol messages (`infinite_recurse` among them: see section 6); the
-behavior suite (our own scenario tests, each sent to the oracle and to this
-tree) 156 tests and 152,642 steps identical.
+**Test results on that commit.** `nodeModifyTable.c` and
+`execExprInterp.c` were first gated together. That run passed all 243
+regression tests on this tree and then failed at the wire-level replay on
+one recording, `infinite_recurse`: the Rust `ExecInterpExpr` has a stack
+frame of 192 bytes where the C's has 176, so a recursive SQL function
+reaches `max_stack_depth` about 3% sooner (section 6). `execExprInterp.c`
+was taken out again and went back to its porter to make that one frame
+equal. `nodeModifyTable.c` alone then passed the gate: 378 upstream test
+suites OK, 0 failed, 18 skipped; the replay identical to the oracle over
+586 recordings and 309,177 protocol messages; the behavior suite (our own
+scenario tests, each sent to the oracle and to this tree) 156 tests and
+152,642 steps identical.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-ran on `8ea99621d9` (421 files): 371 OK, 20 skipped, 7 failed: the six
-failures pristine 19.0 has in that container and
-`test_misc/010_index_concurrently_upsert`, which timed out waiting for an
-injection point. Run alone on the same build it passed 6 times in 6 (about
-one second each), and it had passed on `1695997a38` and `9ea18cf697`; it is
-taken for a timing failure under load, which is not proven: look at it in
-the next full run. It was not run on `a13ab69f9c` or `d012c31375`; it was
-started on this commit right after it.
+ran on `b4ce949755` (428 files): 372 OK, 20 skipped, and the six failures
+pristine 19.0 has in that container. `test_misc/010_index_concurrently_upsert`,
+which had failed once in the full run on `8ea99621d9` (a timeout waiting
+for an injection point) and passed 6 times in 6 when run alone, passed.
+It is taken for a timing failure under load. Not run on this commit.
 `instr_time.rs` has x86-64-only code that has never been compiled
 anywhere (the container is arm64).
 
@@ -158,21 +160,23 @@ H = `599e6813855f62d504de2d416728e69d70055fb5` (commit `a13ab69f9c`),
 I = `087945e32a917f6767a6e4950f649cc3d7fa3d9b` (commit `8ea99621d9`),
 J = `59ddc4ce788f7a1760e151922097e91ed99570f6` (I plus the eight empty
 phase D crates; never a commit of its own),
-K = `96bd07a859ba2a0b292298494f5460b65f8bfc3b` (commit `d012c31375`).
+K = `96bd07a859ba2a0b292298494f5460b65f8bfc3b` (commit `d012c31375`),
+L = `3a1ddc7a801338f5c94bb0dd42bfeb435ed9c341` (commit `b4ce949755`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| modifytable | `nodeModifyTable.c`, two parts | H | both parts reviewed: take as is. `take.py H <tree>` takes the whole file; add `pub mod nodeModifyTable;`; the review of part 2, section 3, says which twins `main` has | `136233a7f22be68016f066d3742fe1327e7326a8` | `modifytable1.md`, `modifytable2.md`, and their `-review.md` |
-| interp | `execExprInterp.c`, two parts | H | part 1 reviewed: take as is. Part 2 ported, reviewer running; then `take.py H <tree>`. The Rust interpreter is the C's configuration without computed goto (a `match` in a loop; opcodes stay enum values): add that sentence to `port/RULES.md` when it lands. It sits on the recursion cycle of section 6's stack-depth entry | `38a2ccf2780c748b70445664796318ec23bf99b7` | `interp1.md`, `interp1-review.md`, `interp2.md`, `interp2-review.md` |
-| cmd1 | `foreign/foreign.c` and ten small `commands` files (D001 to D003) | J | porter running; a small side-by-side test for `sequence_xlog.c` | | `cmd1.md` |
-| cmd2 | nine `commands` files (D004, D005) | J | porter running | | `cmd2.md` |
-| cmd3 | `createas.c`, `explain_format.c`, `operatorcmds.c`, `prepare.c`, `matview.c` (D006, D007) | J | porter running | | `cmd3.md` |
-| cmd4 | `statscmds.c`, `alter.c`, `collationcmds.c`, `copy.c` (D008, D009) | J | porter running | | `cmd4.md` |
-| cmd5 | `variable.c`, `policy.c`, `vacuumparallel.c` (D010 to D012) | J | porter running | | `cmd5.md` |
-| cmd6 | `tablespace.c`, `foreigncmds.c` (D013, D014) | K | porter running | | `cmd6.md` |
+| interp | `execExprInterp.c`, two parts | H | both parts reviewed: take as is. Kept out: with it the replay of `infinite_recurse` differs (frame of `ExecInterpExpr` 0xc0 against the C's 0xb0). Its porter is working on the frame and reports to `interp3.md` with a new tree; then `take.py H <that tree>` (the twins `TTS_IS_VIRTUAL` and `expanded_record_get_field` are in `main` already), `pub mod execExprInterp;`, and the gate. If the frame cannot be made equal, the file stays C until the owner decides the stack-depth exemption (section 8) | part 2: `38a2ccf2780c748b70445664796318ec23bf99b7` | `interp1.md`, `interp2.md`, their `-review.md`, `interp3.md` |
+| cmd1 | `foreign/foreign.c` and ten small `commands` files (D001 to D003) | J | ported (a side-by-side test for `sequence_xlog.c`: 53,000 cases identical); reviewer running | `28fae334c6a5c5f752b83dd8da7cbd43e1675b85` | `cmd1.md`, `cmd1-review.md` |
+| cmd2 | nine `commands` files (D004, D005) | J | reviewed: take as is; section 4 of the review lists what to add | `4704f3aaaab4189d39c6e0f9756fafcb1f627020` | `cmd2.md`, `cmd2-review.md` |
+| cmd3 | `createas.c`, `explain_format.c`, `operatorcmds.c`, `prepare.c`, `matview.c` (D006, D007) | J | reviewed: take as is; keep both `repack` lines of `wrapper.h`; `main` has `table_tuple_insert`, add only `table_finish_bulk_insert` | `7f092a31c8a64eb4ac82f32082fa94597f00260f` | `cmd3.md`, `cmd3-review.md` |
+| cmd4 | `statscmds.c`, `alter.c`, `collationcmds.c`, `copy.c` (D008, D009) | J | ported; reviewer running. Adds the cfg `ENFORCE_REGRESSION_TEST_NAME_RESTRICTIONS` to the root `Cargo.toml` | `d7cc70317a1a1ecb8e48a7c12ebb8cbdfcae65f4` | `cmd4.md`, `cmd4-review.md` |
+| cmd5 | `variable.c`, `policy.c`, `vacuumparallel.c` (D010 to D012) | J | ported; reviewer running | `7d0885adc7bd6665352dd5b52bd57275ebd22db3` | `cmd5.md`, `cmd5-review.md` |
+| cmd6 | `tablespace.c`, `foreigncmds.c` (D013, D014) | K | ported; reviewer running. Needs the cfg line cmd4 adds; then delete the `#![allow(unexpected_cfgs)]` line and its TODO at the top of `tablespace.rs` | `9e848a58c652961c4f4a07ac7535e8f457aebe33` | `cmd6.md`, `cmd6-review.md` |
 | cmd7 | `copyto.c`, `tsearchcmds.c` (D015, D016) | K | porter running; `TEST: side by side` for `copyto.c` (the bytes COPY TO writes) | | `cmd7.md` |
+| cmd8 | `opclasscmds.c`, `sequence.c` (D017, D018) | L | porter running; `TEST: side by side` for `sequence.c` (values, page, WAL) | | `cmd8.md` |
+| cmd9 | `copyfrom.c`, `copyfromparse.c` (D019, D021) | L | porter running; `TEST: side by side` for the COPY input parser | | `cmd9.md` |
 
 Merge notes already known for these:
 
@@ -203,10 +207,10 @@ Merge notes already known for these:
   tables use changed, and the gate's optimised build is what shows a
   compile-time guard that misfires.
 
-**Next in the queue** after those: phase D from D017
-(`python3 port/tools/queue.py` lists it): `opclasscmds.c`, `sequence.c`,
-`copyfrom.c`, `publicationcmds.c`, `copyfromparse.c`, ... two files to a
-job until the
+**Next in the queue** after those: phase D from D020
+(`python3 port/tools/queue.py` lists it): `publicationcmds.c` with
+`event_trigger.c`, `functioncmds.c`, `user.c`, `vacuum.c`, ... two files
+to a job until the
 files reach 3,000 lines, then one file to a job; `trigger.c` (6,771 lines)
 in two parts and `tablecmds.c` (23,438) in six or seven. The crates
 `be_foreign`, `be_commands`, `be_tcop`, `be_libpq`, `be_archive`,
@@ -518,6 +522,11 @@ port of that batch. Record the commit and the result in
   This is tuning, not a guarantee: the exemption for "the depth at which
   the stack-depth check fires" is still the owner's to decide (section 8),
   and until then any port on a recursion path can stop the gate this way.
+  It did again the same day: the Rust `ExecInterpExpr` (2,000 lines, 121
+  cases) needs 16 bytes more stack than clang's, with no function kept out
+  of line to blame. A frame can be measured without the server: build the
+  crate as Meson does (`port/tools/cargo-build.sh` has the flags) and
+  disassemble the function from `target/cassert/libbe_executor.rlib`.
 - **A fault that clippy and the porter's debug build cannot see.** The
   Meson build compiles Rust with the Cargo profile `cassert`, which is
   optimised and has overflow checks. Twice on 2026-12-02 the gate failed

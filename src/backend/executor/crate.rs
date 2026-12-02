@@ -46,6 +46,7 @@ pub mod nodeMaterial;
 pub mod nodeMemoize;
 pub mod nodeMergeAppend;
 pub mod nodeMergejoin;
+pub mod nodeModifyTable;
 pub mod nodeNamedtuplestorescan;
 pub mod nodeNestloop;
 pub mod nodeProjectSet;

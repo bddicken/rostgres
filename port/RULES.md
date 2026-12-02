@@ -447,6 +447,15 @@ PG_END_TRY(pg_try);
   (`ILIST_DEBUG`, `PAIRINGHEAP_DEBUG`) is ported under a `#[cfg(NAME)]` of the same
   name, registered in the root `Cargo.toml`. Compile it once with
   `RUSTFLAGS="--cfg NAME"` before committing.
+- Computed goto. Where the C has two configurations, one of them built on
+  `goto *address` (`execExprInterp.c` under `EEO_USE_COMPUTED_GOTO`), the
+  Rust is the other configuration, exactly as the C preprocesses with the
+  macro undefined: there the interpreter is a `match` on the opcode inside
+  a loop, the opcodes stay enum values, and the code that exists only to
+  build or search the table of label addresses is not ported. Quote both
+  branches of the C's macros in a comment and say which one the Rust is.
+  Results are the same in both configurations; nobody has measured the
+  speed.
 
 ## 9. Things that must be the C's, bit for bit
 

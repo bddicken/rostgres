@@ -2,5 +2,4 @@
 
 backend_sources += files(
   'execExprInterp.c',
-  'nodeModifyTable.c',
 )

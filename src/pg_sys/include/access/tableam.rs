@@ -360,6 +360,206 @@ pub unsafe fn table_tuple_satisfies_snapshot(
         .unwrap_unchecked()(rel, slot, snapshot)
 }
 
+/// Insert a tuple from a slot into table AM routine.
+///
+/// The options bitmask allows the caller to specify options that may change the
+/// behaviour of the AM. The AM will ignore options that it does not support.
+///
+/// If the TABLE_INSERT_SKIP_FSM option is specified, AMs are free to not reuse
+/// free space in the relation. This can save some cycles when we know the
+/// relation is new and doesn't contain useful amounts of free space.
+/// TABLE_INSERT_SKIP_FSM is commonly passed directly to
+/// RelationGetBufferForTuple. See that method for more information.
+///
+/// TABLE_INSERT_FROZEN should only be specified for inserts into
+/// relation storage created during the current subtransaction and when
+/// there are no prior snapshots or pre-existing portals open.
+/// This causes rows to be frozen, which is an MVCC violation and
+/// requires explicit options chosen by user.
+///
+/// TABLE_INSERT_NO_LOGICAL force-disables the emitting of logical decoding
+/// information for the tuple. This should solely be used during table rewrites
+/// where RelationIsLogicallyLogged(relation) is not yet accurate for the new
+/// relation.
+///
+/// Note that most of these options will be applied when inserting into the
+/// heap's TOAST table, too, if the tuple requires any out-of-line data.
+///
+/// The BulkInsertState object (if any; bistate can be NULL for default
+/// behavior) is also just passed through to RelationGetBufferForTuple. If
+/// `bistate` is provided, table_finish_bulk_insert() needs to be called.
+///
+/// On return the slot's tts_tid and tts_tableOid are updated to reflect the
+/// insertion. But note that any toasting of fields within the slot is NOT
+/// reflected in the slots contents.
+///
+/// ```c
+/// static inline void
+/// table_tuple_insert(Relation rel, TupleTableSlot *slot, CommandId cid,
+///                    uint32 options, BulkInsertStateData *bistate)
+/// {
+///     rel->rd_tableam->tuple_insert(rel, slot, cid, options,
+///                                   bistate);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_tuple_insert(
+    rel: Relation,
+    slot: *mut TupleTableSlot,
+    cid: CommandId,
+    options: uint32,
+    bistate: *mut BulkInsertStateData,
+) {
+    (*(*rel).rd_tableam).tuple_insert.unwrap_unchecked()(rel, slot, cid, options, bistate);
+}
+
+/// Perform a "speculative insertion". These can be backed out afterwards
+/// without aborting the whole transaction.  Other sessions can wait for the
+/// speculative insertion to be confirmed, turning it into a regular tuple, or
+/// aborted, as if it never existed.  Speculatively inserted tuples behave as
+/// "value locks" of short duration, used to implement INSERT .. ON CONFLICT.
+///
+/// A transaction having performed a speculative insertion has to either abort,
+/// or finish the speculative insertion with
+/// table_tuple_complete_speculative(succeeded = ...).
+///
+/// ```c
+/// static inline void
+/// table_tuple_insert_speculative(Relation rel, TupleTableSlot *slot,
+///                                CommandId cid, uint32 options,
+///                                BulkInsertStateData *bistate,
+///                                uint32 specToken)
+/// {
+///     rel->rd_tableam->tuple_insert_speculative(rel, slot, cid, options,
+///                                               bistate, specToken);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_tuple_insert_speculative(
+    rel: Relation,
+    slot: *mut TupleTableSlot,
+    cid: CommandId,
+    options: uint32,
+    bistate: *mut BulkInsertStateData,
+    specToken: uint32,
+) {
+    (*(*rel).rd_tableam)
+        .tuple_insert_speculative
+        .unwrap_unchecked()(rel, slot, cid, options, bistate, specToken);
+}
+
+/// Complete "speculative insertion" started in the same transaction. If
+/// succeeded is true, the tuple is fully inserted, if false, it's removed.
+///
+/// ```c
+/// static inline void
+/// table_tuple_complete_speculative(Relation rel, TupleTableSlot *slot,
+///                                  uint32 specToken, bool succeeded)
+/// {
+///     rel->rd_tableam->tuple_complete_speculative(rel, slot, specToken,
+///                                                 succeeded);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_tuple_complete_speculative(
+    rel: Relation,
+    slot: *mut TupleTableSlot,
+    specToken: uint32,
+    succeeded: bool,
+) {
+    (*(*rel).rd_tableam)
+        .tuple_complete_speculative
+        .unwrap_unchecked()(rel, slot, specToken, succeeded);
+}
+
+/// Delete a tuple.
+///
+/// NB: do not call this directly unless prepared to deal with
+/// concurrent-update conditions.  Use simple_table_tuple_delete instead.
+///
+/// See the C header for the full description of the parameters and of the
+/// TM_Result values (src/include/access/tableam.h).
+///
+/// ```c
+/// static inline TM_Result
+/// table_tuple_delete(Relation rel, ItemPointer tid, CommandId cid,
+///                    uint32 options, Snapshot snapshot, Snapshot crosscheck,
+///                    bool wait, TM_FailureData *tmfd)
+/// {
+///     return rel->rd_tableam->tuple_delete(rel, tid, cid, options,
+///                                          snapshot, crosscheck,
+///                                          wait, tmfd);
+/// }
+/// ```
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn table_tuple_delete(
+    rel: Relation,
+    tid: ItemPointer,
+    cid: CommandId,
+    options: uint32,
+    snapshot: Snapshot,
+    crosscheck: Snapshot,
+    wait: bool,
+    tmfd: *mut TM_FailureData,
+) -> TM_Result {
+    (*(*rel).rd_tableam).tuple_delete.unwrap_unchecked()(
+        rel, tid, cid, options, snapshot, crosscheck, wait, tmfd,
+    )
+}
+
+/// Update a tuple.
+///
+/// NB: do not call this directly unless you are prepared to deal with
+/// concurrent-update conditions.  Use simple_table_tuple_update instead.
+///
+/// See the C header for the full description of the parameters and of the
+/// TM_Result values (src/include/access/tableam.h).
+///
+/// ```c
+/// static inline TM_Result
+/// table_tuple_update(Relation rel, ItemPointer otid, TupleTableSlot *slot,
+///                    CommandId cid, uint32 options,
+///                    Snapshot snapshot, Snapshot crosscheck,
+///                    bool wait, TM_FailureData *tmfd, LockTupleMode *lockmode,
+///                    TU_UpdateIndexes *update_indexes)
+/// {
+///     return rel->rd_tableam->tuple_update(rel, otid, slot,
+///                                          cid, options, snapshot, crosscheck,
+///                                          wait, tmfd,
+///                                          lockmode, update_indexes);
+/// }
+/// ```
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn table_tuple_update(
+    rel: Relation,
+    otid: ItemPointer,
+    slot: *mut TupleTableSlot,
+    cid: CommandId,
+    options: uint32,
+    snapshot: Snapshot,
+    crosscheck: Snapshot,
+    wait: bool,
+    tmfd: *mut TM_FailureData,
+    lockmode: *mut LockTupleMode,
+    update_indexes: *mut TU_UpdateIndexes,
+) -> TM_Result {
+    (*(*rel).rd_tableam).tuple_update.unwrap_unchecked()(
+        rel,
+        otid,
+        slot,
+        cid,
+        options,
+        snapshot,
+        crosscheck,
+        wait,
+        tmfd,
+        lockmode,
+        update_indexes,
+    )
+}
+
 /// Lock a tuple in the specified mode.
 ///
 /// See the C header for the full description of the parameters and of the

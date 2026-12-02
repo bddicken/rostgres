@@ -5,6 +5,8 @@
 //! constants in C (no cast, no suffix), which is what bindgen emits for them,
 //! so they have no twins.
 
+use core::ffi::*;
+
 use crate::*;
 
 /// ```c
@@ -42,4 +44,37 @@ pub unsafe fn ExpandedRecordIsEmpty(erh: *const ExpandedRecordHeader) -> bool {
 pub unsafe fn expanded_record_get_tupdesc(erh: *mut ExpandedRecordHeader) -> TupleDesc {
     Assert!(!(*erh).er_tupdesc.is_null());
     (*erh).er_tupdesc
+}
+
+/// Get value of record field
+///
+/// ```c
+/// static inline Datum
+/// expanded_record_get_field(ExpandedRecordHeader *erh, int fnumber,
+///                           bool *isnull)
+/// {
+///     if ((erh->flags & ER_FLAG_DVALUES_VALID) &&
+///         likely(fnumber > 0 && fnumber <= erh->nfields))
+///     {
+///         *isnull = erh->dnulls[fnumber - 1];
+///         return erh->dvalues[fnumber - 1];
+///     }
+///     else
+///         return expanded_record_fetch_field(erh, fnumber, isnull);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn expanded_record_get_field(
+    erh: *mut ExpandedRecordHeader,
+    fnumber: c_int,
+    isnull: *mut bool,
+) -> Datum {
+    if ((*erh).flags & ER_FLAG_DVALUES_VALID) != 0
+        && likely(fnumber > 0 && fnumber <= (*erh).nfields)
+    {
+        *isnull = *(*erh).dnulls.offset((fnumber - 1) as isize);
+        *(*erh).dvalues.offset((fnumber - 1) as isize)
+    } else {
+        expanded_record_fetch_field(erh, fnumber, isnull)
+    }
 }

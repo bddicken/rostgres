@@ -28,6 +28,12 @@ pub unsafe fn TTS_FIXED(slot: *mut TupleTableSlot) -> bool {
     ((*slot).tts_flags as c_int & TTS_FLAG_FIXED as c_int) != 0
 }
 
+/// `#define TTS_IS_VIRTUAL(slot) ((slot)->tts_ops == &TTSOpsVirtual)`
+#[inline(always)]
+pub unsafe fn TTS_IS_VIRTUAL(slot: *mut TupleTableSlot) -> bool {
+    (*slot).tts_ops == &raw const TTSOpsVirtual
+}
+
 /// `#define TTS_IS_HEAPTUPLE(slot) ((slot)->tts_ops == &TTSOpsHeapTuple)`
 #[inline(always)]
 pub unsafe fn TTS_IS_HEAPTUPLE(slot: *mut TupleTableSlot) -> bool {

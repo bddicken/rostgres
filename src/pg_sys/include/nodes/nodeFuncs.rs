@@ -159,3 +159,43 @@ pub unsafe fn expression_tree_mutator<C>(
         c as *mut c_void,
     )
 }
+
+/// ```c
+/// #define raw_expression_tree_walker(n, w, c) \
+///     raw_expression_tree_walker_impl(n, (tree_walker_callback) (w), c)
+/// ```
+///
+/// Generic in the context's pointer type, as the expression walker's twin is.
+#[inline(always)]
+pub unsafe fn raw_expression_tree_walker<C>(
+    n: *mut Node,
+    w: unsafe extern "C" fn(*mut Node, *mut C) -> bool,
+    c: *mut C,
+) -> bool {
+    raw_expression_tree_walker_impl(
+        n,
+        core::mem::transmute::<*const (), tree_walker_callback>(w as *const ()),
+        c as *mut c_void,
+    )
+}
+
+/// ```c
+/// #define query_tree_mutator(q, m, c, f) \
+///     query_tree_mutator_impl(q, (tree_mutator_callback) (m), c, f)
+/// ```
+///
+/// Generic in the context's pointer type, as the expression mutator's twin is.
+#[inline(always)]
+pub unsafe fn query_tree_mutator<C>(
+    q: *mut Query,
+    m: unsafe extern "C" fn(*mut Node, *mut C) -> *mut Node,
+    c: *mut C,
+    f: c_int,
+) -> *mut Query {
+    query_tree_mutator_impl(
+        q,
+        core::mem::transmute::<*const (), tree_mutator_callback>(m as *const ()),
+        c as *mut c_void,
+        f,
+    )
+}

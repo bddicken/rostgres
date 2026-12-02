@@ -69,9 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `typcache.c` and twelve `utils/activity` files
-  (`src/backend/regex` has been all Rust since the commit before): 238 of
-  898 C files, 120 of 454 segments (files landed since `fd279c0b3e` were ported without
+  the commit that landed five parser files (`analyze.c`, `parse_func.c`,
+  `parse_target.c`, `parse_agg.c`, `parse_clause.c`): 243 of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -93,8 +92,8 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed the ten small `utils/misc` files
-  (`db7357306f`; earlier milestones: the `dynahash.c` commit was the first
+  last on the commit that landed `typcache.c` and twelve `utils/activity`
+  files (`f769cb126f`, 238 files; earlier milestones: the `dynahash.c` commit was the first
   with the spinlock and CRC twins built by GCC; the `wparser_def.c` one
   the first with the glibc `isascii` twin; the first set the first with
   the `int128` alignment rule and the memory-debugging cfgs; one pushed
@@ -310,12 +309,12 @@ touched it); every job below is `TEST: none` unless said. `utils/activity` in tw
 `pgstat_shmem.c` with `backend_status.c` (B032): both add twins to
 `src/pg_sys/include/utils/pgstat_internal.rs`, to be united at the merge
 with the file the twelve-file job added.
-`parser` in six jobs: eight small files (B044, B045); `parse_collate.c`,
-`parse_oper.c`, `parse_cte.c`; `parse_target.c` with `parse_agg.c`;
-`parse_coerce.c`; `parse_func.c`; `analyze.c`.
-In review: `parse_func.c` (tree `2031fd4f9d1e`).
-Next in line: the rest of `parser` (`parse_clause.c`, `parse_relation.c`,
-`parse_utilcmd.c`, `parse_expr.c`), `rewrite`, `relcache.c` and `guc.c` in two parts each,
+`parser`: eight small files (B044, B045); `parse_collate.c`,
+`parse_oper.c`, `parse_cte.c`; `parse_expr.c`; `parse_utilcmd.c`.
+`rewrite`: six files (all but `rewriteHandler.c`).
+In review: `parse_coerce.c` (tree `d8a490209a34`). Reviewed and waiting
+for the next batch: `parse_relation.c` (tree `eea37605bb1b`).
+Next in line: `rewriteHandler.c`, `relcache.c` and `guc.c` in two parts each,
 `catalog`. `elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it
 needs a decision (a C shim for those entry points, or leaving the file C

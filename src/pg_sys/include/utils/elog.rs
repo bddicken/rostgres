@@ -236,6 +236,14 @@ macro_rules! errdetail_plural {
     };
 }
 
+/// `errhint_plural!("singular", "plural", n as c_ulong, args...)`
+#[macro_export]
+macro_rules! errhint_plural {
+    ($($args:tt)+) => {
+        $crate::__pg_printf_plural!(($crate::errhint_plural) $($args)+)
+    };
+}
+
 /// `#define errcontext set_errcontext_domain(TEXTDOMAIN), errcontext_msg`
 ///
 /// A comma expression in C: its value is errcontext_msg()'s.  The format is

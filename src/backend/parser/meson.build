@@ -1,22 +1,17 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'analyze.c',
-  'parse_agg.c',
-  'parse_clause.c',
   'parse_coerce.c',
   'parse_collate.c',
   'parse_cte.c',
   'parse_enr.c',
   'parse_expr.c',
-  'parse_func.c',
   'parse_jsontable.c',
   'parse_merge.c',
   'parse_node.c',
   'parse_oper.c',
   'parse_param.c',
   'parse_relation.c',
-  'parse_target.c',
   'parse_type.c',
   'parse_utilcmd.c',
   'scansup.c',

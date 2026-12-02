@@ -90,3 +90,16 @@ pub unsafe fn SearchSysCacheList1(cacheId: SysCacheIdentifier, key1: Datum) -> *
 pub unsafe fn ReleaseSysCacheList(x: *mut CatCList) {
     ReleaseCatCacheList(x)
 }
+
+/// ```c
+/// #define SearchSysCacheList2(cacheId, key1, key2) \
+///     SearchSysCacheList(cacheId, 2, key1, key2, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheList2(
+    cacheId: SysCacheIdentifier,
+    key1: Datum,
+    key2: Datum,
+) -> *mut catclist {
+    SearchSysCacheList(cacheId, 2, key1, key2, 0)
+}

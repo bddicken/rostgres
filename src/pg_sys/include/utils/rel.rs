@@ -105,3 +105,26 @@ pub unsafe fn RelationGetNumberOfAttributes(relation: Relation) -> int16 {
 pub unsafe fn IndexRelationGetNumberOfKeyAttributes(relation: Relation) -> int16 {
     (*(*relation).rd_index).indnkeyatts
 }
+
+/// RelationIsUsedAsCatalogTable
+///      Returns whether the relation should be treated as a catalog table
+///      from the pov of logical decoding.  Note multiple eval of argument!
+///
+/// ```c
+/// #define RelationIsUsedAsCatalogTable(relation) \
+///     ((relation)->rd_options && \
+///      ((relation)->rd_rel->relkind == RELKIND_RELATION || \
+///       (relation)->rd_rel->relkind == RELKIND_MATVIEW) ? \
+///      ((StdRdOptions *) (relation)->rd_options)->user_catalog_table : false)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationIsUsedAsCatalogTable(relation: Relation) -> bool {
+    if !(*relation).rd_options.is_null()
+        && ((*(*relation).rd_rel).relkind == RELKIND_RELATION as c_char
+            || (*(*relation).rd_rel).relkind == RELKIND_MATVIEW as c_char)
+    {
+        (*((*relation).rd_options as *mut StdRdOptions)).user_catalog_table
+    } else {
+        false
+    }
+}

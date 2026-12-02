@@ -148,10 +148,12 @@ mod include {
         pub mod pg_list;
         pub mod plannodes;
         pub mod primnodes;
+        pub mod queryjumble;
         pub mod tidbitmap;
         pub mod value;
     }
     pub mod parser {
+        pub mod parse_type;
         pub mod parsetree;
     }
     pub mod portability {
@@ -332,8 +334,10 @@ pub use include::nodes::pathnodes::*;
 pub use include::nodes::pg_list::*;
 pub use include::nodes::plannodes::*;
 pub use include::nodes::primnodes::*;
+pub use include::nodes::queryjumble::*;
 pub use include::nodes::tidbitmap::*;
 pub use include::nodes::value::*;
+pub use include::parser::parse_type::*;
 pub use include::parser::parsetree::*;
 pub use include::pg_config_manual::*;
 pub use include::pgstat::*;

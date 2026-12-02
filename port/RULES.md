@@ -142,6 +142,22 @@ behaviour is defined, including the ones that look like accidents.
   are written out in full, with a compile-time check against the constant.
 - Where bindgen's type for a system function's parameter differs by platform
   (`c_ulong` on one, `usize` on another), convert at the call with `as _`.
+- Relative pointers (`utils/relptr.h`): the twins in
+  `src/pg_sys/include/utils/relptr.rs` follow the header's branch for
+  compilers without `typeof`, so `relptr_access` returns a pointer of the
+  type the caller asks for and `relptr_store` takes any pointer. The C's
+  typed union would reject a wrong pointee type at compile time; the twin
+  does not. At each call, the result type must be the type the relptr was
+  declared with (`relptr_declare(T, name)`), and the reviewer checks every
+  call by hand.
+- A static variadic function of the C (`appendJSONKeyValueFmt` in
+  `jsonlog.c`) cannot be defined in stable Rust. It becomes a private macro
+  with the function's name that formats through the checked twin of the
+  function the C's body is built on (`psprintf!` there) and passes the
+  result to a private function holding the rest of the body. Allowed only
+  where the C's body is that formatting loop line for line, so that
+  allocations, their order and `errno` handling stay the same; the port's
+  comment quotes the C's loop.
 
 ## 5. Integers
 

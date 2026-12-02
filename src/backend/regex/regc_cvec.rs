@@ -28,9 +28,26 @@
  * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
- * src/backend/regex/regc_cvec.c
+ * src/backend/regex/regc_cvec.rs
+ *
+ * Ported from regc_cvec.c.
  *
  */
+
+/*
+ * Port notes.
+ *
+ * regc_cvec.c is #included by regcomp.c; see the notes at the top of
+ * regcomp.rs for how the unit is laid out.  The library's assert() is
+ * regcustom.h's Assert(): Assert!.
+ */
+
+use core::ffi::*;
+use core::mem::size_of;
+
+use pg_sys::*;
+
+use crate::regcomp::{ERR, vars};
 
 /*
  * Notes:
@@ -44,60 +61,60 @@
  * Note: in current usage, nchrs and nranges are never so large that we risk
  * integer overflow in these size calculations, even with 32-bit size_t.
  */
-static struct cvec *
-newcvec(int nchrs,				/* to hold this many chrs... */
-		int nranges)			/* ... and this many ranges */
-{
-	size_t		nc = (size_t) nchrs + (size_t) nranges * 2;
-	size_t		n = sizeof(struct cvec) + nc * sizeof(chr);
-	struct cvec *cv = (struct cvec *) MALLOC(n);
+pub(crate) unsafe fn newcvec(
+    nchrs: c_int,   /* to hold this many chrs... */
+    nranges: c_int, /* ... and this many ranges */
+) -> *mut cvec {
+    let nc: usize = (nchrs as usize).wrapping_add((nranges as usize).wrapping_mul(2));
+    let n: usize = size_of::<cvec>().wrapping_add(nc.wrapping_mul(size_of::<chr>()));
+    let cv: *mut cvec = MALLOC(n) as *mut cvec;
 
-	if (cv == NULL)
-		return NULL;
-	cv->chrspace = nchrs;
-	cv->chrs = (chr *) (((char *) cv) + sizeof(struct cvec));
-	cv->ranges = cv->chrs + nchrs;
-	cv->rangespace = nranges;
-	return clearcvec(cv);
+    if cv.is_null() {
+        return core::ptr::null_mut();
+    }
+    (*cv).chrspace = nchrs;
+    (*cv).chrs = ((cv as *mut c_char).add(size_of::<cvec>())) as *mut chr;
+    (*cv).ranges = (*cv).chrs.offset(nchrs as isize);
+    (*cv).rangespace = nranges;
+    clearcvec(cv)
 }
 
 /*
  * clearcvec - clear a possibly-new cvec
  * Returns pointer as convenience.
  */
-static struct cvec *
-clearcvec(struct cvec *cv)
-{
-	assert(cv != NULL);
-	cv->nchrs = 0;
-	cv->nranges = 0;
-	cv->cclasscode = -1;
-	return cv;
+pub(crate) unsafe fn clearcvec(cv: *mut cvec) -> *mut cvec {
+    Assert!(!cv.is_null());
+    (*cv).nchrs = 0;
+    (*cv).nranges = 0;
+    (*cv).cclasscode = -1;
+    cv
 }
 
 /*
  * addchr - add a chr to a cvec
  */
-static void
-addchr(struct cvec *cv,			/* character vector */
-	   chr c)					/* character to add */
-{
-	assert(cv->nchrs < cv->chrspace);
-	cv->chrs[cv->nchrs++] = c;
+pub(crate) unsafe fn addchr(
+    cv: *mut cvec, /* character vector */
+    c: chr,        /* character to add */
+) {
+    Assert!((*cv).nchrs < (*cv).chrspace);
+    *(*cv).chrs.offset((*cv).nchrs as isize) = c;
+    (*cv).nchrs += 1;
 }
 
 /*
  * addrange - add a range to a cvec
  */
-static void
-addrange(struct cvec *cv,		/* character vector */
-		 chr from,				/* first character of range */
-		 chr to)				/* last character of range */
-{
-	assert(cv->nranges < cv->rangespace);
-	cv->ranges[cv->nranges * 2] = from;
-	cv->ranges[cv->nranges * 2 + 1] = to;
-	cv->nranges++;
+pub(crate) unsafe fn addrange(
+    cv: *mut cvec, /* character vector */
+    from: chr,     /* first character of range */
+    to: chr,       /* last character of range */
+) {
+    Assert!((*cv).nranges < (*cv).rangespace);
+    *(*cv).ranges.offset(((*cv).nranges * 2) as isize) = from;
+    *(*cv).ranges.offset(((*cv).nranges * 2 + 1) as isize) = to;
+    (*cv).nranges += 1;
 }
 
 /*
@@ -111,31 +128,31 @@ addrange(struct cvec *cv,		/* character vector */
  * usage the cvec is only needed momentarily until we build arcs from it,
  * so transientness is a convenient behavior.
  */
-static struct cvec *
-getcvec(struct vars *v,			/* context */
-		int nchrs,				/* to hold this many chrs... */
-		int nranges)			/* ... and this many ranges */
-{
-	/* recycle existing transient cvec if large enough */
-	if (v->cv != NULL && nchrs <= v->cv->chrspace &&
-		nranges <= v->cv->rangespace)
-		return clearcvec(v->cv);
+pub(crate) unsafe fn getcvec(
+    v: *mut vars,   /* context */
+    nchrs: c_int,   /* to hold this many chrs... */
+    nranges: c_int, /* ... and this many ranges */
+) -> *mut cvec {
+    /* recycle existing transient cvec if large enough */
+    if !(*v).cv.is_null() && nchrs <= (*(*v).cv).chrspace && nranges <= (*(*v).cv).rangespace {
+        return clearcvec((*v).cv);
+    }
 
-	/* nope, make a new one */
-	if (v->cv != NULL)
-		freecvec(v->cv);
-	v->cv = newcvec(nchrs, nranges);
-	if (v->cv == NULL)
-		ERR(REG_ESPACE);
+    /* nope, make a new one */
+    if !(*v).cv.is_null() {
+        freecvec((*v).cv);
+    }
+    (*v).cv = newcvec(nchrs, nranges);
+    if (*v).cv.is_null() {
+        ERR(v, REG_ESPACE);
+    }
 
-	return v->cv;
+    (*v).cv
 }
 
 /*
  * freecvec - free a cvec
  */
-static void
-freecvec(struct cvec *cv)
-{
-	FREE(cv);
+pub(crate) unsafe fn freecvec(cv: *mut cvec) {
+    FREE(cv);
 }

@@ -69,9 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `catcache.c`, `plancache.c`, `inval.c`,
-  `relmapper.c` and `nodeFuncs.c`: 218 of 898 C files, 111 of 454
-  segments (files landed since `fd279c0b3e` were ported without
+  the commit that landed the regex compiler (`regcomp.c` and the six
+  files it includes; `src/backend/regex` is all Rust): 225 of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -303,24 +302,22 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (`a99237f4915c`: `combine` to the end; `regc_nfa.rs` is complete; harness under `agents/regcomp3/`). The three remaining pieces are ported in parallel, each from part 3's tree and each inside its own module: (a) `regc_lex.c` with `regc_cvec.c`, (b) `regc_color.c`, (c) `regc_locale.c` with `regc_pg_locale.c`. When the three are reviewed, merge them (three-way, base part 3's tree) into one tree and give that to a short finishing job: remove the last `PORT IN PROGRESS` markers, rerun the whole-unit comparison, compile once with `--cfg REG_DEBUG`, write the ledger notes; only then take the chain into the main checkout | 1, 2 and 3 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
 Running at the commit that landed `catcache.c` and `nodeFuncs.c` (the
 pipeline rolls, so this list is only right as of the commit that last
-touched it); every job below is `TEST: none` unless said. The regex
-finishing job (side by side; from the tree `b0d09e3cb5ed`, which holds
-the three reviewed pieces (a) `fa3d71e51f99`, (b) `8d4932e52db6`, (c)
-`ceefe7c66987` put together; when it reports, take the chain into the
-main checkout with base `657aeeebf1fd`). `utils/cache/typcache.c`.
-`utils/activity` in three jobs: twelve small files (B028, B029, B031);
-`pgstat.c` with five others (B030, B033); `pgstat_shmem.c` with
-`backend_status.c` (B032): all three add twins to
-`src/pg_sys/include/utils/pgstat_internal.rs`, to be united at the merge.
-`parser` in three jobs: eight small files (B044, B045); `parse_collate.c`,
-`parse_oper.c`, `parse_cte.c`; `parse_target.c` with `parse_agg.c`.
-Next in line: the rest of `parser` (`parse_func.c`, `parse_coerce.c`,
-`analyze.c`, `parse_clause.c`, `parse_relation.c`, `parse_utilcmd.c`,
-`parse_expr.c`), `rewrite`, `relcache.c` and `guc.c` in two parts each,
+touched it); every job below is `TEST: none` unless said. `utils/activity` in two jobs: `pgstat.c` with five others (B030, B033);
+`pgstat_shmem.c` with `backend_status.c` (B032): both add twins to
+`src/pg_sys/include/utils/pgstat_internal.rs`, to be united at the merge
+with the file the twelve-file job added.
+`parser` in six jobs: eight small files (B044, B045); `parse_collate.c`,
+`parse_oper.c`, `parse_cte.c`; `parse_target.c` with `parse_agg.c`;
+`parse_coerce.c`; `parse_func.c`; `analyze.c`.
+Reviewed and waiting for the next batch: `utils/cache/typcache.c` (tree
+`ec27a97d9c59`) and twelve `utils/activity` files (B028, B029, B031; tree
+`88e514231314`; both add `access/parallel.rs` with `IsParallelWorker`:
+keep one; drop the tree's `START_CRIT_SECTION` twins, main has them).
+Next in line: the rest of `parser` (`parse_clause.c`, `parse_relation.c`,
+`parse_utilcmd.c`, `parse_expr.c`), `rewrite`, `relcache.c` and `guc.c` in two parts each,
 `catalog`. `elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it
 needs a decision (a C shim for those entry points, or leaving the file C

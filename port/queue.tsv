@@ -80,12 +80,12 @@ A077	A	src/backend/utils/sort	1	1680	1	done	tuplestore.c
 A078	A	src/backend/utils/sort	1	2109	1	done	tuplesortvariants.c
 A079	A	src/backend/utils/sort	1	3486	1	done	tuplesort.c
 A080	A	src/backend/utils/hash	2	2045	2	done	pg_crc.c dynahash.c
-A081	A	src/backend/regex	5	876	4	partial	regfree.c regerror.c regc_cvec.c regprefix.c regexport.c
-A082	A	src/backend/regex	3	2221	0	todo	regc_pg_locale.c regc_locale.c regc_lex.c
-A083	A	src/backend/regex	2	2310	1	partial	rege_dfa.c regc_color.c
+A081	A	src/backend/regex	5	876	5	done	regfree.c regerror.c regc_cvec.c regprefix.c regexport.c
+A082	A	src/backend/regex	3	2221	3	done	regc_pg_locale.c regc_locale.c regc_lex.c
+A083	A	src/backend/regex	2	2310	2	done	rege_dfa.c regc_color.c
 A084	A	src/backend/regex	1	1516	1	done	regexec.c
-A085	A	src/backend/regex	1	2652	0	todo	regcomp.c
-A086	A	src/backend/regex	1	3900	0	todo	regc_nfa.c
+A085	A	src/backend/regex	1	2652	1	done	regcomp.c
+A086	A	src/backend/regex	1	3900	1	done	regc_nfa.c
 A087	A	src/backend/tsearch	5	687	5	done	dict.c dict_simple.c ts_utils.c dict_ispell.c ts_locale.c
 A088	A	src/backend/tsearch	5	2046	5	done	dict_synonym.c regis.c ts_selfuncs.c wparser.c ts_typanalyze.c
 A089	A	src/backend/tsearch	3	2316	3	done	ts_parse.c to_tsany.c dict_thesaurus.c

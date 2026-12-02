@@ -408,7 +408,14 @@ for uncovered branches) are deferred; see PLAN.md, section 5.
 ## 11. Before committing a port
 
 1. `cargo fmt --all --check` and `cargo clippy --workspace` are clean.
-2. `port/tests/pg_sys-checks.sh` passes, if `pg_sys` was touched.
+2. `port/tests/pg_sys-checks.sh` passes, if the checking macros of `pg_sys`
+   were touched (`printf.rs`, the `ereport!`/`elog!` family in `elog.rs`,
+   `pg_check_decl!`, `pg_func!`): the script tests that those macros still
+   reject what they must, and nothing else. A port that only adds twins,
+   headers or allowlist entries does not need it. It takes a quarter of an
+   hour or more when several agents share the machine, so a porter runs it
+   in the foreground or not at all; the integrator runs it for each batch
+   that changed those files.
 3. `port/tools/pg-test.sh build` passes with the same counts as the oracle baseline
    in `port/BASELINE.md`.
 4. `compat/run-regress.sh` reports the recordings identical.

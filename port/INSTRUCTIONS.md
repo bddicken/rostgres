@@ -93,13 +93,13 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `costsize.c` and the first 25 executor files: **388 of
+last commit landed `createplan.c` and nine more executor files: **398 of
 898 C files** are Rust. Phase A is done except the loadable
 encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
 and the node-support files (section 8); phase C (planner and executor, 126
-files, 213,595 lines) is under way: 79 of its files are landed. Of the
-planner only `createplan.c` (ported and reviewed) and `planner.c` (last of
-three parts being ported) are left. After C come D (commands, connections,
+files, 213,595 lines) is under way: 89 of its files are landed. Of the
+planner only `planner.c` is left (all three parts ported; part 3 is with
+its reviewer). After C come D (commands, connections,
 postmaster: 97 files, 165,725 lines), E (storage, access methods, WAL,
 replication: 257 files, 289,662 lines), F and G.
 
@@ -120,10 +120,10 @@ protocol messages; the behavior suite (our own scenario tests, each sent to
 the oracle and to this tree) 156 tests and 152,642 steps identical.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-ran on `ae9ccfb23e` (356 files): 372 OK, 20 skipped, and the six failures
-pristine 19.0 has in that container. It is due on this commit (the
-executor ports add system-facing twins; `instr_time.rs` gained
-x86-64-only code that has never been compiled anywhere).
+ran on `9ea18cf697` (388 files): 372 OK, 20 skipped, and the six failures
+pristine 19.0 has in that container. It is due on this commit (it changes
+`src/pg_sys/build.rs`); `instr_time.rs` has x86-64-only code that has
+never been compiled anywhere (the container is arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -140,20 +140,24 @@ The reports directory has the thread ids in `threads.txt`, with a running
 log of what was started and what each review said. Base trees in use:
 C = `1c8d9229a1d9d92560a8c85973889e6694a28c1d` (commit `4a4cb4283a`),
 D = `1cb1c77fb2fd83a6fb9504a6aa049bdba13e215b` (commit `ae9ccfb23e`),
-E = `fa8d2b66f96d9bab5a87e6de2dbbe141e9ae1641` (commit `d26366ca38`).
+E = `fa8d2b66f96d9bab5a87e6de2dbbe141e9ae1641` (commit `d26366ca38`),
+F = `d17363d85d337e526526756f4c4514da9d64d889` (commit `9ea18cf697`),
+G = the tree of this commit (`git rev-parse 'HEAD^{tree}'` on the commit
+that landed `createplan.c`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| createplan | `optimizer/plan/createplan.c` (two parts, both ported) | C | reviewed: take as is. `take.py C <tree>` takes the whole file; add `pub mod createplan;` and the twin `IS_UPPER_REL` | `25413b20a564d4dc1c8ba5546ffdf554850e37d4` | `createplan1.md`, `createplan2.md`, and their `-review.md` |
-| exec3 | 9 executor files (C044, C045) | C | reviewed: take with one fix (`tss_TidPtr += 1` in `TidNext` of `nodeTidscan.rs` becomes `wrapping_add`; section 2a of the review). Adds a `build.rs` BLOCKLIST entry | `1445606d4399d9819543730915e52193e7532dcc` | `exec3.md`, `exec3-review.md` |
-| exec4 | 6 executor files (C046, C047: `nodeTidrangescan.c`, `execGrouping.c`, `execAmi.c`, `nodeBitmapHeapscan.c`, `nodeSetOp.c`, `nodeGatherMerge.c`) | C | ported; sent back to its porter to move six template functions it had put in `execGrouping.rs` into `src/pg_sys/include/lib/simplehash.rs`; the new tree will be on the `TREE:` line of `exec4.md`; then it needs a reviewer | (old: `0f401bb34e8fc94d413dcd468d6e9711a5fa51a2`) | `exec4.md` |
-| exec5 | `nodeIndexonlyscan.c`, `execProcnode.c`, `execSRF.c`, `execIndexing.c` | D | porter running | | `exec5.md` |
-| exec6 | `nodeIncrementalSort.c`, `nodeMemoize.c`, `execReplication.c` | D | porter running | | `exec6.md` |
-| exec7 | `nodeAppend.c`, `nodeSubplan.c`, `execUtils.c` | D | porter running | | `exec7.md` |
-| exec8 | `execParallel.c`, `nodeMergejoin.c` | D | porter running | | `exec8.md` |
+| exec4 | 6 executor files (C046, C047: `nodeTidrangescan.c`, `execGrouping.c`, `execAmi.c`, `nodeBitmapHeapscan.c`, `nodeSetOp.c`, `nodeGatherMerge.c`) | C | ported (second tree: the six template functions are in `src/pg_sys/include/lib/simplehash.rs` now); reviewer running. Merge it BEFORE exec6 and take its `simplehash.rs` whole | `25d38dcc516fc61f9a0f803f8b7c4233085fd946` | `exec4.md`, `exec4-review.md` |
+| exec5 | `nodeIndexonlyscan.c`, `execProcnode.c`, `execSRF.c`, `execIndexing.c` | D | reviewed: take as is; section 4 of the review lists what to add on top of `main` | `f9804223b532512737b93948a44cec378599bb63` | `exec5.md`, `exec5-review.md` |
+| exec6 | `nodeIncrementalSort.c`, `nodeMemoize.c`, `execReplication.c` | D | reviewed: take as is; do not take its `simplehash.rs` (exec4's has the same `SH_DELETE_ITEM`); section 4 of the review lists what to add | `6e6b86030d2dde82b115bf41040d5a98fb309904` | `exec6.md`, `exec6-review.md` |
+| exec7 | `nodeAppend.c`, `nodeSubplan.c`, `execUtils.c` | D | reviewed: take as is; section 4 of the review lists what to add | `1e250f1071973a118befc4cecd897fc3b37aed49` | `exec7.md`, `exec7-review.md` |
+| exec8 | `execParallel.c`, `nodeMergejoin.c` | D | ported; reviewer running | `f263d552d22d263a254a0b1aa44d9c55b9071497` | `exec8.md`, `exec8-review.md` |
 | exec9 | `nodeIndexscan.c`, `nodeHashjoin.c` | E | porter running | | `exec9.md` |
 | exectuples | `execTuples.c` | E | porter running; `TEST: side by side` for `slot_deform_heap_tuple` and the materialise and copy callbacks | | `exectuples.md` |
-| planner | `optimizer/plan/planner.c`, three parts; parts 1 and 2 ported and reviewed | C | part 3 (`optimize_window_clauses` to the end) porter running, from part 2's tree `1e270626a240c30c6e1bb99628c74516f8d48aa3`; needs a reviewer of part 3, then `take.py C <part 3's tree>` | | `planner1.md`, `planner2.md`, `planner3.md`, and the `-review.md` of each |
+| functions | `functions.c` | F | porter running | | `functions.md` |
+| planner | `optimizer/plan/planner.c`, three parts, all ported; parts 1 and 2 reviewed | C | reviewer of part 3 running; then `take.py C <tree>` takes the whole file (add `pub mod planner;` after `planmain`, the `wrapper.h` line `jit/jit.h`, the twin `llast_node`) | `174317684ef2c9a50e337d09f0ca0e3acd6a85db` | `planner1.md`, `planner2.md`, `planner3.md`, and the `-review.md` of each |
+| execpartition | `execPartition.c` | G | porter started right after this commit | | `execpartition.md` |
+| execmain | `execMain.c` | G | porter started right after this commit | | `execmain.md` |
 
 Merge notes already known for these:
 
@@ -169,7 +173,7 @@ Merge notes already known for these:
   possible only because nothing else was in the checkout).
 - The executor jobs wrote twins of the same executor headers; exec5 and
   later were told to copy the copies of exec1, exec2 and exec3, which
-  are in `main` now (exec3's after the next batch). Where a twin file
+  are in `main` now. Where a twin file
   conflicts, keep main's side and append only the items main lacks (take
   them from `git show "${T}:<file>"`); where git merges two copies of a
   twin without a conflict the build fails with "defined multiple times":
@@ -177,14 +181,14 @@ Merge notes already known for these:
   (compare by hand, keep main's). The exec3 review says, twin by twin,
   which of its copies are identical to main's: all are in code;
   `ExecProject`, `ExecScanExtended` and `shm_toc_estimate_chunk` differ
-  only in spelling.
+  only in spelling. exec4's `shm_toc_estimate_*` twins return nothing
+  where main's return `Size`: keep main's.
 - exec4 changes the shared `simplehash.rs` template (six functions
   added); its reviewer must confirm that nothing the seven existing
   tables use changed, and the gate's optimised build is what shows a
   compile-time guard that misfires.
 
-**Next in the queue** after those, one file to a job: C061 `functions.c`
-(2,696 lines), C062 `execPartition.c` (2,771), C063 `execMain.c` (3,281),
+**Next in the queue** after those, one file to a job:
 C064 `spi.c` (3,433), C065 `nodeHash.c` (3,691), C066 `nodeWindowAgg.c`
 (4,253), C067 `nodeAgg.c` (4,885), and in two parts each C068 `execExpr.c`
 (5,089), C069 `nodeModifyTable.c` (5,592), C070 `execExprInterp.c`

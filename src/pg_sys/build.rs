@@ -82,6 +82,8 @@ const BLOCKLIST: &[&str] = &[
     "USECS_PER_MINUTE",
     "MIN_TIMESTAMP",
     "END_TIMESTAMP",
+    // executor/instrument_node.h: UINT64CONST
+    "PARALLEL_KEY_SCAN_INSTRUMENT_OFFSET",
     // nodes/tidbitmap.h: MaxHeapTuplesPerPage, which has a cast
     "TBM_MAX_TUPLES_PER_PAGE",
     // portability/instr_time.h: INT64CONST

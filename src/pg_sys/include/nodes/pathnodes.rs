@@ -224,3 +224,15 @@ pub unsafe fn RELATION_WAS_MADE_UNIQUE(
 pub unsafe fn EC_MUST_BE_REDUNDANT(eclass: *const EquivalenceClass) -> bool {
     (*eclass).ec_has_const
 }
+
+/// Is the given relation an upper relation?
+///
+/// ```c
+/// #define IS_UPPER_REL(rel) \
+///     ((rel)->reloptkind == RELOPT_UPPER_REL || \
+///      (rel)->reloptkind == RELOPT_OTHER_UPPER_REL)
+/// ```
+#[inline(always)]
+pub unsafe fn IS_UPPER_REL(rel: *const RelOptInfo) -> bool {
+    (*rel).reloptkind == RELOPT_UPPER_REL || (*rel).reloptkind == RELOPT_OTHER_UPPER_REL
+}

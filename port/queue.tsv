@@ -204,15 +204,15 @@ C033	C	src/backend/optimizer/plan	1	2156	1	done	analyzejoins.c
 C034	C	src/backend/optimizer/plan	1	3466	1	done	subselect.c
 C035	C	src/backend/optimizer/plan	1	3901	1	done	setrefs.c
 C036	C	src/backend/optimizer/plan	1	4101	1	done	initsplan.c
-C037	C	src/backend/optimizer/plan	1	7392	0	todo	createplan.c
+C037	C	src/backend/optimizer/plan	1	7392	1	done	createplan.c
 C038	C	src/backend/optimizer/plan	1	9312	0	todo	planner.c
 C039	C	src/backend/executor	5	880	5	done	execAsync.c execScan.c nodeNamedtuplestorescan.c nodeUnique.c nodeSubqueryscan.c
 C040	C	src/backend/executor	5	1109	5	done	nodeWorktablescan.c tqueue.c nodeBitmapAnd.c nodeCustom.c nodeBitmapOr.c
 C041	C	src/backend/executor	5	1436	5	done	nodeGroup.c nodeResult.c tstoreReceiver.c execJunk.c nodeValuesscan.c
 C042	C	src/backend/executor	5	1759	5	done	nodeCtescan.c nodeRecursiveunion.c nodeProjectSet.c nodeMaterial.c nodeSamplescan.c
 C043	C	src/backend/executor	5	2080	5	done	nodeMergeAppend.c nodeNestloop.c nodeLockRows.c execCurrent.c instrument.c
-C044	C	src/backend/executor	5	2438	0	todo	nodeBitmapIndexscan.c nodeGather.c nodeSort.c nodeForeignscan.c nodeTableFuncscan.c
-C045	C	src/backend/executor	4	2268	0	todo	nodeSeqscan.c nodeLimit.c nodeTidscan.c nodeFunctionscan.c
+C044	C	src/backend/executor	5	2438	5	done	nodeBitmapIndexscan.c nodeGather.c nodeSort.c nodeForeignscan.c nodeTableFuncscan.c
+C045	C	src/backend/executor	4	2268	4	done	nodeSeqscan.c nodeLimit.c nodeTidscan.c nodeFunctionscan.c
 C046	C	src/backend/executor	3	1925	0	todo	nodeTidrangescan.c execGrouping.c execAmi.c
 C047	C	src/backend/executor	3	2215	0	todo	nodeBitmapHeapscan.c nodeSetOp.c nodeGatherMerge.c
 C048	C	src/backend/executor	2	1899	0	todo	nodeIndexonlyscan.c execProcnode.c

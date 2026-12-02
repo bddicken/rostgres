@@ -141,6 +141,7 @@ mod include {
         /* src/include/executor/executor.h */
         #[allow(clippy::module_inception)]
         pub mod executor;
+        pub mod instrument_node;
         pub mod tuptable;
     }
     pub mod lib {
@@ -364,6 +365,7 @@ pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;
 pub use include::executor::execScan::*;
 pub use include::executor::executor::*;
+pub use include::executor::instrument_node::*;
 pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;

@@ -603,3 +603,40 @@ const _: () = assert!(
 pub unsafe fn INVERT_COMPARE_RESULT(var: *mut c_int) {
     *var = if *var < 0 { 1 } else { -*var };
 }
+
+/// pg_assume(expr) states that we assume `expr` to evaluate to true. In assert
+/// enabled builds pg_assume() is turned into an assertion, in optimized builds
+/// we try to clue the compiler into the fact that `expr` is true.
+///
+/// It is unspecified whether `expr` is evaluated, therefore it better be
+/// side-effect free.
+///
+/// ```c
+/// #if defined(USE_ASSERT_CHECKING)
+/// #define pg_assume(expr) Assert(expr)
+/// #elif defined(HAVE__BUILTIN_UNREACHABLE)
+/// #define pg_assume(expr) \
+///     do { \
+///         if (!(expr)) \
+///             __builtin_unreachable(); \
+///     } while (0)
+/// #elif defined(_MSC_VER)
+/// #define pg_assume(expr) __assume(expr)
+/// #else
+/// #define pg_assume(expr) ((void) 0)
+/// #endif
+/// ```
+///
+/// A macro, so that the assertion reports the caller's expression, file and
+/// line.  Without assertions it is the `__builtin_unreachable()` branch, as
+/// pg_unreachable() is; every compiler that builds Postgres for us has it.
+#[macro_export]
+macro_rules! pg_assume {
+    ($expr:expr) => {
+        if $crate::ASSERT_CHECKING {
+            $crate::Assert!($expr)
+        } else if !($expr) {
+            ::core::hint::unreachable_unchecked()
+        }
+    };
+}

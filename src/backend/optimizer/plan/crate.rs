@@ -5,6 +5,7 @@
 #![no_std]
 
 pub mod analyzejoins;
+pub mod createplan;
 pub mod initsplan;
 pub mod planagg;
 pub mod planmain;

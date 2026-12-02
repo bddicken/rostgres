@@ -51,21 +51,31 @@ started on Opus 5.5 at high effort.
    and `port/tools/union-merge.py` the others. Compile afterwards; where two
    porters added the same twin, keep one and check it against the C header.
    Then `port/tools/land.py <file.c>...`.
-6. `port/tools/gate.sh`, ONCE per set. The work goes in sets (owner,
-   2026-12-01): start five to eight porters; as each returns, its reviewer
-   reads it (reviewers read, they do not build); when the whole set is back
-   and reviewed, bring every finished file into the main checkout, land
-   them together, and only then do the CPU-heavy work: one build and one
-   gate run for the set. When the set passes, commit, push, and start the
-   next set. If the gate fails, find the port responsible (land them one at
-   a time with `gate.sh --quick`), fix or drop it, and repeat. The
-   whole-server testing happens here and only here: a porter does not link
-   a scratch `postgres`, run `initdb` or run the regression schedule for
-   its own file. What a porter still does is the side-by-side comparison of
-   its Rust with the original C in one test module, time-boxed to about
+6. `port/tools/gate.sh`, once per BATCH of landed files, never per porter.
+   The porting itself is a rolling pipeline (owner, 2026-12-01; before that
+   the work went in closed sets, which left the slots idle about 45% of the
+   time while the slowest job of a set finished):
+   - Keep every sub-agent slot busy. When a porter returns, its slot goes to
+     the reviewer of that port (reviewers read, they do not build); when the
+     review is back, the slot goes to a new porter at once: the next part of
+     a chain whose previous part is reviewed, or a new file. A new porter
+     starts from the tree of the last commit that passed the gate.
+   - A reviewed whole file is taken into the main checkout's index
+     (`take.py`) and waits there, unbuilt.
+   - When five to eight reviewed files are waiting (or a chain's last part,
+     or nothing has been tested for about two hours), land them together and
+     do the CPU-heavy work once: one build and one gate run for the batch.
+     Porters keep running meanwhile; take nothing into the checkout while
+     the gate runs. When it passes: commit, push. If it fails, find the port
+     responsible (land them one at a time with `gate.sh --quick`), fix or
+     drop it, and repeat.
+   The whole-server testing happens here and only here: a porter does not
+   link a scratch `postgres`, run `initdb` or run the regression schedule
+   for its own file. What a porter still does is the side-by-side comparison
+   of its Rust with the original C in one test module, time-boxed to about
    twenty minutes of test time, because that comparison finds what the
    regression suite cannot see. A part of a file ported in parts does not
-   land; its chain advances by one part per set.
+   land; its chain's next part starts as soon as the part is reviewed.
 7. Commit the segment: the ports, their `pg_sys` additions, and the
    regenerated ledger and queue, in one commit. Changes to the tooling or the
    rules go in a commit of their own. Every fifth segment, also run

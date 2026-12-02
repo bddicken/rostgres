@@ -301,11 +301,13 @@ its last part is back and every part is reviewed.
 | `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`), 4 (`b0605d30c18c`, `get_variable` to `get_json_expr_options`; 19 stubs left); 5 (`fbf39a5caad5`, `get_rule_expr` to `get_coercion_expr`; 19 stubs left, listed in its report); 6 (set 3): `get_const_expr` to the end | 1 to 5 clean. Part 6 needs twins `llast_node` and `list_nth_node` (the second is in main since `tidbitmap.c`), calls `get_agg_expr_helper`/`get_windowfunc_expr_helper` from `get_json_agg_constructor` and `get_rule_expr_funccall` from `get_from_clause_item`, and `generate_function_name` must always write `*use_variadic_p`. At merge: `for_each_from!` in the chain's `pg_list.rs` is a copy of main's: keep one. At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
 | `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (set 3): `combine` to the end of `regc_nfa.c` (and `nstates += 1` in `newstate` becomes a `wrapping_add`); 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 and 2 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
-Set 3 (started 2026-12-01, eight porters; the six new ones start from the
-tree of the set-2 commit): `ruleutils.c` part 6 (the last); the regex
-compiler part 3; `utils/mmgr/portalmem.c`; `utils/mmgr/freepage.c`;
-`utils/mmgr/dsa.c`; `utils/fmgr/dfmgr.c`; `utils/resowner/resowner.c`;
-`utils/error/assert.c` with `csvlog.c` and `jsonlog.c`.
+Running since 2026-12-01 19:38 (the last closed set; the pipeline rolls
+from here, so this list is only right as of the commit that last touched
+it): `ruleutils.c` part 6 (the last); the regex compiler part 3;
+`utils/mmgr/portalmem.c`; `utils/mmgr/freepage.c`; `utils/mmgr/dsa.c`;
+`utils/fmgr/dfmgr.c`; `utils/resowner/resowner.c`; `utils/error/assert.c`
+with `csvlog.c` and `jsonlog.c`. The six new ones start from the tree of
+the set-2 commit, `c1c7f1b37327`.
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -508,13 +510,15 @@ its harness was built.
 - A porter plants five to ten deliberate mistakes in its port to show that
   its test can see one, never more (owner, 2026-12-01: the 20 to 50 that
   briefs asked for until then cost too much time). Every brief says so.
-- Work in sets, and build and test once per set (owner, 2026-12-01, said
-  twice): five to eight porters convert; when all of them are back and
-  reviewed, the integrator lands the finished files together and does the
-  one build and gate run for the set; when it passes, commit, push, next
-  set. Porters do not build a scratch server or run the regression suite;
-  they keep a time-boxed side-by-side comparison with the C (the
-  integrator's choice, told to the owner). Briefs written before this still
-  ask for the whole-file test; new ones do not.
+- Port in a rolling pipeline, and build and test once per batch (owner,
+  2026-12-01; `port/PROCESS.md`, integrator step 6). A slot that frees is
+  refilled at once: porter, then that port's reviewer, then the next
+  porter. Reviewed files wait in the index; when five to eight are waiting
+  the integrator lands them together and does the one build and gate run,
+  then commits and pushes. Before this the work went in closed sets (two
+  of them: the slots were idle about 45% of the time in the second).
+  Porters do not build a scratch server or run the regression suite; they
+  keep a time-boxed side-by-side comparison with the C (the integrator's
+  choice, told to the owner).
 - Explain testing jargon the first time it is used.
 - A difference from 19.0 is a bug even when the new behaviour looks better.

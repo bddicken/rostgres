@@ -40,6 +40,22 @@ pub unsafe fn CHECK_FOR_INTERRUPTS() {
     }
 }
 
+/// Is ProcessInterrupts() guaranteed to clear InterruptPending?
+///
+/// ```c
+/// #define INTERRUPTS_CAN_BE_PROCESSED() \
+///     (InterruptHoldoffCount == 0 && CritSectionCount == 0 && \
+///      QueryCancelHoldoffCount == 0)
+/// ```
+///
+/// The three counters are `volatile uint32`: each is a fresh load.
+#[inline(always)]
+pub unsafe fn INTERRUPTS_CAN_BE_PROCESSED() -> bool {
+    read_volatile(&raw const crate::InterruptHoldoffCount) == 0
+        && read_volatile(&raw const crate::CritSectionCount) == 0
+        && read_volatile(&raw const crate::QueryCancelHoldoffCount) == 0
+}
+
 /// `#define IsBootstrapProcessingMode() (Mode == BootstrapProcessing)`
 ///
 /// Mode is a plain global: every evaluation reads it.

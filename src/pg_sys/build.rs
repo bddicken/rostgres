@@ -513,6 +513,12 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "rlimit",
     "RLIMIT_STACK",
     // utils/misc/help_config.c: <stdlib.h>, exit()
+    // commands/copyto.c: <sys/stat.h>, S_IWGRP and S_IWOTH (int constants,
+    // 0000020 and 0000002 on macOS, `(S_IWUSR >> 3)` and `(S_IWGRP >> 3)`
+    // in glibc) for umask(); <errno.h>, EPIPE.
+    "S_IWGRP",
+    "S_IWOTH",
+    "EPIPE",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -558,6 +564,10 @@ const MANUAL_CFGS: &[&str] = &[
     // Not pg_config_manual.h's but port.h's, which defines it on every
     // platform but Windows; utils/misc/stack_depth.c tests it.
     "HAVE_GETRLIMIT",
+    // storage/pmsignal.h's, from the system headers (Linux, FreeBSD): it
+    // decides between the two definitions of PostmasterIsAlive()
+    // (commands/vacuum.c).
+    "USE_POSTMASTER_DEATH_SIGNAL",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the

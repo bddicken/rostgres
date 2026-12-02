@@ -12,13 +12,18 @@ def unite(p):
 # 1. manual_cfgs.h
 p = "src/pg_sys/manual_cfgs.h"; unite(p)
 s = open(p).read()
-names = []
-for n in re.findall(r"^PG_MANUAL_CFG\((\w+)\)", s, re.M):
-    if n not in names: names.append(n)
-start = re.search(r"^#ifdef \w+\nPG_MANUAL_CFG", s, re.M).start()
-end = s.rindex("\n#endif")
-new = s[:start] + "".join("#ifdef %s\nPG_MANUAL_CFG(%s)\n#endif\n" % (n, n) for n in names) + s[end:]
-if new != s: open(p, "w").write(new); print("rebuilt", p, len(names), "cfgs")
+# Drop the second and later copies of a cfg block; everything else in the
+# file (comments, an #include a cfg needs before its #ifdef) stays as it is.
+seen = set(); dropped = 0
+def keep_first(m):
+    global dropped
+    if m.group(1) in seen:
+        dropped += 1
+        return ""
+    seen.add(m.group(1))
+    return m.group(0)
+new = re.sub(r"^#ifdef (\w+)\nPG_MANUAL_CFG\(\1\)\n#endif\n", keep_first, s, flags=re.M)
+if new != s: open(p, "w").write(new); print("manual_cfgs.h:", dropped, "duplicate cfg block(s) dropped")
 # 2. build.rs arrays
 p = "src/pg_sys/build.rs"; unite(p)
 s = open(p).read()

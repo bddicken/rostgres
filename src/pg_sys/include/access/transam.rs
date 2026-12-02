@@ -221,6 +221,20 @@ pub fn TransactionIdFollowsOrEquals(id1: TransactionId, id2: TransactionId) -> b
     diff >= 0
 }
 
+/// For callers that just need the XID part of the next transaction ID.
+///
+/// ```c
+/// static inline TransactionId
+/// ReadNextTransactionId(void)
+/// {
+///     return XidFromFullTransactionId(ReadNextFullTransactionId());
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ReadNextTransactionId() -> TransactionId {
+    XidFromFullTransactionId(ReadNextFullTransactionId())
+}
+
 /// Compute FullTransactionId for the given TransactionId, assuming xid was
 /// between [oldestXid, nextXid] at the time when TransamVariables->nextXid was
 /// nextFullXid.  When adding calls, evaluate what prevents xid from preceding

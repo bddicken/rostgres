@@ -256,8 +256,8 @@ D011	D	src/backend/commands	1	1308	1	done	policy.c
 D012	D	src/backend/commands	1	1424	1	done	vacuumparallel.c
 D013	D	src/backend/commands	1	1595	1	done	tablespace.c
 D014	D	src/backend/commands	1	1724	1	done	foreigncmds.c
-D015	D	src/backend/commands	1	1780	0	todo	copyto.c
-D016	D	src/backend/commands	1	1870	0	todo	tsearchcmds.c
+D015	D	src/backend/commands	1	1780	1	done	copyto.c
+D016	D	src/backend/commands	1	1870	1	done	tsearchcmds.c
 D017	D	src/backend/commands	1	1885	0	todo	opclasscmds.c
 D018	D	src/backend/commands	1	1927	0	todo	sequence.c
 D019	D	src/backend/commands	1	1999	0	todo	copyfrom.c
@@ -266,7 +266,7 @@ D021	D	src/backend/commands	1	2355	0	todo	copyfromparse.c
 D022	D	src/backend/commands	1	2436	1	done	event_trigger.c
 D023	D	src/backend/commands	1	2444	1	done	functioncmds.c
 D024	D	src/backend/commands	1	2590	1	done	user.c
-D025	D	src/backend/commands	1	2763	0	todo	vacuum.c
+D025	D	src/backend/commands	1	2763	1	done	vacuum.c
 D026	D	src/backend/commands	1	3205	0	todo	analyze.c
 D027	D	src/backend/commands	1	3296	1	done	async.c
 D028	D	src/backend/commands	1	3466	0	todo	dbcommands.c

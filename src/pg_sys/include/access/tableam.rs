@@ -851,6 +851,33 @@ pub unsafe fn table_relation_nontransactional_truncate(rel: Relation) {
         .unwrap_unchecked()(rel)
 }
 
+/// Perform VACUUM on the relation. The VACUUM can be triggered by a user or by
+/// autovacuum. The specific actions performed by the AM will depend heavily on
+/// the individual AM.
+///
+/// On entry a transaction needs to already been established, and the
+/// table is locked with a ShareUpdateExclusive lock.
+///
+/// Note that neither VACUUM FULL (and CLUSTER), nor ANALYZE go through this
+/// routine, even if (for ANALYZE) it is part of the same VACUUM command.
+///
+/// ```c
+/// static inline void
+/// table_relation_vacuum(Relation rel, const VacuumParams *params,
+///                       BufferAccessStrategy bstrategy)
+/// {
+///     rel->rd_tableam->relation_vacuum(rel, params, bstrategy);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_vacuum(
+    rel: Relation,
+    params: *const VacuumParams,
+    bstrategy: BufferAccessStrategy,
+) {
+    (*(*rel).rd_tableam).relation_vacuum.unwrap_unchecked()(rel, params, bstrategy)
+}
+
 /// table_beginscan_sampling is an alternative entry point for setting up a
 /// TableScanDesc for a TABLESAMPLE scan.  As with bitmap scans, it's worth
 /// using the same data structure although the behavior is rather different.

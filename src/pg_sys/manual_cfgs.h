@@ -52,4 +52,13 @@ PG_MANUAL_CFG(HAVE_SETSID)
 PG_MANUAL_CFG(HAVE_GETRLIMIT)
 #endif
 
+/*
+ * storage/pmsignal.h derives USE_POSTMASTER_DEATH_SIGNAL from the system
+ * headers it includes; it decides what PostmasterIsAlive() is.
+ */
+#include "storage/pmsignal.h"
+#ifdef USE_POSTMASTER_DEATH_SIGNAL
+PG_MANUAL_CFG(USE_POSTMASTER_DEATH_SIGNAL)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

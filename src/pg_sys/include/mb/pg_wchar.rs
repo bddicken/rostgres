@@ -30,6 +30,18 @@ pub fn PG_VALID_BE_ENCODING(_enc: c_int) -> bool {
 }
 
 /// ```c
+/// #define PG_ENCODING_IS_CLIENT_ONLY(_enc) \
+///         ((_enc) > PG_ENCODING_BE_LAST && (_enc) < _PG_LAST_ENCODING_)
+/// ```
+///
+/// PG_ENCODING_BE_LAST and _PG_LAST_ENCODING_ are enumerators, so `int`
+/// constants; with an `int` argument the comparison is done in `int`.
+#[inline(always)]
+pub fn PG_ENCODING_IS_CLIENT_ONLY(_enc: c_int) -> bool {
+    _enc > PG_ENCODING_BE_LAST as c_int && _enc < _PG_LAST_ENCODING_ as c_int
+}
+
+/// ```c
 /// #define PG_VALID_ENCODING(_enc) \
 ///         ((_enc) >= 0 && (_enc) < _PG_LAST_ENCODING_ && !PG_UNUSED_ENCODING(_enc))
 /// ```

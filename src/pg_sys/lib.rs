@@ -235,6 +235,7 @@ mod include {
         pub mod locktag;
         pub mod lwlocknames;
         pub mod off;
+        pub mod pmsignal;
         pub mod predicate_internals;
         pub mod proc;
         pub mod procnumber;
@@ -452,6 +453,7 @@ pub use include::storage::lock::*;
 pub use include::storage::locktag::*;
 pub use include::storage::lwlocknames::*;
 pub use include::storage::off::*;
+pub use include::storage::pmsignal::*;
 pub use include::storage::predicate_internals::*;
 pub use include::storage::proc::*;
 pub use include::storage::procnumber::*;

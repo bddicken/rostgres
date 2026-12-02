@@ -4,7 +4,6 @@ backend_sources += files(
   'analyze.c',
   'copyfrom.c',
   'copyfromparse.c',
-  'copyto.c',
   'dbcommands.c',
   'explain.c',
   'extension.c',
@@ -15,7 +14,5 @@ backend_sources += files(
   'subscriptioncmds.c',
   'tablecmds.c',
   'trigger.c',
-  'tsearchcmds.c',
   'typecmds.c',
-  'vacuum.c',
 )

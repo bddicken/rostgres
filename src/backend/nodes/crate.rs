@@ -9,5 +9,8 @@ pub mod extensible;
 pub mod list;
 pub mod makefuncs;
 pub mod multibitmapset;
+pub mod params;
+pub mod print;
+pub mod read;
 pub mod tidbitmap;
 pub mod value;

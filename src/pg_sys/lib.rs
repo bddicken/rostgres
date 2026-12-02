@@ -39,6 +39,7 @@ include!(concat!(env!("OUT_DIR"), "/icu_names.rs"));
 
 include!(concat!(env!("OUT_DIR"), "/config.rs"));
 
+pub mod builtins;
 pub mod cconv;
 pub mod libc;
 pub mod printf;
@@ -73,6 +74,7 @@ mod include {
         pub mod tupmacs;
         pub mod visibilitymap;
         pub mod xact;
+        pub mod xlog_internal;
         pub mod xlogdefs;
     }
     pub mod catalog {
@@ -263,6 +265,7 @@ pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
 pub use include::access::visibilitymap::*;
 pub use include::access::xact::*;
+pub use include::access::xlog_internal::*;
 pub use include::access::xlogdefs::*;
 pub use include::c::*;
 pub use include::catalog::namespace::*;

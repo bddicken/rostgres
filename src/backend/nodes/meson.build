@@ -2,9 +2,6 @@
 
 backend_sources += files(
   'nodeFuncs.c',
-  'params.c',
-  'print.c',
-  'read.c',
 )
 
 # these include .c files generated in ../../include/nodes, seems nicer to not

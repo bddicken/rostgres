@@ -69,8 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `miscinit.c`, `postinit.c`, `snapmgr.c` and four
-  others: 191 of 898 C files, 101 of 454 segments, in phase A
+  the commit that landed ten small `utils/misc` files with
+  `nodes/params.c`, `print.c` and `read.c`: 204 of 898 C files, in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
   `regex`) and the first of phase B (`nodes`, `utils/mmgr`, all of
@@ -304,18 +304,18 @@ its last part is back and every part is reviewed.
 Running at the commit that landed `miscinit.c` and `postinit.c` (the
 pipeline rolls, so this list is only right as of the commit that last
 touched it). Briefed before the testing change of 2026-12-01, with the
-full side-by-side test: the regex pieces (a) `regc_lex.c` with
-`regc_cvec.c` and (c) `regc_locale.c` with `regc_pg_locale.c` (piece (b),
+full side-by-side test: the regex piece (c) `regc_locale.c` with `regc_pg_locale.c` (piece (b),
 `regc_color.c`, is reviewed: tree `8d4932e52db6`; it added a `pub(crate)`
 stub `cclass_column_index` to `regc_locale.rs` that piece (c) replaces).
 Under the new rules (`TEST: none`), all in `utils/cache` unless said:
 `attoptcache.c`, `spccache.c`, `relfilenumbermap.c`, `evtcache.c`,
 `partcache.c`, `funccache.c`, `ts_cache.c`, `syscache.c` as one job;
 `relmapper.c` with `inval.c`; `lsyscache.c`; `catcache.c` with
-`plancache.c`; `nodes/nodeFuncs.c`. In review: ten small `utils/misc`
-files (B021 and B022; tree `0b5a3f684959`). Reviewed and waiting for the
-next batch: `nodes/params.c`, `print.c`, `read.c` (tree `a0f3b42dfbba`).
-Next in line: `typcache.c`; `utils/activity` in three groups; `relcache.c`
+`plancache.c`; `typcache.c`; `nodes/nodeFuncs.c`. In review: regex piece
+(a) (tree `fa3d71e51f99`; it added four `regc_wc_*` stubs to
+`regc_pg_locale.rs` that piece (c) replaces, and three temporary
+allowances in `regc_cvec.rs` to remove at the merge).
+Next in line: `utils/activity` in three groups; `relcache.c`
 and `guc.c` in two parts each; then `parser`, `rewrite`, `catalog`.
 `elog.c` waits: it defines variadic C functions (`errmsg` and its
 siblings) that C code calls, which stable Rust cannot define; it needs a

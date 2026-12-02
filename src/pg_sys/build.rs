@@ -369,7 +369,6 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // <unistd.h>; backtrace() and backtrace_symbols_fd() from <execinfo.h>
     // (system_headers.h), under HAVE_BACKTRACE_SYMBOLS.  Their parameters
     // are ints on macOS and in glibc, size_t in FreeBSD's libexecinfo.
-    "fileno",
     "sleep",
     "backtrace",
     "backtrace_symbols_fd",
@@ -416,12 +415,10 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "write",
     "pwrite",
     "close",
-    "unlink",
     "chdir",
     "getppid",
     "setsid",
     "geteuid",
-    "kill",
     "sigprocmask",
     "SIGQUIT",
     "SIG_SETMASK",
@@ -430,6 +427,20 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "getenv",
     "fscanf",
     "strlcat",
+    // utils/misc/pg_rusage.c: <sys/resource.h>, getrusage() and RUSAGE_SELF
+    // (a macro on macOS, an enum constant in glibc, where the parameter's
+    // type is that enum).
+    "getrusage",
+    "RUSAGE_SELF",
+    // utils/misc/stack_depth.c: <sys/resource.h>, getrlimit(), struct
+    // rlimit, whose rlim_t is a __uint64_t on macOS and an unsigned long in
+    // glibc, and RLIMIT_STACK (an enum constant in glibc).  RLIM_INFINITY is
+    // a cast expression on both, which bindgen cannot evaluate; its twin is
+    // in libc.rs.
+    "getrlimit",
+    "rlimit",
+    "RLIMIT_STACK",
+    // utils/misc/help_config.c: <stdlib.h>, exit()
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -444,6 +455,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
 /// with the CONFIG_CFGS (see config_cfgs.rs), so that `#ifdef X` in a ported
 /// file is `#[cfg(X)]` there too.
 const MANUAL_CFGS: &[&str] = &[
+    // nodes/nodes.h (stringToNodeWithLocations) and nodes/readfuncs.h
+    // (restore_location_fields); defined in an assert-enabled build
+    "DEBUG_NODE_TESTS_ENABLED",
     "MEMORY_CONTEXT_CHECKING",
     "CLOBBER_FREED_MEMORY",
     // Defined on Windows (not Cygwin); a developer may also define it in
@@ -465,6 +479,9 @@ const MANUAL_CFGS: &[&str] = &[
     // comes from port.h, everywhere but Windows.
     "USE_SSL",
     "HAVE_SETSID",
+    // Not pg_config_manual.h's but port.h's, which defines it on every
+    // platform but Windows; utils/misc/stack_depth.c tests it.
+    "HAVE_GETRLIMIT",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -522,6 +539,9 @@ const CONFIG_CFGS: &[&str] = &[
     "HAVE_SETPROCTITLE_FAST",
     // libpq/libpq-be.h (Port's GSS members) and utils/init/postinit.c
     "ENABLE_GSS",
+    // utils/misc/stack_depth.c: __builtin_frame_address(0) or the address
+    // of a local (see builtins.rs)
+    "HAVE__BUILTIN_FRAME_ADDRESS",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

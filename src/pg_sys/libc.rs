@@ -48,6 +48,22 @@ pub const UCHAR_MAX: c_int = c_uchar::MAX as c_int;
 
 /// `<stdint.h>`: the maximum value of a `size_t`, which has that type.
 pub const SIZE_MAX: usize = usize::MAX;
+
+/// `<limits.h>`: the maximum value of an `ssize_t`.  `#define SSIZE_MAX
+/// LONG_MAX` on macOS, glibc and FreeBSD, where ssize_t is a long; bindgen
+/// makes ssize_t an `isize`, of the same size.
+#[cfg(not(windows))]
+pub const SSIZE_MAX: isize = c_long::MAX as isize;
+
+/// `<sys/resource.h>`: the value of an unlimited resource.  A cast
+/// expression on every platform, which bindgen does not evaluate:
+/// `(((__uint64_t)1 << 63) - 1)` on macOS,
+/// `((rlim_t)(((uint64_t)1 << 63) - 1))` on FreeBSD, and `((__rlim_t) -1)`
+/// in glibc and musl (all ones).
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const RLIM_INFINITY: crate::rlim_t = (1u64 << 63) - 1;
+#[cfg(target_os = "linux")]
+pub const RLIM_INFINITY: crate::rlim_t = !0;
 /// `<float.h>`: the largest finite `double`.  Every platform Postgres
 /// supports has IEEE 754 binary64 doubles, where it is `c_double::MAX`.
 pub const DBL_MAX: c_double = c_double::MAX;

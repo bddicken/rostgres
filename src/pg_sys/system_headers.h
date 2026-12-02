@@ -50,6 +50,15 @@
 #include <utime.h>
 
 /*
+ * utils/misc/pg_rusage.c and stack_depth.c: getrusage(), RUSAGE_SELF,
+ * getrlimit(), struct rlimit, RLIMIT_STACK
+ */
+#include <sys/resource.h>
+
+/* utils/misc/help_config.c: exit() */
+#include <stdlib.h>
+
+/*
  * utils/adt/pg_locale_icu.c: the ICU headers it includes, under the same
  * #ifdef.  Bindgen emits only the items build.rs names in ICU_FUNCTIONS and
  * ICU_ALLOWLIST; the include directories are Meson's for the ICU dependency.

@@ -88,9 +88,11 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the `wparser_def.c` commit (the `dynahash.c` commit was the first
-  with the spinlock and CRC twins built by GCC; the `wparser_def.c` one
-  the first with the glibc `isascii` twin): 372 OK and the six failures pristine 19.0 has in that container
+  last on the commit after the first set (`numeric.c` and twelve others;
+  the `dynahash.c` commit was the first with the spinlock and CRC twins
+  built by GCC; the `wparser_def.c` one the first with the glibc `isascii`
+  twin; the first set the first with the `int128` alignment rule and the
+  memory-debugging cfgs): 372 OK and the six failures pristine 19.0 has in that container
   (`port/BASELINE.md`).
 - Every port was compared side by side against the original C by its porter
   and then read against the C by a separate reviewer. No reviewer has found a

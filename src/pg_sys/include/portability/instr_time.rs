@@ -262,3 +262,123 @@ pub unsafe fn INSTR_TIME_SUBTRACT(x: *mut instr_time, y: instr_time) {
 pub unsafe fn INSTR_TIME_GET_MICROSEC(t: instr_time) -> int64 {
     INSTR_TIME_GET_NANOSEC(t) / NS_PER_US
 }
+
+/// Returns the current timing clock source effectively in use, resolving
+/// TIMING_CLOCK_SOURCE_AUTO to either TIMING_CLOCK_SOURCE_SYSTEM or
+/// TIMING_CLOCK_SOURCE_TSC.
+///
+/// ```c
+/// static inline TimingClockSourceType
+/// pg_current_timing_clock_source(void)
+/// {
+/// #if PG_INSTR_TSC_CLOCK
+///     if (timing_tsc_enabled)
+///         return TIMING_CLOCK_SOURCE_TSC;
+/// #endif
+///     return TIMING_CLOCK_SOURCE_SYSTEM;
+/// }
+/// ```
+///
+/// With PG_INSTR_TSC_CLOCK (x86-64).
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub unsafe fn pg_current_timing_clock_source() -> TimingClockSourceType {
+    if core::ptr::read(&raw const timing_tsc_enabled) {
+        return TIMING_CLOCK_SOURCE_TSC;
+    }
+    TIMING_CLOCK_SOURCE_SYSTEM
+}
+
+/// ```c
+/// static inline TimingClockSourceType
+/// pg_current_timing_clock_source(void)
+/// ```
+///
+/// Without PG_INSTR_TSC_CLOCK.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+pub unsafe fn pg_current_timing_clock_source() -> TimingClockSourceType {
+    TIMING_CLOCK_SOURCE_SYSTEM
+}
+
+/// Helpers to abstract compiler differences for reading the x86 TSC.
+///
+/// ```c
+/// static inline int64
+/// pg_rdtsc(void)
+/// {
+/// #ifdef _MSC_VER
+///     return __rdtsc();
+/// #else
+///     return __builtin_ia32_rdtsc();
+/// #endif                          /* defined(_MSC_VER) */
+/// }
+/// ```
+///
+/// With PG_INSTR_TSC_CLOCK (x86-64), not _MSC_VER.  The builtin returns an
+/// unsigned long long, converted to the int64 return type.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub unsafe fn pg_rdtsc() -> int64 {
+    core::arch::x86_64::_rdtsc() as int64
+}
+
+/// ```c
+/// static pg_always_inline instr_time
+/// pg_get_ticks_fast(void)
+/// {
+///     if (likely(timing_tsc_enabled))
+///     {
+///         instr_time  now;
+///
+///         now.ticks = pg_rdtsc();
+///         return now;
+///     }
+///
+///     return pg_get_ticks_system();
+/// }
+/// ```
+///
+/// With PG_INSTR_TSC_CLOCK (x86-64).  timing_tsc_enabled is a plain global
+/// that a GUC assign hook changes: every call reads it.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub unsafe fn pg_get_ticks_fast() -> instr_time {
+    if likely(core::ptr::read(&raw const timing_tsc_enabled)) {
+        let mut now = core::mem::MaybeUninit::<instr_time>::uninit();
+
+        (*now.as_mut_ptr()).ticks = pg_rdtsc();
+        return now.assume_init();
+    }
+
+    pg_get_ticks_system()
+}
+
+/// ```c
+/// static pg_always_inline instr_time
+/// pg_get_ticks_fast(void)
+/// {
+///     return pg_get_ticks_system();
+/// }
+/// ```
+///
+/// Without PG_INSTR_TSC_CLOCK.
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+pub unsafe fn pg_get_ticks_fast() -> instr_time {
+    pg_get_ticks_system()
+}
+
+/// `#define INSTR_TIME_SET_CURRENT_FAST(t) ((t) = pg_get_ticks_fast())`
+#[inline(always)]
+pub unsafe fn INSTR_TIME_SET_CURRENT_FAST(t: *mut instr_time) {
+    *t = pg_get_ticks_fast();
+}
+
+/// `#define INSTR_TIME_ACCUM_DIFF(x,y,z) ((x).ticks += (y).ticks - (z).ticks)`
+///
+/// int64 arithmetic, which wraps (-fwrapv).
+#[inline(always)]
+pub unsafe fn INSTR_TIME_ACCUM_DIFF(x: *mut instr_time, y: instr_time, z: instr_time) {
+    (*x).ticks = (*x).ticks.wrapping_add(y.ticks.wrapping_sub(z.ticks));
+}

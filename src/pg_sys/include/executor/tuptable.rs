@@ -40,6 +40,23 @@ pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: c_int) {
     }
 }
 
+/// slot_getallattrs
+///     This function forces all the entries of the slot's Datum/isnull
+///     arrays to be valid.  The caller may then extract data directly
+///     from those arrays instead of using slot_getattr.
+///
+/// ```c
+/// static inline void
+/// slot_getallattrs(TupleTableSlot *slot)
+/// {
+///     slot_getsomeattrs(slot, slot->tts_tupleDescriptor->natts);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slot_getallattrs(slot: *mut TupleTableSlot) {
+    slot_getsomeattrs(slot, (*(*slot).tts_tupleDescriptor).natts);
+}
+
 /// slot_attisnull
 ///
 /// Detect whether an attribute of the slot is null, without actually fetching
@@ -193,4 +210,42 @@ pub unsafe fn slot_getsysattr(
 
     /* Fetch the system attribute from the underlying tuple. */
     (*(*slot).tts_ops).getsysattr.unwrap_unchecked()(slot, attnum, isnull)
+}
+
+/// ExecCopySlot - copy one slot's contents into another.
+///
+/// If a source's system attributes are supposed to be accessed in the target
+/// slot, the target slot and source slot types need to match.
+///
+/// Currently, 'dstslot' and 'srcslot' must have the same number of attributes.
+/// Future work could see this relaxed to allow the source to contain
+/// additional attributes and have the code here only copy over the leading
+/// attributes.
+///
+/// ```c
+/// static inline TupleTableSlot *
+/// ExecCopySlot(TupleTableSlot *dstslot, TupleTableSlot *srcslot)
+/// {
+///     Assert(!TTS_EMPTY(srcslot));
+///     Assert(srcslot != dstslot);
+///     Assert(dstslot->tts_tupleDescriptor->natts ==
+///            srcslot->tts_tupleDescriptor->natts);
+///
+///     dstslot->tts_ops->copyslot(dstslot, srcslot);
+///
+///     return dstslot;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecCopySlot(
+    dstslot: *mut TupleTableSlot,
+    srcslot: *mut TupleTableSlot,
+) -> *mut TupleTableSlot {
+    Assert!(!TTS_EMPTY(srcslot));
+    Assert!(srcslot != dstslot);
+    Assert!((*(*dstslot).tts_tupleDescriptor).natts == (*(*srcslot).tts_tupleDescriptor).natts);
+
+    (*(*dstslot).tts_ops).copyslot.unwrap_unchecked()(dstslot, srcslot);
+
+    dstslot
 }

@@ -12,6 +12,7 @@
 #![no_std]
 
 extern crate be_catalog;
+extern crate be_executor;
 extern crate be_lib;
 extern crate be_nodes;
 extern crate be_optimizer_geqo;

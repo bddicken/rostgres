@@ -19,3 +19,13 @@ pub unsafe fn innerPlan<T>(node: *const T) -> *mut Plan {
 pub unsafe fn outerPlan<T>(node: *const T) -> *mut Plan {
     (*(node as *const Plan)).lefttree
 }
+
+/// It is a locking rowmark if marktype <= ROW_MARK_KEYSHARE.
+///
+/// ```c
+/// #define RowMarkRequiresRowShareLock(marktype)  ((marktype) <= ROW_MARK_KEYSHARE)
+/// ```
+#[inline(always)]
+pub fn RowMarkRequiresRowShareLock(marktype: RowMarkType) -> bool {
+    marktype <= ROW_MARK_KEYSHARE
+}

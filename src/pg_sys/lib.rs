@@ -135,12 +135,16 @@ mod include {
         pub mod timestamp;
     }
     pub mod executor {
+        pub mod execScan;
+        /* src/include/executor/execdebug.h: macros only */
+        pub mod execdebug;
         /* src/include/executor/executor.h */
         #[allow(clippy::module_inception)]
         pub mod executor;
         pub mod tuptable;
     }
     pub mod lib {
+        pub mod binaryheap;
         pub mod dshash;
         pub mod ilist;
         pub mod pairingheap;
@@ -224,6 +228,7 @@ mod include {
         pub mod procnumber;
         pub mod relfilelocator;
         pub mod s_lock;
+        pub mod shm_toc;
         pub mod shmem;
         pub mod smgr;
         pub mod spin;
@@ -357,11 +362,13 @@ pub use include::common::kwlookup::*;
 pub use include::common::pg_prng::*;
 pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;
+pub use include::executor::execScan::*;
 pub use include::executor::executor::*;
 pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;
 pub use include::gramparse::*;
+pub use include::lib::binaryheap::*;
 pub use include::lib::dshash::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
@@ -430,6 +437,7 @@ pub use include::storage::proc::*;
 pub use include::storage::procnumber::*;
 pub use include::storage::relfilelocator::*;
 pub use include::storage::s_lock::*;
+pub use include::storage::shm_toc::*;
 pub use include::storage::smgr::*;
 pub use include::storage::spin::*;
 pub use include::tcop::cmdtag::*;

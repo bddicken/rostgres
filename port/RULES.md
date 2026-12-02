@@ -47,6 +47,17 @@ behaviour is defined, including the ones that look like accidents.
   signature, plus one `pg_check_decl!(name(_, _));` line near the top of the file.
   That macro fails the build if the signature differs from the header's.
 - A `static` function: a private `unsafe fn` with the Rust ABI.
+- A `static` function whose address the C stores in a function pointer or
+  passes as one (the function in `ps.ExecProcNode`, a scan access or recheck
+  method, a `DestReceiver` callback, a walker, a comparator) is a private
+  `unsafe extern "C" fn` with the C's own parameter and result types, stored
+  as `Some(f)`. Where the C casts it to a pointer type with different
+  parameter types (`(ExecScanAccessMtd) FooNext`), the port writes
+  `transmute::<unsafe extern "C" fn(<the function's own types>) -> R, <target type>>(f)`
+  under a comment quoting the C cast. The target is the bindings'
+  `Option<unsafe extern "C" fn ...>` type itself. The two types must agree
+  in ABI, number of parameters and result type, and differ only in what a
+  pointer parameter points to. The reviewer checks each pair.
 - Calling through a C function pointer (`Option<unsafe extern "C" fn>` in the
   bindings): `ptr.unwrap_unchecked()(args)`. The C does not test for NULL, so neither
   does the port; the cassert profile still traps on it.
@@ -86,6 +97,10 @@ behaviour is defined, including the ones that look like accidents.
   carried over. If the C applies it to operands of different widths, make it generic
   so each call site computes in the width the C expression has there. A macro used
   as an lvalue returns a pointer, dereferenced where the C reads it.
+- Where the C assigns through a header macro whose twin reads a value
+  (`outerPlanState(x) = e`, `innerPlanState(x) = e`), the port writes the
+  macro's expansion as the assignment, `(*(x as *mut PlanState)).lefttree = e;`,
+  under the comment `/* outerPlanState(x) = */`.
 - A twin of `Min`, `Max` or any other macro that mixes operand types takes both
   arguments in one type. The caller writes out the usual arithmetic conversions.
 - Where a header chooses between declarations with an `#if` on a `pg_config.h`
@@ -211,6 +226,14 @@ C's rules apply, written out.
 - Plain `+ - *` is for loop counters and indexes that are bounded by construction.
   The `cassert` Cargo profile enables overflow checks, so a plain operator that does
   overflow traps instead of silently diverging from the C.
+- "Bounded by construction" means every caller guarantees the bound. A field
+  that can hold a converted special value is data: a Var's `varnosyn` is an
+  `Index` that holds `(Index) OUTER_VAR` for a special varno, so
+  `varnosyn += rtoffset` wraps in the C and must be `wrapping_add`
+  (`setrefs.rs`; the plain form aborted the backend in two regression
+  tests). A porter's report lists every plain operator on a value that is
+  not a loop counter, with what bounds it; the reviewer checks the list.
+  When unsure, wrap: it is always what the C does.
 - `char` is `c_char`, whose signedness differs by platform, as in C. Compare against
   `b'x' as c_char`. Pass to `isspace()` and friends as `c as c_uchar as c_int`.
 - `int128` is 8-byte aligned in Postgres (`c.h` gives the typedef

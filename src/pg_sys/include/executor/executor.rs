@@ -4,6 +4,30 @@ use core::ffi::*;
 
 use crate::*;
 
+/// ExecProcNode
+///
+/// Execute the given node to return a(nother) tuple.
+///
+/// ```c
+/// static inline TupleTableSlot *
+/// ExecProcNode(PlanState *node)
+/// {
+///     if (node->chgParam != NULL) /* something changed? */
+///         ExecReScan(node);       /* let ReScan handle this */
+///
+///     return node->ExecProcNode(node);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecProcNode(node: *mut PlanState) -> *mut TupleTableSlot {
+    if !(*node).chgParam.is_null() {
+        /* something changed? */
+        ExecReScan(node); /* let ReScan handle this */
+    }
+
+    (*node).ExecProcNode.unwrap_unchecked()(node)
+}
+
 /// ExecEvalExpr
 ///
 /// Evaluate expression identified by "state" in the execution context
@@ -26,6 +50,36 @@ pub unsafe fn ExecEvalExpr(
     isNull: *mut bool,
 ) -> Datum {
     (*state).evalfunc.unwrap_unchecked()(state, econtext, isNull)
+}
+
+/// ExecEvalExprNoReturn
+///
+/// Like ExecEvalExpr(), but for cases where no return value is expected,
+/// because the side-effects of expression evaluation are what's desired. This
+/// is e.g. used for projection and aggregate transition computation.
+///
+/// Evaluate expression identified by "state" in the execution context
+/// given by "econtext".
+///
+/// ```c
+/// static inline void
+/// ExecEvalExprNoReturn(ExprState *state,
+///                      ExprContext *econtext)
+/// {
+///     PG_USED_FOR_ASSERTS_ONLY Datum retDatum;
+///
+///     retDatum = state->evalfunc(state, econtext, NULL);
+///
+///     Assert(retDatum == (Datum) 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecEvalExprNoReturn(state: *mut ExprState, econtext: *mut ExprContext) {
+    let retDatum: Datum; /* PG_USED_FOR_ASSERTS_ONLY */
+
+    retDatum = (*state).evalfunc.unwrap_unchecked()(state, econtext, core::ptr::null_mut());
+
+    Assert!(retDatum == 0 as Datum);
 }
 
 /// ExecEvalExprSwitchContext
@@ -60,6 +114,98 @@ pub unsafe fn ExecEvalExprSwitchContext(
     retDatum = (*state).evalfunc.unwrap_unchecked()(state, econtext, isNull);
     MemoryContextSwitchTo(oldContext);
     retDatum
+}
+
+/// ExecEvalExprNoReturnSwitchContext
+///
+/// Same as ExecEvalExprNoReturn, but get into the right allocation context
+/// explicitly.
+///
+/// ```c
+/// static inline void
+/// ExecEvalExprNoReturnSwitchContext(ExprState *state,
+///                                   ExprContext *econtext)
+/// {
+///     MemoryContext oldContext;
+///
+///     oldContext = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+///     ExecEvalExprNoReturn(state, econtext);
+///     MemoryContextSwitchTo(oldContext);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecEvalExprNoReturnSwitchContext(state: *mut ExprState, econtext: *mut ExprContext) {
+    let oldContext: MemoryContext;
+
+    oldContext = MemoryContextSwitchTo((*econtext).ecxt_per_tuple_memory);
+    ExecEvalExprNoReturn(state, econtext);
+    MemoryContextSwitchTo(oldContext);
+}
+
+/// ExecProject
+///
+/// Projects a tuple based on projection info and stores it in the slot passed
+/// to ExecBuildProjectionInfo().
+///
+/// Note: the result is always a virtual tuple; therefore it may reference
+/// the contents of the exprContext's scan tuples and/or temporary results
+/// constructed in the exprContext.  If the caller wishes the result to be
+/// valid longer than that data will be valid, he must call ExecMaterializeSlot
+/// on the result slot.
+///
+/// ```c
+/// static inline TupleTableSlot *
+/// ExecProject(ProjectionInfo *projInfo)
+/// {
+///     ExprContext *econtext = projInfo->pi_exprContext;
+///     ExprState  *state = &projInfo->pi_state;
+///     TupleTableSlot *slot = state->resultslot;
+///
+///     /*
+///      * Clear any former contents of the result slot.  This makes it safe for
+///      * us to use the slot's Datum/isnull arrays as workspace.
+///      */
+///     ExecClearTuple(slot);
+///
+///     /* Run the expression */
+///     ExecEvalExprNoReturnSwitchContext(state, econtext);
+///
+///     /*
+///      * Successfully formed a result row.  Mark the result slot as containing a
+///      * valid virtual tuple (inlined version of ExecStoreVirtualTuple()).
+///      */
+///     slot->tts_flags &= ~TTS_FLAG_EMPTY;
+///     slot->tts_nvalid = slot->tts_tupleDescriptor->natts;
+///
+///     return slot;
+/// }
+/// ```
+///
+/// tts_flags is a uint16, promoted to int for the `&=` with the int
+/// `~TTS_FLAG_EMPTY`; natts is an int stored into the AttrNumber tts_nvalid.
+#[inline(always)]
+pub unsafe fn ExecProject(projInfo: *mut ProjectionInfo) -> *mut TupleTableSlot {
+    let econtext: *mut ExprContext = (*projInfo).pi_exprContext;
+    let state: *mut ExprState = &raw mut (*projInfo).pi_state;
+    let slot: *mut TupleTableSlot = (*state).resultslot;
+
+    /*
+     * Clear any former contents of the result slot.  This makes it safe for
+     * us to use the slot's Datum/isnull arrays as workspace.
+     */
+    ExecClearTuple(slot);
+
+    /* Run the expression */
+    ExecEvalExprNoReturnSwitchContext(state, econtext);
+
+    /*
+     * Successfully formed a result row.  Mark the result slot as containing a
+     * valid virtual tuple (inlined version of ExecStoreVirtualTuple()).
+     */
+    (*slot).tts_flags = ((*slot).tts_flags as c_int & !(TTS_FLAG_EMPTY as c_int)) as uint16;
+    (*slot).tts_nvalid = (*(*slot).tts_tupleDescriptor).natts as AttrNumber;
+
+    slot
 }
 
 /// ExecQual - evaluate a qual prepared with ExecInitQual (possibly via
@@ -205,4 +351,52 @@ pub unsafe fn do_text_output_oneline(tstate: *mut TupOutputState, str_to_emit: *
     isnull_[0] = false;
     do_tup_output(tstate, values_.as_ptr(), isnull_.as_ptr());
     pfree(DatumGetPointer(values_[0]));
+}
+
+/// ExecGetJunkAttribute
+///
+/// Given a junk filter's input tuple (slot) and a junk attribute's number
+/// previously found by ExecFindJunkAttribute, extract & return the value and
+/// isNull flag of the attribute.
+///
+/// ```c
+/// static inline Datum
+/// ExecGetJunkAttribute(TupleTableSlot *slot, AttrNumber attno, bool *isNull)
+/// {
+///     Assert(attno > 0);
+///     return slot_getattr(slot, attno, isNull);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecGetJunkAttribute(
+    slot: *mut TupleTableSlot,
+    attno: AttrNumber,
+    isNull: *mut bool,
+) -> Datum {
+    Assert!(attno > 0);
+    slot_getattr(slot, attno as c_int, isNull)
+}
+
+/// ```c
+/// static inline RangeTblEntry *
+/// exec_rt_fetch(Index rti, EState *estate)
+/// {
+///     return (RangeTblEntry *) list_nth(estate->es_range_table, rti - 1);
+/// }
+/// ```
+///
+/// `rti - 1` is computed in unsigned int (Index) and converted to list_nth's
+/// int parameter.
+#[inline(always)]
+pub unsafe fn exec_rt_fetch(rti: Index, estate: *mut EState) -> *mut RangeTblEntry {
+    list_nth((*estate).es_range_table, rti.wrapping_sub(1) as c_int) as *mut RangeTblEntry
+}
+
+/// `#define EvalPlanQualSetSlot(epqstate, slot)  ((epqstate)->origslot = (slot))`
+///
+/// The value of the C expression (the slot) is never used by callers; the
+/// twin returns nothing.
+#[inline(always)]
+pub unsafe fn EvalPlanQualSetSlot(epqstate: *mut EPQState, slot: *mut TupleTableSlot) {
+    (*epqstate).origslot = slot;
 }

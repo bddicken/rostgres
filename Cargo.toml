@@ -10,6 +10,7 @@ members = [
     "compat",
     "src/backend",
     "src/backend/catalog",
+    "src/backend/executor",
     "src/backend/lib",
     "src/backend/nodes",
     "src/backend/optimizer/geqo",
@@ -55,6 +56,7 @@ be_utils_hash = { path = "src/backend/utils/hash" }
 be_utils_mb = { path = "src/backend/utils/mb" }
 be_utils_sort = { path = "src/backend/utils/sort" }
 be_catalog = { path = "src/backend/catalog" }
+be_executor = { path = "src/backend/executor" }
 be_nodes = { path = "src/backend/nodes" }
 be_optimizer_geqo = { path = "src/backend/optimizer/geqo" }
 be_optimizer_path = { path = "src/backend/optimizer/path" }
@@ -96,6 +98,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(DEBUG_BOUNDED_SORT)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',
+    'cfg(EXEC_NESTLOOPDEBUG)',
     'cfg(GEQO_DEBUG)',
     'cfg(HASH_STATISTICS)',
     'cfg(ILIST_DEBUG)',

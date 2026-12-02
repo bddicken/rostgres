@@ -20,6 +20,7 @@ be_utils_hash.workspace = true
 be_utils_mb.workspace = true
 be_utils_sort.workspace = true
 be_catalog.workspace = true
+be_executor.workspace = true
 be_nodes.workspace = true
 be_optimizer_geqo.workspace = true
 be_optimizer_path.workspace = true

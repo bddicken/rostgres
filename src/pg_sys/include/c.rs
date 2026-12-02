@@ -243,6 +243,18 @@ pub const fn MAXALIGN(LEN: usize) -> usize {
     TYPEALIGN(MAXIMUM_ALIGNOF as usize, LEN)
 }
 
+/// MAXALIGN covers only built-in types, not buffers
+///
+/// `#define BUFFERALIGN(LEN) TYPEALIGN(ALIGNOF_BUFFER, (LEN))`
+///
+/// ALIGNOF_BUFFER is a plain int in pg_config_manual.h.  As for TYPEALIGN,
+/// the result is a uintptr_t and the caller writes the conversion of LEN to
+/// it.
+#[inline(always)]
+pub const fn BUFFERALIGN(LEN: usize) -> usize {
+    TYPEALIGN(ALIGNOF_BUFFER as usize, LEN)
+}
+
 /// `#define TYPEALIGN_DOWN(ALIGNVAL,LEN) (((uintptr_t) (LEN)) & ~((uintptr_t) ((ALIGNVAL) - 1)))`
 ///
 /// As for TYPEALIGN, both arguments are taken as uintptr_t and the caller

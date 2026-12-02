@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_executor"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_lib"
 version = "19.0.0"
 dependencies = [
@@ -200,6 +207,7 @@ name = "oxigres_backend"
 version = "19.0.0"
 dependencies = [
  "be_catalog",
+ "be_executor",
  "be_lib",
  "be_nodes",
  "be_optimizer_geqo",

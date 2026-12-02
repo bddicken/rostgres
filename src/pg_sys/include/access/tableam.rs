@@ -421,3 +421,142 @@ pub unsafe fn table_relation_nontransactional_truncate(rel: Relation) {
         .relation_nontransactional_truncate
         .unwrap_unchecked()(rel)
 }
+
+/// table_beginscan_sampling is an alternative entry point for setting up a
+/// TableScanDesc for a TABLESAMPLE scan.  As with bitmap scans, it's worth
+/// using the same data structure although the behavior is rather different.
+/// In addition to the options offered by table_beginscan_strat, this call
+/// also allows control of whether page-mode visibility checking is used.
+///
+/// flags is a bitmask of ScanOptions. No SO_INTERNAL_FLAGS are permitted.
+///
+/// ```c
+/// static inline TableScanDesc
+/// table_beginscan_sampling(Relation rel, Snapshot snapshot,
+///                          int nkeys, ScanKeyData *key,
+///                          bool allow_strat, bool allow_sync,
+///                          bool allow_pagemode, uint32 flags)
+/// {
+///     uint32      internal_flags = SO_TYPE_SAMPLESCAN;
+///
+///     if (allow_strat)
+///         internal_flags |= SO_ALLOW_STRAT;
+///     if (allow_sync)
+///         internal_flags |= SO_ALLOW_SYNC;
+///     if (allow_pagemode)
+///         internal_flags |= SO_ALLOW_PAGEMODE;
+///
+///     return table_beginscan_common(rel, snapshot, nkeys, key, NULL,
+///                                   internal_flags, flags);
+/// }
+/// ```
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub unsafe fn table_beginscan_sampling(
+    rel: Relation,
+    snapshot: Snapshot,
+    nkeys: c_int,
+    key: *mut ScanKeyData,
+    allow_strat: bool,
+    allow_sync: bool,
+    allow_pagemode: bool,
+    flags: uint32,
+) -> TableScanDesc {
+    let mut internal_flags: uint32 = SO_TYPE_SAMPLESCAN as uint32;
+
+    if allow_strat {
+        internal_flags |= SO_ALLOW_STRAT as uint32;
+    }
+    if allow_sync {
+        internal_flags |= SO_ALLOW_SYNC as uint32;
+    }
+    if allow_pagemode {
+        internal_flags |= SO_ALLOW_PAGEMODE as uint32;
+    }
+
+    table_beginscan_common(rel, snapshot, nkeys, key, null_mut(), internal_flags, flags)
+}
+
+/// Restart a relation scan after changing params.
+///
+/// This call allows changing the buffer strategy, syncscan, and pagemode
+/// options before starting a fresh scan.  Note that although the actual use of
+/// syncscan might change (effectively, enabling or disabling reporting), the
+/// previously selected startblock will be kept.
+///
+/// ```c
+/// static inline void
+/// table_rescan_set_params(TableScanDesc scan, ScanKeyData *key,
+///                         bool allow_strat, bool allow_sync, bool allow_pagemode)
+/// {
+///     scan->rs_rd->rd_tableam->scan_rescan(scan, key, true,
+///                                          allow_strat, allow_sync,
+///                                          allow_pagemode);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_rescan_set_params(
+    scan: TableScanDesc,
+    key: *mut ScanKeyData,
+    allow_strat: bool,
+    allow_sync: bool,
+    allow_pagemode: bool,
+) {
+    (*(*(*scan).rs_rd).rd_tableam)
+        .scan_rescan
+        .unwrap_unchecked()(scan, key, true, allow_strat, allow_sync, allow_pagemode);
+}
+
+/// Prepare to fetch tuples from the next block in a sample scan. Returns false
+/// if the sample scan is finished, true otherwise. `scan` needs to have been
+/// started via table_beginscan_sampling().
+///
+/// This will call the TsmRoutine's NextSampleBlock() callback if necessary
+/// (i.e. NextSampleBlock is not NULL), or perform a sequential scan over the
+/// underlying relation.
+///
+/// ```c
+/// static inline bool
+/// table_scan_sample_next_block(TableScanDesc scan,
+///                              SampleScanState *scanstate)
+/// {
+///     return scan->rs_rd->rd_tableam->scan_sample_next_block(scan, scanstate);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_sample_next_block(
+    scan: TableScanDesc,
+    scanstate: *mut SampleScanState,
+) -> bool {
+    (*(*(*scan).rs_rd).rd_tableam)
+        .scan_sample_next_block
+        .unwrap_unchecked()(scan, scanstate)
+}
+
+/// Fetch the next sample tuple into `slot` and return true if a visible tuple
+/// was found, false otherwise. table_scan_sample_next_block() needs to
+/// previously have selected a block (i.e. returned true), and no previous
+/// table_scan_sample_next_tuple() for the same block may have returned false.
+///
+/// This will call the TsmRoutine's NextSampleTuple() callback.
+///
+/// ```c
+/// static inline bool
+/// table_scan_sample_next_tuple(TableScanDesc scan,
+///                              SampleScanState *scanstate,
+///                              TupleTableSlot *slot)
+/// {
+///     return scan->rs_rd->rd_tableam->scan_sample_next_tuple(scan, scanstate,
+///                                                            slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_sample_next_tuple(
+    scan: TableScanDesc,
+    scanstate: *mut SampleScanState,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    (*(*(*scan).rs_rd).rd_tableam)
+        .scan_sample_next_tuple
+        .unwrap_unchecked()(scan, scanstate, slot)
+}

@@ -12,7 +12,8 @@
 //! `BEGIN ATOMIC ... END` body of a function.  The semicolon is not sent.
 //! psql's backslash commands are not understood, with one exception: the
 //! data of a `COPY ... FROM STDIN` follows the statement and ends with a
-//! line holding only `\.`.
+//! line holding only `\.`.  What a test wants psql itself to run goes
+//! between `--@ psql` and `--@ end psql`, and is not looked at here.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -109,6 +110,14 @@ pub enum Action {
     Restart {
         mode: String,
         swap: bool,
+    },
+    /// Hand these lines to psql, which connects as the step's session
+    /// would, with these extra command-line arguments.  `fails`: the test
+    /// says psql ends with an error on the reference server.
+    Psql {
+        args: Vec<String>,
+        input: String,
+        fails: bool,
     },
     /// Run the state probe now, in a connection of its own.
     Snapshot,
@@ -430,6 +439,30 @@ impl<'a> Lexer<'a> {
             data.push(b'\n');
         }
     }
+
+    /// After a `--@ psql` line: the lines up to `--@ end psql`, as they are.
+    fn psql_block(&mut self, line: usize) -> Result<String, String> {
+        let mut input = String::new();
+        loop {
+            if self.pos >= self.src.len() {
+                return Err(format!(
+                    "line {line}: the psql block is not ended ('--@ end psql')"
+                ));
+            }
+            let at = self.line;
+            let text = self.rest_of_line();
+            if let Some(directive) = text.trim().strip_prefix("--@") {
+                if directive.split_whitespace().eq(["end", "psql"]) {
+                    return Ok(input);
+                }
+                return Err(format!(
+                    "line {at}: a directive inside the psql block that line {line} begins (it is ended by '--@ end psql')"
+                ));
+            }
+            input.push_str(text);
+            input.push('\n');
+        }
+    }
 }
 
 /// Modifiers given by directives for the statement that follows them.
@@ -646,6 +679,35 @@ impl Parser<'_> {
             asynchronous: pending.asynchronous,
         };
         self.statement(file, line, st)
+    }
+
+    /// A `--@ psql` block is ready.  psql makes a connection of its own,
+    /// so it does not matter what the session is in the middle of.
+    fn psql(&mut self, file: &str, line: usize, args: &str, input: String) -> Result<(), String> {
+        if self.pipeline.is_some() {
+            return Err(
+                "'psql' cannot be used inside a pipeline (it is ended by '--@ end pipeline')"
+                    .into(),
+            );
+        }
+        self.pending.only("'--@ psql'", &["error"])?;
+        let fails = match std::mem::take(&mut self.pending).error {
+            None => false,
+            Some(None) => true,
+            Some(Some(_)) => {
+                return Err(
+                    "'--@ error' before '--@ psql' takes no SQLSTATE: it says that psql ends with an error"
+                        .into(),
+                );
+            }
+        };
+        let action = Action::Psql {
+            args: args.split_whitespace().map(str::to_owned).collect(),
+            input,
+            fails,
+        };
+        self.push(file, line, None, action);
+        Ok(())
     }
 
     /// The session must not have an unanswered `--@ async` statement.
@@ -979,8 +1041,11 @@ impl Parser<'_> {
                 pipeline.segments.push(Vec::new());
             }
             "end" => {
+                if rest == "psql" {
+                    return Err("end psql without '--@ psql'".into());
+                }
                 if rest != "pipeline" {
-                    return Err("the only form is 'end pipeline'".into());
+                    return Err("the forms are 'end pipeline' and 'end psql'".into());
                 }
                 self.no_pending("end pipeline")?;
                 let Some(pipeline) = self.pipeline.take() else {
@@ -1066,8 +1131,20 @@ impl Parser<'_> {
                 b'-' if lexer.peek(1) == Some(b'-') => {
                     let comment = lexer.rest_of_line();
                     if let Some(directive) = comment.strip_prefix("--@") {
-                        self.directive(shown, line, directive.trim())
-                            .map_err(|e| located(line, e))?;
+                        let directive = directive.trim();
+                        let (name, rest) = directive
+                            .split_once(char::is_whitespace)
+                            .unwrap_or((directive, ""));
+                        if name == "psql" {
+                            let input = lexer
+                                .psql_block(line)
+                                .map_err(|e| format!("{shown}: {e}"))?;
+                            self.psql(shown, line, rest, input)
+                                .map_err(|e| located(line, e))?;
+                        } else {
+                            self.directive(shown, line, directive)
+                                .map_err(|e| located(line, e))?;
+                        }
                     }
                 }
                 b'/' if lexer.peek(1) == Some(b'*') => {
@@ -1076,7 +1153,7 @@ impl Parser<'_> {
                 b'\\' => {
                     return Err(located(
                         line,
-                        "psql backslash commands are not supported".into(),
+                        "psql backslash commands go between '--@ psql' and '--@ end psql'".into(),
                     ));
                 }
                 b';' => lexer.bump(),
@@ -1442,6 +1519,53 @@ mod tests {
         assert_eq!(script.steps[1].password, None);
         assert!(parse_text("--@ hba\n").is_err());
         assert!(parse_text("--@ session s pass=x\n").is_err());
+    }
+
+    #[test]
+    fn psql_blocks() {
+        let script = parse_text(
+            "select 1;\n--@ session b user=alice dbname=shop\n--@ psql --tuples-only -A\n\\d+ t\n\n  select ';\n-- kept\n--@ end psql\n--@ error\n--@ psql\n\\d nothing\n  --@  end   psql\nselect 2;\n",
+        )
+        .unwrap();
+        assert_eq!(script.steps.len(), 4);
+        assert_eq!(
+            script.steps[1].action,
+            Action::Psql {
+                args: vec!["--tuples-only".into(), "-A".into()],
+                input: "\\d+ t\n\n  select ';\n-- kept\n".into(),
+                fails: false,
+            }
+        );
+        assert_eq!(
+            (script.steps[1].line, script.steps[1].user.as_str()),
+            (3, "alice")
+        );
+        assert_eq!(script.steps[1].dbname, "shop");
+        assert_eq!(
+            script.steps[2].action,
+            Action::Psql {
+                args: vec![],
+                input: "\\d nothing\n".into(),
+                fails: true,
+            }
+        );
+        assert_eq!(script.steps[3].line, 13);
+
+        /* a psql block does not use the session's connection */
+        assert!(
+            parse_text("--@ async\nselect 1;\n--@ psql\n\\d\n--@ end psql\n--@ await\n").is_ok()
+        );
+
+        for mistake in [
+            "--@ psql\n\\d\n",
+            "--@ end psql\n",
+            "--@ psql\n--@ session b\n--@ end psql\n",
+            "--@ error 42P01\n--@ psql\n--@ end psql\n",
+            "--@ unordered\n--@ psql\n--@ end psql\n",
+            "--@ pipeline\n--@ psql\n--@ end psql\n--@ end pipeline\n",
+        ] {
+            assert!(parse_text(mistake).is_err(), "{mistake}");
+        }
     }
 
     #[test]

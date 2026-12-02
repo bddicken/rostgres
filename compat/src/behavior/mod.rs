@@ -26,7 +26,9 @@ mod script;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
@@ -497,6 +499,22 @@ impl Runner<'_> {
             .any(|m| m.kind == b'D' && m.payload.get(6) == Some(&b't')))
     }
 
+    /// How many client connections the server has, the runner's included.
+    fn backends(&mut self) -> Result<usize, String> {
+        let control = self.control()?;
+        let sql = "SELECT count(*) FROM pg_catalog.pg_stat_activity \
+                   WHERE backend_type = 'client backend'";
+        let (msgs, end) = control.run(sql, &Protocol::Simple, None);
+        let count = msgs
+            .iter()
+            .find(|m| m.kind == b'D')
+            .and_then(|m| std::str::from_utf8(m.payload.get(6..)?).ok()?.parse().ok());
+        match count {
+            Some(count) if end == End::Ready => Ok(count),
+            _ => Err("the runner's own connection failed".into()),
+        }
+    }
+
     /// Record the complete answer to a statement, or to the statements of a
     /// pipeline.
     fn answer(
@@ -875,8 +893,115 @@ impl Runner<'_> {
         Ok(())
     }
 
+    /// Give these lines to the reference installation's psql, connected as
+    /// the step's session would be, and record everything it prints.
+    fn psql(
+        &mut self,
+        step: &Step,
+        args: &[String],
+        input: &str,
+        out: &mut Output,
+    ) -> Result<(), String> {
+        /* psql's backend outlives psql by a moment; the next step must not
+         * find it still there. */
+        let before = self.backends()?;
+
+        /* Through a shell, for one stream holding standard output and
+         * standard error in the order psql wrote them. */
+        let mut command = cluster::command(Path::new("/bin/sh"));
+        command
+            .args(["-c", "exec \"$0\" \"$@\" 2>&1"])
+            .arg(self.options.client.join("bin").join("psql"))
+            .args(["--no-psqlrc", "--no-password"])
+            .args(["--set", "ON_ERROR_STOP=1"])
+            .arg("--host")
+            .arg(&self.cluster.root)
+            .args(["--port", &cluster::PORT.to_string()])
+            .args(["--username", &step.user])
+            .args(["--dbname", &step.dbname])
+            .args(args.iter().map(|arg| arg.replace("@RUN@", &self.root)));
+        /* A `\c` that names no host must not find some other server, and a
+         * relative path must not land in the developer's directory. */
+        command
+            .env("PGHOST", &self.cluster.root)
+            .env("PGPORT", cluster::PORT.to_string())
+            .current_dir(&self.cluster.root);
+        for name in ["PSQLRC", "PAGER", "PSQL_PAGER", "COLUMNS", "LINES", "LANG"] {
+            command.env_remove(name);
+        }
+        command.env("LC_ALL", "C").env("PSQL_HISTORY", "/dev/null");
+        if let Some(password) = &step.password {
+            command.env("PGPASSWORD", password);
+        }
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("cannot run psql: {e}"))?;
+        let mut stdin = child.stdin.take().expect("psql's standard input is a pipe");
+        let mut stdout = child.stdout.take().expect("psql's output is a pipe");
+        let text = input.replace("@RUN@", &self.root);
+        let timeout = self.options.step_timeout;
+        let (printed, status) = thread::scope(|scope| {
+            /* dropping the pipe is the end of psql's input */
+            scope.spawn(move || {
+                let _ = stdin.write_all(text.as_bytes());
+            });
+            let reader = scope.spawn(move || {
+                let mut printed = Vec::new();
+                let _ = stdout.read_to_end(&mut printed);
+                printed
+            });
+            let begun = Instant::now();
+            let status = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break Ok(Some(status)),
+                    Ok(None) if begun.elapsed() > timeout => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break Ok(None);
+                    }
+                    Ok(None) => thread::sleep(Duration::from_millis(2)),
+                    Err(e) => break Err(format!("psql: {e}")),
+                }
+            };
+            (reader.join().expect("psql reader"), status)
+        });
+        for line in String::from_utf8_lossy(&printed).lines() {
+            out.lines.push(mask_psql(self.mask(line.to_owned())));
+        }
+        let Some(status) = status? else {
+            out.lines.push("<psql did not end>".into());
+            return Err(format!(
+                "psql did not end within {} seconds",
+                timeout.as_secs()
+            ));
+        };
+        if !status.success() {
+            out.lines.push(format!("<psql: {status}>"));
+            out.errors.push((0, status.to_string()));
+        }
+
+        /* The block may have ended the runner's connection, or the server. */
+        let begun = Instant::now();
+        loop {
+            match self.backends() {
+                Ok(now) if now <= before => break,
+                Ok(_) if begun.elapsed() > timeout => {
+                    return Err("psql's connection did not close".into());
+                }
+                Ok(_) => thread::sleep(Duration::from_millis(2)),
+                Err(_) => {
+                    self.control = None;
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn step(&mut self, step: &Step, out: &mut Output) -> Result<(), String> {
         match &step.action {
+            Action::Psql { args, input, .. } => self.psql(step, args, input, out),
             Action::Statement(st) => {
                 let password = step.password.as_deref();
                 self.statement(&step.session, &step.user, &step.dbname, password, st, out)
@@ -976,6 +1101,20 @@ fn mask_after(line: String, key: &str, part: fn(char) -> bool) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// What psql prints that the wire comparison leaves out as well: the
+/// source file and line of a report (compat/EXEMPTIONS.md; the routine
+/// name stays), and the process ID of the backend that sent a notification.
+fn mask_psql(line: String) -> String {
+    if let Some(location) = line.strip_prefix("LOCATION:  ") {
+        if let Some((routine, _)) = location.rsplit_once(", ") {
+            return format!("LOCATION:  {routine}, <masked>");
+        }
+    }
+    mask_after(line, "received from server process with PID ", |c| {
+        c.is_ascii_digit()
+    })
 }
 
 fn run_side(
@@ -1302,6 +1441,16 @@ fn describe(step: &Step) -> String {
             text
         }
         Action::Await(of) => format!("-- the answer to step {}", of + 1),
+        Action::Psql { args, input, .. } => {
+            let mut text = String::from("-- psql");
+            for arg in args {
+                text.push(' ');
+                text.push_str(arg);
+            }
+            text.push('\n');
+            text.push_str(input.trim_end());
+            text
+        }
         Action::Cancel => "-- cancel request".into(),
         Action::Disconnect => "-- disconnect".into(),
         Action::Restart { mode, swap } => format!(
@@ -1362,6 +1511,18 @@ fn announced(index: usize, steps: &[Step], outputs: &[Output]) -> Result<(), Str
             let mut errors = outputs[*of].errors.clone();
             errors.extend_from_slice(&outputs[index].errors);
             (*of, errors)
+        }
+        Action::Psql { fails, .. } => {
+            let at = at(step, index, step.line);
+            return match (fails, outputs[index].errors.first()) {
+                (false, Some((_, status))) => Err(format!(
+                    "{at}: psql ended with an error ({status}) on the reference server; if that is intended, put '--@ error' before '--@ psql'"
+                )),
+                (true, None) => Err(format!(
+                    "{at} is marked '--@ error' but psql ended without one on the reference server"
+                )),
+                _ => Ok(()),
+            };
         }
         Action::Snapshot | Action::Final | Action::Restore => {
             return match outputs[index].errors.first() {
@@ -1794,6 +1955,18 @@ mod tests {
 
     #[test]
     fn masking() {
+        assert_eq!(
+            mask_psql("LOCATION:  exec_stmt_raise, pl_exec.c:3911".into()),
+            "LOCATION:  exec_stmt_raise, <masked>"
+        );
+        assert_eq!(
+            mask_psql(
+                "Asynchronous notification \"a, b\" received from server process with PID 4711."
+                    .into()
+            ),
+            "Asynchronous notification \"a, b\" received from server process with PID <masked>."
+        );
+        assert_eq!(mask_psql(" LOCATION:  x, y".into()), " LOCATION:  x, y");
         assert_eq!(
             mask_after(
                 "x {pg_attver=24963768,n_distinct=5} {pg_attver=0/17CE9B8}".into(),

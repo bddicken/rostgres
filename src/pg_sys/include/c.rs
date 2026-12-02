@@ -10,6 +10,18 @@ pub const InvalidOid: Oid = 0;
 /// `#define InvalidSubTransactionId ((SubTransactionId) 0)`
 pub const InvalidSubTransactionId: SubTransactionId = 0;
 
+/// ```c
+/// #define PointerIsAligned(pointer, type) \
+///         (((uintptr_t)(pointer) % (sizeof (type))) == 0)
+/// ```
+///
+/// The type is the twin's type parameter.  The `%` is kept as the C has it.
+#[inline(always)]
+#[allow(clippy::manual_is_multiple_of)]
+pub fn PointerIsAligned<type_, P>(pointer: *const P) -> bool {
+    (pointer as usize) % core::mem::size_of::<type_>() == 0
+}
+
 /// `#define OidIsValid(objectId)  ((bool) ((objectId) != InvalidOid))`
 #[inline(always)]
 pub fn OidIsValid(objectId: Oid) -> bool {
@@ -46,6 +58,24 @@ pub unsafe fn atooid(x: *const c_char) -> Oid {
 #[inline(always)]
 pub fn gettext(x: *const c_char) -> *mut c_char {
     x as *mut c_char
+}
+
+/// ```c
+/// #ifndef ENABLE_NLS
+/// #define ngettext(s,p,n) ((n) == 1 ? (s) : (p))
+/// #endif
+/// ```
+///
+/// As for gettext, the twin has the types of libintl's
+/// `char *ngettext(const char *, const char *, unsigned long int)`, which
+/// bindgen emits when ENABLE_NLS is defined: the caller converts the count
+/// to `c_ulong`, as the C's call does implicitly there.  Without NLS the
+/// macro compares the count as written with 1; for an `int` count that is
+/// the same test as on its `unsigned long` conversion.
+#[cfg(not(ENABLE_NLS))]
+#[inline(always)]
+pub fn ngettext(s: *const c_char, p: *const c_char, n: c_ulong) -> *mut c_char {
+    (if n == 1 { s } else { p }) as *mut c_char
 }
 
 /// Historical names for limits in <stdint.h>.

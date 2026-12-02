@@ -4,10 +4,13 @@
 
 #![no_std]
 
+pub mod aclchk;
 pub mod catalog;
+pub mod dependency;
 pub mod heap;
 pub mod index;
 pub mod indexing;
+pub mod namespace;
 pub mod objectaccess;
 pub mod partition;
 pub mod pg_aggregate;
@@ -28,6 +31,7 @@ pub mod pg_parameter_acl;
 pub mod pg_proc;
 pub mod pg_publication;
 pub mod pg_range;
+pub mod pg_shdepend;
 pub mod pg_subscription;
 pub mod pg_tablespace;
 pub mod pg_type;

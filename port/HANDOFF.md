@@ -305,28 +305,34 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 
-Running at the commit that landed `index.c` and `heap.c` (the pipeline
-rolls, so this list is only right as of the commit that last touched it);
-every job below is `TEST: none` unless said.
-Porters: `relcache.c` (from tree `c8f36edf5826`); `guc.c` (from tree
-`ab55366f7027`); from tree `8f9fa333d5e0`: five `statistics` files
+Running at the commit that landed `aclchk.c`, `pg_shdepend.c`,
+`dependency.c` and `namespace.c` (the pipeline rolls, so this list is only
+right as of the commit that last touched it); every job below is
+`TEST: none` unless said. All eight jobs were stopped once by the
+sub-agents' weekly usage limit (02:10 on 2026-12-02) and resumed in their
+own threads after it reset, so their worktrees kept the partial work.
+Porters, from tree `8f9fa333d5e0`: five `statistics` files
 (`mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`,
 `attribute_stats.c`) and the other three (`mcv.c`, `extended_stats.c`,
 `extended_stats_funcs.c`), both with `TEST: side by side` for the
 serialise/deserialise functions only (on-disk formats); `partdesc.c` with
-`partprune.c`; `partbounds.c`; `optimizer/geqo` (eight files) with five
-`optimizer/util` files (C010 to C012). The `statistics`, `partitioning`
-and `optimizer` crates are created by these jobs, each directory by two
-porters the same way: unite the `crate.rs` module lists.
-In review: `objectaddress.c` (base tree `c8f36edf5826`, tree
-`bebe607423fc`; the porter's second reading was by script, so this review
-is the first full reading).
-Reviewed ("take as is") and waiting for the next batch: `aclchk.c` (base
-`c8f36edf5826`, tree `e19d20c147c4`); `pg_shdepend.c` with `dependency.c`
-(base `76e2a71848da`, tree `00990b85d572`; adds an `ngettext` arm to
-`appendStringInfo!`, so run `port/tests/pg_sys-checks.sh` on that batch);
-`namespace.c` (base `c8f36edf5826`, tree `fbfe784187d3`).
-Next in line: the rest of `optimizer/util` (C013 onward), see
+`partprune.c`; `optimizer/geqo` (eight files) with five `optimizer/util`
+files (C010 to C012). From tree `7f1a054828c8`: `paramassign.c`,
+`inherit.c`, `appendinfo.c`, `tlist.c` (C013, C014); `var.c` with
+`predtest.c` (C015, C016). The `statistics`, `partitioning` and
+`optimizer` crates are created by these jobs, each directory by more than
+one porter the same way: unite the `crate.rs` module lists.
+In review: `relcache.c` (base tree `c8f36edf5826`, tree `ed3f48fb6fbc`;
+adds a `schemapg()` generator to `build.rs`); `partbounds.c` (base
+`8f9fa333d5e0`, tree `5d8132587e25`).
+Reviewed and waiting for the next batch: `objectaddress.c` (base
+`c8f36edf5826`, tree `bebe607423fc`; at the merge drop its duplicate
+`SearchSysCacheCopy1` and add `catalog/pg_user_mapping.h` to `wrapper.h`);
+`guc.c` (base `ab55366f7027`, tree `b947bda29868`; at the merge bind the
+enum name to a local before `do_serialize!` and add the sentence about
+macros with code before the formatting call to `port/RULES.md` section 4).
+Next in line: `plancat.c`, `relnode.c`, `pathnode.c`, `clauses.c` (C017
+to C020), then `optimizer/prep`, `path`, `plan`; see
 `python3 port/tools/queue.py`.
 `elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it

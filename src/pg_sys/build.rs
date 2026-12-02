@@ -51,6 +51,7 @@ const BLOCKLIST: &[&str] = &[
     "FirstNormalTransactionId",
     // access/xact.h
     "MinSizeOfXactInvals",
+    "XACT_FLAGS_ACCESSEDTEMPNAMESPACE",
     // bootstrap/bootstrap.h: a global whose name ported code uses for
     // locals (tsvector_op.rs), which a glob import would make a compile
     // error; no ported code needs the global itself.
@@ -296,6 +297,7 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // <libintl.h>, which c.h includes only when ENABLE_NLS is defined; GNU
     // libintl may give gettext a different link name.
     "gettext",
+    "ngettext",
     // <sys/socket.h> and <netdb.h>, included by libpq/pqcomm.h: constants
     // whose values differ by platform (AF_INET6 is 30 on macOS, 28 on
     // FreeBSD, 10 on Linux; NI_NUMERICSERV is 8 on macOS, 2 in glibc).

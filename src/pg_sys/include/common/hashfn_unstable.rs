@@ -2,9 +2,10 @@
 //!
 //! Only what ported files use so far: the incremental interface's
 //! fasthash_init, fasthash_mix, fasthash_combine, fasthash_accum,
-//! fasthash_final64 and fasthash_reduce32, and the standalone fasthash64
-//! and fasthash32 built on them.  The string functions (fasthash_accum_cstring
-//! and its helpers, hash_string) are for the first port that needs them.
+//! fasthash_accum_cstring with its helpers, fasthash_final64,
+//! fasthash_reduce32 and fasthash_final32, and the standalone fasthash64
+//! and fasthash32 built on them.  hash_string is for the first port that
+//! needs it.
 
 use core::ffi::*;
 
@@ -166,6 +167,130 @@ pub unsafe fn fasthash_accum(hs: *mut fasthash_state, k: *const c_char, len: usi
 }
 
 /*
+ * Set high bit in lowest byte where the input is zero, from:
+ * https://graphics.stanford.edu/~seander/bithacks.html#ZeroInWord
+ */
+/// ```c
+/// #define haszero64(v) \
+///     (((v) - 0x0101010101010101) & ~(v) & 0x8080808080808080)
+/// ```
+///
+/// Used on a uint64; the arithmetic is unsigned and wraps.
+#[inline(always)]
+pub fn haszero64(v: uint64) -> uint64 {
+    v.wrapping_sub(0x0101010101010101) & !v & 0x8080808080808080
+}
+
+/*
+ * all-purpose workhorse for fasthash_accum_cstring
+ */
+#[inline(always)]
+pub unsafe fn fasthash_accum_cstring_unaligned(
+    hs: *mut fasthash_state,
+    mut str: *const c_char,
+) -> usize {
+    let start: *const c_char = str;
+
+    while *str != 0 {
+        let mut chunk_len: usize = 0;
+
+        while chunk_len < FH_SIZEOF_ACCUM && *str.add(chunk_len) != b'\0' as c_char {
+            chunk_len += 1;
+        }
+
+        fasthash_accum(hs, str, chunk_len);
+        str = str.add(chunk_len);
+    }
+
+    str.offset_from(start) as usize
+}
+
+/*
+ * specialized workhorse for fasthash_accum_cstring
+ *
+ * With an aligned pointer, we consume the string a word at a time.
+ * Loading the word containing the NUL terminator cannot segfault since
+ * allocation boundaries are suitably aligned. To keep from setting
+ * off alarms with address sanitizers, exclude this function from
+ * such testing.
+ */
+///
+/// `pg_attribute_no_sanitize_address()` has no counterpart: Rust code is
+/// not built with a sanitizer.  The word that holds the terminator is read
+/// whole, past the string's end, as the C reads it.
+#[inline(always)]
+pub unsafe fn fasthash_accum_cstring_aligned(
+    hs: *mut fasthash_state,
+    mut str: *const c_char,
+) -> usize {
+    let start: *const c_char = str;
+    let remainder: usize;
+    let mut zero_byte_low: uint64;
+
+    Assert!(PointerIsAligned::<uint64, c_char>(start));
+
+    /*
+     * For every chunk of input, check for zero bytes before mixing into the
+     * hash. The chunk with zeros must contain the NUL terminator.
+     */
+    loop {
+        let chunk: uint64 = *(str as *const uint64);
+
+        zero_byte_low = haszero64(chunk);
+        if zero_byte_low != 0 {
+            break;
+        }
+
+        (*hs).accum = chunk;
+        fasthash_combine(hs);
+        str = str.add(FH_SIZEOF_ACCUM);
+    }
+
+    /* mix in remaining bytes */
+    remainder = fasthash_accum_cstring_unaligned(hs, str);
+    str = str.add(remainder);
+
+    str.offset_from(start) as usize
+}
+
+/*
+ * Mix 'str' into the hash state and return the length of the string.
+ */
+///
+/// `#if SIZEOF_VOID_P >= 8` is the target's pointer width.  The
+/// `#ifdef USE_ASSERT_CHECKING` block is `if ASSERT_CHECKING`.
+#[inline(always)]
+pub unsafe fn fasthash_accum_cstring(hs: *mut fasthash_state, str: *const c_char) -> usize {
+    #[cfg(target_pointer_width = "64")]
+    {
+        let len: usize;
+        let mut len_check: usize = 0;
+        let mut hs_check: fasthash_state = fasthash_state { accum: 0, hash: 0 };
+
+        if ASSERT_CHECKING {
+            crate::libc::memcpy(
+                (&raw mut hs_check).cast::<c_void>(),
+                hs.cast::<c_void>(),
+                core::mem::size_of::<fasthash_state>() as _,
+            );
+            len_check = fasthash_accum_cstring_unaligned(&raw mut hs_check, str);
+        }
+        if PointerIsAligned::<uint64, c_char>(str) {
+            len = fasthash_accum_cstring_aligned(hs, str);
+            Assert!(len_check == len);
+            Assert!(hs_check.hash == (*hs).hash);
+            return len;
+        }
+    }
+
+    /*
+     * It's not worth it to try to make the word-at-a-time optimization work
+     * on 32-bit platforms.
+     */
+    fasthash_accum_cstring_unaligned(hs, str)
+}
+
+/*
  * The finalizer
  *
  * 'tweak' is intended to be the input length when the caller doesn't know
@@ -204,6 +329,19 @@ pub fn fasthash_reduce32(h: uint64) -> uint32 {
      * information from both the higher and lower parts of hashcode.
      */
     h.wrapping_sub(h >> 32) as uint32
+}
+
+/* finalize and reduce */
+/// ```c
+/// static inline uint32
+/// fasthash_final32(fasthash_state *hs, uint64 tweak)
+/// {
+///     return fasthash_reduce32(fasthash_final64(hs, tweak));
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn fasthash_final32(hs: *mut fasthash_state, tweak: uint64) -> uint32 {
+    fasthash_reduce32(fasthash_final64(hs, tweak))
 }
 
 /* Standalone functions */

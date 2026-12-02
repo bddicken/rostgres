@@ -161,12 +161,12 @@ B067	B	src/backend/catalog	2	2392	2	done	pg_operator.c pg_proc.c
 B068	B	src/backend/catalog	1	1295	1	done	pg_depend.c
 B069	B	src/backend/catalog	1	1781	1	done	pg_constraint.c
 B070	B	src/backend/catalog	1	1800	1	done	pg_publication.c
-B071	B	src/backend/catalog	1	1817	0	todo	pg_shdepend.c
-B072	B	src/backend/catalog	1	3118	0	todo	dependency.c
+B071	B	src/backend/catalog	1	1817	1	done	pg_shdepend.c
+B072	B	src/backend/catalog	1	3118	1	done	dependency.c
 B073	B	src/backend/catalog	1	4413	1	done	index.c
 B074	B	src/backend/catalog	1	4530	1	done	heap.c
-B075	B	src/backend/catalog	1	5004	0	todo	aclchk.c
-B076	B	src/backend/catalog	1	5180	0	todo	namespace.c
+B075	B	src/backend/catalog	1	5004	1	done	aclchk.c
+B076	B	src/backend/catalog	1	5180	1	done	namespace.c
 B077	B	src/backend/catalog	1	6312	0	todo	objectaddress.c
 C001	C	src/backend/statistics	3	1798	0	todo	relation_stats.c mvdistinct.c stat_utils.c
 C002	C	src/backend/statistics	1	829	0	todo	attribute_stats.c

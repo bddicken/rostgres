@@ -1,11 +1,7 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'aclchk.c',
-  'dependency.c',
-  'namespace.c',
   'objectaddress.c',
-  'pg_shdepend.c',
 )
 
 

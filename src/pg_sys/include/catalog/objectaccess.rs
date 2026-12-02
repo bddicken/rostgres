@@ -37,6 +37,30 @@ pub unsafe fn InvokeObjectPostCreateHookArg(
 }
 
 /// ```c
+/// #define InvokeObjectDropHookArg(classId,objectId,subId,dropflags)   \
+///     do {                                                            \
+///         if (object_access_hook)                                     \
+///             RunObjectDropHook((classId),(objectId),(subId),         \
+///                               (dropflags));                         \
+///     } while(0)
+/// ```
+///
+/// The C passes `subId` and `dropflags` as written to the `int` parameters
+/// of RunObjectDropHook; the caller converts.  As for
+/// InvokeFunctionExecuteHook, the hook variable is read by value.
+#[inline(always)]
+pub unsafe fn InvokeObjectDropHookArg(
+    classId: Oid,
+    objectId: Oid,
+    subId: core::ffi::c_int,
+    dropflags: core::ffi::c_int,
+) {
+    if (&raw const object_access_hook).read().is_some() {
+        RunObjectDropHook(classId, objectId, subId, dropflags);
+    }
+}
+
+/// ```c
 /// #define InvokeFunctionExecuteHook(objectId)     \
 ///     do {                                        \
 ///         if (object_access_hook)                 \
@@ -113,5 +137,22 @@ pub unsafe fn InvokeObjectPostAlterHookArgStr(
 ) {
     if (&raw const object_access_hook_str).read().is_some() {
         RunObjectPostAlterHookStr(classId, objectName, subId, auxiliaryId, is_internal);
+    }
+}
+
+/// ```c
+/// #define InvokeNamespaceSearchHook(objectId, ereport_on_violation)  \
+///     (!object_access_hook                                            \
+///      ? true                                                         \
+///      : RunNamespaceSearchHook((objectId), (ereport_on_violation)))
+/// ```
+///
+/// As for InvokeFunctionExecuteHook, the hook variable is read by value.
+#[inline(always)]
+pub unsafe fn InvokeNamespaceSearchHook(objectId: Oid, ereport_on_violation: bool) -> bool {
+    if (&raw const object_access_hook).read().is_none() {
+        true
+    } else {
+        RunNamespaceSearchHook(objectId, ereport_on_violation)
     }
 }

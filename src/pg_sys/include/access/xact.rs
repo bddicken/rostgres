@@ -29,3 +29,8 @@ pub unsafe fn IsolationIsSerializable() -> bool {
 ///
 /// A size_t in C (BLOCKLIST in build.rs).
 pub const MinSizeOfXactInvals: usize = core::mem::offset_of!(xl_xact_invals, msgs);
+
+/// `#define XACT_FLAGS_ACCESSEDTEMPNAMESPACE (1U << 0)`
+///
+/// An unsigned int in C (BLOCKLIST in build.rs).
+pub const XACT_FLAGS_ACCESSEDTEMPNAMESPACE: core::ffi::c_uint = 1u32 << 0;

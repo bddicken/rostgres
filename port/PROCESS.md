@@ -97,19 +97,51 @@ You are given one C file. Produce its Rust port, in your own worktree.
 - Do not delete the C file, do not edit any `meson.build`, do not run ninja,
   meson or the test scripts. The integrator does that with all the segment's
   ports together.
-- A side-by-side test of your port against the original C is not required
-  but is the strongest check there is, and most porters build one. The best
-  form found so far links both against the real backend instead of stubs:
-  compile the original C file with its exported names prefixed `c_`, and link
-  it with your port's static library and every object in
-  `build/src/backend/postgres_lib.a.p` except `main.c` and the files being
-  compared. Both versions then call the real callees. Say in your report what
-  the test covered and that deliberate mistakes were caught by it: plant
-  five, and never more than ten, one at a time in the Rust, each in a
-  different kind of code (a branch, a boundary, an error path, a conversion,
-  a call's arguments), and check that the test fails for each. That is
-  enough to show the test can see a mistake; more only costs time (owner,
-  2026-12-01).
+- Test your port side by side with the original C, and in no other way
+  (owner, 2026-12-01). Run the pristine 19.0 server from `.oracle/install`
+  on a data directory of your own, and load into it ONE module that holds
+  the original C file compiled with its exported names prefixed `c_` (its
+  statics made visible where you want to call them) and a throwaway copy
+  of your Rust with its exported names prefixed `r_` (renamed in a
+  generated copy of the source or with `llvm-objcopy --redefine-sym`).
+  Both then call the server's own callees. A driver in the module calls
+  both with the same inputs and compares everything they return and
+  everything they change: results, out-parameters, the fields of the
+  structures they build, and for errors the message, SQLSTATE, detail,
+  hint and function name. Where the file allocates, log `palloc`,
+  `repalloc` and `pfree` on both sides and compare the sequences and
+  sizes: memory use is visible, and at least one place upstream depends
+  on which chunk the allocator reuses (HANDOFF.md, open items).
+  Time-box it: about twenty minutes of test running in total. A few
+  hundred thousand to a few million cases is plenty; do not rerun passing
+  tests with new seeds.
+- Do NOT link a scratch `postgres` from your port, do not run `initdb` or
+  a server with it, and do not run the regression schedule or a workload
+  of your own against it. The integrator builds and tests the whole server
+  once for all the ports of a set. (Briefs and reports from before
+  2026-12-01 call that the "whole file" test; it is gone.)
+- Plant five deliberate mistakes, and never more than ten, one at a time
+  in the Rust, each in a different kind of code (a branch, a boundary, an
+  error path, a conversion, a call's arguments), and check that the test
+  fails for each. If one is not caught, say whether it is unobservable or
+  the test has a gap; close a gap if it is cheap. That is enough to show
+  the test can see a mistake; more only costs time (owner, 2026-12-01).
+- The machine has 8 cores shared with the other porters: builds with 2
+  jobs (`cargo -j2`, `make -j2`), never more than 2 CPU-bound test
+  processes at once, one test server at a time. Do not end your turn while
+  a build or test of yours is still running: wait for it in the
+  foreground. Stop a process by its process id, never by matching names:
+  other porters run scripts with the same names. Connect to your test
+  server over TCP on 127.0.0.1: a Unix-socket path under the scratch
+  directory is too long for macOS. Nothing goes in `/tmp`. The shell is
+  zsh, where `git show $T:path` misreads `:p` and `:s` after a variable:
+  write `git show "${T}:path"`. Read `.oracle` with absolute paths; do
+  not `cd` into it.
+- Put a note in the notes column (the ninth tab-separated field) of your
+  file's line in `port/ledger.tsv`, in the style of the notes there: what
+  was compared, how much, the result, what was not run. Nothing else in
+  the ledger. (For a part of a file ported in parts: give the sentence in
+  your report instead; the last porter writes the note.)
 - Do not commit. Commits in this repository are signed by the owner's key and
   a sub-agent cannot sign. When you are finished, stage everything
   (`git add -A`) and run `git write-tree`; the tree id it prints is what you
@@ -131,9 +163,16 @@ You are given one C file. Produce its Rust port, in your own worktree.
 - In `src/pg_sys` files, import with `use core::ffi::*;` and `use crate::*;`
   rather than itemized lists, so that two ports adding to the same file do
   not conflict on the import lines.
-- Report: the tree id, every twin and header you added to `pg_sys`, each place
-  where you were unsure the Rust matches the C, and anything in the C you
-  could not express under the rules.
+- Report, in your LAST message (it is all the integrator receives): the
+  tree id; every twin, header, BLOCKLIST or allowlist entry and cfg you
+  added to `pg_sys`; the exported functions of the C object (`nm`) and of
+  the Rust, which must be the same; the private structs you defined and
+  how you checked their layouts; where the C differs from what your brief
+  said (the C is right); what the side-by-side test ran (rough counts)
+  and which functions or branches it did NOT run; which deliberate
+  mistakes were caught and by what; each place where you are unsure the
+  Rust matches the C; anything in the C you could not express under the
+  rules.
 
 ## Reviewer: one port
 

@@ -175,6 +175,12 @@ pub unsafe fn lthird_node<T>(_type_: NodeTag, l: *const List) -> *mut T {
     castNode::<T, c_void>(_type_, *lthird(l))
 }
 
+/// `#define llast_node(type,l) castNode(type, llast(l))`
+#[inline(always)]
+pub unsafe fn llast_node<T>(_type_: NodeTag, l: *const List) -> *mut T {
+    castNode::<T, c_void>(_type_, *llast(l))
+}
+
 /// `#define lfourth(l) lfirst(list_nth_cell(l, 3))`
 ///
 /// An lvalue, like linitial.

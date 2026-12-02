@@ -314,6 +314,25 @@ pub unsafe fn raw_expression_tree_walker<C>(
 }
 
 /// ```c
+/// #define planstate_tree_walker(ps, w, c) \
+///     planstate_tree_walker_impl(ps, (planstate_tree_walker_callback) (w), c)
+/// ```
+///
+/// Generic in the context's pointer type, as the expression walker's twin is.
+#[inline(always)]
+pub unsafe fn planstate_tree_walker<C>(
+    ps: *mut PlanState,
+    w: unsafe extern "C" fn(*mut PlanState, *mut C) -> bool,
+    c: *mut C,
+) -> bool {
+    planstate_tree_walker_impl(
+        ps,
+        core::mem::transmute::<*const (), planstate_tree_walker_callback>(w as *const ()),
+        c as *mut c_void,
+    )
+}
+
+/// ```c
 /// #define query_tree_mutator(q, m, c, f) \
 ///     query_tree_mutator_impl(q, (tree_mutator_callback) (m), c, f)
 /// ```

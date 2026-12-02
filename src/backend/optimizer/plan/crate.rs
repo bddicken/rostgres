@@ -9,5 +9,6 @@ pub mod createplan;
 pub mod initsplan;
 pub mod planagg;
 pub mod planmain;
+pub mod planner;
 pub mod setrefs;
 pub mod subselect;

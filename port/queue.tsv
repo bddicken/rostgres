@@ -205,7 +205,7 @@ C034	C	src/backend/optimizer/plan	1	3466	1	done	subselect.c
 C035	C	src/backend/optimizer/plan	1	3901	1	done	setrefs.c
 C036	C	src/backend/optimizer/plan	1	4101	1	done	initsplan.c
 C037	C	src/backend/optimizer/plan	1	7392	1	done	createplan.c
-C038	C	src/backend/optimizer/plan	1	9312	0	todo	planner.c
+C038	C	src/backend/optimizer/plan	1	9312	1	done	planner.c
 C039	C	src/backend/executor	5	880	5	done	execAsync.c execScan.c nodeNamedtuplestorescan.c nodeUnique.c nodeSubqueryscan.c
 C040	C	src/backend/executor	5	1109	5	done	nodeWorktablescan.c tqueue.c nodeBitmapAnd.c nodeCustom.c nodeBitmapOr.c
 C041	C	src/backend/executor	5	1436	5	done	nodeGroup.c nodeResult.c tstoreReceiver.c execJunk.c nodeValuesscan.c
@@ -215,16 +215,16 @@ C044	C	src/backend/executor	5	2438	5	done	nodeBitmapIndexscan.c nodeGather.c nod
 C045	C	src/backend/executor	4	2268	4	done	nodeSeqscan.c nodeLimit.c nodeTidscan.c nodeFunctionscan.c
 C046	C	src/backend/executor	3	1925	0	todo	nodeTidrangescan.c execGrouping.c execAmi.c
 C047	C	src/backend/executor	3	2215	0	todo	nodeBitmapHeapscan.c nodeSetOp.c nodeGatherMerge.c
-C048	C	src/backend/executor	2	1899	0	todo	nodeIndexonlyscan.c execProcnode.c
-C049	C	src/backend/executor	2	2268	0	todo	execSRF.c execIndexing.c
+C048	C	src/backend/executor	2	1899	2	done	nodeIndexonlyscan.c execProcnode.c
+C049	C	src/backend/executor	2	2268	2	done	execSRF.c execIndexing.c
 C050	C	src/backend/executor	1	1246	0	todo	nodeIncrementalSort.c
 C051	C	src/backend/executor	1	1272	0	todo	nodeMemoize.c
 C052	C	src/backend/executor	1	1276	0	todo	execReplication.c
-C053	C	src/backend/executor	1	1282	0	todo	nodeAppend.c
-C054	C	src/backend/executor	1	1355	0	todo	nodeSubplan.c
-C055	C	src/backend/executor	1	1525	0	todo	execUtils.c
-C056	C	src/backend/executor	1	1616	0	todo	execParallel.c
-C057	C	src/backend/executor	1	1675	0	todo	nodeMergejoin.c
+C053	C	src/backend/executor	1	1282	1	done	nodeAppend.c
+C054	C	src/backend/executor	1	1355	1	done	nodeSubplan.c
+C055	C	src/backend/executor	1	1525	1	done	execUtils.c
+C056	C	src/backend/executor	1	1616	1	done	execParallel.c
+C057	C	src/backend/executor	1	1675	1	done	nodeMergejoin.c
 C058	C	src/backend/executor	1	1861	0	todo	nodeIndexscan.c
 C059	C	src/backend/executor	1	1993	0	todo	nodeHashjoin.c
 C060	C	src/backend/executor	1	2691	0	todo	execTuples.c

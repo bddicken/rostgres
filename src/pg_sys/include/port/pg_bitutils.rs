@@ -206,6 +206,24 @@ pub unsafe fn pg_nextpower2_64(num: uint64) -> uint64 {
     (1 as uint64) << (pg_leftmost_one_pos64(num) + 1)
 }
 
+/// pg_prevpower2_64
+///      Returns the next lower power of 2 below 'num', or 'num' if it's
+///      already a power of 2.
+///
+/// 'num' mustn't be 0.
+///
+/// ```c
+/// static inline uint64
+/// pg_prevpower2_64(uint64 num)
+/// {
+///     return ((uint64) 1) << pg_leftmost_one_pos64(num);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn pg_prevpower2_64(num: uint64) -> uint64 {
+    (1 as uint64) << pg_leftmost_one_pos64(num)
+}
+
 /// size_t variants of the above, as required
 ///
 /// ```c
@@ -244,6 +262,24 @@ pub unsafe fn pg_nextpower2_size_t(num: usize) -> usize {
 #[inline(always)]
 pub unsafe fn pg_leftmost_one_pos_size_t(word: usize) -> c_int {
     pg_leftmost_one_pos64(word as uint64)
+}
+
+/// ```c
+/// #if SIZEOF_SIZE_T == 4
+/// #define pg_prevpower2_size_t pg_prevpower2_32
+/// ...
+/// #else
+/// #define pg_prevpower2_size_t pg_prevpower2_64
+/// ...
+/// #endif
+/// ```
+///
+/// As for pg_nextpower2_size_t: pg_sys supports only 64-bit targets, so this
+/// is pg_prevpower2_64, and the conversions between size_t and uint64 at the
+/// call change nothing.
+#[inline(always)]
+pub unsafe fn pg_prevpower2_size_t(num: usize) -> usize {
+    pg_prevpower2_64(num as uint64) as usize
 }
 
 /// pg_ceil_log2_64

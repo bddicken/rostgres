@@ -11,6 +11,21 @@ use core::ffi::*;
 
 use crate::*;
 
+/// Convenience macro for setting the fn_expr field
+///
+/// ```c
+/// #define fmgr_info_set_expr(expr, finfo) \
+///     ((finfo)->fn_expr = (expr))
+/// ```
+///
+/// fn_expr is an fmNodePtr, which is `struct Node *`.  The value is that of the C
+/// assignment expression.
+#[inline(always)]
+pub unsafe fn fmgr_info_set_expr(expr: *mut Node, finfo: *mut FmgrInfo) -> *mut Node {
+    (*finfo).fn_expr = expr;
+    (*finfo).fn_expr
+}
+
 /// `#define PG_GET_COLLATION() (fcinfo->fncollation)`
 #[inline(always)]
 pub unsafe fn PG_GET_COLLATION(fcinfo: FunctionCallInfo) -> Oid {

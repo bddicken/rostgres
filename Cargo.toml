@@ -98,6 +98,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(DEBUG_BOUNDED_SORT)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',
+    'cfg(EXEC_MERGEJOINDEBUG)',
     'cfg(EXEC_NESTLOOPDEBUG)',
     'cfg(GEQO_DEBUG)',
     'cfg(HASH_STATISTICS)',

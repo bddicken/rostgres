@@ -136,7 +136,7 @@ mod include {
     }
     pub mod executor {
         pub mod execScan;
-        /* src/include/executor/execdebug.h: macros only */
+        /* src/include/executor/execdebug.h: macros, and T_OR_F and NULL_OR_TUPLE */
         pub mod execdebug;
         /* src/include/executor/executor.h */
         #[allow(clippy::module_inception)]
@@ -364,6 +364,7 @@ pub use include::common::pg_prng::*;
 pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;
 pub use include::executor::execScan::*;
+pub use include::executor::execdebug::*;
 pub use include::executor::executor::*;
 pub use include::executor::instrument_node::*;
 pub use include::executor::tuptable::*;

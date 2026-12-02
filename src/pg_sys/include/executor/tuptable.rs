@@ -12,6 +12,14 @@ pub unsafe fn TTS_EMPTY(slot: *mut TupleTableSlot) -> bool {
     ((*slot).tts_flags as c_int & TTS_FLAG_EMPTY as c_int) != 0
 }
 
+/// `#define TTS_FIXED(slot) (((slot)->tts_flags & TTS_FLAG_FIXED) != 0)`
+///
+/// tts_flags is a uint16, promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn TTS_FIXED(slot: *mut TupleTableSlot) -> bool {
+    ((*slot).tts_flags as c_int & TTS_FLAG_FIXED as c_int) != 0
+}
+
 /// `#define TupIsNull(slot) ((slot) == NULL || TTS_EMPTY(slot))`
 #[inline(always)]
 pub unsafe fn TupIsNull(slot: *mut TupleTableSlot) -> bool {
@@ -153,6 +161,24 @@ pub unsafe fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot {
 #[inline(always)]
 pub unsafe fn slot_is_current_xact_tuple(slot: *mut TupleTableSlot) -> bool {
     (*(*slot).tts_ops).is_current_xact_tuple.unwrap_unchecked()(slot)
+}
+
+/// ExecCopySlotHeapTuple - return HeapTuple allocated in caller's context
+///
+/// ```c
+/// static inline HeapTuple
+/// ExecCopySlotHeapTuple(TupleTableSlot *slot)
+/// {
+///     Assert(!TTS_EMPTY(slot));
+///
+///     return slot->tts_ops->copy_heap_tuple(slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecCopySlotHeapTuple(slot: *mut TupleTableSlot) -> HeapTuple {
+    Assert!(!TTS_EMPTY(slot));
+
+    (*(*slot).tts_ops).copy_heap_tuple.unwrap_unchecked()(slot)
 }
 
 /// ExecCopySlotMinimalTuple - return MinimalTuple allocated in caller's context

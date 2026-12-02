@@ -93,13 +93,13 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `createplan.c` and nine more executor files: **398 of
+last commit landed `planner.c` and nine more executor files: **408 of
 898 C files** are Rust. Phase A is done except the loadable
 encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
 and the node-support files (section 8); phase C (planner and executor, 126
-files, 213,595 lines) is under way: 89 of its files are landed. Of the
-planner only `planner.c` is left (all three parts ported; part 3 is with
-its reviewer). After C come D (commands, connections,
+files, 213,595 lines) is under way: 99 of its files are landed. The
+planner (`optimizer/`) is done; of the executor 23 files are left, the
+largest ones, and then `pl/plpgsql`. After C come D (commands, connections,
 postmaster: 97 files, 165,725 lines), E (storage, access methods, WAL,
 replication: 257 files, 289,662 lines), F and G.
 
@@ -108,22 +108,28 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
 (the scanner and grammar stay generated C until phase F), `catalog`,
 `partitioning`, `statistics`, `optimizer/prep`, `optimizer/util`,
-`optimizer/path`, `optimizer/geqo` (its seven files whose whole content is
+`optimizer/path`, `optimizer/plan`, `optimizer/geqo` (its seven files whose whole content is
 compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** The gate passed on its first run: 378
-upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
-regression suite identical to the oracle over 586 recordings and 309,177
-protocol messages; the behavior suite (our own scenario tests, each sent to
-the oracle and to this tree) 156 tests and 152,642 steps identical.
+**Test results on that commit.** The gate stopped once, at the behavior
+suite (our own scenario tests, each sent to the oracle and to this tree), on
+`soak/seed_2`, the test section 6 lists as unstable: table hashes differed
+with sizes and row counts equal. Rerun alone it was identical 3 times in 4
+against this tree, and the oracle against itself differed 2 times in 9, so
+it is the test. The rest was then run by hand: the behavior suite again,
+156 tests and 152,642 steps identical; 378 upstream test suites OK, 0
+failed, 18 skipped. Before the stop the gate had passed clippy, the audits
+and the wire-level replay of the regression suite (identical to the oracle
+over 586 recordings and 309,177 protocol messages).
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-ran on `9ea18cf697` (388 files): 372 OK, 20 skipped, and the six failures
-pristine 19.0 has in that container. It is due on this commit (it changes
-`src/pg_sys/build.rs`); `instr_time.rs` has x86-64-only code that has
-never been compiled anywhere (the container is arm64).
+ran on `1695997a38` (398 files): 372 OK, 20 skipped, and the six failures
+pristine 19.0 has in that container. It was not run on this commit; it is
+due on the next one (exec4, exec6 and exec9 each add a `build.rs`
+BLOCKLIST line). `instr_time.rs` has x86-64-only code that has never been
+compiled anywhere (the container is arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -142,22 +148,24 @@ C = `1c8d9229a1d9d92560a8c85973889e6694a28c1d` (commit `4a4cb4283a`),
 D = `1cb1c77fb2fd83a6fb9504a6aa049bdba13e215b` (commit `ae9ccfb23e`),
 E = `fa8d2b66f96d9bab5a87e6de2dbbe141e9ae1641` (commit `d26366ca38`),
 F = `d17363d85d337e526526756f4c4514da9d64d889` (commit `9ea18cf697`),
-G = the tree of this commit (`git rev-parse 'HEAD^{tree}'` on the commit
-that landed `createplan.c`).
+G = `8e1533f33df2b014916b345c42ba5fbe601c89b0` (commit `1695997a38`).
+A porter started after this commit starts from this commit's tree
+(`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| exec4 | 6 executor files (C046, C047: `nodeTidrangescan.c`, `execGrouping.c`, `execAmi.c`, `nodeBitmapHeapscan.c`, `nodeSetOp.c`, `nodeGatherMerge.c`) | C | ported (second tree: the six template functions are in `src/pg_sys/include/lib/simplehash.rs` now); reviewer running. Merge it BEFORE exec6 and take its `simplehash.rs` whole | `25d38dcc516fc61f9a0f803f8b7c4233085fd946` | `exec4.md`, `exec4-review.md` |
-| exec5 | `nodeIndexonlyscan.c`, `execProcnode.c`, `execSRF.c`, `execIndexing.c` | D | reviewed: take as is; section 4 of the review lists what to add on top of `main` | `f9804223b532512737b93948a44cec378599bb63` | `exec5.md`, `exec5-review.md` |
+| exec4 | 6 executor files (C046, C047: `nodeTidrangescan.c`, `execGrouping.c`, `execAmi.c`, `nodeBitmapHeapscan.c`, `nodeSetOp.c`, `nodeGatherMerge.c`) | C | reviewed: take as is (two optional `wrapping_*` edits in section 7 of the review). Merge it BEFORE exec6 and take its `src/pg_sys/include/lib/simplehash.rs` whole | `25d38dcc516fc61f9a0f803f8b7c4233085fd946` | `exec4.md`, `exec4-review.md` |
 | exec6 | `nodeIncrementalSort.c`, `nodeMemoize.c`, `execReplication.c` | D | reviewed: take as is; do not take its `simplehash.rs` (exec4's has the same `SH_DELETE_ITEM`); section 4 of the review lists what to add | `6e6b86030d2dde82b115bf41040d5a98fb309904` | `exec6.md`, `exec6-review.md` |
-| exec7 | `nodeAppend.c`, `nodeSubplan.c`, `execUtils.c` | D | reviewed: take as is; section 4 of the review lists what to add | `1e250f1071973a118befc4cecd897fc3b37aed49` | `exec7.md`, `exec7-review.md` |
-| exec8 | `execParallel.c`, `nodeMergejoin.c` | D | ported; reviewer running | `f263d552d22d263a254a0b1aa44d9c55b9071497` | `exec8.md`, `exec8-review.md` |
-| exec9 | `nodeIndexscan.c`, `nodeHashjoin.c` | E | porter running | | `exec9.md` |
+| exec9 | `nodeIndexscan.c`, `nodeHashjoin.c` | E | reviewed: take as is; keep its `ScanDirectionCombine` (with `wrapping_mul`) in place of the one in `main`; section 4 of the review lists what to add | `ba151b04cdd607f51f735af4e9bb451d12cee204` | `exec9.md`, `exec9-review.md` |
+| functions | `functions.c` | F | reviewed: take as is; `main` already has `llast_node`, keep one copy | `33c3b1c0afcc7ddbbd355847c8376aa002015f28` | `functions.md`, `functions-review.md` |
+| execpartition | `execPartition.c` | G | ported; reviewer running | `3e46605c48e5f7bada2c316bc3520e4adab2f45f` | `execpartition.md`, `execpartition-review.md` |
 | exectuples | `execTuples.c` | E | porter running; `TEST: side by side` for `slot_deform_heap_tuple` and the materialise and copy callbacks | | `exectuples.md` |
-| functions | `functions.c` | F | porter running | | `functions.md` |
-| planner | `optimizer/plan/planner.c`, three parts, all ported; parts 1 and 2 reviewed | C | reviewer of part 3 running; then `take.py C <tree>` takes the whole file (add `pub mod planner;` after `planmain`, the `wrapper.h` line `jit/jit.h`, the twin `llast_node`) | `174317684ef2c9a50e337d09f0ca0e3acd6a85db` | `planner1.md`, `planner2.md`, `planner3.md`, and the `-review.md` of each |
-| execpartition | `execPartition.c` | G | porter started right after this commit | | `execpartition.md` |
-| execmain | `execMain.c` | G | porter started right after this commit | | `execmain.md` |
+| execmain | `execMain.c` | G | ported; reviewer started right after this commit | `477212fab7015aff1c13cd40df7879fd947d6346` | `execmain.md`, `execmain-review.md` |
+| spi | `spi.c` | G | porter running | | `spi.md` |
+| nodehash | `nodeHash.c` | G | porter running; `TEST: side by side` for `ExecChooseHashTableSize` and `ExecHashGetBucketAndBatch` | | `nodehash.md` |
+| windowagg | `nodeWindowAgg.c` | G | porter running | | `windowagg.md` |
+| nodeagg | `nodeAgg.c` | G | porter running; `TEST: side by side` for the four hash sizing functions | | `nodeagg.md` |
+| execexpr | `execExpr.c`, two parts | G | part 1 (C lines 1 to 2,677, through `ExecInitExprRec`) porter running; then a reviewer of part 1 and a porter of part 2 (`ExprEvalPushStep` to the end) from part 1's tree | | `execexpr1.md` |
 
 Merge notes already known for these:
 
@@ -188,11 +196,8 @@ Merge notes already known for these:
   tables use changed, and the gate's optimised build is what shows a
   compile-time guard that misfires.
 
-**Next in the queue** after those, one file to a job:
-C064 `spi.c` (3,433), C065 `nodeHash.c` (3,691), C066 `nodeWindowAgg.c`
-(4,253), C067 `nodeAgg.c` (4,885), and in two parts each C068 `execExpr.c`
-(5,089), C069 `nodeModifyTable.c` (5,592), C070 `execExprInterp.c`
-(6,033); then `pl/plpgsql` (C071 to C074: `pl_handler.c` with
+**Next in the queue** after those, in two parts each: C069
+`nodeModifyTable.c` (5,592), C070 `execExprInterp.c` (6,033); then `pl/plpgsql` (C071 to C074: `pl_handler.c` with
 `pl_scanner.c`, `pl_funcs.c`, `pl_comp.c`, and `pl_exec.c` in three
 parts). `nodeHash.c` (batch files and shared memory), `nodeAgg.c` (spill
 files) and `execExprInterp.c` are candidates for `TEST: side by side` on

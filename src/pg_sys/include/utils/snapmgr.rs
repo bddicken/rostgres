@@ -20,6 +20,24 @@ pub unsafe fn SnapshotSelf() -> Snapshot {
     &raw mut SnapshotSelfData
 }
 
+/// We don't provide a static SnapshotDirty variable because it would be
+/// non-reentrant.  Instead, users of that snapshot type should declare a
+/// local variable of type SnapshotData, and initialize it with this macro.
+///
+/// ```c
+/// #define InitDirtySnapshot(snapshotdata)  \
+///     ((snapshotdata).snapshot_type = SNAPSHOT_DIRTY)
+/// ```
+///
+/// The C macro takes the struct itself, an lvalue; the twin takes its
+/// address: `InitDirtySnapshot(snap)` is written
+/// `InitDirtySnapshot(&raw mut snap)`.  Only the one field is written, as in
+/// the C.
+#[inline(always)]
+pub unsafe fn InitDirtySnapshot(snapshotdata: *mut SnapshotData) {
+    (*snapshotdata).snapshot_type = SNAPSHOT_DIRTY;
+}
+
 /// ```c
 /// #define InitNonVacuumableSnapshot(snapshotdata, vistestp)  \
 ///     ((snapshotdata).snapshot_type = SNAPSHOT_NON_VACUUMABLE, \

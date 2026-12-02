@@ -400,3 +400,17 @@ pub unsafe fn exec_rt_fetch(rti: Index, estate: *mut EState) -> *mut RangeTblEnt
 pub unsafe fn EvalPlanQualSetSlot(epqstate: *mut EPQState, slot: *mut TupleTableSlot) {
     (*epqstate).origslot = slot;
 }
+
+/// Return tuple from hash entry.
+///
+/// ```c
+/// static inline MinimalTuple
+/// TupleHashEntryGetTuple(TupleHashEntry entry)
+/// {
+///     return entry->firstTuple;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn TupleHashEntryGetTuple(entry: TupleHashEntry) -> MinimalTuple {
+    (*entry).firstTuple
+}

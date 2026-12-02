@@ -357,6 +357,17 @@ pub unsafe fn RELATION_IS_OTHER_TEMP(relation: Relation) -> bool {
         && !(*relation).rd_islocaltemp
 }
 
+/// RelationIsScannable
+///      Currently can only be false for a materialized view which has not been
+///      populated by its query.  This is likely to get more complicated later,
+///      so use a macro which looks like a function.
+///
+/// `#define RelationIsScannable(relation) ((relation)->rd_rel->relispopulated)`
+#[inline(always)]
+pub unsafe fn RelationIsScannable(relation: Relation) -> bool {
+    (*(*relation).rd_rel).relispopulated
+}
+
 /// RelationIsAccessibleInLogicalDecoding
 ///      True if we need to log enough information to have access via
 ///      decoding snapshot.

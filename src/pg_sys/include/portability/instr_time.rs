@@ -89,6 +89,15 @@ pub unsafe fn INSTR_TIME_GET_NANOSEC(t: instr_time) -> int64 {
     pg_ticks_to_ns(t.ticks)
 }
 
+/// `#define INSTR_TIME_GET_DOUBLE(t) ((double) INSTR_TIME_GET_NANOSEC(t) / NS_PER_S)`
+///
+/// The int64 divisor is converted to double by the usual arithmetic
+/// conversions.
+#[inline(always)]
+pub unsafe fn INSTR_TIME_GET_DOUBLE(t: instr_time) -> f64 {
+    INSTR_TIME_GET_NANOSEC(t) as f64 / NS_PER_S as f64
+}
+
 /// `#define INSTR_TIME_GET_MILLISEC(t) ((double) INSTR_TIME_GET_NANOSEC(t) / NS_PER_MS)`
 ///
 /// The int64 divisor is converted to double by the usual arithmetic

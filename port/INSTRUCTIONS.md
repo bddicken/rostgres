@@ -93,18 +93,16 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed the first six files of `tcop` (`utility.c`,
-`cmdtag.c`, `dest.c`, `fastpath.c`, `backend_startup.c`, `pquery.c`):
-**489 of 898 C files** are Rust. Of `commands` only `explain.c`,
-`trigger.c` and `tablecmds.c` are still C; the first two are ported and
-reviewed and come in with the next batch. Phase A is done except the
+last commit landed `explain.c` and `trigger.c`: **491 of 898 C files**
+are Rust. Of `commands` only `tablecmds.c` is still C (being ported in
+seven parts); of `tcop` only `postgres.c`. Phase A is done except the
 loadable encoding-conversion modules (A069 to A073); phase B is done except
 `elog.c` and the node-support files (section 8); phase C (planner and
 executor, 126 files, 213,595 lines) is done except the five files of
 `pl/plpgsql` (C071 to C074), which are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
-postmaster: 97 files, 165,725 lines) is under way: 59 of its files are
+postmaster: 97 files, 165,725 lines) is under way: 61 of its files are
 landed. After D come E (storage, access methods, WAL, replication: 257
 files, 289,662 lines), F and G.
 
@@ -119,24 +117,21 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** The gate passed on its second run: 378
+**Test results on that commit.** The gate passed on its first run: 378
 upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
 regression suite identical to the oracle over 586 recordings and 309,177
 protocol messages; the behavior suite (our own scenario tests, each sent to
-the oracle and to this tree) 156 tests and 152,642 steps identical. The
-first run stopped at the replay of `infinite_recurse` (section 6, the
-stack-depth entry, has the cause and what is left of it).
+the oracle and to this tree) 156 tests and 152,642 steps identical. For
+both files it was the first time any of their code ran.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-finished on `d86a8c3af2` (483 files): 372 OK, 20 skipped, and the six
+finished on `55722d611a` (489 files): 372 OK, 20 skipped, and the six
 failures pristine 19.0 has in that container. The check builds and tests;
 it does not run clippy, so Linux-only code is never linted. It was started
 on this commit right after the push (log: `linux-<commit>.log` in the
 session's scratch directory; if no result is recorded in `threads.txt`,
-run it again). This run is the first with `backend_startup.rs`, whose SSL
-and GSS branches depend on the container's configuration.
-`instr_time.rs` and `simd.rs` have x86-64-only code that has never been
-compiled anywhere (the container is arm64).
+run it again). `instr_time.rs` and `simd.rs` have x86-64-only code that has
+never been compiled anywhere (the container is arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -167,14 +162,13 @@ N = `e9bb12ae243ee495a0e0848bab74f9d4fe1eb246` (commit `aff6c7b954`),
 O = `564b227dd9e2650d86372104862c111e33829486` (commit `3a9d7a460f`),
 P = `4d643f4b559fe120a4f7d54a1eded5c592d56dca` (commit `1a3ed3fa8d`),
 Q = `2ecc5c3e8caabf1582bee10efae404dcce2b935f` (commit `48e2ec9bb4`),
-R = `64f745ba326b71c6e05a7d11cd113ef19af97a6e` (commit `d86a8c3af2`).
+R = `64f745ba326b71c6e05a7d11cd113ef19af97a6e` (commit `d86a8c3af2`),
+S = `7030587629c027f93f260c94f61f428e08e973bd` (commit `55722d611a`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| ex1, ex2 | `explain.c` (D034) in two parts | O | both parts reviewed: take as is. Bring in with `take.py <O> 15b8f3e5e1c6d4d008800a7320037e036a38f190`, then `land.py`. Nothing of it has run: the gate is its first execution | `15b8f3e5e1c6d4d008800a7320037e036a38f190` | `ex1.md`, `ex1-review.md`, `ex2.md`, `ex2-review.md` |
-| trig1, trig2 | `trigger.c` (D035) in two parts | P | both parts reviewed: take as is. Bring in with `take.py <P> dc99180b2f15f99f265934610028a373cb1d1837`, then `land.py`. Nothing of it has run | `dc99180b2f15f99f265934610028a373cb1d1837` | `trig1.md`, `trig1-review.md`, `trig2.md`, `trig2-review.md` |
 | tc1 to tc7 | `tablecmds.c` (D036) in seven parts. By C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | parts 1 and 2 reviewed: take as is; part 2's tree is `7f6a5593f7cdf79649728e656da22b8e1082b8ea`. The reviews' notes for later porters: `tc1-review.md` section 6, `tc2-review.md` section 7. Part 3 (tc3) porter running from part 2's tree. Each later part starts from the previous part's tree once that part is reviewed. Comes in with `take.py <P> <tc7's tree>`; then `const-audit.py` must be clean (part 1 adds `SizeOfHeapTruncate`) | | `tc1.md` to `tc3.md`, `tc1-review.md`, `tc2-review.md` |
 | pg1 | `postgres.c` (D040), part 1 of 2: the top through `drop_unnamed_stmt` | Q | reviewed: take as is, tree `9b3ca7d51cc0aceffb1493aa303bc2a17e6304ee`; notes for part 2 in `pg1-review.md` section 7. Part 2 (`quickdie` to the end, with `PostgresMain`) needs pm1's twin for a direct `sigsetjmp()`: start it from pg1's tree once pm1 is reviewed and its rule text is in RULES.md, and give its porter pm1's tree to copy the twin from. `PostgresMain`'s frame is 752 bytes in the C object with the `exec_*_message` functions inlined: compare (section 6, stack depth) | | `pg1.md`, `pg1-review.md` |
 | libpq1 | `pqsignal.c`, `be-fe-helpers.c`, `auth-sasl.c`, `pqmq.c`, `crypt.c`, `be-secure.c`, `be-secure-common.c`, `ifaddr.c`, `pqformat.c` (D041, D042) | Q | porter running; `TEST: side by side` for `pqformat.c` (wire format) and parts of `crypt.c` (stored password hashes) | | `libpq1.md` |

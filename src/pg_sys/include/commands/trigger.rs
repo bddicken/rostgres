@@ -49,6 +49,17 @@ pub fn TRIGGER_FIRED_FOR_ROW(event: TriggerEvent) -> TriggerEvent {
 }
 
 /// ```c
+/// #define TRIGGER_FIRED_FOR_STATEMENT(event) \
+///     (!TRIGGER_FIRED_FOR_ROW(event))
+/// ```
+///
+/// The C's `!` gives an int that is 0 or 1; the twin returns it as a bool.
+#[inline(always)]
+pub fn TRIGGER_FIRED_FOR_STATEMENT(event: TriggerEvent) -> bool {
+    TRIGGER_FIRED_FOR_ROW(event) == 0
+}
+
+/// ```c
 /// #define TRIGGER_FIRED_BEFORE(event) \
 ///     (((event) & TRIGGER_EVENT_TIMINGMASK) == TRIGGER_EVENT_BEFORE)
 /// ```

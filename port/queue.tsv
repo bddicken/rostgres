@@ -275,8 +275,8 @@ D030	D	src/backend/commands	1	4263	1	done	extension.c
 D031	D	src/backend/commands	1	4290	1	done	repack.c
 D032	D	src/backend/commands	1	4740	1	done	indexcmds.c
 D033	D	src/backend/commands	1	4798	1	done	typecmds.c
-D034	D	src/backend/commands	1	5324	0	todo	explain.c
-D035	D	src/backend/commands	1	6771	0	todo	trigger.c
+D034	D	src/backend/commands	1	5324	1	done	explain.c
+D035	D	src/backend/commands	1	6771	1	done	trigger.c
 D036	D	src/backend/commands	1	23438	0	todo	tablecmds.c
 D037	D	src/backend/tcop	4	2109	4	done	cmdtag.c dest.c fastpath.c backend_startup.c
 D038	D	src/backend/tcop	1	1792	1	done	pquery.c

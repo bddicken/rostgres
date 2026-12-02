@@ -12,12 +12,39 @@ pub unsafe fn SearchSysCacheExists1(cacheId: SysCacheIdentifier, key1: Datum) ->
 }
 
 /// ```c
+/// #define SearchSysCacheExists3(cacheId, key1, key2, key3) \
+///     SearchSysCacheExists(cacheId, key1, key2, key3, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheExists3(
+    cacheId: SysCacheIdentifier,
+    key1: Datum,
+    key2: Datum,
+    key3: Datum,
+) -> bool {
+    SearchSysCacheExists(cacheId, key1, key2, key3, 0)
+}
+
+/// ```c
 /// #define GetSysCacheHashValue1(cacheId, key1) \
 ///     GetSysCacheHashValue(cacheId, key1, 0, 0, 0)
 /// ```
 #[inline(always)]
 pub unsafe fn GetSysCacheHashValue1(cacheId: SysCacheIdentifier, key1: Datum) -> uint32 {
     GetSysCacheHashValue(cacheId, key1, 0, 0, 0)
+}
+
+/// ```c
+/// #define GetSysCacheHashValue2(cacheId, key1, key2) \
+///     GetSysCacheHashValue(cacheId, key1, key2, 0, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn GetSysCacheHashValue2(
+    cacheId: SysCacheIdentifier,
+    key1: Datum,
+    key2: Datum,
+) -> uint32 {
+    GetSysCacheHashValue(cacheId, key1, key2, 0, 0)
 }
 
 /// ```c
@@ -30,6 +57,23 @@ pub unsafe fn GetSysCacheHashValue1(cacheId: SysCacheIdentifier, key1: Datum) ->
 #[inline(always)]
 pub unsafe fn GetSysCacheOid1(cacheId: SysCacheIdentifier, oidcol: AttrNumber, key1: Datum) -> Oid {
     GetSysCacheOid(cacheId, oidcol, key1, 0, 0, 0)
+}
+
+/// ```c
+/// #define GetSysCacheOid2(cacheId, oidcol, key1, key2) \
+///     GetSysCacheOid(cacheId, oidcol, key1, key2, 0, 0)
+/// ```
+///
+/// `oidcol` is an AttrNumber; the caller converts an `Anum_*` constant
+/// (a plain int in C) where the C's argument passing does.
+#[inline(always)]
+pub unsafe fn GetSysCacheOid2(
+    cacheId: SysCacheIdentifier,
+    oidcol: AttrNumber,
+    key1: Datum,
+    key2: Datum,
+) -> Oid {
+    GetSysCacheOid(cacheId, oidcol, key1, key2, 0, 0)
 }
 
 /// ```c

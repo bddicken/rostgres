@@ -84,9 +84,11 @@ mod include {
         pub mod pg_class;
         pub mod pg_trigger;
         pub mod pg_type;
+        pub mod syscache_info;
         pub mod system_fk_info;
     }
     pub mod commands {
+        pub mod event_trigger;
         pub mod trigger;
     }
     pub mod common {
@@ -275,6 +277,7 @@ pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_trigger::*;
 pub use include::catalog::pg_type::*;
 pub use include::catalog::system_fk_info::*;
+pub use include::commands::event_trigger::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
 pub use include::common::int::*;

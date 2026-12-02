@@ -125,14 +125,14 @@ B031	B	src/backend/utils/activity	2	1565	0	todo	pgstat_io.c pgstat_relation.c
 B032	B	src/backend/utils/activity	2	2487	0	todo	pgstat_shmem.c backend_status.c
 B033	B	src/backend/utils/activity	1	2180	0	todo	pgstat.c
 B034	B	src/backend/utils/time	2	2370	2	done	combocid.c snapmgr.c
-B035	B	src/backend/utils/cache	5	1399	0	todo	attoptcache.c spccache.c relfilenumbermap.c evtcache.c partcache.c
-B036	B	src/backend/utils/cache	3	2142	0	todo	funccache.c ts_cache.c syscache.c
+B035	B	src/backend/utils/cache	5	1399	5	done	attoptcache.c spccache.c relfilenumbermap.c evtcache.c partcache.c
+B036	B	src/backend/utils/cache	3	2142	3	done	funccache.c ts_cache.c syscache.c
 B037	B	src/backend/utils/cache	1	1142	0	todo	relmapper.c
 B038	B	src/backend/utils/cache	1	1966	0	todo	inval.c
 B039	B	src/backend/utils/cache	1	2441	0	todo	plancache.c
 B040	B	src/backend/utils/cache	1	2502	0	todo	catcache.c
 B041	B	src/backend/utils/cache	1	3122	0	todo	typcache.c
-B042	B	src/backend/utils/cache	1	4050	0	todo	lsyscache.c
+B042	B	src/backend/utils/cache	1	4050	1	done	lsyscache.c
 B043	B	src/backend/utils/cache	1	7095	0	todo	relcache.c
 B044	B	src/backend/parser	5	1424	0	todo	parse_enr.c scansup.c parse_param.c parse_merge.c parse_node.c
 B045	B	src/backend/parser	3	1904	0	todo	parser.c parse_jsontable.c parse_type.c

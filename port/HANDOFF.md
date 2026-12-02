@@ -69,8 +69,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed ten small `utils/misc` files with
-  `nodes/params.c`, `print.c` and `read.c`: 204 of 898 C files, in phase A
+  the commit that landed eight small `utils/cache` files and
+  `lsyscache.c` (the first batch ported without side-by-side tests): 213
+  of 898 C files, in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
   `regex`) and the first of phase B (`nodes`, `utils/mmgr`, all of
@@ -91,11 +92,13 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit after the first set (`numeric.c` and twelve others;
-  the `dynahash.c` commit was the first with the spinlock and CRC twins
-  built by GCC; the `wparser_def.c` one the first with the glibc `isascii`
-  twin; the first set the first with the `int128` alignment rule and the
-  memory-debugging cfgs): 372 OK and the six failures pristine 19.0 has in that container
+  last on the commit that landed the ten small `utils/misc` files
+  (`db7357306f`; earlier milestones: the `dynahash.c` commit was the first
+  with the spinlock and CRC twins built by GCC; the `wparser_def.c` one
+  the first with the glibc `isascii` twin; the first set the first with
+  the `int128` alignment rule and the memory-debugging cfgs; one pushed
+  commit, `4cd1d56a78`, did not build on Linux because of a format-macro
+  check in `dsa.rs`, fixed in `b7210eae5f`): 372 OK and the six failures pristine 19.0 has in that container
   (`port/BASELINE.md`).
 - Every port was compared side by side against the original C by its porter
   and then read against the C by a separate reviewer. No reviewer has found a
@@ -301,26 +304,31 @@ its last part is back and every part is reviewed.
 |---|---|---|---|
 | `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (`a99237f4915c`: `combine` to the end; `regc_nfa.rs` is complete; harness under `agents/regcomp3/`). The three remaining pieces are ported in parallel, each from part 3's tree and each inside its own module: (a) `regc_lex.c` with `regc_cvec.c`, (b) `regc_color.c`, (c) `regc_locale.c` with `regc_pg_locale.c`. When the three are reviewed, merge them (three-way, base part 3's tree) into one tree and give that to a short finishing job: remove the last `PORT IN PROGRESS` markers, rerun the whole-unit comparison, compile once with `--cfg REG_DEBUG`, write the ledger notes; only then take the chain into the main checkout | 1, 2 and 3 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
-Running at the commit that landed `miscinit.c` and `postinit.c` (the
+Running at the commit that landed `syscache.c` and `lsyscache.c` (the
 pipeline rolls, so this list is only right as of the commit that last
-touched it). Briefed before the testing change of 2026-12-01, with the
-full side-by-side test: the regex piece (c) `regc_locale.c` with `regc_pg_locale.c` (piece (b),
-`regc_color.c`, is reviewed: tree `8d4932e52db6`; it added a `pub(crate)`
-stub `cclass_column_index` to `regc_locale.rs` that piece (c) replaces).
-Under the new rules (`TEST: none`), all in `utils/cache` unless said:
-`attoptcache.c`, `spccache.c`, `relfilenumbermap.c`, `evtcache.c`,
-`partcache.c`, `funccache.c`, `ts_cache.c`, `syscache.c` as one job;
-`relmapper.c` with `inval.c`; `lsyscache.c`; `catcache.c` with
-`plancache.c`; `typcache.c`; `nodes/nodeFuncs.c`. In review: regex piece
-(a) (tree `fa3d71e51f99`; it added four `regc_wc_*` stubs to
-`regc_pg_locale.rs` that piece (c) replaces, and three temporary
-allowances in `regc_cvec.rs` to remove at the merge).
-Next in line: `utils/activity` in three groups; `relcache.c`
-and `guc.c` in two parts each; then `parser`, `rewrite`, `catalog`.
-`elog.c` waits: it defines variadic C functions (`errmsg` and its
-siblings) that C code calls, which stable Rust cannot define; it needs a
-decision (a C shim for those entry points, or leaving the file C until
-the callers are Rust).
+touched it); every job below is `TEST: none` unless said. The regex
+finishing job (side by side; from the tree `b0d09e3cb5ed`, which holds
+the three reviewed pieces (a) `fa3d71e51f99`, (b) `8d4932e52db6`, (c)
+`ceefe7c66987` put together; when it reports, take the chain into the
+main checkout with base `657aeeebf1fd`). `utils/cache/typcache.c`.
+`utils/activity` in three jobs: twelve small files (B028, B029, B031);
+`pgstat.c` with five others (B030, B033); `pgstat_shmem.c` with
+`backend_status.c` (B032): all three add twins to
+`src/pg_sys/include/utils/pgstat_internal.rs`, to be united at the merge.
+`parser` in three jobs: eight small files (B044, B045); `parse_collate.c`,
+`parse_oper.c`, `parse_cte.c`; `parse_target.c` with `parse_agg.c`.
+Reviewed and waiting for the next batch: `relmapper.c` with `inval.c`
+(tree `5ce0f66a0702`), `nodes/nodeFuncs.c` (tree `0de106b3784f`),
+`catcache.c` with `plancache.c` (tree `89d4b6454720`).
+Next in line: the rest of `parser` (`parse_func.c`, `parse_coerce.c`,
+`analyze.c`, `parse_clause.c`, `parse_relation.c`, `parse_utilcmd.c`,
+`parse_expr.c`), `rewrite`, `relcache.c` and `guc.c` in two parts each,
+`catalog`. `elog.c` waits: it defines variadic C functions (`errmsg` and
+its siblings) that C code calls, which stable Rust cannot define; it
+needs a decision (a C shim for those entry points, or leaving the file C
+until the callers are Rust). The five node-support files (`copyfuncs.c`,
+`equalfuncs.c`, `outfuncs.c`, `readfuncs.c`, `queryjumblefuncs.c`) wait
+for `gen_node_support.pl` to emit Rust: a job of its own, not started.
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

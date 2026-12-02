@@ -454,6 +454,15 @@ pub unsafe fn FunctionCall6(
 }
 
 /// ```c
+/// #define OidFunctionCall0(functionId) \
+///     OidFunctionCall0Coll(functionId, InvalidOid)
+/// ```
+#[inline(always)]
+pub unsafe fn OidFunctionCall0(functionId: Oid) -> Datum {
+    OidFunctionCall0Coll(functionId, InvalidOid)
+}
+
+/// ```c
 /// #define OidFunctionCall1(functionId, arg1) \
 ///     OidFunctionCall1Coll(functionId, InvalidOid, arg1)
 /// ```

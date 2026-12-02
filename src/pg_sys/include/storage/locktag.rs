@@ -34,3 +34,31 @@ pub unsafe fn SET_LOCKTAG_ADVISORY(
     (*locktag).locktag_type = LOCKTAG_ADVISORY as uint8;
     (*locktag).locktag_lockmethodid = USER_LOCKMETHOD as uint8;
 }
+
+/// ```c
+/// #define SET_LOCKTAG_TUPLE(locktag,dboid,reloid,blocknum,offnum) \
+///     ((locktag).locktag_field1 = (dboid), \
+///      (locktag).locktag_field2 = (reloid), \
+///      (locktag).locktag_field3 = (blocknum), \
+///      (locktag).locktag_field4 = (offnum), \
+///      (locktag).locktag_type = LOCKTAG_TUPLE, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_TUPLE (an enumerator) and DEFAULT_LOCKMETHOD (an int) are
+/// truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_TUPLE(
+    locktag: *mut LOCKTAG,
+    dboid: uint32,
+    reloid: uint32,
+    blocknum: uint32,
+    offnum: uint16,
+) {
+    (*locktag).locktag_field1 = dboid;
+    (*locktag).locktag_field2 = reloid;
+    (*locktag).locktag_field3 = blocknum;
+    (*locktag).locktag_field4 = offnum;
+    (*locktag).locktag_type = LOCKTAG_TUPLE as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}

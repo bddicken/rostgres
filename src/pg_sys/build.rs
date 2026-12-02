@@ -1030,6 +1030,20 @@ fn main() {
         .unwrap_or_else(|e| panic!("{}: {e}", system_fk_info_h.display()));
     fs::write(out_dir.join("system_fk_info.rs"), table).unwrap();
 
+    // catalog/syscache_info.h is generated at build time by genbki.pl too.
+    // It holds the initializer of syscache.c's static array cacheinfo[],
+    // written with syscache.c's own struct cachedesc and KEY() macro, so
+    // bindgen cannot bind it.  Generate from it a macro, syscache_info!(),
+    // that syscache.rs expands where syscache.c has the #include; every
+    // name in it is the header's, resolved against the bindings.
+    let syscache_info_h = build_include.join("catalog/syscache_info.h");
+    println!("cargo:rerun-if-changed={}", syscache_info_h.display());
+    let text = fs::read_to_string(&syscache_info_h)
+        .unwrap_or_else(|e| panic!("{}: {e}", syscache_info_h.display()));
+    let table =
+        syscache_info(&text).unwrap_or_else(|e| panic!("{}: {e}", syscache_info_h.display()));
+    fs::write(out_dir.join("syscache_info.rs"), table).unwrap();
+
     // Whether the C side was built with assertions.  The Rust Assert! macro
     // must agree with it, independently of the Cargo profile.
     let cassert = pg_config
@@ -1487,6 +1501,170 @@ fn sys_fk_relationships(header: &str) -> Result<String, String> {
         ));
     }
     Err("sys_fk_relationships[] has no closing \"};\"".into())
+}
+
+/// The Rust twin of the initializer of `cacheinfo[]` in
+/// catalog/syscache_info.h, which has one designated element per cache:
+///
+/// ```text
+///     [AMOPOPID] = {
+///         AccessMethodOperatorRelationId,
+///         AccessMethodOperatorIndexId,
+///         KEY(Anum_pg_amop_amopopr, Anum_pg_amop_amoppurpose, Anum_pg_amop_amopfamily),
+///         64
+///     },
+/// ```
+///
+/// The result is a macro, `syscache_info!()`, that defines `static cacheinfo`
+/// of the caller's `struct cachedesc` (syscache.c defines the struct, as in
+/// the C).  As in C, each element goes to the index its designator names,
+/// elements not named are zero, and the array's length is one more than the
+/// largest designator.  KEY(...) gives the number of its arguments and the
+/// arguments, the rest of `key[4]` being zero.  Anything of another form is
+/// an error, so that a change in the header's format cannot silently drop or
+/// alter an element.
+fn syscache_info(header: &str) -> Result<String, String> {
+    const START: &str = "static const struct cachedesc cacheinfo[] = {";
+    let mut lines = header.lines().skip_while(|l| l.trim() != START);
+    if lines.next().is_none() {
+        return Err(format!(
+            "no line \"{START}\"; has the header's format changed?"
+        ));
+    }
+    let is_ident = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with(|c: char| c.is_ascii_digit())
+            && s.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+    };
+    // The text of the initializer up to its closing "};", on one line.
+    let mut body = String::new();
+    let mut closed = false;
+    for line in lines {
+        if line.trim() == "};" {
+            closed = true;
+            break;
+        }
+        body.push_str(line.trim());
+        body.push(' ');
+    }
+    if !closed {
+        return Err("cacheinfo[] has no closing \"};\"".into());
+    }
+    let mut designators: Vec<String> = Vec::new();
+    let mut elems = String::new();
+    let mut rest = body.trim();
+    while !rest.is_empty() {
+        let bad = || format!("unexpected text in cacheinfo[]: {rest}");
+        // [NAME] = { reloid, indoid, KEY(k1, ...), nbuckets },
+        let r = rest.strip_prefix('[').ok_or_else(bad)?;
+        let (name, r) = r.split_once(']').ok_or_else(bad)?;
+        let name = name.trim();
+        let r = r.trim_start().strip_prefix('=').ok_or_else(bad)?;
+        let r = r.trim_start().strip_prefix('{').ok_or_else(bad)?;
+        let (inner, r) = r.split_once('}').ok_or_else(bad)?;
+        let r = r.trim_start().strip_prefix(',').ok_or_else(bad)?;
+        // Split the element at the commas outside KEY(...).
+        let mut fields: Vec<&str> = Vec::new();
+        let mut depth = 0;
+        let mut field_start = 0;
+        for (i, c) in inner.char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    fields.push(inner[field_start..i].trim());
+                    field_start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        fields.push(inner[field_start..].trim());
+        let [reloid, indoid, key, nbuckets] = fields[..] else {
+            return Err(bad());
+        };
+        let keys: Vec<&str> = key
+            .strip_prefix("KEY(")
+            .and_then(|k| k.strip_suffix(')'))
+            .ok_or_else(bad)?
+            .split(',')
+            .map(str::trim)
+            .collect();
+        if !is_ident(name)
+            || !is_ident(reloid)
+            || !is_ident(indoid)
+            || keys.is_empty()
+            || keys.len() > 4
+            || !keys.iter().all(|k| is_ident(k))
+            || nbuckets.parse::<u32>().is_err()
+        {
+            return Err(bad());
+        }
+        let mut key_init: Vec<String> = keys
+            .iter()
+            .map(|k| format!("$crate::{k} as ::core::ffi::c_int"))
+            .collect();
+        while key_init.len() < 4 {
+            key_init.push("0".into());
+        }
+        elems.push_str(&format!(
+            "            t[$crate::{name} as usize] = cachedesc {{\n\
+             \x20               reloid: $crate::{reloid} as $crate::Oid,\n\
+             \x20               indoid: $crate::{indoid} as $crate::Oid,\n\
+             \x20               nkeys: {nkeys},\n\
+             \x20               key: [{key}],\n\
+             \x20               nbuckets: {nbuckets},\n\
+             \x20           }};\n",
+            nkeys = keys.len(),
+            key = key_init.join(", "),
+        ));
+        designators.push(format!("$crate::{name}"));
+        rest = r.trim_start();
+    }
+    if designators.is_empty() {
+        return Err("cacheinfo[] is empty".into());
+    }
+    Ok(format!(
+        "/// `static const struct cachedesc cacheinfo[] = {{ ... }};`, generated\n\
+         /// from catalog/syscache_info.h by build.rs.  Expand it where the C\n\
+         /// includes the header, after the definition of `struct cachedesc`.\n\
+         #[macro_export]\n\
+         macro_rules! syscache_info {{\n\
+         \x20   () => {{\n\
+         \x20       /* The array's designators, in the order the header gives them. */\n\
+         \x20       const cacheinfo_designators: [$crate::SysCacheIdentifier; {n}] = [\n\
+         \x20           {designators},\n\
+         \x20       ];\n\
+         \n\
+         \x20       /* The length of the C's array: one more than the largest designator. */\n\
+         \x20       const cacheinfo_length: usize = {{\n\
+         \x20           let mut len: usize = 0;\n\
+         \x20           let mut i = 0;\n\
+         \x20           while i < cacheinfo_designators.len() {{\n\
+         \x20               if cacheinfo_designators[i] as usize + 1 > len {{\n\
+         \x20                   len = cacheinfo_designators[i] as usize + 1;\n\
+         \x20               }}\n\
+         \x20               i += 1;\n\
+         \x20           }}\n\
+         \x20           len\n\
+         \x20       }};\n\
+         \n\
+         \x20       static cacheinfo: [cachedesc; cacheinfo_length] = {{\n\
+         \x20           const ZERO: cachedesc = cachedesc {{\n\
+         \x20               reloid: 0,\n\
+         \x20               indoid: 0,\n\
+         \x20               nkeys: 0,\n\
+         \x20               key: [0; 4],\n\
+         \x20               nbuckets: 0,\n\
+         \x20           }};\n\
+         \x20           let mut t = [ZERO; cacheinfo_length];\n\
+         {elems}\
+         \x20           t\n\
+         \x20       }};\n\
+         \x20   }};\n\
+         }}\n",
+        n = designators.len(),
+        designators = designators.join(",\n            "),
+    ))
 }
 
 /// Whether pg_config.h has a `#define` line for exactly this name.

@@ -3,3 +3,13 @@
 //! One module per ported C file, with the same base name.
 
 #![no_std]
+
+pub mod attoptcache;
+pub mod evtcache;
+pub mod funccache;
+pub mod lsyscache;
+pub mod partcache;
+pub mod relfilenumbermap;
+pub mod spccache;
+pub mod syscache;
+pub mod ts_cache;

@@ -190,6 +190,22 @@ pub const fn check_count(p: &Parsed, given: usize) {
     }
 }
 
+/// Fails to compile (when used to initialize a const) unless two format
+/// strings consume the same arguments: the singular and plural formats of
+/// errmsg_plural() and friends, which are given one argument list.
+pub const fn check_same(p: &Parsed, q: &Parsed) {
+    if p.n != q.n {
+        panic!("singular and plural formats take different numbers of arguments");
+    }
+    let mut i = 0;
+    while i < p.n {
+        if p.kinds[i] != q.kinds[i] {
+            panic!("singular and plural formats take different argument types");
+        }
+        i += 1;
+    }
+}
+
 /// A Rust value that may be passed for a conversion specifier of class `K`.
 pub trait PrintfArg<const K: u8> {
     /// The type actually passed through the C variadic call.

@@ -88,6 +88,7 @@ mod include {
         pub mod multixact;
         pub mod multixact_internal;
         pub mod parallel;
+        pub mod sdir;
         pub mod stratnum;
         pub mod tableam;
         pub mod toast_compression;
@@ -183,6 +184,7 @@ mod include {
         pub mod extendplan;
         pub mod geqo;
         pub mod geqo_gene;
+        pub mod restrictinfo;
         pub mod tlist;
     }
     pub mod parser {
@@ -318,6 +320,7 @@ pub use include::access::itup::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
 pub use include::access::parallel::*;
+pub use include::access::sdir::*;
 pub use include::access::stratnum::*;
 pub use include::access::tableam::*;
 pub use include::access::toast_compression::*;
@@ -391,6 +394,7 @@ pub use include::nodes::value::*;
 pub use include::optimizer::extendplan::*;
 pub use include::optimizer::geqo::*;
 pub use include::optimizer::geqo_gene::*;
+pub use include::optimizer::restrictinfo::*;
 pub use include::optimizer::tlist::*;
 pub use include::parser::parse_type::*;
 pub use include::parser::parsetree::*;

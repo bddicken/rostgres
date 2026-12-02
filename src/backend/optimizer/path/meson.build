@@ -4,7 +4,4 @@ backend_sources += files(
   'allpaths.c',
   'costsize.c',
   'equivclass.c',
-  'indxpath.c',
-  'joinpath.c',
-  'pathkeys.c',
 )

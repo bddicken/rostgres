@@ -167,3 +167,37 @@ pub unsafe fn REL_HAS_ALL_PART_PROPS(rel: *const RelOptInfo) -> bool {
 pub unsafe fn IS_DUMMY_APPEND<T>(p: *const T) -> bool {
     IsA(p, T_AppendPath) && (*(p as *const AppendPath)).subpaths.is_null()
 }
+
+/// Is given relation unique-ified?
+///
+/// When the nominal jointype is JOIN_INNER, sjinfo->jointype is JOIN_SEMI, and
+/// the given rel is exactly the RHS of the semijoin, it indicates that the rel
+/// has been unique-ified.
+///
+/// ```c
+/// #define RELATION_WAS_MADE_UNIQUE(rel, sjinfo, nominal_jointype) \
+///     ((nominal_jointype) == JOIN_INNER && (sjinfo)->jointype == JOIN_SEMI && \
+///      bms_equal((sjinfo)->syn_righthand, (rel)->relids))
+/// ```
+#[inline(always)]
+pub unsafe fn RELATION_WAS_MADE_UNIQUE(
+    rel: *const RelOptInfo,
+    sjinfo: *const SpecialJoinInfo,
+    nominal_jointype: JoinType,
+) -> bool {
+    nominal_jointype == JOIN_INNER
+        && (*sjinfo).jointype == JOIN_SEMI
+        && bms_equal((*sjinfo).syn_righthand, (*rel).relids)
+}
+
+/// If an EC contains a constant, any PathKey depending on it must be
+/// redundant, since there's only one possible value of the key.
+///
+/// ```c
+/// #define EC_MUST_BE_REDUNDANT(eclass)  \
+///     ((eclass)->ec_has_const)
+/// ```
+#[inline(always)]
+pub unsafe fn EC_MUST_BE_REDUNDANT(eclass: *const EquivalenceClass) -> bool {
+    (*eclass).ec_has_const
+}

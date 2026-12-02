@@ -5,5 +5,8 @@
 #![no_std]
 
 pub mod clausesel;
+pub mod indxpath;
+pub mod joinpath;
 pub mod joinrels;
+pub mod pathkeys;
 pub mod tidpath;

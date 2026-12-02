@@ -213,6 +213,27 @@ pub unsafe fn range_table_walker<C>(
 }
 
 /// ```c
+/// #define range_table_entry_walker(r, w, c, f) \
+///     range_table_entry_walker_impl(r, (tree_walker_callback) (w), c, f)
+/// ```
+///
+/// Generic in the context's pointer type, as the expression walker's twin is.
+#[inline(always)]
+pub unsafe fn range_table_entry_walker<C>(
+    r: *mut RangeTblEntry,
+    w: unsafe extern "C" fn(*mut Node, *mut C) -> bool,
+    c: *mut C,
+    f: c_int,
+) -> bool {
+    range_table_entry_walker_impl(
+        r,
+        core::mem::transmute::<*const (), tree_walker_callback>(w as *const ()),
+        c as *mut c_void,
+        f,
+    )
+}
+
+/// ```c
 /// #define query_or_expression_tree_walker(n, w, c, f) \
 ///     query_or_expression_tree_walker_impl(n, (tree_walker_callback) (w), c, f)
 /// ```

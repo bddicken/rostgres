@@ -190,17 +190,17 @@ C019	C	src/backend/optimizer/util	1	4558	1	done	pathnode.c
 C020	C	src/backend/optimizer/util	1	6819	0	todo	clauses.c
 C021	C	src/backend/optimizer/prep	3	1911	3	done	preptlist.c prepqual.c prepagg.c
 C022	C	src/backend/optimizer/prep	1	1804	1	done	prepunion.c
-C023	C	src/backend/optimizer/prep	1	4981	0	todo	prepjointree.c
+C023	C	src/backend/optimizer/prep	1	4981	1	done	prepjointree.c
 C024	C	src/backend/optimizer/path	2	1587	2	done	tidpath.c clausesel.c
 C025	C	src/backend/optimizer/path	1	2161	1	done	joinrels.c
-C026	C	src/backend/optimizer/path	1	2307	0	todo	pathkeys.c
-C027	C	src/backend/optimizer/path	1	2654	0	todo	joinpath.c
+C026	C	src/backend/optimizer/path	1	2307	1	done	pathkeys.c
+C027	C	src/backend/optimizer/path	1	2654	1	done	joinpath.c
 C028	C	src/backend/optimizer/path	1	4041	0	todo	equivclass.c
-C029	C	src/backend/optimizer/path	1	4461	0	todo	indxpath.c
+C029	C	src/backend/optimizer/path	1	4461	1	done	indxpath.c
 C030	C	src/backend/optimizer/path	1	5160	0	todo	allpaths.c
 C031	C	src/backend/optimizer/path	1	6774	0	todo	costsize.c
-C032	C	src/backend/optimizer/plan	2	921	0	todo	planmain.c planagg.c
-C033	C	src/backend/optimizer/plan	1	2156	0	todo	analyzejoins.c
+C032	C	src/backend/optimizer/plan	2	921	2	done	planmain.c planagg.c
+C033	C	src/backend/optimizer/plan	1	2156	1	done	analyzejoins.c
 C034	C	src/backend/optimizer/plan	1	3466	0	todo	subselect.c
 C035	C	src/backend/optimizer/plan	1	3901	0	todo	setrefs.c
 C036	C	src/backend/optimizer/plan	1	4101	0	todo	initsplan.c

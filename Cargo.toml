@@ -14,6 +14,7 @@ members = [
     "src/backend/nodes",
     "src/backend/optimizer/geqo",
     "src/backend/optimizer/path",
+    "src/backend/optimizer/plan",
     "src/backend/optimizer/prep",
     "src/backend/optimizer/util",
     "src/backend/parser",
@@ -57,6 +58,7 @@ be_catalog = { path = "src/backend/catalog" }
 be_nodes = { path = "src/backend/nodes" }
 be_optimizer_geqo = { path = "src/backend/optimizer/geqo" }
 be_optimizer_path = { path = "src/backend/optimizer/path" }
+be_optimizer_plan = { path = "src/backend/optimizer/plan" }
 be_optimizer_prep = { path = "src/backend/optimizer/prep" }
 be_optimizer_util = { path = "src/backend/optimizer/util" }
 be_parser = { path = "src/backend/parser" }

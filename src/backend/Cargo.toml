@@ -23,6 +23,7 @@ be_catalog.workspace = true
 be_nodes.workspace = true
 be_optimizer_geqo.workspace = true
 be_optimizer_path.workspace = true
+be_optimizer_plan.workspace = true
 be_optimizer_prep.workspace = true
 be_optimizer_util.workspace = true
 be_parser.workspace = true

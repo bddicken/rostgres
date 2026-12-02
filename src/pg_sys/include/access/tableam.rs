@@ -59,6 +59,57 @@ pub unsafe fn table_beginscan_common(
     (*(*rel).rd_tableam).scan_begin.unwrap_unchecked()(rel, snapshot, nkeys, key, pscan, flags)
 }
 
+/// table_beginscan_strat is an alternative entry point for setting up a
+/// TableScanDesc for a sequential scan.  It has the same API as
+/// table_beginscan, except that it allows the caller to control the
+/// strategy and syncscan behavior.
+///
+/// ```c
+/// static inline TableScanDesc
+/// table_beginscan_strat(Relation rel, Snapshot snapshot,
+///                       int nkeys, ScanKeyData *key,
+///                       bool allow_strat, bool allow_sync)
+/// {
+///     uint32      flags = SO_TYPE_SEQSCAN | SO_ALLOW_PAGEMODE;
+///
+///     if (allow_strat)
+///         flags |= SO_ALLOW_STRAT;
+///     if (allow_sync)
+///         flags |= SO_ALLOW_SYNC;
+///
+///     return table_beginscan_common(rel, snapshot, nkeys, key, NULL,
+///                                   flags, SO_NONE);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_beginscan_strat(
+    rel: Relation,
+    snapshot: Snapshot,
+    nkeys: c_int,
+    key: *mut ScanKeyData,
+    allow_strat: bool,
+    allow_sync: bool,
+) -> TableScanDesc {
+    let mut flags: uint32 = (SO_TYPE_SEQSCAN | SO_ALLOW_PAGEMODE) as uint32;
+
+    if allow_strat {
+        flags |= SO_ALLOW_STRAT as uint32;
+    }
+    if allow_sync {
+        flags |= SO_ALLOW_SYNC as uint32;
+    }
+
+    table_beginscan_common(
+        rel,
+        snapshot,
+        nkeys,
+        key,
+        null_mut(),
+        flags,
+        SO_NONE as uint32,
+    )
+}
+
 /// table_beginscan_tid is an alternative entry point for setting up a
 /// TableScanDesc for a Tid scan. As with bitmap scans, it's worth using
 /// the same data structure although the behavior is rather different.
@@ -100,6 +151,37 @@ pub unsafe fn table_beginscan_tid(rel: Relation, snapshot: Snapshot) -> TableSca
 #[inline(always)]
 pub unsafe fn table_endscan(scan: TableScanDesc) {
     (*(*(*scan).rs_rd).rd_tableam).scan_end.unwrap_unchecked()(scan);
+}
+
+/// Return next tuple from `scan`, store in slot.
+///
+/// ```c
+/// static inline bool
+/// table_scan_getnextslot(TableScanDesc sscan, ScanDirection direction, TupleTableSlot *slot)
+/// {
+///     slot->tts_tableOid = RelationGetRelid(sscan->rs_rd);
+///
+///     /* We don't expect actual scans using NoMovementScanDirection */
+///     Assert(direction == ForwardScanDirection ||
+///            direction == BackwardScanDirection);
+///
+///     return sscan->rs_rd->rd_tableam->scan_getnextslot(sscan, direction, slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_getnextslot(
+    sscan: TableScanDesc,
+    direction: ScanDirection,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    (*slot).tts_tableOid = RelationGetRelid((*sscan).rs_rd);
+
+    /* We don't expect actual scans using NoMovementScanDirection */
+    Assert!(direction == ForwardScanDirection || direction == BackwardScanDirection);
+
+    (*(*(*sscan).rs_rd).rd_tableam)
+        .scan_getnextslot
+        .unwrap_unchecked()(sscan, direction, slot)
 }
 
 /// Return true iff tuple in slot satisfies the snapshot.
@@ -201,4 +283,82 @@ pub unsafe fn table_relation_needs_toast_table(rel: Relation) -> bool {
 #[inline(always)]
 pub unsafe fn table_relation_toast_am(rel: Relation) -> Oid {
     (*(*rel).rd_tableam).relation_toast_am.unwrap_unchecked()(rel)
+}
+
+/// table_index_validate_scan - see validate_index() for an explanation.
+///
+/// ```c
+/// static inline void
+/// table_index_validate_scan(Relation table_rel,
+///                           Relation index_rel,
+///                           IndexInfo *index_info,
+///                           Snapshot snapshot,
+///                           ValidateIndexState *state)
+/// {
+///     table_rel->rd_tableam->index_validate_scan(table_rel,
+///                                                index_rel,
+///                                                index_info,
+///                                                snapshot,
+///                                                state);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_index_validate_scan(
+    table_rel: Relation,
+    index_rel: Relation,
+    index_info: *mut IndexInfo,
+    snapshot: Snapshot,
+    state: *mut ValidateIndexState,
+) {
+    (*(*table_rel).rd_tableam)
+        .index_validate_scan
+        .unwrap_unchecked()(table_rel, index_rel, index_info, snapshot, state);
+}
+
+/// Create storage for `rel` in `newrlocator`, with persistence set to
+/// `persistence`.
+///
+/// ```c
+/// static inline void
+/// table_relation_set_new_filelocator(Relation rel,
+///                                    const RelFileLocator *newrlocator,
+///                                    char persistence,
+///                                    TransactionId *freezeXid,
+///                                    MultiXactId *minmulti)
+/// {
+///     rel->rd_tableam->relation_set_new_filelocator(rel, newrlocator,
+///                                                   persistence, freezeXid,
+///                                                   minmulti);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_set_new_filelocator(
+    rel: Relation,
+    newrlocator: *const RelFileLocator,
+    persistence: c_char,
+    freezeXid: *mut TransactionId,
+    minmulti: *mut MultiXactId,
+) {
+    (*(*rel).rd_tableam)
+        .relation_set_new_filelocator
+        .unwrap_unchecked()(rel, newrlocator, persistence, freezeXid, minmulti)
+}
+
+/// Remove all table contents from `rel`, in a non-transactional manner.
+/// Non-transactional meaning, that there's no need to support rollbacks. This
+/// commonly only is used to perform truncations for relation storage created
+/// in the current transaction.
+///
+/// ```c
+/// static inline void
+/// table_relation_nontransactional_truncate(Relation rel)
+/// {
+///     rel->rd_tableam->relation_nontransactional_truncate(rel);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_nontransactional_truncate(rel: Relation) {
+    (*(*rel).rd_tableam)
+        .relation_nontransactional_truncate
+        .unwrap_unchecked()(rel)
 }

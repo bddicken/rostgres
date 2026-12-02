@@ -90,3 +90,24 @@ pub unsafe fn SET_LOCKTAG_OBJECT(
     (*locktag).locktag_type = LOCKTAG_OBJECT as uint8;
     (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
 }
+
+/// #define SET_LOCKTAG_RELATION(locktag,dboid,reloid) \
+///     ((locktag).locktag_field1 = (dboid), \
+///      (locktag).locktag_field2 = (reloid), \
+///      (locktag).locktag_field3 = 0, \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_RELATION, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_RELATION (an enumerator) and DEFAULT_LOCKMETHOD (an int) are
+/// truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_RELATION(locktag: *mut LOCKTAG, dboid: uint32, reloid: uint32) {
+    (*locktag).locktag_field1 = dboid;
+    (*locktag).locktag_field2 = reloid;
+    (*locktag).locktag_field3 = 0;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_RELATION as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}

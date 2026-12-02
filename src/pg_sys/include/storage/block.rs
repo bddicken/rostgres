@@ -39,3 +39,18 @@ pub unsafe fn BlockIdSet(blockId: *mut BlockIdData, blockNumber: BlockNumber) {
 pub unsafe fn BlockIdGetBlockNumber(blockId: *const BlockIdData) -> BlockNumber {
     (((*blockId).bi_hi as BlockNumber) << 16) | ((*blockId).bi_lo as BlockNumber)
 }
+
+/// BlockNumberIsValid
+///      True iff blockNumber is valid.
+///
+/// ```c
+/// static inline bool
+/// BlockNumberIsValid(BlockNumber blockNumber)
+/// {
+///     return blockNumber != InvalidBlockNumber;
+/// }
+/// ```
+#[inline(always)]
+pub fn BlockNumberIsValid(blockNumber: BlockNumber) -> bool {
+    blockNumber != InvalidBlockNumber
+}

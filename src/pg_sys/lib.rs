@@ -102,10 +102,12 @@ mod include {
         pub mod xlogreader;
     }
     pub mod catalog {
+        pub mod index;
         pub mod namespace;
         pub mod objectaccess;
         pub mod objectaddress;
         pub mod pg_aggregate;
+        pub mod pg_attribute;
         pub mod pg_class;
         pub mod pg_trigger;
         pub mod pg_type;
@@ -194,6 +196,7 @@ mod include {
     }
     pub mod storage {
         pub mod block;
+        pub mod bufmgr;
         pub mod bufpage;
         pub mod dsm_impl;
         pub mod itemptr;
@@ -204,8 +207,10 @@ mod include {
         pub mod predicate_internals;
         pub mod proc;
         pub mod procnumber;
+        pub mod relfilelocator;
         pub mod s_lock;
         pub mod shmem;
+        pub mod smgr;
         pub mod spin;
     }
     pub mod tcop {
@@ -313,10 +318,12 @@ pub use include::access::xlog_internal::*;
 pub use include::access::xlogdefs::*;
 pub use include::access::xlogreader::*;
 pub use include::c::*;
+pub use include::catalog::index::*;
 pub use include::catalog::namespace::*;
 pub use include::catalog::objectaccess::*;
 pub use include::catalog::objectaddress::*;
 pub use include::catalog::pg_aggregate::*;
+pub use include::catalog::pg_attribute::*;
 pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_trigger::*;
 pub use include::catalog::pg_type::*;
@@ -384,6 +391,7 @@ pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
 pub use include::replication::worker_internal::*;
 pub use include::storage::block::*;
+pub use include::storage::bufmgr::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::dsm_impl::*;
 pub use include::storage::itemptr::*;
@@ -394,7 +402,9 @@ pub use include::storage::off::*;
 pub use include::storage::predicate_internals::*;
 pub use include::storage::proc::*;
 pub use include::storage::procnumber::*;
+pub use include::storage::relfilelocator::*;
 pub use include::storage::s_lock::*;
+pub use include::storage::smgr::*;
 pub use include::storage::spin::*;
 pub use include::tcop::cmdtag::*;
 pub use include::tsearch::dicts::regis::*;

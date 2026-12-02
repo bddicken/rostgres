@@ -151,3 +151,46 @@ pub unsafe fn slot_is_current_xact_tuple(slot: *mut TupleTableSlot) -> bool {
 pub unsafe fn ExecCopySlotMinimalTuple(slot: *mut TupleTableSlot) -> MinimalTuple {
     (*(*slot).tts_ops).copy_minimal_tuple.unwrap_unchecked()(slot, 0)
 }
+
+/// slot_getsysattr - fetch a system attribute of the slot's current tuple.
+///
+/// ```c
+/// static inline Datum
+/// slot_getsysattr(TupleTableSlot *slot, int attnum, bool *isnull)
+/// {
+///     Assert(attnum < 0);         /* caller error */
+///
+///     if (attnum == TableOidAttributeNumber)
+///     {
+///         *isnull = false;
+///         return ObjectIdGetDatum(slot->tts_tableOid);
+///     }
+///     else if (attnum == SelfItemPointerAttributeNumber)
+///     {
+///         *isnull = false;
+///         return PointerGetDatum(&slot->tts_tid);
+///     }
+///
+///     /* Fetch the system attribute from the underlying tuple. */
+///     return slot->tts_ops->getsysattr(slot, attnum, isnull);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slot_getsysattr(
+    slot: *mut TupleTableSlot,
+    attnum: c_int,
+    isnull: *mut bool,
+) -> Datum {
+    Assert!(attnum < 0); /* caller error */
+
+    if attnum == TableOidAttributeNumber {
+        *isnull = false;
+        return ObjectIdGetDatum((*slot).tts_tableOid);
+    } else if attnum == SelfItemPointerAttributeNumber {
+        *isnull = false;
+        return PointerGetDatum(&raw const (*slot).tts_tid);
+    }
+
+    /* Fetch the system attribute from the underlying tuple. */
+    (*(*slot).tts_ops).getsysattr.unwrap_unchecked()(slot, attnum, isnull)
+}

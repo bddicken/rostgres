@@ -156,15 +156,15 @@ B062	B	src/backend/catalog	5	1035	5	done	pg_range.c pg_conversion.c pg_largeobje
 B063	B	src/backend/catalog	5	1831	5	done	objectaccess.c pg_attrdef.c indexing.c partition.c toasting.c
 B064	B	src/backend/catalog	3	2200	3	done	pg_inherits.c pg_subscription.c catalog.c
 B065	B	src/backend/catalog	2	1867	2	done	pg_enum.c pg_aggregate.c
-B066	B	src/backend/catalog	2	2081	0	todo	pg_type.c storage.c
-B067	B	src/backend/catalog	2	2392	0	todo	pg_operator.c pg_proc.c
+B066	B	src/backend/catalog	2	2081	2	done	pg_type.c storage.c
+B067	B	src/backend/catalog	2	2392	2	done	pg_operator.c pg_proc.c
 B068	B	src/backend/catalog	1	1295	1	done	pg_depend.c
 B069	B	src/backend/catalog	1	1781	1	done	pg_constraint.c
 B070	B	src/backend/catalog	1	1800	1	done	pg_publication.c
 B071	B	src/backend/catalog	1	1817	0	todo	pg_shdepend.c
 B072	B	src/backend/catalog	1	3118	0	todo	dependency.c
-B073	B	src/backend/catalog	1	4413	0	todo	index.c
-B074	B	src/backend/catalog	1	4530	0	todo	heap.c
+B073	B	src/backend/catalog	1	4413	1	done	index.c
+B074	B	src/backend/catalog	1	4530	1	done	heap.c
 B075	B	src/backend/catalog	1	5004	0	todo	aclchk.c
 B076	B	src/backend/catalog	1	5180	0	todo	namespace.c
 B077	B	src/backend/catalog	1	6312	0	todo	objectaddress.c

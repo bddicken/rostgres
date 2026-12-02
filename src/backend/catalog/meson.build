@@ -3,15 +3,9 @@
 backend_sources += files(
   'aclchk.c',
   'dependency.c',
-  'heap.c',
-  'index.c',
   'namespace.c',
   'objectaddress.c',
-  'pg_operator.c',
-  'pg_proc.c',
   'pg_shdepend.c',
-  'pg_type.c',
-  'storage.c',
 )
 
 

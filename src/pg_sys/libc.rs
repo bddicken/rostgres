@@ -31,6 +31,10 @@ pub const INT_MAX: c_int = c_int::MAX;
 /// `<limits.h>`: the minimum value of an `int`.
 pub const INT_MIN: c_int = c_int::MIN;
 
+/// `<stdint.h>`: the maximum value of an `int16_t`.  `#define INT16_MAX 32767`
+/// on macOS and glibc, so of type `int`.
+pub const INT16_MAX: c_int = i16::MAX as c_int;
+
 /// `<limits.h>`: the maximum value of an `unsigned int`, of that type.
 pub const UINT_MAX: c_uint = c_uint::MAX;
 

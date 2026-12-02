@@ -39,6 +39,40 @@ pub fn RELKIND_HAS_PARTITIONS(relkind: c_char) -> bool {
     relkind == RELKIND_PARTITIONED_TABLE as c_char || relkind == RELKIND_PARTITIONED_INDEX as c_char
 }
 
+/// Relation kinds that support tablespaces: All relation kinds with storage
+/// support tablespaces, except that we don't support moving sequences around
+/// into different tablespaces.  Partitioned tables and indexes don't have
+/// physical storage, but they have a tablespace settings so that their
+/// children can inherit it.
+///
+/// ```c
+/// #define RELKIND_HAS_TABLESPACE(relkind) \
+///     ((RELKIND_HAS_STORAGE(relkind) || RELKIND_HAS_PARTITIONS(relkind)) \
+///      && (relkind) != RELKIND_SEQUENCE)
+/// ```
+#[inline(always)]
+pub fn RELKIND_HAS_TABLESPACE(relkind: c_char) -> bool {
+    (RELKIND_HAS_STORAGE(relkind) || RELKIND_HAS_PARTITIONS(relkind))
+        && relkind != RELKIND_SEQUENCE as c_char
+}
+
+/// Relation kinds with a table access method (rd_tableam).
+///
+/// ```c
+/// #define RELKIND_HAS_TABLE_AM(relkind) \
+///     ((relkind) == RELKIND_RELATION || \
+///      (relkind) == RELKIND_TOASTVALUE || \
+///      (relkind) == RELKIND_MATVIEW)
+/// ```
+#[inline(always)]
+pub fn RELKIND_HAS_TABLE_AM(relkind: c_char) -> bool {
+    relkind == RELKIND_RELATION as c_char
+        || relkind == RELKIND_TOASTVALUE as c_char
+        || relkind == RELKIND_MATVIEW as c_char
+}
+
+/// Relation kinds with a rowtype.
+///
 /// ```c
 /// #define RELKIND_HAS_ROWTYPE(relkind) \
 ///     ((relkind) == RELKIND_RELATION || \

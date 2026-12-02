@@ -30,3 +30,22 @@ pub fn AttributeNumberIsValid<T: Into<core::ffi::c_int>>(attributeNumber: T) -> 
 pub fn AttrNumberIsForUserDefinedAttr(attributeNumber: AttrNumber) -> bool {
     attributeNumber > 0
 }
+
+/// AttrNumberGetAttrOffset
+///      Returns the attribute offset for an attribute number.
+///
+/// ```c
+/// #define AttrNumberGetAttrOffset(attNum) \
+/// ( \
+///     AssertMacro(AttrNumberIsForUserDefinedAttr(attNum)), \
+///     ((attNum) - 1) \
+/// )
+/// ```
+///
+/// An AttrNumber is promoted to int by the subtraction, so the C
+/// expression is an int.
+#[inline(always)]
+pub unsafe fn AttrNumberGetAttrOffset(attNum: AttrNumber) -> core::ffi::c_int {
+    crate::Assert!(AttrNumberIsForUserDefinedAttr(attNum));
+    attNum as core::ffi::c_int - 1
+}

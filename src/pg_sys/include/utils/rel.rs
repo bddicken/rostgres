@@ -221,3 +221,89 @@ pub unsafe fn RelationHasCascadedCheckOption(relation: Relation) -> bool {
         && (*((*relation).rd_options as *mut ViewOptions)).check_option
             == VIEW_OPTION_CHECK_OPTION_CASCADED
 }
+
+/// RelationGetSmgr
+///      Returns smgr file handle for a relation, opening it if needed.
+///
+/// Very little code is authorized to touch rel->rd_smgr directly.  Instead
+/// use this function to fetch its value.
+///
+/// ```c
+/// static inline SMgrRelation
+/// RelationGetSmgr(Relation rel)
+/// {
+///     if (unlikely(rel->rd_smgr == NULL))
+///     {
+///         rel->rd_smgr = smgropen(rel->rd_locator, rel->rd_backend);
+///         smgrpin(rel->rd_smgr);
+///     }
+///     return rel->rd_smgr;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn RelationGetSmgr(rel: Relation) -> SMgrRelation {
+    if unlikely((*rel).rd_smgr.is_null()) {
+        (*rel).rd_smgr = smgropen((*rel).rd_locator, (*rel).rd_backend);
+        smgrpin((*rel).rd_smgr);
+    }
+    (*rel).rd_smgr
+}
+
+/// RelationCloseSmgr
+///      Close the relation at the smgr level, if not already done.
+///
+/// ```c
+/// static inline void
+/// RelationCloseSmgr(Relation relation)
+/// {
+///     if (relation->rd_smgr != NULL)
+///     {
+///         smgrunpin(relation->rd_smgr);
+///         smgrclose(relation->rd_smgr);
+///         relation->rd_smgr = NULL;
+///     }
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn RelationCloseSmgr(relation: Relation) {
+    if !(*relation).rd_smgr.is_null() {
+        smgrunpin((*relation).rd_smgr);
+        smgrclose((*relation).rd_smgr);
+        (*relation).rd_smgr = core::ptr::null_mut();
+    }
+}
+
+/// RelationNeedsWAL
+///      True if relation needs WAL.
+///
+/// Returns false if wal_level = minimal and this relation is created or
+/// truncated in the current transaction.  See "Skipping WAL for New
+/// RelFileLocator" in src/backend/access/transam/README.
+///
+/// ```c
+/// #define RelationNeedsWAL(relation)                                      \
+///     (RelationIsPermanent(relation) && (XLogIsNeeded() ||                \
+///       (relation->rd_createSubid == InvalidSubTransactionId &&           \
+///        relation->rd_firstRelfilelocatorSubid == InvalidSubTransactionId)))
+/// ```
+#[inline(always)]
+pub unsafe fn RelationNeedsWAL(relation: Relation) -> bool {
+    RelationIsPermanent(relation)
+        && (XLogIsNeeded()
+            || ((*relation).rd_createSubid == InvalidSubTransactionId
+                && (*relation).rd_firstRelfilelocatorSubid == InvalidSubTransactionId))
+}
+
+/// RELATION_IS_OTHER_TEMP
+///      Test for a temporary relation that belongs to some other session.
+///
+/// ```c
+/// #define RELATION_IS_OTHER_TEMP(relation) \
+///     ((relation)->rd_rel->relpersistence == RELPERSISTENCE_TEMP && \
+///      !(relation)->rd_islocaltemp)
+/// ```
+#[inline(always)]
+pub unsafe fn RELATION_IS_OTHER_TEMP(relation: Relation) -> bool {
+    (*(*relation).rd_rel).relpersistence == RELPERSISTENCE_TEMP as c_char
+        && !(*relation).rd_islocaltemp
+}

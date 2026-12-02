@@ -48,6 +48,14 @@ pub unsafe fn IsBootstrapProcessingMode() -> bool {
     core::ptr::read(&raw const crate::Mode) == crate::BootstrapProcessing
 }
 
+/// `#define IsNormalProcessingMode() (Mode == NormalProcessing)`
+///
+/// Mode is a plain global: every evaluation reads it.
+#[inline(always)]
+pub unsafe fn IsNormalProcessingMode() -> bool {
+    core::ptr::read(&raw const crate::Mode) == crate::NormalProcessing
+}
+
 /// `#define HOLD_INTERRUPTS()  (InterruptHoldoffCount++)`
 ///
 /// InterruptHoldoffCount is `volatile uint32`: one volatile load and one

@@ -5,6 +5,8 @@
 #![no_std]
 
 pub mod catalog;
+pub mod heap;
+pub mod index;
 pub mod indexing;
 pub mod objectaccess;
 pub mod partition;
@@ -21,9 +23,13 @@ pub mod pg_enum;
 pub mod pg_inherits;
 pub mod pg_largeobject;
 pub mod pg_namespace;
+pub mod pg_operator;
 pub mod pg_parameter_acl;
+pub mod pg_proc;
 pub mod pg_publication;
 pub mod pg_range;
 pub mod pg_subscription;
 pub mod pg_tablespace;
+pub mod pg_type;
+pub mod storage;
 pub mod toasting;

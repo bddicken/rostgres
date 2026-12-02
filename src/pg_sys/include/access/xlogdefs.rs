@@ -10,3 +10,11 @@ use crate::*;
 pub fn XLogRecPtrIsValid(r: XLogRecPtr) -> bool {
     r != InvalidXLogRecPtr as XLogRecPtr
 }
+
+/// `#define XLogRecPtrIsInvalid(r) ((r) == InvalidXLogRecPtr)`
+///
+/// As for XLogRecPtrIsValid, InvalidXLogRecPtr is converted to uint64.
+#[inline(always)]
+pub fn XLogRecPtrIsInvalid(r: XLogRecPtr) -> bool {
+    r == InvalidXLogRecPtr as XLogRecPtr
+}

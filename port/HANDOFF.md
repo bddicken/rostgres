@@ -69,8 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed 23 `catalog` files and the last eight `parser`
-  files (`parser.c` among them): 296
+  the commit that landed `pg_type.c`, `storage.c`, `pg_operator.c`,
+  `pg_proc.c`, `index.c` and `heap.c`: 302
   of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -93,8 +93,9 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `parse_utilcmd.c`, `parse_expr.c` and
-  `pgstat.c` (`e7f03cb680`, 256 files; earlier milestones: the `dynahash.c` commit was the first
+  last on the commit that landed 23 `catalog` files and `parser.c`
+  (`dd916c1ebf`, 296 files: the first with bison 3 and the second bindgen
+  run for `gram.h`; earlier milestones: the `dynahash.c` commit was the first
   with the spinlock and CRC twins built by GCC; the `wparser_def.c` one
   the first with the glibc `isascii` twin; the first set the first with
   the `int128` alignment rule and the memory-debugging cfgs; one pushed
@@ -304,19 +305,28 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 
-Running at the commit that landed 23 `catalog` files and `parser.c` (the
-pipeline rolls, so this list is only right as of the commit that last
-touched it); every job below is `TEST: none` unless said.
-Porters, each one file: `pg_shdepend.c` with `dependency.c` (from tree
-`76e2a71848da`); `aclchk.c`, `namespace.c`, `objectaddress.c`, `relcache.c`
-(from tree `c8f36edf5826`); `guc.c` (from tree `ab55366f7027`).
-In review: `index.c` (base tree `76e2a71848da`, tree `a9e669377609`);
-`heap.c` (base `76e2a71848da`, tree `e8504c1a2c61`).
-Reviewed ("take as is") and waiting for the next batch: `pg_type.c`,
-`storage.c`, `pg_operator.c`, `pg_proc.c` (base `f239b744e44d`, tree
-`bcf13b6f97f4`; keep main's copies of the twins that several porters
-wrote, and both sets of additions to `utils/rel.rs`).
-Next in line: phase C (`statistics`, `partitioning`, `optimizer`...), see
+Running at the commit that landed `index.c` and `heap.c` (the pipeline
+rolls, so this list is only right as of the commit that last touched it);
+every job below is `TEST: none` unless said.
+Porters: `relcache.c` (from tree `c8f36edf5826`); `guc.c` (from tree
+`ab55366f7027`); from tree `8f9fa333d5e0`: five `statistics` files
+(`mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`,
+`attribute_stats.c`) and the other three (`mcv.c`, `extended_stats.c`,
+`extended_stats_funcs.c`), both with `TEST: side by side` for the
+serialise/deserialise functions only (on-disk formats); `partdesc.c` with
+`partprune.c`; `partbounds.c`; `optimizer/geqo` (eight files) with five
+`optimizer/util` files (C010 to C012). The `statistics`, `partitioning`
+and `optimizer` crates are created by these jobs, each directory by two
+porters the same way: unite the `crate.rs` module lists.
+In review: `objectaddress.c` (base tree `c8f36edf5826`, tree
+`bebe607423fc`; the porter's second reading was by script, so this review
+is the first full reading).
+Reviewed ("take as is") and waiting for the next batch: `aclchk.c` (base
+`c8f36edf5826`, tree `e19d20c147c4`); `pg_shdepend.c` with `dependency.c`
+(base `76e2a71848da`, tree `00990b85d572`; adds an `ngettext` arm to
+`appendStringInfo!`, so run `port/tests/pg_sys-checks.sh` on that batch);
+`namespace.c` (base `c8f36edf5826`, tree `fbfe784187d3`).
+Next in line: the rest of `optimizer/util` (C013 onward), see
 `python3 port/tools/queue.py`.
 `elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it

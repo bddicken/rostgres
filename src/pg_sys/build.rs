@@ -64,6 +64,8 @@ const BLOCKLIST: &[&str] = &[
     // common/hashfn_unstable.h
     // common/relpath.h
     "InvalidRelFileNumber",
+    // catalog/pg_attribute.h
+    "ATTRIBUTE_FIXED_PART_SIZE",
     // catalog/system_fk_info.h: a static array, which bindgen would declare
     // as an extern static that no object file defines.  The table is
     // generated from the header instead; see sys_fk_relationships() below.

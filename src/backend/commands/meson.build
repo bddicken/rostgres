@@ -2,18 +2,14 @@
 
 backend_sources += files(
   'analyze.c',
-  'async.c',
   'copyfrom.c',
   'copyfromparse.c',
   'copyto.c',
   'dbcommands.c',
-  'event_trigger.c',
   'explain.c',
   'extension.c',
-  'functioncmds.c',
   'indexcmds.c',
   'opclasscmds.c',
-  'publicationcmds.c',
   'repack.c',
   'sequence.c',
   'subscriptioncmds.c',
@@ -21,6 +17,5 @@ backend_sources += files(
   'trigger.c',
   'tsearchcmds.c',
   'typecmds.c',
-  'user.c',
   'vacuum.c',
 )

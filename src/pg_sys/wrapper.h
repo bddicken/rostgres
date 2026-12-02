@@ -33,6 +33,7 @@
 #include "access/reloptions.h"
 #include "access/relscan.h"
 #include "access/session.h"
+#include "access/slru.h"
 #include "access/spgist.h"
 #include "access/spgist_private.h"
 #include "access/stratnum.h"

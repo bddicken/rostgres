@@ -94,6 +94,8 @@ const BLOCKLIST: &[&str] = &[
     // executor/hashjoin.h: (Size) cast
     "HASH_CHUNK_SIZE",
     "HASH_CHUNK_THRESHOLD",
+    // lib/dshash.h: ((dshash_table_handle) InvalidDsaPointer), a uint64
+    "DSHASH_HANDLE_INVALID",
     // nodes/tidbitmap.h: MaxHeapTuplesPerPage, which has a cast
     "TBM_MAX_TUPLES_PER_PAGE",
     // portability/instr_time.h: INT64CONST

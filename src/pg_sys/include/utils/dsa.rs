@@ -104,6 +104,20 @@ pub const DSA_MAX_SEGMENT_SIZE: Size = (1 as Size) << DSA_OFFSET_WIDTH;
 pub const DSA_HANDLE_INVALID: dsa_handle = DSM_HANDLE_INVALID as dsa_handle;
 
 /// ```c
+/// #define dsa_create(tranche_id) \
+///     dsa_create_ext(tranche_id, DSA_DEFAULT_INIT_SEGMENT_SIZE, \
+///                    DSA_MAX_SEGMENT_SIZE)
+/// ```
+#[inline(always)]
+pub unsafe fn dsa_create(tranche_id: c_int) -> *mut dsa_area {
+    dsa_create_ext(
+        tranche_id,
+        DSA_DEFAULT_INIT_SEGMENT_SIZE,
+        DSA_MAX_SEGMENT_SIZE,
+    )
+}
+
+/// ```c
 /// #define dsa_create_in_place(place, size, tranche_id, segment) \
 ///     dsa_create_in_place_ext(place, size, tranche_id, segment, \
 ///                             DSA_DEFAULT_INIT_SEGMENT_SIZE, \

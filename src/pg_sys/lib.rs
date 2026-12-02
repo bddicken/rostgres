@@ -89,6 +89,7 @@ mod include {
         pub mod multixact_internal;
         pub mod parallel;
         pub mod sdir;
+        pub mod slru;
         pub mod stratnum;
         pub mod tableam;
         pub mod toast_compression;
@@ -338,6 +339,7 @@ pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
 pub use include::access::parallel::*;
 pub use include::access::sdir::*;
+pub use include::access::slru::*;
 pub use include::access::stratnum::*;
 pub use include::access::tableam::*;
 pub use include::access::toast_compression::*;

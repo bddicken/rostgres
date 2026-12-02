@@ -4,6 +4,9 @@ use core::ffi::*;
 
 use crate::*;
 
+/// `#define DSHASH_HANDLE_INVALID ((dshash_table_handle) InvalidDsaPointer)`
+pub const DSHASH_HANDLE_INVALID: dshash_table_handle = InvalidDsaPointer as dshash_table_handle;
+
 /// ```c
 /// #define dshash_find_or_insert(hash_table, key, found) \
 ///     dshash_find_or_insert_extended(hash_table, key, found, 0)

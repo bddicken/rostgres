@@ -702,6 +702,24 @@ pub unsafe fn slist_init(head: *mut slist_head) {
     (*head).head.next = core::ptr::null_mut();
 }
 
+/// Is the list empty?
+///
+/// ```c
+/// static inline bool
+/// slist_is_empty(const slist_head *head)
+/// {
+///     slist_check(head);
+///
+///     return head->head.next == NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slist_is_empty(head: *const slist_head) -> bool {
+    slist_check(head);
+
+    (*head).head.next.is_null()
+}
+
 /// Delete the list element the iterator currently points to.
 ///
 /// Caution: this modifies iter->cur, so don't use that again in the current

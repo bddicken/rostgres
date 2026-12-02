@@ -76,8 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `execExprInterp.c`, `foreign.c` and 33 files of
-  `commands` (2026-12-02): 464 of 898 C files (files landed since `fd279c0b3e` were ported without
+  the commit that landed `publicationcmds.c`, `event_trigger.c`,
+  `functioncmds.c`, `user.c` and `async.c` (2026-12-02): 469 of 898 C
+  files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -99,8 +100,9 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `execTuples.c` and `execExpr.c`
-  (`b4ce949755`, 428 files, expected result); before it `8ea99621d9`, 421
+  last on the commit that landed `execExprInterp.c` and 33 files of
+  `commands` (`aff6c7b954`, 464 files, expected result); before it
+  `b4ce949755`, 428 files, expected result; before it `8ea99621d9`, 421
   files: the six known failures and one more,
   `test_misc/010_index_concurrently_upsert`, which passed 6 times in 6
   when run alone and passed in the next full run; before it `1695997a38`, 398 files, expected result;
@@ -518,6 +520,20 @@ commit.
   `SlabAllocFromNewBlock` when a block holds exactly one chunk and a
   second block is needed; the port asserts in the same place. A candidate
   for an upstream report.
+
+- A candidate for an upstream report, found by the side-by-side test of
+  `copyto.c` (2026-12-02) and confirmed by its reviewer: COPY TO in text
+  or CSV format with `ENCODING 'GBK'` or `'JOHAB'` reads past the end of a
+  value (or header column name) whose converted form ends in a lead byte
+  with no trail byte: 0x80 in GBK, which is how the conversion writes
+  U+20AC, and 0x8F in JOHAB, the lead byte of 112 Hangul syllables such as
+  U+B028. `pg_encoding_mblen` says two or three bytes, the
+  `encoding_embeds_ascii` loops of `CopyAttributeOutText` and
+  `CopyAttributeOutCSV` step over the terminating NUL, and whatever
+  follows in memory is escaped and sent until a NUL is met. In the middle
+  of a string the same mis-step swallows the next byte, so a backslash or
+  delimiter after such a character is not escaped. `copyto.rs` does the
+  same reads and writes, as 19.0 does; a comment there says so.
 
 - NEEDS THE OWNER'S DECISION: the depth at which a stack-depth check fires.
   A ported recursive function has frames of a different size from the C's,

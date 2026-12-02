@@ -2,8 +2,6 @@
 
 backend_sources += files(
   'dfmgr.c',
-  'fmgr.c',
-  'funcapi.c',
 )
 
 # fmgrtab.c

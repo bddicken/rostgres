@@ -599,6 +599,66 @@ pub unsafe fn pg_neg_u64_overflow(a: uint64, result: *mut int64) -> bool {
     }
 }
 
+/*
+ * size_t
+ */
+
+/// ```c
+/// static inline bool
+/// pg_add_size_overflow(size_t a, size_t b, size_t *result)
+/// ```
+///
+/// size_t is `usize`, as everywhere in the bindings.
+#[inline(always)]
+pub unsafe fn pg_add_size_overflow(a: usize, b: usize, result: *mut usize) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_add_overflow(): the wrapped sum, and whether it wrapped */
+        let (res, overflow) = a.overflowing_add(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: usize = a.wrapping_add(b);
+
+        if res < a {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res;
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_mul_size_overflow(size_t a, size_t b, size_t *result)
+/// ```
+#[inline(always)]
+pub unsafe fn pg_mul_size_overflow(a: usize, b: usize, result: *mut usize) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_mul_overflow(): the wrapped product, and whether it wrapped */
+        let (res, overflow) = a.overflowing_mul(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: usize = a.wrapping_mul(b);
+
+        if a != 0 && b != res / a {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res;
+        false
+    }
+}
+
 /// Comparison routines for integer types.  These are meant to be used with
 /// qsort() and friends: `(a > b) - (a < b)`, each comparison yielding an int.
 #[inline(always)]

@@ -12,6 +12,24 @@ use crate::*;
 
 const _: () = assert!(HAVE__BUILTIN_CLZ == 1);
 
+/// ```c
+/// #ifdef _MSC_VER
+/// ...
+/// #define HAVE_BITSCAN_REVERSE
+/// #else
+/// ...
+/// #if defined(HAVE__BUILTIN_CLZ)
+/// #define HAVE_BITSCAN_REVERSE
+/// #endif
+/// #endif                          /* _MSC_VER */
+/// ```
+///
+/// A symbol the header derives from pg_config.h, tested with #ifdef by
+/// callers (aset.c).  It is a bool constant, so that the callers compile both
+/// branches (RULES.md, section 4); MSVC is not a supported compiler for this
+/// tree.  The assertion above makes it true in every build that compiles.
+pub const HAVE_BITSCAN_REVERSE: bool = HAVE__BUILTIN_CLZ == 1;
+
 /// pg_leftmost_one_pos32
 ///      Returns the position of the most significant set bit in "word",
 ///      measured from the least significant bit.  word must not be 0.

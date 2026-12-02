@@ -1,6 +1,6 @@
 //! Twins of the macros in src/include/utils/dsa.h.
 
-use crate::{dsa_allocate_extended, dsa_area, dsa_pointer};
+use crate::{DSA_ALLOC_ZERO, dsa_allocate_extended, dsa_area, dsa_pointer};
 
 /// `#define InvalidDsaPointer ((dsa_pointer) 0)`
 ///
@@ -21,4 +21,12 @@ pub fn DsaPointerIsValid(x: dsa_pointer) -> bool {
 #[inline(always)]
 pub unsafe fn dsa_allocate(area: *mut dsa_area, size: usize) -> dsa_pointer {
     dsa_allocate_extended(area, size, 0)
+}
+
+/// `#define dsa_allocate0(area, size) dsa_allocate_extended(area, size, DSA_ALLOC_ZERO)`
+///
+/// Allocate zero-initialized memory with error on out-of-memory.
+#[inline(always)]
+pub unsafe fn dsa_allocate0(area: *mut dsa_area, size: usize) -> dsa_pointer {
+    dsa_allocate_extended(area, size, DSA_ALLOC_ZERO)
 }

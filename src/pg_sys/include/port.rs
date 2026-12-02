@@ -4,6 +4,7 @@
 //! the same name next to this file, declared here because a Rust module and
 //! its children share a name the way port.h and port/ do in C.
 
+pub mod atomics;
 pub mod pg_bitutils;
 pub mod pg_bswap;
 pub mod pg_crc32c;

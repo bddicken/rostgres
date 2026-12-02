@@ -135,6 +135,7 @@ mod include {
         pub mod pathnodes;
         pub mod pg_list;
         pub mod primnodes;
+        pub mod tidbitmap;
         pub mod value;
     }
     pub mod parser {
@@ -289,9 +290,11 @@ pub use include::nodes::nodes::*;
 pub use include::nodes::pathnodes::*;
 pub use include::nodes::pg_list::*;
 pub use include::nodes::primnodes::*;
+pub use include::nodes::tidbitmap::*;
 pub use include::nodes::value::*;
 pub use include::parser::parsetree::*;
 pub use include::pg_config_manual::*;
+pub use include::port::atomics::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::pg_crc32c::*;

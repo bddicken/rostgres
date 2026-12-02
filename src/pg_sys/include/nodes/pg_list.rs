@@ -287,6 +287,16 @@ pub unsafe fn list_nth(list: *const List, n: c_int) -> *mut c_void {
     *lfirst(list_nth_cell(list, n))
 }
 
+/// `#define list_nth_node(type,list,n) castNode(type, list_nth(list, n))`
+///
+/// As for lfirst_node, the caller writes the type as the type parameter
+/// and the tag out: `list_nth_node(Bitmapset, a, i)` becomes
+/// `list_nth_node::<Bitmapset>(T_Bitmapset, a, i)`.
+#[inline(always)]
+pub unsafe fn list_nth_node<T>(_type_: NodeTag, list: *const List, n: c_int) -> *mut T {
+    castNode::<T, c_void>(_type_, list_nth(list, n))
+}
+
 /// Return the integer value contained in the n'th element of the
 /// specified list.
 ///
@@ -473,12 +483,75 @@ pub unsafe fn for_each_from_setup(lst: *const List, N: c_int) -> ForEachState {
 /// but the first, so that `continue` in the body still runs it.  Both cells
 /// are assigned before the test, as in C, so after the loop each is NULL or
 /// not separately.
+///
+/// The C macro's state variable is `cell1##__state`, which
+/// foreach_current_index(cell1) names.  A body that needs it names it,
+/// spelled out, as an extra argument before the body, as for foreach!:
+///
+/// ```ignore
+/// forboth!(lca, a, lcb, b, lca__state, {
+///     let i: c_int = foreach_current_index!(lca__state);
+/// });
+/// ```
 #[macro_export]
 macro_rules! forboth {
-    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $body:block) => {{
-        let mut __state = $crate::ForBothState {
+    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $body:block) => {
+        $crate::forboth!($cell1, $list1, $cell2, $list2, __state, $body)
+    };
+    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $state:ident, $body:block) => {{
+        let mut $state = $crate::ForBothState {
             l1: $list1,
             l2: $list2,
+            i: 0,
+        };
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                $state.i += 1;
+            }
+            __first = false;
+            $cell1 = if !$state.l1.is_null() && $state.i < (*$state.l1).length {
+                (*$state.l1).elements.offset($state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell2 = if !$state.l2.is_null() && $state.i < (*$state.l2).length {
+                (*$state.l2).elements.offset($state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            if !(!$cell1.is_null() && !$cell2.is_null()) {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// forthree -
+///    the same for three lists
+///
+/// ```c
+/// #define forthree(cell1, list1, cell2, list2, cell3, list3) \
+///     for (ForThreeState cell1##__state = {(list1), (list2), (list3), 0}; \
+///          multi_for_advance_cell(cell1, cell1##__state, l1, i), \
+///          multi_for_advance_cell(cell2, cell1##__state, l2, i), \
+///          multi_for_advance_cell(cell3, cell1##__state, l3, i), \
+///          (cell1 != NULL && cell2 != NULL && cell3 != NULL); \
+///          cell1##__state.i++)
+/// ```
+///
+/// As for forboth!: the body is the last argument, the step is done at the
+/// top of every iteration but the first, and all three cells are assigned
+/// before the test.
+#[macro_export]
+macro_rules! forthree {
+    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $cell3:ident, $list3:expr, $body:block) => {{
+        let mut __state = $crate::ForThreeState {
+            l1: $list1,
+            l2: $list2,
+            l3: $list3,
             i: 0,
         };
         let mut __first: bool = true;
@@ -498,7 +571,12 @@ macro_rules! forboth {
             } else {
                 ::core::ptr::null_mut()
             };
-            if !(!$cell1.is_null() && !$cell2.is_null()) {
+            $cell3 = if !__state.l3.is_null() && __state.i < (*__state.l3).length {
+                (*__state.l3).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            if !(!$cell1.is_null() && !$cell2.is_null() && !$cell3.is_null()) {
                 break;
             }
             $body

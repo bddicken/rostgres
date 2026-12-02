@@ -69,11 +69,13 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit of the first set built and tested as one batch (`numeric.c`
-  and twelve others): 163 of 898 C files, 83 of 454 segments, all in phase A
-  (`src/backend/lib`, `src/backend/utils/adt`, and the first files of
-  `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of `regex`)
-  and the first of phase B (`nodes`, `utils/mmgr`).
+  the commit of the second set built and tested as one batch (`mcxt.c`,
+  `aset.c` and seven others): 172 of 898 C files, 89 of 454 segments, in
+  phase A (`src/backend/lib`, `src/backend/utils/adt`, and the first files
+  of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
+  `regex`) and the first of phase B (`nodes`, `utils/mmgr`, `utils/fmgr`).
+  Since that commit every `palloc` and `pfree` in the server runs through
+  Rust (`mcxt.rs` and the five allocators).
 - Since 2026-12-01 `main` also carries the behavior suite
   (`compat/behavior/`, `compat/run-behavior.sh`; it arrived by a pull
   request merged on GitHub while a set was running, and was merged into
@@ -296,19 +298,14 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`), 4 (`b0605d30c18c`, `get_variable` to `get_json_expr_options`; 19 stubs left); 5 (set 2, running): `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end | 1, 2, 3 and 4 clean. At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
-| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 and 3 (next sets): `regc_nfa.c` in two halves; 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 reviewed: no behavioural difference; all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
+| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`), 4 (`b0605d30c18c`, `get_variable` to `get_json_expr_options`; 19 stubs left); 5 (`fbf39a5caad5`, `get_rule_expr` to `get_coercion_expr`; 19 stubs left, listed in its report); 6 (set 3): `get_const_expr` to the end | 1 to 5 clean. Part 6 needs twins `llast_node` and `list_nth_node` (the second is in main since `tidbitmap.c`), calls `get_agg_expr_helper`/`get_windowfunc_expr_helper` from `get_json_agg_constructor` and `get_rule_expr_funccall` from `get_from_clause_item`, and `generate_function_name` must always write `*use_variadic_p`. At merge: `for_each_from!` in the chain's `pg_list.rs` is a copy of main's: keep one. At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
+| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (set 3): `combine` to the end of `regc_nfa.c` (and `nstates += 1` in `newstate` becomes a `wrapping_add`); 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 and 2 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
-Set 2 (started 2026-12-01, eight porters, all from the tree of commit
-`3833389e78` except the two chains): `ruleutils.c` part 5; the regex
-compiler part 2 (`regc_nfa.c` from the top through `push`; part 3 is
-`combine` to the end of that file, 4 is `regc_lex.c` with `regc_cvec.c`,
-5 is `regc_color.c`, 6 is `regc_locale.c` with `regc_pg_locale.c`);
-`utils/mmgr/aset.c`; `utils/mmgr/generation.c`; `utils/mmgr/mcxt.c`;
-`nodes/tidbitmap.c` with `value.c`, `extensible.c` and `multibitmapset.c`;
-`utils/fmgr/fmgr.c`; `utils/fmgr/funcapi.c`. The six whole files land
-together after one gate run; the two chain parts do not land. The whole
-server test of that set is the first time the Rust `palloc` runs for real.
+Set 3 (started 2026-12-01, eight porters; the six new ones start from the
+tree of the set-2 commit): `ruleutils.c` part 6 (the last); the regex
+compiler part 3; `utils/mmgr/portalmem.c`; `utils/mmgr/freepage.c`;
+`utils/mmgr/dsa.c`; `utils/fmgr/dfmgr.c`; `utils/resowner/resowner.c`;
+`utils/error/assert.c` with `csvlog.c` and `jsonlog.c`.
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -428,6 +425,22 @@ its harness was built.
   inlines for constant lengths: same value, and only this machine's branch
   (`USE_ARMV8_CRC32C`) has been compiled.
 
+- **`wipe_mem` and the optimizer.** rustc's LLVM deleted the `memset` of
+  the `wipe_mem` twin wherever a `free()` followed it (dead store before
+  free), so freed blocks of `bump.rs` and `slab.rs` were not clobbered with
+  0x7F as `CLOBBER_FREED_MEMORY` promises; the C compiler keeps the store.
+  No test saw it (only a read of freed memory would). Since the set-2 commit
+  the twin ends with `core::hint::black_box(ptr)`, and the disassembly of
+  `BumpReset`, `AllocSetReset`, `GenerationReset` and `SlabReset` shows the
+  `memset` before each `free` again. The same could happen to any other
+  store the C makes just before `free()`; none is known.
+- `bump.c` (19.0, upstream) does not compile with
+  `RANDOMIZE_ALLOCATED_MEMORY` and without assertions (`BumpAllocLarge` names
+  `chunk`, declared only under `MEMORY_CONTEXT_CHECKING`); `bump.rs` fails
+  the same way, on purpose.
+- `MemoryContextSizeFailure` and other `pg_noreturn` functions defined in
+  Rust have the return type `()` because the bindings declare them so; the
+  bodies never return.
 - `ts_parse.c` (19.0, upstream) compares against a freed pointer: after a
   multi-word dictionary such as a thesaurus gives up because the next token
   has no mapping for it (`LexizeExec`, the `!dictExists` fallback),

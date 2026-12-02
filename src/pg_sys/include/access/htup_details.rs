@@ -107,6 +107,23 @@ pub unsafe fn GETSTRUCT(tuple: *const HeapTupleData) -> *mut c_void {
 pub const MaxHeapTupleSize: Size =
     (BLCKSZ as usize).wrapping_sub(MAXALIGN(SizeOfPageHeaderData + size_of::<ItemIdData>()));
 
+/// MaxHeapTuplesPerPage is an upper bound on the number of tuples that can
+/// fit on one heap page.  (Note that indexes could have more, because they
+/// use a smaller tuple header.)  We arrive at the divisor because each tuple
+/// must be maxaligned, and it must have an associated line pointer.
+///
+/// ```c
+/// #define MaxHeapTuplesPerPage    \
+///     ((int) ((BLCKSZ - SizeOfPageHeaderData) / \
+///             (MAXALIGN(SizeofHeapTupleHeader) + sizeof(ItemIdData))))
+/// ```
+///
+/// BLCKSZ (an int) is converted to size_t by the subtraction; the quotient
+/// is a size_t, cast to int.
+pub const MaxHeapTuplesPerPage: c_int = (((BLCKSZ as usize) - SizeOfPageHeaderData)
+    / (MAXALIGN(SizeofHeapTupleHeader) + size_of::<ItemIdData>()))
+    as c_int;
+
 /// ```c
 /// static inline bool
 /// HeapTupleHeaderIsDatum(const HeapTupleHeaderData *tup)

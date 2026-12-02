@@ -91,24 +91,24 @@ A088	A	src/backend/tsearch	5	2046	5	done	dict_synonym.c regis.c ts_selfuncs.c wp
 A089	A	src/backend/tsearch	3	2316	3	done	ts_parse.c to_tsany.c dict_thesaurus.c
 A090	A	src/backend/tsearch	1	2698	1	done	wparser_def.c
 A091	A	src/backend/tsearch	1	2730	1	done	spell.c
-B001	B	src/backend/nodes	5	864	0	todo	value.c extensible.c multibitmapset.c copyfuncs.c equalfuncs.c
+B001	B	src/backend/nodes	5	864	3	partial	value.c extensible.c multibitmapset.c copyfuncs.c equalfuncs.c
 B002	B	src/backend/nodes	4	2135	0	todo	params.c print.c read.c readfuncs.c
 B003	B	src/backend/nodes	2	1757	0	todo	outfuncs.c queryjumblefuncs.c
 B004	B	src/backend/nodes	2	2477	2	done	makefuncs.c bitmapset.c
-B005	B	src/backend/nodes	1	1623	0	todo	tidbitmap.c
+B005	B	src/backend/nodes	1	1623	1	done	tidbitmap.c
 B006	B	src/backend/nodes	1	1709	1	done	list.c
 B007	B	src/backend/nodes	1	4850	0	todo	nodeFuncs.c
 B008	B	src/backend/utils/fmgr	1	748	0	todo	dfmgr.c
-B009	B	src/backend/utils/fmgr	1	2111	0	todo	funcapi.c
-B010	B	src/backend/utils/fmgr	1	2166	0	todo	fmgr.c
+B009	B	src/backend/utils/fmgr	1	2111	1	done	funcapi.c
+B010	B	src/backend/utils/fmgr	1	2166	1	done	fmgr.c
 B011	B	src/backend/utils/error	3	629	0	todo	assert.c csvlog.c jsonlog.c
 B012	B	src/backend/utils/error	1	4295	0	todo	elog.c
 B013	B	src/backend/utils/mmgr	3	2225	3	done	alignedalloc.c bump.c slab.c
-B014	B	src/backend/utils/mmgr	1	1247	0	todo	generation.c
+B014	B	src/backend/utils/mmgr	1	1247	1	done	generation.c
 B015	B	src/backend/utils/mmgr	1	1361	0	todo	portalmem.c
-B016	B	src/backend/utils/mmgr	1	1832	0	todo	aset.c
+B016	B	src/backend/utils/mmgr	1	1832	1	done	aset.c
 B017	B	src/backend/utils/mmgr	1	1886	0	todo	freepage.c
-B018	B	src/backend/utils/mmgr	1	1953	0	todo	mcxt.c
+B018	B	src/backend/utils/mmgr	1	1953	1	done	mcxt.c
 B019	B	src/backend/utils/mmgr	1	2421	0	todo	dsa.c
 B020	B	src/backend/utils/resowner	1	1120	0	todo	resowner.c
 B021	B	src/backend/utils/misc	5	495	0	todo	pg_config.c pg_rusage.c superuser.c help_config.c queryenvironment.c

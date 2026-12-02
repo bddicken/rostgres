@@ -288,6 +288,57 @@ pub unsafe fn MemSet<T>(start: *mut T, val: c_int, len: Size) {
     }
 }
 
+/// MemSetAligned is the same as MemSet except it omits the test to see if
+/// "start" is size_t-aligned.  This is okay to use if the caller knows
+/// a-priori that the pointer is suitably aligned (typically, because he just
+/// got it from palloc(), which always delivers a max-aligned pointer).
+///
+/// ```c
+/// #define MemSetAligned(start, val, len) \
+///     do \
+///     { \
+///         size_t *_start = (size_t *) (start); \
+///         int     _val = (val); \
+///         Size    _len = (len); \
+///
+///         if ((_len & SIZE_T_ALIGN_MASK) == 0 && \
+///             _val == 0 && \
+///             _len <= MEMSET_LOOP_LIMIT && \
+///             MEMSET_LOOP_LIMIT != 0) \
+///         { \
+///             size_t *_stop = (size_t *) ((char *) _start + _len); \
+///             while (_start < _stop) \
+///                 *_start++ = 0; \
+///         } \
+///         else \
+///             memset(_start, _val, _len); \
+///     } while (0)
+/// ```
+///
+/// As for MemSet, the twin's parameters have the types of the macro's
+/// locals, and the caller writes the conversions.
+#[inline(always)]
+pub unsafe fn MemSetAligned<T>(start: *mut T, val: c_int, len: Size) {
+    let mut _start: *mut usize = start as *mut usize;
+    let _val: c_int = val;
+    let _len: Size = len;
+
+    #[allow(clippy::absurd_extreme_comparisons)]
+    if (_len & SIZE_T_ALIGN_MASK) == 0
+        && _val == 0
+        && _len <= MEMSET_LOOP_LIMIT as Size
+        && MEMSET_LOOP_LIMIT != 0
+    {
+        let _stop: *mut usize = (_start as *mut c_char).add(_len) as *mut usize;
+        while _start < _stop {
+            *_start = 0;
+            _start = _start.add(1);
+        }
+    } else {
+        crate::libc::memset(_start as *mut c_void, _val, _len);
+    }
+}
+
 /// ```c
 /// #define FLOAT4_FITS_IN_INT16(num) \
 ///     ((num) >= (float4) PG_INT16_MIN && (num) < -((float4) PG_INT16_MIN))

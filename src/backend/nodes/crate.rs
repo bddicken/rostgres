@@ -5,5 +5,9 @@
 #![no_std]
 
 pub mod bitmapset;
+pub mod extensible;
 pub mod list;
 pub mod makefuncs;
+pub mod multibitmapset;
+pub mod tidbitmap;
+pub mod value;

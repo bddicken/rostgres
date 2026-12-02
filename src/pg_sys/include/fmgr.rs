@@ -194,6 +194,12 @@ pub unsafe fn PG_GETARG_BYTEA_P_COPY(fcinfo: FunctionCallInfo, n: usize) -> *mut
     DatumGetByteaPCopy(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define DatumGetByteaP(X) ((bytea *) PG_DETOAST_DATUM(X))`
+#[inline(always)]
+pub unsafe fn DatumGetByteaP(X: Datum) -> *mut bytea {
+    PG_DETOAST_DATUM(X) as *mut bytea
+}
+
 /// `#define DatumGetByteaPP(X) ((bytea *) PG_DETOAST_DATUM_PACKED(X))`
 #[inline(always)]
 pub unsafe fn DatumGetByteaPP(X: Datum) -> *mut bytea {
@@ -600,4 +606,20 @@ pub unsafe fn PG_HAS_OPCLASS_OPTIONS(fcinfo: FunctionCallInfo) -> bool {
 #[inline(always)]
 pub unsafe fn PG_GET_OPCLASS_OPTIONS(fcinfo: FunctionCallInfo) -> *mut bytea {
     get_fn_opclass_options((*fcinfo).flinfo)
+}
+
+/// ```c
+/// #define FmgrHookIsNeeded(fn_oid) \
+///     (!needs_fmgr_hook ? false : (*needs_fmgr_hook)(fn_oid))
+/// ```
+///
+/// The C reads the hook variable twice, for the test and for the call; so
+/// does the twin, by value through a raw pointer (catalog/objectaccess.rs).
+#[inline(always)]
+pub unsafe fn FmgrHookIsNeeded(fn_oid: Oid) -> bool {
+    if (&raw const needs_fmgr_hook).read().is_none() {
+        false
+    } else {
+        (&raw const needs_fmgr_hook).read().unwrap_unchecked()(fn_oid)
+    }
 }

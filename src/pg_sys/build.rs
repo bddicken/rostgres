@@ -32,6 +32,7 @@ const BLOCKLIST: &[&str] = &[
     "HEAPTUPLESIZE",
     // access/htup_details.h
     "MaxHeapTupleSize",
+    "MaxHeapTuplesPerPage",
     "SizeofHeapTupleHeader",
     "MINIMAL_TUPLE_OFFSET",
     "MINIMAL_TUPLE_DATA_OFFSET",
@@ -68,6 +69,8 @@ const BLOCKLIST: &[&str] = &[
     "USECS_PER_MINUTE",
     "MIN_TIMESTAMP",
     "END_TIMESTAMP",
+    // nodes/tidbitmap.h: MaxHeapTuplesPerPage, which has a cast
+    "TBM_MAX_TUPLES_PER_PAGE",
     // portability/instr_time.h: INT64CONST
     "NS_PER_S",
     "NS_PER_MS",
@@ -311,6 +314,8 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // utils/mmgr/bump.c, slab.c: the memory managers take their blocks from
     // malloc() (free() is above).
     "malloc",
+    // utils/mmgr/aset.c: realloc() of a dedicated single-chunk block
+    "realloc",
     // <libintl.h>, under ENABLE_NLS (see gettext above)
     "textdomain",
     "bind_textdomain_codeset",

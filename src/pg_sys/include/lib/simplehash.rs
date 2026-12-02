@@ -23,23 +23,23 @@
 //! ```
 //!
 //! Only what ported files use so far is here: SH_CREATE, SH_DESTROY,
-//! SH_GROW, SH_INSERT and SH_LOOKUP with the internal helpers they call,
-//! for a table that allocates in a memory context (no SH_RAW_ALLOCATOR, no
-//! SH_USE_NONDEFAULT_ALLOCATOR) and whose element's status member is a
-//! `char`.  The rest of the header (SH_RESET, SH_INSERT_HASH,
-//! SH_LOOKUP_HASH, SH_DELETE, the iterators, SH_ESTIMATE_SPACE, SH_STAT)
-//! and the other configurations are to be added, carried over the same
-//! way, by the first port that needs them.
+//! SH_GROW, SH_INSERT, SH_LOOKUP, SH_DELETE, SH_START_ITERATE,
+//! SH_START_ITERATE_AT and SH_ITERATE with the internal helpers they call,
+//! for a table that allocates in a memory context (no SH_RAW_ALLOCATOR)
+//! and whose element's status member is a `char`.  The rest of the header
+//! (SH_RESET, SH_INSERT_HASH, SH_LOOKUP_HASH, SH_DELETE_ITEM,
+//! SH_ESTIMATE_SPACE, SH_STAT) and the other configurations are to be
+//! added, carried over the same way, by the first port that needs them.
+//!
+//! SH_USE_NONDEFAULT_ALLOCATOR (tidbitmap.c): SH_ALLOCATE and SH_FREE are
+//! methods of [`SimpleHash`] whose default bodies are the header's default
+//! allocator.  A file that defines SH_USE_NONDEFAULT_ALLOCATOR, and so
+//! writes its own `<prefix>_allocate` and `<prefix>_free`, overrides both
+//! methods to call them.
 //!
 //! Limits of what is here, found in review.  A port whose instantiation
 //! runs into one must extend this file first, not work around it:
 //!
-//! * SH_USE_NONDEFAULT_ALLOCATOR (tidbitmap.c) is a silent trap.
-//!   SH_ALLOCATE and SH_FREE are free functions here, not part of the
-//!   trait: a port that defines its own `<prefix>_allocate` and
-//!   `<prefix>_free` would compile, and SH_CREATE and SH_GROW would still
-//!   call the memory-context allocator.  They must become trait methods
-//!   with defaults before such a file is ported.
 //! * SH_RAW_ALLOCATOR cannot be expressed: the table always has `ctx` and
 //!   its header is allocated with MemoryContextAllocZero.
 //! * The status member must be a `char`.  TupleHashEntryData.status
@@ -103,6 +103,34 @@ pub trait SimpleHash: Sized {
     /// SH_GET_HASH(tb, a), as an lvalue: the field to store the hash in.
     /// Called only if SH_STORE_HASH.
     unsafe fn SH_GET_HASH(tb: *mut SH_TYPE<Self>, a: *mut Self::SH_ELEMENT_TYPE) -> *mut uint32;
+
+    /// SH_ALLOCATE(type, size): the element allocator.  The default body is
+    /// the header's default memory allocator function; a file that defines
+    /// SH_USE_NONDEFAULT_ALLOCATOR overrides it to call its own
+    /// `<prefix>_allocate`.
+    ///
+    /// ```c
+    /// static inline void *
+    /// SH_ALLOCATE(SH_TYPE * type, Size size)
+    /// {
+    ///     return MemoryContextAllocExtended(type->ctx, size,
+    ///                                       MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+    /// }
+    /// ```
+    #[inline(always)]
+    unsafe fn SH_ALLOCATE(type_: *mut SH_TYPE<Self>, size: Size) -> *mut c_void {
+        MemoryContextAllocExtended((*type_).ctx, size, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO)
+    }
+
+    /// SH_FREE(type, pointer): the element free function.  The default body
+    /// is the header's default memory free function; a file that defines
+    /// SH_USE_NONDEFAULT_ALLOCATOR overrides it to call its own
+    /// `<prefix>_free`.
+    #[inline(always)]
+    #[allow(unused_variables)]
+    unsafe fn SH_FREE(type_: *mut SH_TYPE<Self>, pointer: *mut c_void) {
+        pfree(pointer);
+    }
 }
 
 /// `<prefix>_hash`
@@ -134,6 +162,15 @@ pub struct SH_TYPE<P: SimpleHash> {
 
     /* user defined data, useful for callbacks */
     pub private_data: *mut c_void,
+}
+
+/// `<prefix>_iterator`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SH_ITERATOR {
+    pub cur: uint32, /* current element */
+    pub end: uint32,
+    pub done: bool, /* iterator exhausted? */
 }
 
 /// `<prefix>_status`.  The constants of a C enum have type `int`.
@@ -301,17 +338,18 @@ pub unsafe fn SH_ENTRY_HASH<P: SimpleHash>(
     }
 }
 
-/* default memory allocator function */
+/// SH_ALLOCATE: the instantiation's element allocator, the default one
+/// unless it defines SH_USE_NONDEFAULT_ALLOCATOR ([`SimpleHash::SH_ALLOCATE`]).
 #[inline(always)]
 pub unsafe fn SH_ALLOCATE<P: SimpleHash>(type_: *mut SH_TYPE<P>, size: Size) -> *mut c_void {
-    MemoryContextAllocExtended((*type_).ctx, size, MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO)
+    P::SH_ALLOCATE(type_, size)
 }
 
-/* default memory free function */
+/// SH_FREE: the instantiation's element free function
+/// ([`SimpleHash::SH_FREE`]).
 #[inline(always)]
-#[allow(unused_variables)]
 pub unsafe fn SH_FREE<P: SimpleHash>(type_: *mut SH_TYPE<P>, pointer: *mut c_void) {
-    pfree(pointer);
+    P::SH_FREE(type_, pointer)
 }
 
 /// Create a hash table with enough space for `nelements` distinct members.
@@ -713,4 +751,157 @@ pub unsafe fn SH_LOOKUP<P: SimpleHash>(
     let hash: uint32 = P::SH_HASH_KEY(tb, key);
 
     SH_LOOKUP_HASH_INTERNAL(tb, key, hash)
+}
+
+/// Delete entry from hash table by key.  Returns whether to-be-deleted key was
+/// present.
+pub unsafe fn SH_DELETE<P: SimpleHash>(tb: *mut SH_TYPE<P>, key: P::SH_KEY_TYPE) -> bool {
+    let hash: uint32 = P::SH_HASH_KEY(tb, key);
+    let startelem: uint32 = SH_INITIAL_BUCKET(tb, hash);
+    let mut curelem: uint32 = startelem;
+
+    loop {
+        let entry: *mut P::SH_ELEMENT_TYPE = (*tb).data.add(curelem as usize);
+
+        if sh_status::<P>(entry) == SH_STATUS_EMPTY {
+            return false;
+        }
+
+        if sh_status::<P>(entry) == SH_STATUS_IN_USE && SH_COMPARE_KEYS(tb, hash, key, entry) {
+            let mut lastentry: *mut P::SH_ELEMENT_TYPE = entry;
+
+            (*tb).members -= 1;
+
+            /*
+             * Backward shift following elements till either an empty element
+             * or an element at its optimal position is encountered.
+             *
+             * While that sounds expensive, the average chain length is short,
+             * and deletions would otherwise require tombstones.
+             */
+            loop {
+                let curentry: *mut P::SH_ELEMENT_TYPE;
+                let curhash: uint32;
+                let curoptimal: uint32;
+
+                curelem = SH_NEXT(tb, curelem, startelem);
+                curentry = (*tb).data.add(curelem as usize);
+
+                if sh_status::<P>(curentry) != SH_STATUS_IN_USE {
+                    sh_set_status::<P>(lastentry, SH_STATUS_EMPTY);
+                    break;
+                }
+
+                curhash = SH_ENTRY_HASH(tb, curentry);
+                curoptimal = SH_INITIAL_BUCKET(tb, curhash);
+
+                /* current is at optimal position, done */
+                if curoptimal == curelem {
+                    sh_set_status::<P>(lastentry, SH_STATUS_EMPTY);
+                    break;
+                }
+
+                /* shift */
+                memcpy(
+                    lastentry.cast::<c_void>(),
+                    curentry.cast::<c_void>(),
+                    size_of::<P::SH_ELEMENT_TYPE>(),
+                );
+
+                lastentry = curentry;
+            }
+
+            return true;
+        }
+
+        /* TODO: return false; if distance too big */
+
+        curelem = SH_NEXT(tb, curelem, startelem);
+    }
+}
+
+/// Initialize iterator.
+pub unsafe fn SH_START_ITERATE<P: SimpleHash>(tb: *mut SH_TYPE<P>, iter: *mut SH_ITERATOR) {
+    let mut startelem: uint64 = PG_UINT64_MAX;
+
+    /*
+     * Search for the first empty element. As deletions during iterations are
+     * supported, we want to start/end at an element that cannot be affected
+     * by elements being shifted.
+     */
+    let mut i: uint32 = 0;
+    while (i as uint64) < (*tb).size {
+        let entry: *mut P::SH_ELEMENT_TYPE = (*tb).data.add(i as usize);
+
+        if sh_status::<P>(entry) != SH_STATUS_IN_USE {
+            startelem = i as uint64;
+            break;
+        }
+        i += 1;
+    }
+
+    /* we should have found an empty element */
+    Assert!(startelem < SH_MAX_SIZE);
+
+    /*
+     * Iterate backwards, that allows the current element to be deleted, even
+     * if there are backward shifts
+     */
+    (*iter).cur = startelem as uint32;
+    (*iter).end = (*iter).cur;
+    (*iter).done = false;
+}
+
+/// Initialize iterator to a specific bucket. That's really only useful for
+/// cases where callers are partially iterating over the hashspace, and that
+/// iteration deletes and inserts elements based on visited entries. Doing that
+/// repeatedly could lead to an unbalanced keyspace when always starting at the
+/// same position.
+pub unsafe fn SH_START_ITERATE_AT<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    iter: *mut SH_ITERATOR,
+    at: uint32,
+) {
+    /*
+     * Iterate backwards, that allows the current element to be deleted, even
+     * if there are backward shifts.
+     */
+    (*iter).cur = at & (*tb).sizemask; /* ensure at is within a valid range */
+    (*iter).end = (*iter).cur;
+    (*iter).done = false;
+}
+
+/// Iterate over all entries in the hash-table. Return the next occupied entry,
+/// or NULL if done.
+///
+/// During iteration the current entry in the hash table may be deleted,
+/// without leading to elements being skipped or returned twice.  Additionally
+/// the rest of the table may be modified (i.e. there can be insertions or
+/// deletions), but if so, there's neither a guarantee that all nodes are
+/// visited at least once, nor a guarantee that a node is visited at most once.
+pub unsafe fn SH_ITERATE<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    iter: *mut SH_ITERATOR,
+) -> *mut P::SH_ELEMENT_TYPE {
+    /* validate sanity of the given iterator */
+    Assert!(((*iter).cur as uint64) < (*tb).size);
+    Assert!(((*iter).end as uint64) < (*tb).size);
+
+    while !(*iter).done {
+        let elem: *mut P::SH_ELEMENT_TYPE;
+
+        elem = (*tb).data.add((*iter).cur as usize);
+
+        /* next element in backward direction */
+        (*iter).cur = (*iter).cur.wrapping_sub(1) & (*tb).sizemask;
+
+        if ((*iter).cur & (*tb).sizemask) == ((*iter).end & (*tb).sizemask) {
+            (*iter).done = true;
+        }
+        if sh_status::<P>(elem) == SH_STATUS_IN_USE {
+            return elem;
+        }
+    }
+
+    core::ptr::null_mut()
 }

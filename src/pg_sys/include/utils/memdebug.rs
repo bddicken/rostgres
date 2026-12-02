@@ -123,6 +123,13 @@ pub fn VALGRIND_MEMPOOL_TRIM<T, U>(_context: *const T, _addr: *const U, _size: S
 pub unsafe fn wipe_mem<T>(ptr: *mut T, size: usize) {
     VALGRIND_MAKE_MEM_UNDEFINED(ptr, size);
     libc::memset(ptr.cast::<c_void>(), 0x7F, size);
+    /*
+     * Most callers free the memory right after wiping it.  The C compiler
+     * keeps the memset() there; rustc's LLVM deletes it as a dead store
+     * before free(), which would leave freed blocks unclobbered.  An opaque
+     * use of the pointer makes the store live.
+     */
+    core::hint::black_box(ptr);
     VALGRIND_MAKE_MEM_NOACCESS(ptr, size);
 }
 

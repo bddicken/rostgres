@@ -1,14 +1,10 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'extensible.c',
-  'multibitmapset.c',
   'nodeFuncs.c',
   'params.c',
   'print.c',
   'read.c',
-  'tidbitmap.c',
-  'value.c',
 )
 
 # these include .c files generated in ../../include/nodes, seems nicer to not

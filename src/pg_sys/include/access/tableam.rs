@@ -1266,3 +1266,160 @@ pub unsafe fn table_multi_insert(
 ) {
     (*(*rel).rd_tableam).multi_insert.unwrap_unchecked()(rel, slots, nslots, cid, options, bistate);
 }
+
+/// Copy data from `OldTable` into `NewTable`, as part of a CLUSTER or VACUUM
+/// FULL.
+///
+/// Additional Input parameters:
+/// - use_sort - if true, the table contents are sorted appropriate for
+///   `OldIndex`; if false and OldIndex is not InvalidOid, the data is copied
+///   in that index's order; if false and OldIndex is InvalidOid, no sorting is
+///   performed
+/// - OldIndex - see use_sort
+/// - OldestXmin - computed by vacuum_get_cutoffs(), even when
+///   not needed for the relation's AM
+/// - *xid_cutoff - ditto
+/// - *multi_cutoff - ditto
+/// - snapshot - if != NULL, ignore data changes done by transactions that this
+///   (MVCC) snapshot considers still in-progress or in the future.
+///
+/// Output parameters:
+/// - *xid_cutoff - rel's new relfrozenxid value, may be invalid
+/// - *multi_cutoff - rel's new relminmxid value, may be invalid
+/// - *tups_vacuumed - stats, for logging, if appropriate for AM
+/// - *tups_recently_dead - stats, for logging, if appropriate for AM
+///
+/// ```c
+/// static inline void
+/// table_relation_copy_for_cluster(Relation OldTable, Relation NewTable,
+///                                 Relation OldIndex,
+///                                 bool use_sort,
+///                                 TransactionId OldestXmin,
+///                                 Snapshot snapshot,
+///                                 TransactionId *xid_cutoff,
+///                                 MultiXactId *multi_cutoff,
+///                                 double *num_tuples,
+///                                 double *tups_vacuumed,
+///                                 double *tups_recently_dead)
+/// {
+///     OldTable->rd_tableam->relation_copy_for_cluster(OldTable, NewTable, OldIndex,
+///                                                     use_sort, OldestXmin,
+///                                                     snapshot,
+///                                                     xid_cutoff, multi_cutoff,
+///                                                     num_tuples, tups_vacuumed,
+///                                                     tups_recently_dead);
+/// }
+/// ```
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub unsafe fn table_relation_copy_for_cluster(
+    OldTable: Relation,
+    NewTable: Relation,
+    OldIndex: Relation,
+    use_sort: bool,
+    OldestXmin: TransactionId,
+    snapshot: Snapshot,
+    xid_cutoff: *mut TransactionId,
+    multi_cutoff: *mut MultiXactId,
+    num_tuples: *mut f64,
+    tups_vacuumed: *mut f64,
+    tups_recently_dead: *mut f64,
+) {
+    (*(*OldTable).rd_tableam)
+        .relation_copy_for_cluster
+        .unwrap_unchecked()(
+        OldTable,
+        NewTable,
+        OldIndex,
+        use_sort,
+        OldestXmin,
+        snapshot,
+        xid_cutoff,
+        multi_cutoff,
+        num_tuples,
+        tups_vacuumed,
+        tups_recently_dead,
+    )
+}
+
+/// table_beginscan_analyze is an alternative entry point for setting up a
+/// TableScanDesc for an ANALYZE scan.  As with bitmap scans, it's worth using
+/// the same data structure although the behavior is rather different.
+///
+/// ```c
+/// static inline TableScanDesc
+/// table_beginscan_analyze(Relation rel)
+/// {
+///     uint32      flags = SO_TYPE_ANALYZE;
+///
+///     return table_beginscan_common(rel, NULL, 0, NULL, NULL,
+///                                   flags, SO_NONE);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_beginscan_analyze(rel: Relation) -> TableScanDesc {
+    let flags: uint32 = SO_TYPE_ANALYZE as uint32;
+
+    table_beginscan_common(
+        rel,
+        null_mut(),
+        0,
+        null_mut(),
+        null_mut(),
+        flags,
+        SO_NONE as uint32,
+    )
+}
+
+/// Prepare to analyze the next block in the read stream. The scan needs to
+/// have been  started with table_beginscan_analyze().  Note that this routine
+/// might acquire resources like locks that are held until
+/// table_scan_analyze_next_tuple() returns false.
+///
+/// Returns false if block is unsuitable for sampling, true otherwise.
+///
+/// ```c
+/// static inline bool
+/// table_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
+/// {
+///     return scan->rs_rd->rd_tableam->scan_analyze_next_block(scan, stream);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_analyze_next_block(scan: TableScanDesc, stream: *mut ReadStream) -> bool {
+    (*(*(*scan).rs_rd).rd_tableam)
+        .scan_analyze_next_block
+        .unwrap_unchecked()(scan, stream)
+}
+
+/// Iterate over tuples in the block selected with
+/// table_scan_analyze_next_block() (which needs to have returned true, and
+/// this routine may not have returned false for the same block before). If a
+/// tuple that's suitable for sampling is found, true is returned and a tuple
+/// is stored in `slot`.
+///
+/// *liverows and *deadrows are incremented according to the encountered
+/// tuples.
+///
+/// ```c
+/// static inline bool
+/// table_scan_analyze_next_tuple(TableScanDesc scan,
+///                               double *liverows, double *deadrows,
+///                               TupleTableSlot *slot)
+/// {
+///     return scan->rs_rd->rd_tableam->scan_analyze_next_tuple(scan,
+///                                                             liverows, deadrows,
+///                                                             slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_analyze_next_tuple(
+    scan: TableScanDesc,
+    liverows: *mut f64,
+    deadrows: *mut f64,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    (*(*(*scan).rs_rd).rd_tableam)
+        .scan_analyze_next_tuple
+        .unwrap_unchecked()(scan, liverows, deadrows, slot)
+}

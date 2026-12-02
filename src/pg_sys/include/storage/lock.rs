@@ -37,3 +37,35 @@ pub fn LocalTransactionIdIsValid(lxid: crate::LocalTransactionId) -> bool {
 pub fn VirtualTransactionIdIsValid(vxid: crate::VirtualTransactionId) -> bool {
     LocalTransactionIdIsValid(vxid.localTransactionId)
 }
+
+/// ```c
+/// #define VirtualTransactionIdEquals(vxid1, vxid2) \
+///     ((vxid1).procNumber == (vxid2).procNumber && \
+///      (vxid1).localTransactionId == (vxid2).localTransactionId)
+/// ```
+///
+/// The C macro takes the structs themselves; the twin takes them by value.
+#[inline(always)]
+pub fn VirtualTransactionIdEquals(
+    vxid1: crate::VirtualTransactionId,
+    vxid2: crate::VirtualTransactionId,
+) -> bool {
+    vxid1.procNumber == vxid2.procNumber && vxid1.localTransactionId == vxid2.localTransactionId
+}
+
+/// ```c
+/// #define SetInvalidVirtualTransactionId(vxid) \
+///     ((vxid).procNumber = INVALID_PROC_NUMBER, \
+///      (vxid).localTransactionId = InvalidLocalTransactionId)
+/// ```
+///
+/// The C macro assigns to the struct it is given; the twin takes its address.
+/// `INVALID_PROC_NUMBER` is `(-1)`, an int, as ProcNumber is;
+/// `InvalidLocalTransactionId` is `0`, converted to the unsigned type.
+#[inline(always)]
+pub unsafe fn SetInvalidVirtualTransactionId(vxid: *mut crate::VirtualTransactionId) {
+    unsafe {
+        (*vxid).procNumber = crate::INVALID_PROC_NUMBER as crate::ProcNumber;
+        (*vxid).localTransactionId = crate::InvalidLocalTransactionId as crate::LocalTransactionId;
+    }
+}

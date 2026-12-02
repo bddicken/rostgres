@@ -69,3 +69,30 @@ pub fn double_to_long_as_c(d: f64) -> c_long {
         compile_error!("double_to_long_as_c: say what this CPU's conversion instruction does")
     }
 }
+
+/// `(int64) d`, with the result the C compiler's code gives on this CPU when
+/// `d` is NaN or out of range.
+///
+/// * x86-64 (`cvttsd2si` with a 64-bit destination): INT64_MIN, the
+///   "integer indefinite" value.
+/// * arm64 (`fcvtzs`): saturates to INT64_MIN or INT64_MAX; NaN gives 0.
+#[inline(always)]
+pub fn double_to_int64_as_c(d: f64) -> crate::int64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        /* in range exactly when the truncated value fits in an int64 */
+        if d >= -9223372036854775808.0 && d < 9223372036854775808.0 {
+            d as crate::int64
+        } else {
+            crate::int64::MIN
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        d as crate::int64
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        compile_error!("double_to_int64_as_c: say what this CPU's conversion instruction does")
+    }
+}

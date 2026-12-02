@@ -1,11 +1,13 @@
 //! Build script of the crates that need pg_config.h's symbols as cfgs.
 //!
 //! pg_sys's build script decides which of the symbols in its CONFIG_CFGS
-//! pg_config.h defines, and sets them as cfgs of pg_sys.  A cfg reaches only
+//! pg_config.h defines, and which of those in its MANUAL_CFGS
+//! pg_config_manual.h defines (MEMORY_CONTEXT_CHECKING), and sets them as
+//! cfgs of pg_sys.  A cfg reaches only
 //! the crate whose build script sets it, so a backend crate whose ported C
 //! has an `#ifdef` on one of them (`#ifdef USE_ICU`) names this file as its
 //! build script, and gets the same cfgs from pg_sys through Cargo's `links`
-//! metadata.  There is one list, in src/pg_sys/build.rs.
+//! metadata.  There are two lists, both in src/pg_sys/build.rs.
 
 use std::env;
 

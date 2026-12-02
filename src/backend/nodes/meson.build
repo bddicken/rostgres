@@ -1,10 +1,7 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'bitmapset.c',
   'extensible.c',
-  'list.c',
-  'makefuncs.c',
   'multibitmapset.c',
   'nodeFuncs.c',
   'params.c',

@@ -27,7 +27,9 @@
  * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  *
- * src/backend/regex/regfree.c
+ * src/backend/regex/regfree.rs
+ *
+ * Ported from regfree.c.
  *
  *
  * You might think that this could be incorporated into regcomp.c, and
@@ -37,18 +39,19 @@
  * regcomp.c gets compiled once per character size.
  */
 
-#include "regex/regguts.h"
+use pg_sys::*;
 
+pg_check_decl!(pg_regfree(_));
 
 /*
  * pg_regfree - free an RE (generic function, punts to RE-specific function)
  *
  * Ignoring invocation with NULL is a convenience.
  */
-void
-pg_regfree(regex_t *re)
-{
-	if (re == NULL)
-		return;
-	(*((struct fns *) re->re_fns)->free) (re);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_regfree(re: *mut regex_t) {
+    if re.is_null() {
+        return;
+    }
+    (*((*re).re_fns as *mut fns)).free.unwrap_unchecked()(re);
 }

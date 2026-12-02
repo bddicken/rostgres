@@ -31,6 +31,9 @@ pub const INT_MAX: c_int = c_int::MAX;
 /// `<limits.h>`: the minimum value of an `int`.
 pub const INT_MIN: c_int = c_int::MIN;
 
+/// `<limits.h>`: the maximum value of an `unsigned int`, of that type.
+pub const UINT_MAX: c_uint = c_uint::MAX;
+
 /// `<limits.h>`: the maximum value of an `unsigned long`, of that type.
 pub const ULONG_MAX: c_ulong = c_ulong::MAX;
 
@@ -875,6 +878,17 @@ unsafe extern "C" {
         link_name = "__stderrp"
     )]
     pub static stderr: *mut FILE;
+
+    /// `<stdio.h>`: the standard output stream.  A macro for `__stdoutp` on
+    /// macOS and FreeBSD, a variable of this name in glibc and musl.
+    #[cfg_attr(
+        any(target_vendor = "apple", target_os = "freebsd"),
+        link_name = "__stdoutp"
+    )]
+    pub static stdout: *mut FILE;
+
+    /// `<stdio.h>`.
+    pub fn fflush(stream: *mut FILE) -> c_int;
 
     /// `<stdio.h>`.  Variadic: the format checker does not cover it, so each
     /// call's arguments must be checked against its format by hand.

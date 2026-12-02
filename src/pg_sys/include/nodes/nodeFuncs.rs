@@ -32,6 +32,24 @@ pub unsafe fn is_funcclause<T>(clause: *const T) -> bool {
     !clause.is_null() && IsA(clause as *const c_void, T_FuncExpr)
 }
 
+/// Is clause an AND clause?
+///
+/// ```c
+/// static inline bool
+/// is_andclause(const void *clause)
+/// {
+///     return (clause != NULL &&
+///             IsA(clause, BoolExpr) &&
+///             ((const BoolExpr *) clause)->boolop == AND_EXPR);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn is_andclause<T>(clause: *const T) -> bool {
+    !clause.is_null()
+        && IsA(clause as *const c_void, T_BoolExpr)
+        && (*(clause as *const BoolExpr)).boolop == AND_EXPR
+}
+
 /// Extract left arg of a binary opclause, or only arg of a unary opclause
 ///
 /// ```c

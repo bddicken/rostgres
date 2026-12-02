@@ -51,8 +51,21 @@ started on Opus 5.5 at high effort.
    and `port/tools/union-merge.py` the others. Compile afterwards; where two
    porters added the same twin, keep one and check it against the C header.
    Then `port/tools/land.py <file.c>...`.
-6. `port/tools/gate.sh`. If it fails, find the port responsible (land them one
-   at a time with `gate.sh --quick`), fix or drop it, and repeat.
+6. `port/tools/gate.sh`, ONCE per set. The work goes in sets (owner,
+   2026-12-01): start five to eight porters; as each returns, its reviewer
+   reads it (reviewers read, they do not build); when the whole set is back
+   and reviewed, bring every finished file into the main checkout, land
+   them together, and only then do the CPU-heavy work: one build and one
+   gate run for the set. When the set passes, commit, push, and start the
+   next set. If the gate fails, find the port responsible (land them one at
+   a time with `gate.sh --quick`), fix or drop it, and repeat. The
+   whole-server testing happens here and only here: a porter does not link
+   a scratch `postgres`, run `initdb` or run the regression schedule for
+   its own file. What a porter still does is the side-by-side comparison of
+   its Rust with the original C in one test module, time-boxed to about
+   twenty minutes of test time, because that comparison finds what the
+   regression suite cannot see. A part of a file ported in parts does not
+   land; its chain advances by one part per set.
 7. Commit the segment: the ports, their `pg_sys` additions, and the
    regenerated ledger and queue, in one commit. Changes to the tooling or the
    rules go in a commit of their own. Every fifth segment, also run

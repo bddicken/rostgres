@@ -32,6 +32,12 @@ pub unsafe fn PG_GETARG_ARRAYTYPE_P(fcinfo: FunctionCallInfo, n: usize) -> *mut 
     DatumGetArrayTypeP(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_ARRAYTYPE_P_COPY(n) DatumGetArrayTypePCopy(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_ARRAYTYPE_P_COPY(fcinfo: FunctionCallInfo, n: usize) -> *mut ArrayType {
+    DatumGetArrayTypePCopy(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /* fmgr macros for expanded array objects */
 
 /// ```c

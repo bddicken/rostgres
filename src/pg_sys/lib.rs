@@ -48,6 +48,7 @@ mod include {
     pub mod fmgr;
     pub mod funcapi;
     pub mod miscadmin;
+    pub mod pg_config_manual;
     pub mod port;
     pub mod postgres;
     pub mod varatt;
@@ -144,8 +145,10 @@ mod include {
     }
     pub mod regex {
         /* src/include/regex/regex.h */
+        pub mod regcustom;
         #[allow(clippy::module_inception)]
         pub mod regex;
+        pub mod regguts;
     }
     pub mod replication {
         pub mod slot;
@@ -200,6 +203,8 @@ mod include {
         pub mod lsyscache;
         pub mod memdebug;
         pub mod memutils;
+        pub mod memutils_internal;
+        pub mod memutils_memorychunk;
         pub mod multirangetypes;
         pub mod numeric;
         pub mod palloc;
@@ -286,6 +291,7 @@ pub use include::nodes::pg_list::*;
 pub use include::nodes::primnodes::*;
 pub use include::nodes::value::*;
 pub use include::parser::parsetree::*;
+pub use include::pg_config_manual::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::pg_crc32c::*;
@@ -293,7 +299,9 @@ pub use include::port::simd::*;
 pub use include::port::*;
 pub use include::portability::instr_time::*;
 pub use include::postgres::*;
+pub use include::regex::regcustom::*;
 pub use include::regex::regex::*;
+pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
 pub use include::storage::block::*;
 pub use include::storage::bufpage::*;
@@ -335,6 +343,8 @@ pub use include::utils::jsonpath::*;
 pub use include::utils::lsyscache::*;
 pub use include::utils::memdebug::*;
 pub use include::utils::memutils::*;
+pub use include::utils::memutils_internal::*;
+pub use include::utils::memutils_memorychunk::*;
 pub use include::utils::multirangetypes::*;
 pub use include::utils::numeric::*;
 pub use include::utils::palloc::*;

@@ -129,6 +129,20 @@ check reject "wrong number of parameters" \
 check reject "not extern C" \
 	'#[unsafe(no_mangle)] pub unsafe fn pairingheap_free(heap: *mut pairingheap) {} pg_check_decl!(pairingheap_free(_));'
 
+# regex/regguts.h and regex/regcustom.h (include/regex/regguts.rs, regcustom.rs)
+check accept "regex chr is pg_wchar, the bindings' pg_regex_chr is the same type" \
+	'pub fn f(c: chr) -> pg_wchar { c } pub fn g(c: pg_regex_chr) -> chr { c } pub fn h(d: colordesc) -> chr { d.firstchr }'
+check accept "UBITS, NINLINECDS and REG_MAX_COMPILE_SPACE are size_t" \
+	'pub fn f() -> usize { UBITS + NINLINECDS + REG_MAX_COMPILE_SPACE }'
+check reject "UBITS is not an int" \
+	'pub fn f() -> c_int { UBITS }'
+check reject "GETCOLOR takes a chr, not an int" \
+	'pub unsafe fn f(cm: *mut colormap) -> color { GETCOLOR(cm, 1 as c_int) }'
+check accept "GETCOLOR returns a color" \
+	'pub unsafe fn f(cm: *mut colormap, c: chr) -> color { GETCOLOR(cm, c) }'
+check reject "BSET takes an int state number" \
+	'pub unsafe fn f(uv: *mut c_uint) -> c_uint { BSET(uv, 1usize) }'
+
 if [ "$failures" -ne 0 ]; then
 	echo "$failures check(s) failed"
 	exit 1

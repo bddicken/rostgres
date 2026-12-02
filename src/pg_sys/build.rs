@@ -75,11 +75,39 @@ const BLOCKLIST: &[&str] = &[
     // regex/regex.h: macros that the system's <regex.h> also defines, so
     // that bindgen drops Postgres's definition on some platforms and not on
     // others.  See include/regex/regex.rs.
+    "REG_BASIC",
     "REG_EXTENDED",
     "REG_ICASE",
     "REG_NOSUB",
+    "REG_NOSPEC",
     "REG_NEWLINE",
+    "REG_PEND",
+    "REG_DUMP",
+    "REG_NOTBOL",
+    "REG_NOTEOL",
+    "REG_STARTEND",
     "REG_NOMATCH",
+    "REG_BADPAT",
+    "REG_ECOLLATE",
+    "REG_ECTYPE",
+    "REG_EESCAPE",
+    "REG_ESUBREG",
+    "REG_EBRACK",
+    "REG_EPAREN",
+    "REG_EBRACE",
+    "REG_BADBR",
+    "REG_ERANGE",
+    "REG_ESPACE",
+    "REG_BADRPT",
+    "REG_ASSERT",
+    "REG_INVARG",
+    "REG_ATOI",
+    "REG_ITOA",
+    // regex/regguts.h: CHAR_BIT * sizeof(unsigned), (size_t) 10 and a
+    // sizeof expression, all size_t in C.  See include/regex/regguts.rs.
+    "UBITS",
+    "NINLINECDS",
+    "REG_MAX_COMPILE_SPACE",
     // storage/block.h
     "InvalidBlockNumber",
     // storage/bufpage.h
@@ -129,6 +157,22 @@ const BLOCKLIST: &[&str] = &[
     "MaxAllocSize",
     // utils/memutils.h: SIZE_MAX / 2, a size_t; bindgen gives 0.
     "MaxAllocHugeSize",
+    // utils/memutils.h: SIZE_MAX, a size_t; bindgen gives -1.
+    "InvalidAllocSize",
+    // utils/memutils_internal.h: ((((uint64) 1) << 4) - 1), a uint64.
+    "MEMORY_CONTEXT_METHODID_MASK",
+    // utils/memutils_memorychunk.h: UINT64CONST.
+    "MEMORYCHUNK_MAX_VALUE",
+    "MEMORYCHUNK_MAX_BLOCKOFFSET",
+    // utils/memutils_memorychunk.h: private to the header, which #undefs
+    // them at its end; bindgen still emits the ones it can evaluate.  The
+    // twins are private to include/utils/memutils_memorychunk.rs, so that,
+    // as in C, nothing else can name them.
+    "MEMORYCHUNK_BLOCKOFFSET_MASK",
+    "MEMORYCHUNK_EXTERNAL_BASEBIT",
+    "MEMORYCHUNK_VALUE_BASEBIT",
+    "MEMORYCHUNK_BLOCKOFFSET_BASEBIT",
+    "MEMORYCHUNK_MAGIC",
     // utils/pg_locale_c.h: a static const array, which bindgen would turn
     // into a reference to an external symbol that does not exist.  Its twin
     // is in include/utils/pg_locale_c.rs.
@@ -264,6 +308,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "strdup",
     "free",
     "strlcpy",
+    // utils/mmgr/bump.c, slab.c: the memory managers take their blocks from
+    // malloc() (free() is above).
+    "malloc",
     // <libintl.h>, under ENABLE_NLS (see gettext above)
     "textdomain",
     "bind_textdomain_codeset",
@@ -278,6 +325,32 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "gettimeofday",
     "timeval",
 ];
+
+/// Symbols that pg_config_manual.h defines, or not, according to the
+/// symbols of pg_config.h, and that make C code differ: MEMORY_CONTEXT_CHECKING
+/// and CLOBBER_FREED_MEMORY follow USE_ASSERT_CHECKING (the first also
+/// USE_VALGRIND).  MEMORY_CONTEXT_CHECKING changes struct layouts
+/// (MemoryChunk's requested_size) and what headers declare, so it cannot be
+/// a constant like ASSERT_CHECKING.  The preprocessor makes the test, on the
+/// headers bindgen reads: manual_cfgs.h declares a typedef named with
+/// MANUAL_CFG_PREFIX for each symbol that is defined.  Each becomes a cfg of
+/// pg_sys of the same name and is passed on to the backend crates together
+/// with the CONFIG_CFGS (see config_cfgs.rs), so that `#ifdef X` in a ported
+/// file is `#[cfg(X)]` there too.
+const MANUAL_CFGS: &[&str] = &[
+    "MEMORY_CONTEXT_CHECKING",
+    "CLOBBER_FREED_MEMORY",
+    // Developer symbols that pg_config_manual.h has commented out.  They
+    // are listed so that a developer who uncomments one gets the Rust
+    // built the same way as the C (USE_VALGRIND then fails to compile where
+    // a Valgrind client request has no twin, which is the intent).
+    "USE_VALGRIND",
+    "RANDOMIZE_ALLOCATED_MEMORY",
+];
+
+/// Prefix of the typedefs through which manual_cfgs.h reports the
+/// MANUAL_CFGS symbols that are defined.
+const MANUAL_CFG_PREFIX: &str = "pg_manual_cfg__";
 
 /// Symbols of pg_config.h that make a header declare something differently,
 /// so that the header's twin has to choose the same way the `#if` does.
@@ -702,6 +775,7 @@ fn main() {
         cmd.args(["--allowlist-item", item]);
     }
     cmd.args(["--allowlist-type", &format!("{LIBXML_CFG_PREFIX}.*")]);
+    cmd.args(["--allowlist-type", &format!("{MANUAL_CFG_PREFIX}.*")]);
     for item in BLOCKLIST {
         cmd.args(["--blocklist-item", item]);
     }
@@ -745,6 +819,15 @@ fn main() {
         println!("cargo:rustc-check-cfg=cfg({name})");
         if text.contains(&format!("pub type {LIBXML_CFG_PREFIX}{name} ")) {
             println!("cargo:rustc-cfg={name}");
+        }
+    }
+
+    // The symbols of pg_config_manual.h that are defined, from the typedefs
+    // manual_cfgs.h declares for them.
+    let mut manual_defined: Vec<&str> = Vec::new();
+    for name in MANUAL_CFGS {
+        if text.contains(&format!("pub type {MANUAL_CFG_PREFIX}{name} ")) {
+            manual_defined.push(name);
         }
     }
 
@@ -822,12 +905,20 @@ fn main() {
             defined.push(name);
         }
     }
+    for name in MANUAL_CFGS {
+        println!("cargo:rustc-check-cfg=cfg({name})");
+        if manual_defined.contains(name) {
+            println!("cargo:rustc-cfg={name}");
+            defined.push(name);
+        }
+    }
+    let all_cfgs: Vec<&str> = CONFIG_CFGS.iter().chain(MANUAL_CFGS).copied().collect();
 
     // The same cfgs for the crates that depend on pg_sys directly: their
     // build scripts (config_cfgs.rs) read these as DEP_PG_SYS_CONFIG_CFGS
     // and DEP_PG_SYS_CONFIG_CFGS_DEFINED.  This is what the `links` key in
     // pg_sys's Cargo.toml is for.
-    println!("cargo:config_cfgs={}", CONFIG_CFGS.join(","));
+    println!("cargo:config_cfgs={}", all_cfgs.join(","));
     println!("cargo:config_cfgs_defined={}", defined.join(","));
 }
 

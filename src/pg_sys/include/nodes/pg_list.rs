@@ -73,6 +73,15 @@ pub unsafe fn lfirst_oid(lc: *const ListCell) -> Oid {
     (*lc).oid_value
 }
 
+/// `#define lfirst_xid(lc) ((lc)->xid_value)`
+///
+/// An lvalue, like lfirst_int: the twin returns the address of the cell's
+/// TransactionId.
+#[inline(always)]
+pub unsafe fn lfirst_xid(lc: *const ListCell) -> *mut TransactionId {
+    &raw mut (*(lc as *mut ListCell)).xid_value
+}
+
 /// `#define lfirst_node(type,lc) castNode(type, lfirst(lc))`
 ///
 /// As for castNode, the caller writes the type as the type parameter and
@@ -92,6 +101,14 @@ pub unsafe fn linitial(l: *const List) -> *mut *mut c_void {
     lfirst(list_nth_cell(l, 0))
 }
 
+/// `#define linitial_int(l) lfirst_int(list_nth_cell(l, 0))`
+///
+/// An lvalue, like lfirst_int.
+#[inline(always)]
+pub unsafe fn linitial_int(l: *const List) -> *mut c_int {
+    lfirst_int(list_nth_cell(l, 0))
+}
+
 /// `#define lsecond(l) lfirst(list_nth_cell(l, 1))`
 ///
 /// An lvalue, like linitial.
@@ -106,6 +123,14 @@ pub unsafe fn lsecond(l: *const List) -> *mut *mut c_void {
 #[inline(always)]
 pub unsafe fn lthird(l: *const List) -> *mut *mut c_void {
     lfirst(list_nth_cell(l, 2))
+}
+
+/// `#define llast(l) lfirst(list_last_cell(l))`
+///
+/// An lvalue, like linitial.
+#[inline(always)]
+pub unsafe fn llast(l: *const List) -> *mut *mut c_void {
+    lfirst(list_last_cell(l))
 }
 
 /// `#define linitial_oid(l) lfirst_oid(list_nth_cell(l, 0))`
@@ -129,6 +154,14 @@ pub unsafe fn llast_oid(l: *const List) -> Oid {
     lfirst_oid(list_last_cell(l))
 }
 
+/// `#define llast_xid(l) lfirst_xid(list_last_cell(l))`
+///
+/// An lvalue, like lfirst_xid.
+#[inline(always)]
+pub unsafe fn llast_xid(l: *const List) -> *mut TransactionId {
+    lfirst_xid(list_last_cell(l))
+}
+
 /*
  * Convenience macros for building fixed-length lists
  */
@@ -142,6 +175,21 @@ pub fn list_make_ptr_cell<T>(v: *mut T) -> ListCell {
     ListCell {
         ptr_value: v as *mut c_void,
     }
+}
+
+/// ```c
+/// static inline ListCell
+/// list_make_int_cell(int v)
+/// {
+///     ListCell    c;
+///
+///     c.int_value = v;
+///     return c;
+/// }
+/// ```
+#[inline(always)]
+pub fn list_make_int_cell(v: c_int) -> ListCell {
+    ListCell { int_value: v }
 }
 
 /// ```c
@@ -175,6 +223,15 @@ pub unsafe fn list_make1<T>(x1: *mut T) -> *mut List {
 #[inline(always)]
 pub unsafe fn list_make2<T, U>(x1: *mut T, x2: *mut U) -> *mut List {
     list_make2_impl(T_List, list_make_ptr_cell(x1), list_make_ptr_cell(x2))
+}
+
+/// ```c
+/// #define list_make1_int(x1) \
+///     list_make1_impl(T_IntList, list_make_int_cell(x1))
+/// ```
+#[inline(always)]
+pub unsafe fn list_make1_int(x1: c_int) -> *mut List {
+    list_make1_impl(T_IntList, list_make_int_cell(x1))
 }
 
 /// ```c

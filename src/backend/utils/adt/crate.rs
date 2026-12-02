@@ -71,6 +71,7 @@ pub mod network;
 pub mod network_gist;
 pub mod network_selfuncs;
 pub mod network_spgist;
+pub mod numeric;
 pub mod numutils;
 pub mod oid;
 pub mod oid8;

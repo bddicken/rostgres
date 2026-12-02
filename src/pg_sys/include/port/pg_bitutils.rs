@@ -48,6 +48,40 @@ pub unsafe fn pg_leftmost_one_pos64(word: uint64) -> c_int {
     63 - word.leading_zeros() as c_int
 }
 
+/// pg_rightmost_one_pos32
+///      Returns the position of the least significant set bit in "word",
+///      measured from the least significant bit.  word must not be 0.
+///
+/// The C is `__builtin_ctz(word)` (the HAVE__BUILTIN_CTZ branch, asserted
+/// below).  For a nonzero word that is exactly `word.trailing_zeros()`.  A
+/// zero word traps on the Assert in an assert-enabled build; without
+/// assertions the builtin is undefined and the twin gives 32, a value no
+/// caller may depend on.
+#[inline(always)]
+pub unsafe fn pg_rightmost_one_pos32(word: uint32) -> c_int {
+    Assert!(word != 0);
+
+    word.trailing_zeros() as c_int
+}
+
+const _: () = assert!(HAVE__BUILTIN_CTZ == 1);
+
+/// pg_rightmost_one_pos64
+///      As above, but for a 64-bit word.
+///
+/// The C is `__builtin_ctzl(word)` where SIZEOF_LONG is 8 and
+/// `__builtin_ctzll(word)` where SIZEOF_LONG_LONG is 8.  Either way the
+/// builtin counts the trailing zeros of a 64-bit value, which for a nonzero
+/// word is exactly `word.trailing_zeros()`.  As for pg_rightmost_one_pos32, a
+/// zero word traps on the Assert in an assert-enabled build and otherwise
+/// gives 64, a value no caller may depend on.
+#[inline(always)]
+pub unsafe fn pg_rightmost_one_pos64(word: uint64) -> c_int {
+    Assert!(word != 0);
+
+    word.trailing_zeros() as c_int
+}
+
 /// pg_nextpower2_32
 ///      Returns the next higher power of 2 above 'num', or 'num' if it's
 ///      already a power of 2.
@@ -154,6 +188,28 @@ pub unsafe fn pg_nextpower2_64(num: uint64) -> uint64 {
     (1 as uint64) << (pg_leftmost_one_pos64(num) + 1)
 }
 
+/// size_t variants of the above, as required
+///
+/// ```c
+/// #if SIZEOF_SIZE_T == 4
+/// ...
+/// #define pg_nextpower2_size_t pg_nextpower2_32
+/// ...
+/// #else
+/// ...
+/// #define pg_nextpower2_size_t pg_nextpower2_64
+/// ...
+/// #endif
+/// ```
+///
+/// pg_sys supports only 64-bit targets (see lib.rs), where size_t is 8
+/// bytes, so this is pg_nextpower2_64; the conversions between size_t and
+/// uint64 at the call change nothing there.
+#[inline(always)]
+pub unsafe fn pg_nextpower2_size_t(num: usize) -> usize {
+    pg_nextpower2_64(num as uint64) as usize
+}
+
 /// pg_ceil_log2_64
 ///      Returns equivalent of ceil(log2(num))
 ///
@@ -176,6 +232,29 @@ pub unsafe fn pg_ceil_log2_64(num: uint64) -> uint64 {
     } else {
         (pg_leftmost_one_pos64(num - 1) + 1) as uint64
     }
+}
+
+/// pg_popcount32
+///      Return the number of 1 bits set in word
+///
+/// ```c
+/// static inline int
+/// pg_popcount32(uint32 word)
+/// {
+///     word -= (word >> 1) & 0x55555555;
+///     word = (word & 0x33333333) + ((word >> 2) & 0x33333333);
+///     return (((word + (word >> 4)) & 0xf0f0f0f) * 0x1010101) >> 24;
+/// }
+/// ```
+///
+/// The int constants are converted to uint32 and all arithmetic is in
+/// uint32, which wraps in C; the multiplication does wrap by design.  The
+/// result (at most 32) is converted to int on return.
+#[inline(always)]
+pub fn pg_popcount32(mut word: uint32) -> c_int {
+    word = word.wrapping_sub((word >> 1) & 0x55555555_u32);
+    word = (word & 0x33333333_u32).wrapping_add((word >> 2) & 0x33333333_u32);
+    ((word.wrapping_add(word >> 4) & 0xf0f0f0f_u32).wrapping_mul(0x1010101_u32) >> 24) as c_int
 }
 
 /// pg_popcount64

@@ -1,14 +1,8 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
-# Some code in numeric.c benefits from auto-vectorization
-numeric_backend_lib = static_library('numeric_backend_lib',
-  'numeric.c',
-  dependencies: backend_build_deps,
-  kwargs: internal_lib_args,
-  c_args: vectorize_cflags,
-)
-
-backend_link_with += numeric_backend_lib
+# numeric.c used to be built here as a static library of its own, with
+# vectorize_cflags, because some of its loops benefit from
+# auto-vectorization.  It is numeric.rs now, in the be_utils_adt crate.
 
 backend_sources += files(
   'ruleutils.c',

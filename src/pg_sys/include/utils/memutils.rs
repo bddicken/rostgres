@@ -21,6 +21,19 @@ pub fn AllocSizeIsValid(size: Size) -> bool {
     size <= MaxAllocSize
 }
 
+/// `#define InvalidAllocSize SIZE_MAX`
+///
+/// SIZE_MAX is a size_t.  Bindgen gives -1.
+pub const InvalidAllocSize: Size = SIZE_MAX;
+
+/// `#define AllocHugeSizeIsValid(size) ((Size) (size) <= MaxAllocHugeSize)`
+///
+/// The caller writes the conversion to Size.
+#[inline(always)]
+pub fn AllocHugeSizeIsValid(size: Size) -> bool {
+    size <= MaxAllocHugeSize
+}
+
 /// ```c
 /// #define AllocSetContextCreate(parent, name, ...) \
 ///     (StaticAssertExpr(__builtin_constant_p(name), \

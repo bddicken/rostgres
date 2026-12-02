@@ -244,13 +244,14 @@ pub unsafe fn pg_neg_s32_overflow(a: int32, result: *mut int32) -> bool {
 /// static inline uint32
 /// pg_abs_s32(int32 a)
 /// {
+///     /*
+///      * This first widens the argument from int32 to int64 for use with
+///      * i64abs().  The result is then narrowed from int64 to uint32.  This
+///      * prevents any possibility of overflow.
+///      */
 ///     return (uint32) i64abs((int64) a);
 /// }
 /// ```
-///
-/// This first widens the argument from int32 to int64 for use with
-/// i64abs().  The result is then narrowed from int64 to uint32.  This
-/// prevents any possibility of overflow.
 #[inline(always)]
 pub unsafe fn pg_abs_s32(a: int32) -> uint32 {
     i64abs(a as int64) as uint32
@@ -484,6 +485,78 @@ pub unsafe fn pg_neg_u32_overflow(a: uint32, result: *mut int32) -> bool {
             return true;
         }
         *result = res as int32;
+        false
+    }
+}
+
+/*
+ * UINT64
+ */
+
+/// ```c
+/// static inline bool
+/// pg_add_u64_overflow(uint64 a, uint64 b, uint64 *result)
+/// ```
+#[inline(always)]
+pub unsafe fn pg_add_u64_overflow(a: uint64, b: uint64, result: *mut uint64) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_add_overflow(): the wrapped sum, and whether it wrapped */
+        let (res, overflow) = a.overflowing_add(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(not(HAVE__BUILTIN_OP_OVERFLOW))]
+    {
+        let res: uint64 = a.wrapping_add(b);
+
+        if res < a {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res;
+        false
+    }
+}
+
+/// ```c
+/// static inline bool
+/// pg_mul_u64_overflow(uint64 a, uint64 b, uint64 *result)
+/// ```
+///
+/// The header has three branches: the compiler builtin, uint128 arithmetic
+/// (HAVE_INT128, see pg_add_s64_overflow) and a portable test.
+#[inline(always)]
+pub unsafe fn pg_mul_u64_overflow(a: uint64, b: uint64, result: *mut uint64) -> bool {
+    #[cfg(HAVE__BUILTIN_OP_OVERFLOW)]
+    {
+        /* __builtin_mul_overflow(): the wrapped product, and whether it wrapped */
+        let (res, overflow) = a.overflowing_mul(b);
+
+        *result = res;
+        overflow
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), PG_INT128_TYPE))]
+    {
+        let res: u128 = a as u128 * b as u128;
+
+        if res > PG_UINT64_MAX as u128 {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res as uint64;
+        false
+    }
+    #[cfg(all(not(HAVE__BUILTIN_OP_OVERFLOW), not(PG_INT128_TYPE)))]
+    {
+        let res: uint64 = a.wrapping_mul(b);
+
+        if a != 0 && b != res / a {
+            *result = 0x5EED; /* to avoid spurious warnings */
+            return true;
+        }
+        *result = res;
         false
     }
 }

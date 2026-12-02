@@ -69,9 +69,11 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the `spell.c` commit: 150 of 898 C files, 78 of 454 segments, all in phase A
+  the commit of the first set built and tested as one batch (`numeric.c`
+  and twelve others): 163 of 898 C files, 83 of 454 segments, all in phase A
   (`src/backend/lib`, `src/backend/utils/adt`, and the first files of
-  `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`).
+  `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of `regex`)
+  and the first of phase B (`nodes`, `utils/mmgr`).
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
   wire-level replay of the regression suite identical to pristine 19.0 over
@@ -283,14 +285,8 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `numeric.c` | `ef47d75f0b4b` | 1 (`d150f062659c`), 2 (`48e7f305244e`), 3 (`1f6095909ea1`), 4 (`65999a3e73ca`, `dump_numeric` to `div_var`; 27 stubs left); 5 with its porter (`div_var_int` to the end, the whole-file test and the ledger note) | 1 to 4 reviewed, no behavioural difference. ONE FIX TO MAKE AT MERGE (part 4 review): in `make_result_safe` the two length computations add the header size with a plain `+` (`NUMERIC_HDRSZ_SHORT + ...` and `NUMERIC_HDRSZ + ...`, C `numeric.c:7631/7643`); write `wrapping_add` (a negative `ndigits`, which nothing reachable from SQL can make, would trap under cassert where the C wraps). At merge also: the chain carries its own `common/int128.rs` and `common/int.rs` additions (keep the chain's; main's are older); root `Cargo.toml` gains `cfg(NUMERIC_DEBUG)` |
-| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`, `set_deparse_plan` to `get_utility_query_def`, the query deparser; 22 stubs left); 4 with its porter (`get_variable` to `get_json_expr_options`); 5: `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end | 1, 2 and 3 clean (the part 3 reviewer compared every output literal and indent argument by script). At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
-| `regex`: `regfree.c`, `regerror.c`, `regprefix.c`, `regexport.c`, and the twins of `regex/regguts.h` | `ac4cec5f7418` | done: `657aeeebf1fd` | reviewed, no behavioural difference. TWO CHANGES TO MAKE AT MERGE: (1) `regexport.rs`, `traverse_lacons`: `*arcs_count += 1` must be `wrapping_add` (the C's count wraps); (2) end `src/pg_sys/regguts_wrapper.h` with `#undef`s of the short macro names `regguts.h` and `regcustom.h` define (`UP`, `CAP`, `WHITE`, `FREE`, `MALLOC`, `VS`, `CHR`, `DISCARD`, `NOTREACHED`... 77 names) and `#undef assert` plus `#include <assert.h>`, so that no header included later in `wrapper.h` can be rewritten by them; the reviewer checked that bindgen's output is byte-identical with the `#undef`s (its variant is in the scratch directory `agents/review-regex1/variantC`) |
-| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 with its porter (`regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, stubs for the included files' statics in their own modules); 2 and 3: `regc_nfa.c` in two halves; 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | |
-| `regex`: `regexec.c` with `rege_dfa.c` | `657aeeebf1fd` | one porter, both files (modules `regexec.rs` and `rege_dfa.rs`) | |
-| `utils/mmgr`: `bump.c`, `slab.c`, `alignedalloc.c`, and the twins of `memutils_internal.h` and `memutils_memorychunk.h` (B013) | `7077c5c40795` | three files and the shared internals, one porter | |
-| `nodes/list.c` (B006) | `7077c5c40795` | whole file, with its porter | |
-| `nodes/makefuncs.c`, `bitmapset.c` (B004) | `7077c5c40795` | two files, one porter | |
+| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`), 4 (`b0605d30c18c`, `get_variable` to `get_json_expr_options`; 19 stubs left); 5 (next set): `get_rule_expr` to `get_coercion_expr`; 6: `get_const_expr` to the end | 1, 2, 3 and 4 clean. At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
+| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 and 3 (next sets): `regc_nfa.c` in two halves; 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 reviewed: no behavioural difference; all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -431,6 +427,37 @@ its harness was built.
   `do_check_for_interrupts` are the macro's own helper functions, so a
   caller's expression must not call functions of its own with those names.
 
+- Bindgen does not see the C compiler flags of the build: `build.rs` passes
+  it the include paths and the dependency flags, not Meson's `c_args` or
+  `CPPFLAGS`. A symbol that someone defines on the command line
+  (`-Dc_args=-DUSE_VALGRIND`, `-DMEMORY_CONTEXT_CHECKING`...) therefore
+  reaches the C and not the Rust, silently: with `MEMORY_CONTEXT_CHECKING`
+  the two would disagree about the size of `MemoryChunk`. Symbols defined
+  in `pg_config.h` or by editing `pg_config_manual.h` are seen
+  (`CONFIG_CFGS`, `MANUAL_CFGS`). To do: pass the `c_args` from
+  `meson-info/intro-buildoptions.json` to bindgen, or add a C-side size
+  check of `MemoryChunk` against the Rust value (found by the reviewer of
+  the first `utils/mmgr` files).
+- Pristine 19.0 `slab.c` fails `Assert(dlist_is_empty(blocklist))` in
+  `SlabAllocFromNewBlock` when a block holds exactly one chunk and a
+  second block is needed; the port asserts in the same place. A candidate
+  for an upstream report.
+
+- NEEDS THE OWNER'S DECISION: the depth at which a stack-depth check fires.
+  A ported recursive function has frames of a different size from the C's,
+  so `check_stack_depth()`/`stack_is_too_deep()` trips at a different
+  nesting depth: `pg_regcomp` on N nested groups gives "regular expression
+  is too complex" from 19.0 for N above about 26,000 and from the Rust
+  `regcomp.rs` above about 30,000 (both at -O2; measured by the porter).
+  The limit already differs between C builds (optimisation level, compiler,
+  `max_stack_depth`), no regression test depends on it, and it cannot be
+  made equal in a port; but `compat/EXEMPTIONS.md` does not list it, so as
+  the rules stand it is a difference. Every recursive port has it
+  (`ruleutils.c`, `jsonfuncs.c`, the parser of `tsquery`...). Proposed: an
+  exemption for "the recursion depth at which stack-depth checks fire".
+  Nobody has measured the debug/cassert profile, where Rust frames may be
+  LARGER than the C's and something 19.0 accepts could fail here.
+
 ## Working agreements with the owner
 
 - Work down the queue without asking for a go-ahead per segment; small
@@ -446,5 +473,13 @@ its harness was built.
 - A porter plants five to ten deliberate mistakes in its port to show that
   its test can see one, never more (owner, 2026-12-01: the 20 to 50 that
   briefs asked for until then cost too much time). Every brief says so.
+- Work in sets, and build and test once per set (owner, 2026-12-01, said
+  twice): five to eight porters convert; when all of them are back and
+  reviewed, the integrator lands the finished files together and does the
+  one build and gate run for the set; when it passes, commit, push, next
+  set. Porters do not build a scratch server or run the regression suite;
+  they keep a time-boxed side-by-side comparison with the C (the
+  integrator's choice, told to the owner). Briefs written before this still
+  ask for the whole-file test; new ones do not.
 - Explain testing jargon the first time it is used.
 - A difference from 19.0 is a bug even when the new behaviour looks better.

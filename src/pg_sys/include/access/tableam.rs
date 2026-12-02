@@ -171,3 +171,34 @@ pub unsafe fn table_tuple_lock(
         tmfd,
     )
 }
+
+/// table_relation_needs_toast_table - does this relation need a toast table?
+///
+/// ```c
+/// static inline bool
+/// table_relation_needs_toast_table(Relation rel)
+/// {
+///     return rel->rd_tableam->relation_needs_toast_table(rel);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_needs_toast_table(rel: Relation) -> bool {
+    (*(*rel).rd_tableam)
+        .relation_needs_toast_table
+        .unwrap_unchecked()(rel)
+}
+
+/// Return the OID of the AM that should be used to implement the TOAST table
+/// for this relation.
+///
+/// ```c
+/// static inline Oid
+/// table_relation_toast_am(Relation rel)
+/// {
+///     return rel->rd_tableam->relation_toast_am(rel);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_toast_am(rel: Relation) -> Oid {
+    (*(*rel).rd_tableam).relation_toast_am.unwrap_unchecked()(rel)
+}

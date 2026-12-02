@@ -26,6 +26,23 @@ mod bindings {
     include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 }
 pub use bindings::*;
+
+/*
+ * src/backend/parser/gramparse.h, bound apart from wrapper.h (see
+ * gram_wrapper.h): base_yy_extra_type, base_yylex() and the grammar's
+ * entry points, the YYSTYPE union of gram.h, and the module yytokentype
+ * holding gram.h's token codes.  The module is not glob-imported at the
+ * crate root: gram.h's YYSTYPE is not the YYSTYPE that bootstrap/bootstrap.h
+ * declares, which the main bindings hold.  In C the two never meet in one
+ * translation unit; here the grammar's is pg_sys::gramparse::YYSTYPE.  The
+ * rest is re-exported by name below.
+ */
+pub mod gramparse {
+    #![allow(dead_code, improper_ctypes, clippy::all)]
+    use crate::*;
+    include!(concat!(env!("OUT_DIR"), "/gram_bindings.rs"));
+}
+pub use gramparse::{base_yy_extra_type, base_yylex, base_yyparse, parser_init, yytokentype};
 /*
  * The twin module of port/pg_crc32c.h (include::port::pg_crc32c), which the
  * glob re-export of include::port brings to the crate root, has the name of
@@ -48,6 +65,8 @@ mod include {
     pub mod c;
     pub mod fmgr;
     pub mod funcapi;
+    /* src/backend/parser/gramparse.h */
+    pub mod gramparse;
     pub mod miscadmin;
     pub mod pg_config_manual;
     pub mod pgstat;
@@ -316,6 +335,7 @@ pub use include::executor::executor::*;
 pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;
+pub use include::gramparse::*;
 pub use include::lib::dshash::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;

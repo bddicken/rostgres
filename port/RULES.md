@@ -158,6 +158,20 @@ behaviour is defined, including the ones that look like accidents.
   where the C's body is that formatting loop line for line, so that
   allocations, their order and `errno` handling stay the same; the port's
   comment quotes the C's loop.
+- A backend-private header that includes a bison-generated one
+  (`src/backend/parser/gramparse.h` includes `gram.h`) is bound in a bindgen
+  run of its own (`src/pg_sys/gram_wrapper.h`, module `pg_sys::gramparse`),
+  with `.*/src/include/.*` blocklisted so that every type it refers to comes
+  from the main bindings. Token codes come from `pg_sys::yytokentype` and
+  are used as `yytokentype::X as c_int`: bison 2.3 gives the enum `c_uint`,
+  bison 3 gives `c_int`. No token number is written by hand. The Rust target
+  depends on the bison target in Meson (`backend_parser` in
+  `oxigres_backend`'s `depends:`).
+- A message whose format is a variable in the C (`errmsg(errormsg, relname)`
+  in `pg_publication.c`) calls the C `errmsg()` directly, since the
+  `errmsg!` macro takes a literal and checks it at compile time. Say in a
+  comment which formats can reach the call and that each takes the
+  arguments passed.
 
 ## 5. Integers
 

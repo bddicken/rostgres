@@ -282,6 +282,11 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "S_IFMT",
     "S_IFDIR",
     "S_IFREG",
+    // catalog/pg_tablespace.c: lstat() (`lstat$INODE64` on x86-64 macOS),
+    // readlink() from <unistd.h>, and S_IFLNK for S_ISLNK
+    "lstat",
+    "readlink",
+    "S_IFLNK",
     // utils/time/snapmgr.c: fstat(); unlink() from <unistd.h>, which port.h
     // includes
     "fstat",
@@ -990,6 +995,78 @@ fn main() {
     // a C header rebuilds the Rust side too.
     let deps =
         fs::read_to_string(&depfile).unwrap_or_else(|e| panic!("{}: {e}", depfile.display()));
+    for path in depfile_prerequisites(&deps) {
+        println!("cargo:rerun-if-changed={path}");
+    }
+
+    // src/backend/parser/gramparse.h, the raw parser's private header
+    // (base_yy_extra_type, base_yylex, parser_init, base_yyparse), is bound
+    // in a translation unit of its own, as parser.c includes it: it includes
+    // gram.h, which bison generates from gram.y in the build directory, and
+    // whose token names (PATH, TIME, NOT...) collide with declarations of
+    // other headers in wrapper.h.  Only the items of gramparse.h are
+    // emitted, with the YYSTYPE union of gram.h and its enum yytokentype,
+    // the token codes; the types they refer to in src/include (List,
+    // core_YYSTYPE...) are the main bindings', which lib.rs brings into
+    // scope.  The enum becomes
+    // the module `yytokentype`, so that several hundred token names stay out
+    // of the crate root.  The numbers are bison's; none is written by hand.
+    let gram_wrapper = manifest_dir.join("gram_wrapper.h");
+    let gram_bindings = out_dir.join("gram_bindings.rs");
+    let gram_depfile = out_dir.join("gram_bindings.d");
+    println!("cargo:rerun-if-changed={}", gram_wrapper.display());
+    let mut cmd = Command::new(&bindgen);
+    cmd.arg(&gram_wrapper)
+        .arg("-o")
+        .arg(&gram_bindings)
+        .arg("--depfile")
+        .arg(&gram_depfile)
+        .args(["--rust-target", "1.100", "--rust-edition", "2024"])
+        .arg("--use-core")
+        .arg("--no-prepend-enum-name")
+        .args(["--default-macro-constant-type", "signed"])
+        .arg("--merge-extern-blocks")
+        .arg("--no-derive-debug")
+        .arg("--enable-function-attribute-detection")
+        .args(["--allowlist-file", ".*/src/backend/parser/gramparse\\.h"])
+        // What they refer to in src/include is the main bindings'; what
+        // they refer to in gram.h (YYSTYPE, and the structs gram.y defines
+        // and gram.h only names) is emitted here.
+        .args(["--blocklist-file", ".*/src/include/.*"])
+        // Bison 3 also declares base_yyparse() in gram.h, before
+        // gramparse.h's own declaration; bindgen would then place it in
+        // gram.h, which is not allowlisted.
+        .args(["--allowlist-function", "base_yyparse"])
+        .args(["--allowlist-type", "YYSTYPE"])
+        .args(["--allowlist-type", "yytokentype"])
+        .args(["--constified-enum-module", "yytokentype"])
+        .arg("--")
+        .arg(format!("-I{}", src_include.display()))
+        .arg(format!("-I{}", build_include.display()))
+        .arg(format!(
+            "-I{}",
+            source_dir.join("src/backend/parser").display()
+        ))
+        .arg(format!(
+            "-I{}",
+            build_dir.join("src/backend/parser").display()
+        ))
+        .args(&icu_args)
+        .args(&lib_args);
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && let Some(sdk) = macos_sdk_path()
+    {
+        cmd.arg("-isysroot").arg(sdk);
+    }
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("could not run {}: {e}", Path::new(&bindgen).display()));
+    assert!(
+        status.success(),
+        "bindgen failed on gram_wrapper.h: {status}"
+    );
+    let deps = fs::read_to_string(&gram_depfile)
+        .unwrap_or_else(|e| panic!("{}: {e}", gram_depfile.display()));
     for path in depfile_prerequisites(&deps) {
         println!("cargo:rerun-if-changed={path}");
     }

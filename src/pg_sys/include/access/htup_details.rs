@@ -473,3 +473,30 @@ pub unsafe fn HeapTupleHeaderGetUpdateXid(tup: *const HeapTupleHeaderData) -> Tr
 pub unsafe fn HeapTupleHeaderGetRawCommandId(tup: *const HeapTupleHeaderData) -> CommandId {
     (*tup).t_choice.t_heap.t_field3.t_cid
 }
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderIsHeapOnly(const HeapTupleHeaderData *tup) \
+/// {
+///     return (tup->t_infomask2 & HEAP_ONLY_TUPLE) != 0;
+/// }
+/// ```
+///
+/// t_infomask2 is a uint16, promoted to int before the mask
+/// (`#define HEAP_ONLY_TUPLE 0x8000`, an int) is applied.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderIsHeapOnly(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask2 as c_int & HEAP_ONLY_TUPLE) != 0
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleIsHeapOnly(const HeapTupleData *tuple)
+/// {
+///     return HeapTupleHeaderIsHeapOnly(tuple->t_data);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleIsHeapOnly(tuple: *const HeapTupleData) -> bool {
+    HeapTupleHeaderIsHeapOnly((*tuple).t_data)
+}

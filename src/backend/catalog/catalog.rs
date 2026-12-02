@@ -1,0 +1,829 @@
+/*-------------------------------------------------------------------------
+ *
+ * catalog.rs
+ *		routines concerned with catalog naming conventions and other
+ *		bits of hard-wired knowledge
+ *
+ *
+ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1994, Regents of the University of California
+ *
+ *
+ * IDENTIFICATION
+ *	  src/backend/catalog/catalog.rs
+ *
+ * Ported from catalog.c.
+ *
+ *-------------------------------------------------------------------------
+ */
+
+use core::ffi::{c_char, c_int, c_ulong};
+use core::mem::MaybeUninit;
+
+use pg_sys::*;
+
+pg_check_decl!(IsSystemRelation(_));
+pg_check_decl!(IsSystemClass(_, _));
+pg_check_decl!(IsCatalogRelation(_));
+pg_check_decl!(IsCatalogRelationOid(_));
+pg_check_decl!(IsCatalogTextUniqueIndexOid(_));
+pg_check_decl!(IsInplaceUpdateRelation(_));
+pg_check_decl!(IsInplaceUpdateOid(_));
+pg_check_decl!(HasVersionedAttributes(_));
+pg_check_decl!(IsToastRelation(_));
+pg_check_decl!(IsToastClass(_));
+pg_check_decl!(IsCatalogNamespace(_));
+pg_check_decl!(IsToastNamespace(_));
+pg_check_decl!(IsReservedName(_));
+pg_check_decl!(IsSharedRelation(_));
+pg_check_decl!(IsPinnedObject(_, _));
+pg_check_decl!(GetNewOidWithIndex(_, _, _));
+pg_check_decl!(GetNewRelFileNumber(_, _, _));
+pg_check_decl!(pg_nextoid(_));
+pg_check_decl!(pg_stop_making_pinned_objects(_));
+
+/*
+ * Parameters to determine when to emit a log message in
+ * GetNewOidWithIndex()
+ */
+const GETNEWOID_LOG_THRESHOLD: c_int = 1000000;
+const GETNEWOID_LOG_MAX_INTERVAL: c_int = 128000000;
+
+/*
+ * IsSystemRelation
+ *		True iff the relation is either a system catalog or a toast table.
+ *		See IsCatalogRelation for the exact definition of a system catalog.
+ *
+ *		We treat toast tables of user relations as "system relations" for
+ *		protection purposes, e.g. you can't change their schemas without
+ *		special permissions.  Therefore, most uses of this function are
+ *		checking whether allow_system_table_mods restrictions apply.
+ *		For other purposes, consider whether you shouldn't be using
+ *		IsCatalogRelation instead.
+ *
+ *		This function does not perform any catalog accesses.
+ *		Some callers rely on that!
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsSystemRelation(relation: Relation) -> bool {
+    IsSystemClass(RelationGetRelid(relation), (*relation).rd_rel)
+}
+
+/*
+ * IsSystemClass
+ *		Like the above, but takes a Form_pg_class as argument.
+ *		Used when we do not want to open the relation and have to
+ *		search pg_class directly.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsSystemClass(relid: Oid, reltuple: Form_pg_class) -> bool {
+    /* IsCatalogRelationOid is a bit faster, so test that first */
+    IsCatalogRelationOid(relid) || IsToastClass(reltuple)
+}
+
+/*
+ * IsCatalogRelation
+ *		True iff the relation is a system catalog.
+ *
+ *		By a system catalog, we mean one that is created during the bootstrap
+ *		phase of initdb.  That includes not just the catalogs per se, but
+ *		also their indexes, and TOAST tables and indexes if any.
+ *
+ *		This function does not perform any catalog accesses.
+ *		Some callers rely on that!
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsCatalogRelation(relation: Relation) -> bool {
+    IsCatalogRelationOid(RelationGetRelid(relation))
+}
+
+/*
+ * IsCatalogRelationOid
+ *		True iff the relation identified by this OID is a system catalog.
+ *
+ *		By a system catalog, we mean one that is created during the bootstrap
+ *		phase of initdb.  That includes not just the catalogs per se, but
+ *		also their indexes, and TOAST tables and indexes if any.
+ *
+ *		This function does not perform any catalog accesses.
+ *		Some callers rely on that!
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsCatalogRelationOid(relid: Oid) -> bool {
+    /*
+     * We consider a relation to be a system catalog if it has a pinned OID.
+     * This includes all the defined catalogs, their indexes, and their TOAST
+     * tables and indexes.
+     *
+     * This rule excludes the relations in information_schema, which are not
+     * integral to the system and can be treated the same as user relations.
+     * (Since it's valid to drop and recreate information_schema, any rule
+     * that did not act this way would be wrong.)
+     *
+     * This test is reliable since an OID wraparound will skip this range of
+     * OIDs; see GetNewObjectId().
+     */
+    relid < FirstUnpinnedObjectId as Oid
+}
+
+/*
+ * IsCatalogTextUniqueIndexOid
+ *		True iff the relation identified by this OID is a catalog UNIQUE index
+ *		having a column of type "text".
+ *
+ *		The relcache must not use these indexes.  Inserting into any UNIQUE
+ *		index compares index keys while holding BUFFER_LOCK_EXCLUSIVE.
+ *		bttextcmp() can search the COLLOID catcache.  Depending on concurrent
+ *		invalidation traffic, catcache can reach relcache builds.  A backend
+ *		would self-deadlock on LWLocks if the relcache build read the
+ *		exclusive-locked buffer.
+ *
+ *		To avoid being itself the cause of self-deadlock, this doesn't read
+ *		catalogs.  Instead, it uses a hard-coded list with a supporting
+ *		regression test.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsCatalogTextUniqueIndexOid(relid: Oid) -> bool {
+    match relid {
+        r if r == ParameterAclParnameIndexId as Oid
+            || r == ReplicationOriginNameIndex as Oid
+            || r == SecLabelObjectIndexId as Oid
+            || r == SharedSecLabelObjectIndexId as Oid =>
+        {
+            return true;
+        }
+        _ => {}
+    }
+    false
+}
+
+/*
+ * IsInplaceUpdateRelation
+ *		True iff core code performs inplace updates on the relation.
+ *
+ *		This is used for assertions and for making the executor follow the
+ *		locking protocol described at README.tuplock section "Locking to write
+ *		inplace-updated tables".  Extensions may inplace-update other heap
+ *		tables, but concurrent SQL UPDATE on the same table may overwrite
+ *		those modifications.
+ *
+ *		The executor can assume these are not partitions or partitioned and
+ *		have no triggers.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsInplaceUpdateRelation(relation: Relation) -> bool {
+    IsInplaceUpdateOid(RelationGetRelid(relation))
+}
+
+/*
+ * IsInplaceUpdateOid
+ *		Like the above, but takes an OID as argument.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsInplaceUpdateOid(relid: Oid) -> bool {
+    relid == RelationRelationId as Oid || relid == DatabaseRelationId as Oid
+}
+
+/*
+ * HasVersionedAttributes
+ *		Return whether the relation has versioned attributes.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn HasVersionedAttributes(relation: Relation) -> bool {
+    Assert!(RelationGetRelid(relation) != InvalidOid);
+
+    /*
+     * If the relation does not have a rowtype, its attributes obviously are
+     * not versioned, since attribute versioning exists to protect against
+     * deforming composite datums incompatible with the current type
+     * definition.
+     */
+    if !RELKIND_HAS_ROWTYPE((*(*relation).rd_rel).relkind) {
+        Assert!((*(*relation).rd_rel).reltype == InvalidOid);
+        return false;
+    }
+
+    Assert!((*(*relation).rd_rel).reltype != InvalidOid);
+
+    /*
+     * Bootstrapped relations are not versioned, for two reasons:
+     *
+     * First, they can't ever change, i.e. we never need to detect mismatches.
+     *
+     * Second, to determine an attribute's version, we might need to do
+     * syscache lookups, which could lead to recursion dangers (this is not
+     * the case right now, but might again be at a later point). As there's no
+     * reason to version, it's not worth analyzing further.
+     */
+    if RelationGetRelid(relation) < FirstUnpinnedObjectId as Oid {
+        return false;
+    }
+
+    Assert!(!IsBootstrapProcessingMode());
+
+    true
+}
+
+/*
+ * IsToastRelation
+ *		True iff relation is a TOAST support relation (or index).
+ *
+ *		Does not perform any catalog accesses.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsToastRelation(relation: Relation) -> bool {
+    /*
+     * What we actually check is whether the relation belongs to a pg_toast
+     * namespace.  This should be equivalent because of restrictions that are
+     * enforced elsewhere against creating user relations in, or moving
+     * relations into/out of, a pg_toast namespace.  Notice also that this
+     * will not say "true" for toast tables belonging to other sessions' temp
+     * tables; we expect that other mechanisms will prevent access to those.
+     */
+    IsToastNamespace(RelationGetNamespace(relation))
+}
+
+/*
+ * IsToastClass
+ *		Like the above, but takes a Form_pg_class as argument.
+ *		Used when we do not want to open the relation and have to
+ *		search pg_class directly.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsToastClass(reltuple: Form_pg_class) -> bool {
+    let relnamespace: Oid = (*reltuple).relnamespace;
+
+    IsToastNamespace(relnamespace)
+}
+
+/*
+ * IsCatalogNamespace
+ *		True iff namespace is pg_catalog.
+ *
+ *		Does not perform any catalog accesses.
+ *
+ * NOTE: the reason this isn't a macro is to avoid having to include
+ * catalog/pg_namespace.h in a lot of places.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsCatalogNamespace(namespaceId: Oid) -> bool {
+    namespaceId == PG_CATALOG_NAMESPACE as Oid
+}
+
+/*
+ * IsToastNamespace
+ *		True iff namespace is pg_toast or my temporary-toast-table namespace.
+ *
+ *		Does not perform any catalog accesses.
+ *
+ * Note: this will return false for temporary-toast-table namespaces belonging
+ * to other backends.  Those are treated the same as other backends' regular
+ * temp table namespaces, and access is prevented where appropriate.
+ * If you need to check for those, you may be able to use isAnyTempNamespace,
+ * but beware that that does involve a catalog access.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsToastNamespace(namespaceId: Oid) -> bool {
+    (namespaceId == PG_TOAST_NAMESPACE as Oid) || isTempToastNamespace(namespaceId)
+}
+
+/*
+ * IsReservedName
+ *		True iff name starts with the pg_ prefix.
+ *
+ *		For some classes of objects, the prefix pg_ is reserved for
+ *		system objects only.  As of 8.0, this was only true for
+ *		schema and tablespace names.  With 9.6, this is also true
+ *		for roles.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsReservedName(name: *const c_char) -> bool {
+    /* ugly coding for speed */
+    *name.add(0) == b'p' as c_char
+        && *name.add(1) == b'g' as c_char
+        && *name.add(2) == b'_' as c_char
+}
+
+/*
+ * IsSharedRelation
+ *		Given the OID of a relation, determine whether it's supposed to be
+ *		shared across an entire database cluster.
+ *
+ * In older releases, this had to be hard-wired so that we could compute the
+ * locktag for a relation and lock it before examining its catalog entry.
+ * Since we now have MVCC catalog access, the race conditions that made that
+ * a hard requirement are gone, so we could look at relaxing this restriction.
+ * However, if we scanned the pg_class entry to find relisshared, and only
+ * then locked the relation, pg_class could get updated in the meantime,
+ * forcing us to scan the relation again, which would definitely be complex
+ * and might have undesirable performance consequences.  Fortunately, the set
+ * of shared relations is fairly static, so a hand-maintained list of their
+ * OIDs isn't completely impractical.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsSharedRelation(relationId: Oid) -> bool {
+    /* These are the shared catalogs (look for BKI_SHARED_RELATION) */
+    if relationId == AuthIdRelationId as Oid
+        || relationId == AuthMemRelationId as Oid
+        || relationId == DatabaseRelationId as Oid
+        || relationId == DbRoleSettingRelationId as Oid
+        || relationId == ParameterAclRelationId as Oid
+        || relationId == ReplicationOriginRelationId as Oid
+        || relationId == SharedDependRelationId as Oid
+        || relationId == SharedDescriptionRelationId as Oid
+        || relationId == SharedSecLabelRelationId as Oid
+        || relationId == SubscriptionRelationId as Oid
+        || relationId == TableSpaceRelationId as Oid
+    {
+        return true;
+    }
+    /* These are their indexes */
+    if relationId == AuthIdOidIndexId as Oid
+        || relationId == AuthIdRolnameIndexId as Oid
+        || relationId == AuthMemMemRoleIndexId as Oid
+        || relationId == AuthMemRoleMemIndexId as Oid
+        || relationId == AuthMemOidIndexId as Oid
+        || relationId == AuthMemGrantorIndexId as Oid
+        || relationId == DatabaseNameIndexId as Oid
+        || relationId == DatabaseOidIndexId as Oid
+        || relationId == DbRoleSettingDatidRolidIndexId as Oid
+        || relationId == ParameterAclOidIndexId as Oid
+        || relationId == ParameterAclParnameIndexId as Oid
+        || relationId == ReplicationOriginIdentIndex as Oid
+        || relationId == ReplicationOriginNameIndex as Oid
+        || relationId == SharedDependDependerIndexId as Oid
+        || relationId == SharedDependReferenceIndexId as Oid
+        || relationId == SharedDescriptionObjIndexId as Oid
+        || relationId == SharedSecLabelObjectIndexId as Oid
+        || relationId == SubscriptionNameIndexId as Oid
+        || relationId == SubscriptionObjectIndexId as Oid
+        || relationId == TablespaceNameIndexId as Oid
+        || relationId == TablespaceOidIndexId as Oid
+    {
+        return true;
+    }
+    /* These are their toast tables and toast indexes */
+    if relationId == PgDatabaseToastTable as Oid
+        || relationId == PgDatabaseToastIndex as Oid
+        || relationId == PgDbRoleSettingToastTable as Oid
+        || relationId == PgDbRoleSettingToastIndex as Oid
+        || relationId == PgParameterAclToastTable as Oid
+        || relationId == PgParameterAclToastIndex as Oid
+        || relationId == PgShdescriptionToastTable as Oid
+        || relationId == PgShdescriptionToastIndex as Oid
+        || relationId == PgShseclabelToastTable as Oid
+        || relationId == PgShseclabelToastIndex as Oid
+        || relationId == PgSubscriptionToastTable as Oid
+        || relationId == PgSubscriptionToastIndex as Oid
+        || relationId == PgTablespaceToastTable as Oid
+        || relationId == PgTablespaceToastIndex as Oid
+    {
+        return true;
+    }
+    false
+}
+
+/*
+ * IsPinnedObject
+ *		Given the class + OID identity of a database object, report whether
+ *		it is "pinned", that is not droppable because the system requires it.
+ *
+ * We used to represent this explicitly in pg_depend, but that proved to be
+ * an undesirable amount of overhead, so now we rely on an OID range test.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsPinnedObject(classId: Oid, objectId: Oid) -> bool {
+    /*
+     * Objects with OIDs above FirstUnpinnedObjectId are never pinned.  Since
+     * the OID generator skips this range when wrapping around, this check
+     * guarantees that user-defined objects are never considered pinned.
+     */
+    if objectId >= FirstUnpinnedObjectId as Oid {
+        return false;
+    }
+
+    /*
+     * Large objects are never pinned.  We need this special case because
+     * their OIDs can be user-assigned.
+     */
+    if classId == LargeObjectRelationId as Oid {
+        return false;
+    }
+
+    /*
+     * There are a few objects defined in the catalog .dat files that, as a
+     * matter of policy, we prefer not to treat as pinned.  We used to handle
+     * that by excluding them from pg_depend, but it's just as easy to
+     * hard-wire their OIDs here.  (If the user does indeed drop and recreate
+     * them, they'll have new but certainly-unpinned OIDs, so no problem.)
+     *
+     * Checking both classId and objectId is overkill, since OIDs below
+     * FirstGenbkiObjectId should be globally unique, but do it anyway for
+     * robustness.
+     */
+
+    /* the public namespace is not pinned */
+    if classId == NamespaceRelationId as Oid && objectId == PG_PUBLIC_NAMESPACE as Oid {
+        return false;
+    }
+
+    /*
+     * Databases are never pinned.  It might seem that it'd be prudent to pin
+     * at least template0; but we do this intentionally so that template0 and
+     * template1 can be rebuilt from each other, thus letting them serve as
+     * mutual backups (as long as you've not modified template1, anyway).
+     */
+    if classId == DatabaseRelationId as Oid {
+        return false;
+    }
+
+    /*
+     * All other initdb-created objects are pinned.  This is overkill (the
+     * system doesn't really depend on having every last weird datatype, for
+     * instance) but generating only the minimum required set of dependencies
+     * seems hard, and enforcing an accurate list would be much more expensive
+     * than the simple range test used here.
+     */
+    true
+}
+
+/*
+ * GetNewOidWithIndex
+ *		Generate a new OID that is unique within the system relation.
+ *
+ * Since the OID is not immediately inserted into the table, there is a
+ * race condition here; but a problem could occur only if someone else
+ * managed to cycle through 2^32 OIDs and generate the same OID before we
+ * finish inserting our row.  This seems unlikely to be a problem.  Note
+ * that if we had to *commit* the row to end the race condition, the risk
+ * would be rather higher; therefore we use SnapshotAny in the test, so that
+ * we will see uncommitted rows.  (We used to use SnapshotDirty, but that has
+ * the disadvantage that it ignores recently-deleted rows, creating a risk
+ * of transient conflicts for as long as our own MVCC snapshots think a
+ * recently-deleted row is live.  The risk is far higher when selecting TOAST
+ * OIDs, because SnapshotToast considers dead rows as active indefinitely.)
+ *
+ * Note that we are effectively assuming that the table has a relatively small
+ * number of entries (much less than 2^32) and there aren't very long runs of
+ * consecutive existing OIDs.  This is a mostly reasonable assumption for
+ * system catalogs.
+ *
+ * Caller must have a suitable lock on the relation.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn GetNewOidWithIndex(
+    relation: Relation,
+    indexId: Oid,
+    oidcolumn: AttrNumber,
+) -> Oid {
+    pg_func!(GetNewOidWithIndex);
+    let mut newOid: Oid;
+    let mut scan: SysScanDesc;
+    let mut key = MaybeUninit::<ScanKeyData>::uninit();
+    let mut collides: bool;
+    let mut retries: uint64 = 0;
+    let mut retries_before_log: uint64 = GETNEWOID_LOG_THRESHOLD as uint64;
+
+    /* Only system relations are supported */
+    Assert!(IsSystemRelation(relation));
+
+    /* In bootstrap mode, we don't have any indexes to use */
+    if IsBootstrapProcessingMode() {
+        return GetNewObjectId();
+    }
+
+    /*
+     * We should never be asked to generate a new pg_type OID during
+     * pg_upgrade; doing so would risk collisions with the OIDs it wants to
+     * assign.  Hitting this assert means there's some path where we failed to
+     * ensure that a type OID is determined by commands in the dump script.
+     */
+    Assert!(!IsBinaryUpgrade || RelationGetRelid(relation) != TypeRelationId as Oid);
+
+    /* Generate new OIDs until we find one not in the table */
+    loop {
+        CHECK_FOR_INTERRUPTS();
+
+        newOid = GetNewObjectId();
+
+        ScanKeyInit(
+            key.as_mut_ptr(),
+            oidcolumn,
+            BTEqualStrategyNumber as StrategyNumber,
+            F_OIDEQ as RegProcedure,
+            ObjectIdGetDatum(newOid),
+        );
+
+        /* see notes above about using SnapshotAny */
+        scan = systable_beginscan(relation, indexId, true, SnapshotAny(), 1, key.as_mut_ptr());
+
+        collides = HeapTupleIsValid(systable_getnext(scan));
+
+        systable_endscan(scan);
+
+        /*
+         * Log that we iterate more than GETNEWOID_LOG_THRESHOLD but have not
+         * yet found OID unused in the relation. Then repeat logging with
+         * exponentially increasing intervals until we iterate more than
+         * GETNEWOID_LOG_MAX_INTERVAL. Finally repeat logging every
+         * GETNEWOID_LOG_MAX_INTERVAL unless an unused OID is found. This
+         * logic is necessary not to fill up the server log with the similar
+         * messages.
+         */
+        if retries >= retries_before_log {
+            ereport!(
+                LOG,
+                errmsg!(
+                    "still searching for an unused OID in relation \"%s\"",
+                    RelationGetRelationName(relation)
+                ),
+                errdetail_plural!(
+                    "OID candidates have been checked %llu time, but no unused OID has been found yet.",
+                    "OID candidates have been checked %llu times, but no unused OID has been found yet.",
+                    retries as c_ulong,
+                    retries
+                )
+            );
+
+            /*
+             * Double the number of retries to do before logging next until it
+             * reaches GETNEWOID_LOG_MAX_INTERVAL.
+             */
+            if retries_before_log.wrapping_mul(2) <= GETNEWOID_LOG_MAX_INTERVAL as uint64 {
+                retries_before_log = retries_before_log.wrapping_mul(2);
+            } else {
+                retries_before_log =
+                    retries_before_log.wrapping_add(GETNEWOID_LOG_MAX_INTERVAL as uint64);
+            }
+        }
+
+        retries = retries.wrapping_add(1);
+        if !collides {
+            break;
+        }
+    }
+
+    /*
+     * If at least one log message is emitted, also log the completion of OID
+     * assignment.
+     */
+    if retries > GETNEWOID_LOG_THRESHOLD as uint64 {
+        ereport!(
+            LOG,
+            errmsg_plural!(
+                "new OID has been assigned in relation \"%s\" after %llu retry",
+                "new OID has been assigned in relation \"%s\" after %llu retries",
+                retries as c_ulong,
+                RelationGetRelationName(relation),
+                retries
+            )
+        );
+    }
+
+    newOid
+}
+
+/*
+ * GetNewRelFileNumber
+ *		Generate a new relfilenumber that is unique within the
+ *		database of the given tablespace.
+ *
+ * If the relfilenumber will also be used as the relation's OID, pass the
+ * opened pg_class catalog, and this routine will guarantee that the result
+ * is also an unused OID within pg_class.  If the result is to be used only
+ * as a relfilenumber for an existing relation, pass NULL for pg_class.
+ *
+ * As with GetNewOidWithIndex(), there is some theoretical risk of a race
+ * condition, but it doesn't seem worth worrying about.
+ *
+ * Note: we don't support using this in bootstrap mode.  All relations
+ * created by bootstrap have preassigned OIDs, so there's no need.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn GetNewRelFileNumber(
+    reltablespace: Oid,
+    pg_class: Relation,
+    relpersistence: c_char,
+) -> RelFileNumber {
+    pg_func!(GetNewRelFileNumber);
+    /* uninitialized in the C */
+    let mut rlocator: RelFileLocatorBackend = core::mem::zeroed();
+    let mut rpath: RelPathStr;
+    let mut collides: bool;
+    let procNumber: ProcNumber;
+
+    /*
+     * If we ever get here during pg_upgrade, there's something wrong; all
+     * relfilenumber assignments during a binary-upgrade run should be
+     * determined by commands in the dump script.
+     */
+    Assert!(!IsBinaryUpgrade);
+
+    match relpersistence as u8 {
+        RELPERSISTENCE_TEMP => {
+            procNumber = ProcNumberForTempRelations();
+        }
+        /* RELPERSISTENCE_UNLOGGED falls through to RELPERSISTENCE_PERMANENT */
+        RELPERSISTENCE_UNLOGGED | RELPERSISTENCE_PERMANENT => {
+            procNumber = INVALID_PROC_NUMBER as ProcNumber;
+        }
+        _ => {
+            elog!(ERROR, "invalid relpersistence: %c", relpersistence as c_int);
+            #[allow(unreachable_code)]
+            return InvalidRelFileNumber; /* placate compiler */
+        }
+    }
+
+    /* This logic should match RelationInitPhysicalAddr */
+    rlocator.locator.spcOid = if reltablespace != 0 {
+        reltablespace
+    } else {
+        MyDatabaseTableSpace
+    };
+    rlocator.locator.dbOid = if rlocator.locator.spcOid == GLOBALTABLESPACE_OID as Oid {
+        InvalidOid
+    } else {
+        MyDatabaseId
+    };
+
+    /*
+     * The relpath will vary based on the backend number, so we must
+     * initialize that properly here to make sure that any collisions based on
+     * filename are properly detected.
+     */
+    rlocator.backend = procNumber;
+
+    loop {
+        CHECK_FOR_INTERRUPTS();
+
+        /* Generate the OID */
+        if !pg_class.is_null() {
+            rlocator.locator.relNumber = GetNewOidWithIndex(
+                pg_class,
+                ClassOidIndexId as Oid,
+                Anum_pg_class_oid as AttrNumber,
+            );
+        } else {
+            rlocator.locator.relNumber = GetNewObjectId();
+        }
+
+        /* Check for existing file of same name */
+        rpath = relpath(rlocator, MAIN_FORKNUM);
+
+        if access(rpath.str_.as_ptr(), F_OK) == 0 {
+            /* definite collision */
+            collides = true;
+        } else {
+            /*
+             * Here we have a little bit of a dilemma: if errno is something
+             * other than ENOENT, should we declare a collision and loop? In
+             * practice it seems best to go ahead regardless of the errno.  If
+             * there is a colliding file we will get an smgr failure when we
+             * attempt to create the new relation file.
+             */
+            collides = false;
+        }
+        if !collides {
+            break;
+        }
+    }
+
+    rlocator.locator.relNumber
+}
+
+/*
+ * SQL callable interface for GetNewOidWithIndex().  Outside of initdb's
+ * direct insertions into catalog tables, and recovering from corruption, this
+ * should rarely be needed.
+ *
+ * Function is intentionally not documented in the user facing docs.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_nextoid(fcinfo: FunctionCallInfo) -> Datum {
+    pg_func!(pg_nextoid);
+    let reloid: Oid = PG_GETARG_OID(fcinfo, 0);
+    let attname: Name = PG_GETARG_NAME(fcinfo, 1);
+    let idxoid: Oid = PG_GETARG_OID(fcinfo, 2);
+    let rel: Relation;
+    let idx: Relation;
+    let atttuple: HeapTuple;
+    let attform: Form_pg_attribute;
+    let attno: AttrNumber;
+    let newoid: Oid;
+
+    /*
+     * As this function is not intended to be used during normal running, and
+     * only supports system catalogs (which require superuser permissions to
+     * modify), just checking for superuser ought to not obstruct valid
+     * usecases.
+     */
+    if !superuser() {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+            errmsg!("must be superuser to call %s()", c"pg_nextoid".as_ptr())
+        );
+    }
+
+    rel = table_open(reloid, RowExclusiveLock as LOCKMODE);
+    idx = index_open(idxoid, RowExclusiveLock as LOCKMODE);
+
+    if !IsSystemRelation(rel) {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg!("pg_nextoid() can only be used on system catalogs")
+        );
+    }
+
+    if (*(*idx).rd_index).indrelid != RelationGetRelid(rel) {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg!(
+                "index \"%s\" does not belong to table \"%s\"",
+                RelationGetRelationName(idx),
+                RelationGetRelationName(rel)
+            )
+        );
+    }
+
+    atttuple = SearchSysCacheAttName(reloid, NameStr(attname));
+    if !HeapTupleIsValid(atttuple) {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_UNDEFINED_COLUMN),
+            errmsg!(
+                "column \"%s\" of relation \"%s\" does not exist",
+                NameStr(attname),
+                RelationGetRelationName(rel)
+            )
+        );
+    }
+
+    attform = GETSTRUCT(atttuple) as Form_pg_attribute;
+    attno = (*attform).attnum;
+
+    if (*attform).atttypid != OIDOID as Oid {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg!("column \"%s\" is not of type oid", NameStr(attname))
+        );
+    }
+
+    if IndexRelationGetNumberOfKeyAttributes(idx) != 1
+        || *(&raw const (*(*idx).rd_index).indkey.values)
+            .cast::<int16>()
+            .add(0)
+            != attno
+    {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg!(
+                "index \"%s\" is not the index for column \"%s\"",
+                RelationGetRelationName(idx),
+                NameStr(attname)
+            )
+        );
+    }
+
+    newoid = GetNewOidWithIndex(rel, idxoid, attno);
+
+    ReleaseSysCache(atttuple);
+    table_close(rel, RowExclusiveLock as LOCKMODE);
+    index_close(idx, RowExclusiveLock as LOCKMODE);
+
+    ObjectIdGetDatum(newoid)
+}
+
+/*
+ * SQL callable interface for StopGeneratingPinnedObjectIds().
+ *
+ * This is only to be used by initdb, so it's intentionally not documented in
+ * the user facing docs.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_stop_making_pinned_objects(_fcinfo: FunctionCallInfo) -> Datum {
+    pg_func!(pg_stop_making_pinned_objects);
+    /*
+     * Belt-and-suspenders check, since StopGeneratingPinnedObjectIds will
+     * fail anyway in non-single-user mode.
+     */
+    if !superuser() {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+            errmsg!(
+                "must be superuser to call %s()",
+                c"pg_stop_making_pinned_objects".as_ptr()
+            )
+        );
+    }
+
+    StopGeneratingPinnedObjectIds();
+
+    /* PG_RETURN_VOID() */
+    0 as Datum
+}

@@ -1,19 +1,14 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'parse_enr.c',
-  'parse_jsontable.c',
-  'parse_merge.c',
-  'parse_node.c',
-  'parse_param.c',
-  'parse_type.c',
-  'scansup.c',
 )
 
 # Build a small utility static lib for the parser. The generation of the
 # parser is slow, and building this separately avoids other parts of the
 # backend having to wait till gram.h is generated.
-parser_sources = files('parser.c')
+# parser.c used to be the first source here; it is parser.rs now, in the
+# be_parser crate, and the library holds the generated scanner and grammar.
+parser_sources = []
 
 backend_scanner = custom_target('scan',
   input: 'scan.l',

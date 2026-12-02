@@ -107,3 +107,17 @@ pub unsafe fn relpathbackend(
         forknum,
     )
 }
+
+/// First argument is a RelFileLocatorBackend
+///
+/// ```c
+/// #define relpath(rlocator, forknum) \
+///     relpathbackend((rlocator).locator, (rlocator).backend, forknum)
+/// ```
+///
+/// The twin takes the RelFileLocatorBackend by value; the macro only reads
+/// its fields.
+#[inline(always)]
+pub unsafe fn relpath(rlocator: RelFileLocatorBackend, forknum: ForkNumber) -> RelPathStr {
+    relpathbackend(rlocator.locator, rlocator.backend, forknum)
+}

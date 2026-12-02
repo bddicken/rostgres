@@ -81,6 +81,21 @@ pub unsafe fn RelationGetForm(relation: Relation) -> Form_pg_class {
     (*relation).rd_rel
 }
 
+/// RelationIsMapped
+///      True if the relation uses the relfilenumber map.  Note multiple eval
+///      of argument!
+///
+/// ```c
+/// #define RelationIsMapped(relation) \
+///     (RELKIND_HAS_STORAGE((relation)->rd_rel->relkind) && \
+///      ((relation)->rd_rel->relfilenode == InvalidRelFileNumber))
+/// ```
+#[inline(always)]
+pub unsafe fn RelationIsMapped(relation: Relation) -> bool {
+    RELKIND_HAS_STORAGE((*(*relation).rd_rel).relkind)
+        && ((*(*relation).rd_rel).relfilenode == InvalidRelFileNumber)
+}
+
 /// RelationGetNumberOfAttributes
 ///      Returns the total number of attributes in a relation.
 ///

@@ -66,8 +66,8 @@ oxigres_backend = custom_target('oxigres_backend',
     '@DEPFILE@',
   ],
   # The bindings are generated from the C headers, some of which are
-  # themselves generated.
-  depends: [generated_backend_headers_stamp],
+  # themselves generated (gram.h, for gram_wrapper.h, by backend_parser).
+  depends: [generated_backend_headers_stamp, backend_parser],
   console: true,
   build_by_default: false,
 )

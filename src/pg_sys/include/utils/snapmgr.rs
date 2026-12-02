@@ -2,6 +2,14 @@
 
 use crate::*;
 
+/// `#define SnapshotAny (&SnapshotAnyData)`
+///
+/// A function, as SnapshotSelf below is.
+#[inline(always)]
+pub unsafe fn SnapshotAny() -> Snapshot {
+    &raw mut SnapshotAnyData
+}
+
 /// `#define SnapshotSelf (&SnapshotSelfData)`
 ///
 /// A function, since the address of an extern static is not a constant

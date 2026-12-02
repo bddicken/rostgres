@@ -134,3 +134,35 @@ pub unsafe fn SearchSysCacheList2(
 ) -> *mut catclist {
     SearchSysCacheList(cacheId, 2, key1, key2, 0)
 }
+
+/// ```c
+/// #define SearchSysCacheList3(cacheId, key1, key2, key3) \
+///     SearchSysCacheList(cacheId, 3, key1, key2, key3)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheList3(
+    cacheId: SysCacheIdentifier,
+    key1: Datum,
+    key2: Datum,
+    key3: Datum,
+) -> *mut catclist {
+    SearchSysCacheList(cacheId, 3, key1, key2, key3)
+}
+
+/// ```c
+/// #define GetSysCacheOid3(cacheId, oidcol, key1, key2, key3) \
+///     GetSysCacheOid(cacheId, oidcol, key1, key2, key3, 0)
+/// ```
+///
+/// `oidcol` is an AttrNumber; the caller converts an `Anum_*` constant
+/// (a plain int in C) where the C's argument passing does.
+#[inline(always)]
+pub unsafe fn GetSysCacheOid3(
+    cacheId: SysCacheIdentifier,
+    oidcol: AttrNumber,
+    key1: Datum,
+    key2: Datum,
+    key3: Datum,
+) -> Oid {
+    GetSysCacheOid(cacheId, oidcol, key1, key2, key3, 0)
+}

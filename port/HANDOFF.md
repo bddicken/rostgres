@@ -69,8 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed the seven `rewrite` files and the last two
-  `utils/activity` files (`pgstat_shmem.c`, `backend_status.c`): 265
+  the commit that landed 23 `catalog` files and the last eight `parser`
+  files (`parser.c` among them): 296
   of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -304,29 +304,20 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 
-Running at the commit that landed the `rewrite` directory (the pipeline
-rolls, so this list is only right as of the commit that last touched it);
-every job below is `TEST: none` unless said.
-Porters, each one file from tree `c8f36edf5826` unless said:
-`pg_shdepend.c` with `dependency.c`, `index.c`, `heap.c` (these three from
-tree `76e2a71848da`); `aclchk.c`; `namespace.c`; `objectaddress.c`;
-`relcache.c`.
-In review: `pg_type.c`, `storage.c`, `pg_operator.c`, `pg_proc.c` (base
-tree `f239b744e44d`, tree `bcf13b6f97f4`; `storage.c` is to be read twice).
-Reviewed ("take as is") and waiting for the next batch, all from base
-`f239b744e44d` unless said: fifteen small `catalog` files (tree
-`f0a72433f65d`); `catalog.c`, `pg_inherits.c`, `pg_subscription.c`,
-`pg_enum.c`, `pg_aggregate.c` (tree `75c0de7ca8f8`); `pg_depend.c`,
-`pg_constraint.c`, `pg_publication.c` (tree `7ee43270834c`); eight small
-`parser` files (base `f7e6d24695b7`, tree `c9f1acb983d5`: it adds a second
-bindgen run for `gram.h`, needs `backend_parser` in the `depends:` of
-`oxigres_backend`, `parser_sources = []` with `parser.c` removed by hand,
-`parser/scanner.h` in `wrapper.h`, and a paragraph in RULES.md section 4;
-its reviewer's report has the exact steps). In every one of these, keep
-main's copy of the twins that several porters wrote (`objectaddress.rs`,
-`SearchSysCache*`, `InvokeObjectPost*`, `query_tree_walker`,
-`type_is_array`).
-Next in line: `guc.c`, then phase C.
+Running at the commit that landed 23 `catalog` files and `parser.c` (the
+pipeline rolls, so this list is only right as of the commit that last
+touched it); every job below is `TEST: none` unless said.
+Porters, each one file: `pg_shdepend.c` with `dependency.c` (from tree
+`76e2a71848da`); `aclchk.c`, `namespace.c`, `objectaddress.c`, `relcache.c`
+(from tree `c8f36edf5826`); `guc.c` (from tree `ab55366f7027`).
+In review: `index.c` (base tree `76e2a71848da`, tree `a9e669377609`);
+`heap.c` (base `76e2a71848da`, tree `e8504c1a2c61`).
+Reviewed ("take as is") and waiting for the next batch: `pg_type.c`,
+`storage.c`, `pg_operator.c`, `pg_proc.c` (base `f239b744e44d`, tree
+`bcf13b6f97f4`; keep main's copies of the twins that several porters
+wrote, and both sets of additions to `utils/rel.rs`).
+Next in line: phase C (`statistics`, `partitioning`, `optimizer`...), see
+`python3 port/tools/queue.py`.
 `elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it
 needs a decision (a C shim for those entry points, or leaving the file C

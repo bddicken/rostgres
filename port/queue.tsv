@@ -134,8 +134,8 @@ B040	B	src/backend/utils/cache	1	2502	1	done	catcache.c
 B041	B	src/backend/utils/cache	1	3122	1	done	typcache.c
 B042	B	src/backend/utils/cache	1	4050	1	done	lsyscache.c
 B043	B	src/backend/utils/cache	1	7095	0	todo	relcache.c
-B044	B	src/backend/parser	5	1424	0	todo	parse_enr.c scansup.c parse_param.c parse_merge.c parse_node.c
-B045	B	src/backend/parser	3	1904	0	todo	parser.c parse_jsontable.c parse_type.c
+B044	B	src/backend/parser	5	1424	5	done	parse_enr.c scansup.c parse_param.c parse_merge.c parse_node.c
+B045	B	src/backend/parser	3	1904	3	done	parser.c parse_jsontable.c parse_type.c
 B046	B	src/backend/parser	2	2185	2	done	parse_collate.c parse_oper.c
 B047	B	src/backend/parser	1	1270	1	done	parse_cte.c
 B048	B	src/backend/parser	1	2043	1	done	parse_target.c
@@ -151,16 +151,16 @@ B057	B	src/backend/rewrite	4	1760	4	done	rewriteRemove.c rewriteSupport.c rewrit
 B058	B	src/backend/rewrite	1	947	1	done	rowsecurity.c
 B059	B	src/backend/rewrite	1	1981	1	done	rewriteManip.c
 B060	B	src/backend/rewrite	1	4772	1	done	rewriteHandler.c
-B061	B	src/backend/catalog	5	511	0	todo	pg_class.c pg_tablespace.c pg_parameter_acl.c pg_namespace.c pg_cast.c
-B062	B	src/backend/catalog	5	1035	0	todo	pg_range.c pg_conversion.c pg_largeobject.c pg_collation.c pg_db_role_setting.c
-B063	B	src/backend/catalog	5	1831	0	todo	objectaccess.c pg_attrdef.c indexing.c partition.c toasting.c
-B064	B	src/backend/catalog	3	2200	0	todo	pg_inherits.c pg_subscription.c catalog.c
-B065	B	src/backend/catalog	2	1867	0	todo	pg_enum.c pg_aggregate.c
+B061	B	src/backend/catalog	5	511	5	done	pg_class.c pg_tablespace.c pg_parameter_acl.c pg_namespace.c pg_cast.c
+B062	B	src/backend/catalog	5	1035	5	done	pg_range.c pg_conversion.c pg_largeobject.c pg_collation.c pg_db_role_setting.c
+B063	B	src/backend/catalog	5	1831	5	done	objectaccess.c pg_attrdef.c indexing.c partition.c toasting.c
+B064	B	src/backend/catalog	3	2200	3	done	pg_inherits.c pg_subscription.c catalog.c
+B065	B	src/backend/catalog	2	1867	2	done	pg_enum.c pg_aggregate.c
 B066	B	src/backend/catalog	2	2081	0	todo	pg_type.c storage.c
 B067	B	src/backend/catalog	2	2392	0	todo	pg_operator.c pg_proc.c
-B068	B	src/backend/catalog	1	1295	0	todo	pg_depend.c
-B069	B	src/backend/catalog	1	1781	0	todo	pg_constraint.c
-B070	B	src/backend/catalog	1	1800	0	todo	pg_publication.c
+B068	B	src/backend/catalog	1	1295	1	done	pg_depend.c
+B069	B	src/backend/catalog	1	1781	1	done	pg_constraint.c
+B070	B	src/backend/catalog	1	1800	1	done	pg_publication.c
 B071	B	src/backend/catalog	1	1817	0	todo	pg_shdepend.c
 B072	B	src/backend/catalog	1	3118	0	todo	dependency.c
 B073	B	src/backend/catalog	1	4413	0	todo	index.c

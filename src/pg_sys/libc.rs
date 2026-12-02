@@ -371,6 +371,21 @@ pub fn S_ISREG(m: crate::mode_t) -> c_int {
     ((m & crate::S_IFMT as crate::mode_t) == crate::S_IFREG as crate::mode_t) as c_int
 }
 
+/// `<sys/stat.h>`: whether a file mode is that of a symbolic link.
+///
+/// ```c
+/// /* macOS, FreeBSD */
+/// #define S_ISLNK(m) (((m) & S_IFMT) == S_IFLNK)
+/// /* glibc */
+/// #define S_ISLNK(mode) __S_ISTYPE((mode), __S_IFLNK)
+/// ```
+///
+/// See S_ISDIR.
+#[inline(always)]
+pub fn S_ISLNK(m: crate::mode_t) -> c_int {
+    ((m & crate::S_IFMT as crate::mode_t) == crate::S_IFLNK as crate::mode_t) as c_int
+}
+
 /// `<sys/stat.h>`: the access, modification and status-change times of a
 /// `struct stat`, in whole seconds.
 ///
@@ -952,6 +967,10 @@ unsafe extern "C" {
     pub fn isprint(c: c_int) -> c_int;
 
     pub fn isxdigit(c: c_int) -> c_int;
+
+    pub fn isupper(c: c_int) -> c_int;
+
+    pub fn tolower(c: c_int) -> c_int;
 
     /* <math.h> */
     pub fn acos(x: c_double) -> c_double;

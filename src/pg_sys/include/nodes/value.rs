@@ -19,3 +19,11 @@ pub unsafe fn intVal<T>(v: *const T) -> c_int {
 pub unsafe fn strVal<T>(v: *const T) -> *mut c_char {
     (*castNode::<crate::String, T>(T_String, v)).sval
 }
+
+/// `#define boolVal(v) (castNode(Boolean, v)->boolval)`
+///
+/// The twin is the macro read as a value.
+#[inline(always)]
+pub unsafe fn boolVal<T>(v: *const T) -> bool {
+    (*castNode::<Boolean, T>(T_Boolean, v)).boolval
+}

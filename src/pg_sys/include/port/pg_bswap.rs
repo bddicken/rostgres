@@ -89,6 +89,34 @@ pub fn pg_hton32(x: uint32) -> uint32 {
     pg_bswap32(x)
 }
 
+/// `#define pg_ntoh16(x) (x)`
+#[cfg(target_endian = "big")]
+#[inline(always)]
+pub fn pg_ntoh16(x: uint16) -> uint16 {
+    x
+}
+
+/// `#define pg_ntoh16(x) pg_bswap16(x)`
+#[cfg(target_endian = "little")]
+#[inline(always)]
+pub fn pg_ntoh16(x: uint16) -> uint16 {
+    pg_bswap16(x)
+}
+
+/// `#define pg_ntoh32(x) (x)`
+#[cfg(target_endian = "big")]
+#[inline(always)]
+pub fn pg_ntoh32(x: uint32) -> uint32 {
+    x
+}
+
+/// `#define pg_ntoh32(x) pg_bswap32(x)`
+#[cfg(target_endian = "little")]
+#[inline(always)]
+pub fn pg_ntoh32(x: uint32) -> uint32 {
+    pg_bswap32(x)
+}
+
 /// Rearrange the bytes of a Datum from big-endian order into the native byte
 /// order.  On big-endian machines, this does nothing at all.
 ///

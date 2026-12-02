@@ -66,6 +66,22 @@ pub unsafe fn HeapTupleHeaderXminCommitted(tup: *const HeapTupleHeaderData) -> b
 
 /// ```c
 /// static inline bool
+/// HeapTupleHeaderXminInvalid(const HeapTupleHeaderData *tup) \
+/// {
+///     return (tup->t_infomask & (HEAP_XMIN_COMMITTED | HEAP_XMIN_INVALID)) ==
+///         HEAP_XMIN_INVALID;
+/// }
+/// ```
+///
+/// t_infomask is a uint16, promoted to int before the mask (an int) is
+/// applied.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderXminInvalid(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask as c_int & (HEAP_XMIN_COMMITTED | HEAP_XMIN_INVALID)) == HEAP_XMIN_INVALID
+}
+
+/// ```c
+/// static inline bool
 /// HeapTupleHeaderXminFrozen(const HeapTupleHeaderData *tup)
 /// {
 ///     return (tup->t_infomask & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN;
@@ -77,6 +93,47 @@ pub unsafe fn HeapTupleHeaderXminCommitted(tup: *const HeapTupleHeaderData) -> b
 #[inline(always)]
 pub unsafe fn HeapTupleHeaderXminFrozen(tup: *const HeapTupleHeaderData) -> bool {
     ((*tup).t_infomask as c_int & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetXminFrozen(HeapTupleHeaderData *tup)
+/// {
+///     Assert(!HeapTupleHeaderXminInvalid(tup));
+///     tup->t_infomask |= HEAP_XMIN_FROZEN;
+/// }
+/// ```
+///
+/// The compound assignment computes in int (t_infomask promoted) and
+/// converts back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetXminFrozen(tup: *mut HeapTupleHeaderData) {
+    Assert!(!HeapTupleHeaderXminInvalid(tup));
+    (*tup).t_infomask = ((*tup).t_infomask as c_int | HEAP_XMIN_FROZEN) as uint16;
+}
+
+/// ```c
+/// static inline TransactionId
+/// HeapTupleHeaderGetRawXmax(const HeapTupleHeaderData *tup)
+/// {
+///     return tup->t_choice.t_heap.t_xmax;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetRawXmax(tup: *const HeapTupleHeaderData) -> TransactionId {
+    (*tup).t_choice.t_heap.t_xmax
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetXmax(HeapTupleHeaderData *tup, TransactionId xid)
+/// {
+///     tup->t_choice.t_heap.t_xmax = xid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetXmax(tup: *mut HeapTupleHeaderData, xid: TransactionId) {
+    (*tup).t_choice.t_heap.t_xmax = xid;
 }
 
 /// ```c
@@ -487,6 +544,27 @@ pub unsafe fn HeapTupleHeaderGetUpdateXid(tup: *const HeapTupleHeaderData) -> Tr
 #[inline(always)]
 pub unsafe fn HeapTupleHeaderGetRawCommandId(tup: *const HeapTupleHeaderData) -> CommandId {
     (*tup).t_choice.t_heap.t_field3.t_cid
+}
+
+/// SetCmin is reasonably simple since we never need a combo CID
+///
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetCmin(HeapTupleHeaderData *tup, CommandId cid)
+/// {
+///     Assert(!(tup->t_infomask & HEAP_MOVED));
+///     tup->t_choice.t_heap.t_field3.t_cid = cid;
+///     tup->t_infomask &= ~HEAP_COMBOCID;
+/// }
+/// ```
+///
+/// The compound assignment computes in int (t_infomask promoted) and
+/// converts back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetCmin(tup: *mut HeapTupleHeaderData, cid: CommandId) {
+    Assert!(((*tup).t_infomask as c_int & HEAP_MOVED) == 0);
+    (*tup).t_choice.t_heap.t_field3.t_cid = cid;
+    (*tup).t_infomask = ((*tup).t_infomask as c_int & !HEAP_COMBOCID) as uint16;
 }
 
 /// ```c

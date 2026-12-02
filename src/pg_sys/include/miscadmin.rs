@@ -96,6 +96,30 @@ pub unsafe fn RESUME_INTERRUPTS() {
     core::ptr::write_volatile(p, read_volatile(p).wrapping_sub(1));
 }
 
+/// `#define HOLD_CANCEL_INTERRUPTS()  (QueryCancelHoldoffCount++)`
+///
+/// QueryCancelHoldoffCount is `volatile uint32`: one volatile load and one
+/// volatile store, and the unsigned increment wraps, as in C.
+#[inline(always)]
+pub unsafe fn HOLD_CANCEL_INTERRUPTS() {
+    let p = &raw mut crate::QueryCancelHoldoffCount;
+    core::ptr::write_volatile(p, read_volatile(p).wrapping_add(1));
+}
+
+/// ```c
+/// #define RESUME_CANCEL_INTERRUPTS() \
+/// do { \
+///     Assert(QueryCancelHoldoffCount > 0); \
+///     QueryCancelHoldoffCount--; \
+/// } while(0)
+/// ```
+#[inline(always)]
+pub unsafe fn RESUME_CANCEL_INTERRUPTS() {
+    let p = &raw mut crate::QueryCancelHoldoffCount;
+    crate::Assert!(read_volatile(p) > 0);
+    core::ptr::write_volatile(p, read_volatile(p).wrapping_sub(1));
+}
+
 /// `#define AmRegularBackendProcess() (MyBackendType == B_BACKEND)`
 #[inline(always)]
 pub unsafe fn AmRegularBackendProcess() -> bool {

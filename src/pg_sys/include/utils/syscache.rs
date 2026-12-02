@@ -57,6 +57,21 @@ pub unsafe fn SearchSysCacheExists3(
 }
 
 /// ```c
+/// #define SearchSysCacheExists4(cacheId, key1, key2, key3, key4) \
+///     SearchSysCacheExists(cacheId, key1, key2, key3, key4)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheExists4(
+    cacheId: SysCacheIdentifier,
+    key1: Datum,
+    key2: Datum,
+    key3: Datum,
+    key4: Datum,
+) -> bool {
+    SearchSysCacheExists(cacheId, key1, key2, key3, key4)
+}
+
+/// ```c
 /// #define GetSysCacheHashValue1(cacheId, key1) \
 ///     GetSysCacheHashValue(cacheId, key1, 0, 0, 0)
 /// ```
@@ -123,6 +138,24 @@ pub unsafe fn GetSysCacheOid3(
     key3: Datum,
 ) -> Oid {
     GetSysCacheOid(cacheId, oidcol, key1, key2, key3, 0)
+}
+
+/// ```c
+/// #define GetSysCacheOid4(cacheId, oidcol, key1, key2, key3, key4) \
+///     GetSysCacheOid(cacheId, oidcol, key1, key2, key3, key4)
+/// ```
+///
+/// `oidcol` is an AttrNumber, as for GetSysCacheOid3.
+#[inline(always)]
+pub unsafe fn GetSysCacheOid4(
+    cacheId: SysCacheIdentifier,
+    oidcol: AttrNumber,
+    key1: Datum,
+    key2: Datum,
+    key3: Datum,
+    key4: Datum,
+) -> Oid {
+    GetSysCacheOid(cacheId, oidcol, key1, key2, key3, key4)
 }
 
 /// ```c

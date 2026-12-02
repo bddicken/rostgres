@@ -1,5 +1,7 @@
 //! Twins of the macros and static inline functions in src/include/storage/bufmgr.h.
 
+use core::ffi::*;
+
 use crate::*;
 
 /// ```c
@@ -144,4 +146,19 @@ pub unsafe fn BufferGetPageSize(buffer: Buffer) -> Size {
 #[inline(always)]
 pub unsafe fn BufferGetPage(buffer: Buffer) -> Page {
     BufferGetBlock(buffer) as Page
+}
+
+/// ```c
+/// #define BMR_REL(p_rel) \
+///     ((BufferManagerRelation){.rel = p_rel})
+/// ```
+///
+/// The members the compound literal does not name are zero.
+#[inline(always)]
+pub fn BMR_REL(p_rel: Relation) -> BufferManagerRelation {
+    BufferManagerRelation {
+        rel: p_rel,
+        smgr: core::ptr::null_mut(),
+        relpersistence: 0 as c_char,
+    }
 }

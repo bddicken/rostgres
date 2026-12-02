@@ -67,6 +67,7 @@ const BLOCKLIST: &[&str] = &[
     "InvalidOid",
     "InvalidSubTransactionId",
     "TopSubTransactionId",
+    "FirstCommandId",
     "PG_UINT32_MAX",
     "PG_UINT64_MAX",
     "SIZE_T_ALIGN_MASK",
@@ -80,6 +81,8 @@ const BLOCKLIST: &[&str] = &[
     // as an extern static that no object file defines.  The table is
     // generated from the header instead; see sys_fk_relationships() below.
     "sys_fk_relationships",
+    // commands/dbcommands_xlog.h: offsetof(), a size_t in C.
+    "MinSizeOfDbaseDropRec",
     // datatype/timestamp.h
     "USECS_PER_SEC",
     "USECS_PER_DAY",
@@ -191,6 +194,8 @@ const BLOCKLIST: &[&str] = &[
     // utils/jsonb.h: 0x80000000 is an unsigned int in C; bindgen makes it
     // an i64.
     "JENTRY_HAS_OFF",
+    // libpq/libpq.h: (MaxAllocSize - 1), a size_t.
+    "PQ_LARGE_MESSAGE_LIMIT",
     // utils/memutils.h
     "MaxAllocSize",
     // utils/memutils.h: SIZE_MAX / 2, a size_t; bindgen gives 0.
@@ -469,6 +474,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "itimerval",
     "ITIMER_REAL",
     "SIGALRM",
+    // commands/copyfrom.c: <signal.h>, from c.h: SIGPIPE, which
+    // wait_result_is_signal() is asked about (13 on macOS and in glibc).
+    "SIGPIPE",
     // utils/init/miscinit.c.  <fcntl.h>: open() and fcntl(), whose flags
     // differ by platform (O_CREAT is 0x200 on macOS, 0100 in glibc).
     // <unistd.h>: read(), write(), pwrite() (pg_pwrite outside Windows),

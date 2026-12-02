@@ -26,3 +26,13 @@ pub unsafe fn pq_putmessage(msgtype: c_char, s: *const c_char, len: usize) -> c_
 pub unsafe fn pq_flush() -> c_int {
     (*PqCommMethods).flush.unwrap_unchecked()()
 }
+
+/// `#define PQ_LARGE_MESSAGE_LIMIT (MaxAllocSize - 1)`
+///
+/// Callers of pq_getmessage() must supply a maximum expected message size.
+/// By convention, if there's not any specific reason to use another value,
+/// use PQ_SMALL_MESSAGE_LIMIT for messages that shouldn't be too long, and
+/// PQ_LARGE_MESSAGE_LIMIT for messages that can be long.
+///
+/// MaxAllocSize is a Size, so this is one too.
+pub const PQ_LARGE_MESSAGE_LIMIT: Size = MaxAllocSize - 1;

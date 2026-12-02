@@ -810,6 +810,74 @@ pub unsafe fn vector32_is_highbit_set(v: Vector32) -> bool {
     return vector8_is_highbit_set(v);
 }
 
+/// Return a bitmask formed from the high-bit of each element.
+///
+/// ```c
+/// #ifdef USE_SSE2
+///     return (uint32) _mm_movemask_epi8(v);
+/// #elif defined(USE_NEON)
+///     /*
+///      * Note: It would be faster to use vget_lane_u64 and vshrn_n_u16, but that
+///      * returns a uint64, making it inconvenient to combine mask values from
+///      * multiple vectors.
+///      */
+///     static const uint8 mask[16] = {
+///         1 << 0, 1 << 1, 1 << 2, 1 << 3,
+///         1 << 4, 1 << 5, 1 << 6, 1 << 7,
+///         1 << 0, 1 << 1, 1 << 2, 1 << 3,
+///         1 << 4, 1 << 5, 1 << 6, 1 << 7,
+///     };
+///
+///     uint8x16_t masked = vandq_u8(vld1q_u8(mask), (uint8x16_t) vshrq_n_s8((int8x16_t) v, 7));
+///     uint8x16_t maskedhi = vextq_u8(masked, masked, 8);
+///
+///     return (uint32) vaddvq_u16((uint16x8_t) vzip1q_u8(masked, maskedhi));
+/// #endif
+/// ```
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector8_highbit_mask(v: Vector8) -> uint32 {
+    #[cfg(target_arch = "x86_64")]
+    return _mm_movemask_epi8(v) as uint32;
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    {
+        /*
+         * Note: It would be faster to use vget_lane_u64 and vshrn_n_u16, but that
+         * returns a uint64, making it inconvenient to combine mask values from
+         * multiple vectors.
+         */
+        static mask: [uint8; 16] = [
+            1 << 0,
+            1 << 1,
+            1 << 2,
+            1 << 3,
+            1 << 4,
+            1 << 5,
+            1 << 6,
+            1 << 7,
+            1 << 0,
+            1 << 1,
+            1 << 2,
+            1 << 3,
+            1 << 4,
+            1 << 5,
+            1 << 6,
+            1 << 7,
+        ];
+
+        let masked: uint8x16_t = vandq_u8(
+            vld1q_u8(mask.as_ptr()),
+            vreinterpretq_u8_s8(vshrq_n_s8::<7>(vreinterpretq_s8_u8(v))),
+        );
+        let maskedhi: uint8x16_t = vextq_u8::<8>(masked, masked);
+
+        vaddvq_u16(vreinterpretq_u16_u8(vzip1q_u8(masked, maskedhi))) as uint32
+    }
+}
+
 /// Return the bitwise OR of the inputs
 ///
 /// ```c

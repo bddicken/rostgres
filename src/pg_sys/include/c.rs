@@ -25,6 +25,23 @@ pub fn PointerIsAligned<type_, P>(pointer: *const P) -> bool {
 /// `#define TopSubTransactionId ((SubTransactionId) 1)`
 pub const TopSubTransactionId: SubTransactionId = 1;
 
+/// `#define FirstCommandId ((CommandId) 0)`
+pub const FirstCommandId: CommandId = 0;
+
+/// BoolIsValid
+///      True iff bool is valid.
+///
+/// `#define BoolIsValid(boolean) ((boolean) == false || (boolean) == true)`
+#[inline(always)]
+#[allow(
+    clippy::bool_comparison,
+    clippy::nonminimal_bool,
+    clippy::overly_complex_bool_expr
+)]
+pub fn BoolIsValid(boolean: bool) -> bool {
+    boolean == false || boolean == true
+}
+
 /// `#define OidIsValid(objectId)  ((bool) ((objectId) != InvalidOid))`
 #[inline(always)]
 pub fn OidIsValid(objectId: Oid) -> bool {

@@ -102,6 +102,7 @@ mod include {
         pub mod xlog_internal;
         pub mod xlogdefs;
         pub mod xlogreader;
+        pub mod xlogutils;
     }
     pub mod catalog {
         pub mod index;
@@ -112,6 +113,7 @@ mod include {
         pub mod pg_aggregate;
         pub mod pg_attribute;
         pub mod pg_class;
+        pub mod pg_collation;
         pub mod pg_opfamily;
         pub mod pg_trigger;
         pub mod pg_type;
@@ -120,6 +122,7 @@ mod include {
         pub mod system_fk_info;
     }
     pub mod commands {
+        pub mod dbcommands_xlog;
         pub mod event_trigger;
         pub mod trigger;
     }
@@ -222,6 +225,7 @@ mod include {
     }
     pub mod replication {
         pub mod slot;
+        pub mod walreceiver;
         pub mod worker_internal;
     }
     pub mod storage {
@@ -230,6 +234,8 @@ mod include {
         pub mod bufmgr;
         pub mod bufpage;
         pub mod dsm_impl;
+        pub mod ipc;
+        pub mod itemid;
         pub mod itemptr;
         pub mod lock;
         pub mod locktag;
@@ -353,6 +359,7 @@ pub use include::access::xlog::*;
 pub use include::access::xlog_internal::*;
 pub use include::access::xlogdefs::*;
 pub use include::access::xlogreader::*;
+pub use include::access::xlogutils::*;
 pub use include::c::*;
 pub use include::catalog::index::*;
 pub use include::catalog::namespace::*;
@@ -362,11 +369,13 @@ pub use include::catalog::partition::*;
 pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_attribute::*;
 pub use include::catalog::pg_class::*;
+pub use include::catalog::pg_collation::*;
 pub use include::catalog::pg_opfamily::*;
 pub use include::catalog::pg_trigger::*;
 pub use include::catalog::pg_type::*;
 pub use include::catalog::schemapg::*;
 pub use include::catalog::system_fk_info::*;
+pub use include::commands::dbcommands_xlog::*;
 pub use include::commands::event_trigger::*;
 pub use include::commands::trigger::*;
 pub use include::common::hashfn::*;
@@ -442,12 +451,15 @@ pub use include::regex::regcustom::*;
 pub use include::regex::regex::*;
 pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
+pub use include::replication::walreceiver::*;
 pub use include::replication::worker_internal::*;
 pub use include::storage::block::*;
 pub use include::storage::buf::*;
 pub use include::storage::bufmgr::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::dsm_impl::*;
+pub use include::storage::ipc::*;
+pub use include::storage::itemid::*;
 pub use include::storage::itemptr::*;
 pub use include::storage::lock::*;
 pub use include::storage::locktag::*;

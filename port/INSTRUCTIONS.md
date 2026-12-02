@@ -93,15 +93,16 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed three more files of `commands` (`copyto.c`,
-`tsearchcmds.c`, `vacuum.c`): **472 of 898 C files** are Rust. Phase A is done except the
+last commit landed six more files of `commands` (`sequence.c`,
+`opclasscmds.c`, `subscriptioncmds.c`, `dbcommands.c`, `copyfrom.c`,
+`copyfromparse.c`): **478 of 898 C files** are Rust. Phase A is done except the
 loadable encoding-conversion modules (A069 to A073); phase B is done except
 `elog.c` and the node-support files (section 8); phase C (planner and
 executor, 126 files, 213,595 lines) is done except the five files of
 `pl/plpgsql` (C071 to C074), which are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
-postmaster: 97 files, 165,725 lines) is under way: 42 of its files are
+postmaster: 97 files, 165,725 lines) is under way: 48 of its files are
 landed. After D come E (storage, access methods, WAL, replication: 257
 files, 289,662 lines), F and G.
 
@@ -123,16 +124,15 @@ protocol messages; the behavior suite (our own scenario tests, each sent to
 the oracle and to this tree) 156 tests and 152,642 steps identical.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-finished on `aff6c7b954` (464 files): 372 OK, 20 skipped, and the six
-failures pristine 19.0 has in that container. It was started on this commit
-right after the push (log: `linux-<commit>.log` in the session's scratch
-directory; if no result is recorded in `threads.txt`, run it again). This
-run matters more than usual: `vacuum.c` brings a manual cfg,
-`USE_POSTMASTER_DEATH_SIGNAL`, that is set on Linux and not on macOS, with
-a branch of the twin `PostmasterIsAlive` that had never been compiled; and
-`copyto.c` takes `S_IWGRP`, `S_IWOTH` and `EPIPE` from bindgen.
-`instr_time.rs` has x86-64-only code that has never been compiled
-anywhere (the container is arm64).
+finished on `1a3ed3fa8d` (472 files): 372 OK, 20 skipped, and the six
+failures pristine 19.0 has in that container. That run was the first to
+compile the Linux-only branch of the twin `PostmasterIsAlive` (manual cfg
+`USE_POSTMASTER_DEATH_SIGNAL`). The check builds and tests; it does not
+run clippy, so Linux-only code is never linted. It was started on this
+commit right after the push (log: `linux-<commit>.log` in the session's
+scratch directory; if no result is recorded in `threads.txt`, run it
+again). `instr_time.rs` and `simd.rs` have x86-64-only code that has never
+been compiled anywhere (the container is arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -160,22 +160,22 @@ K = `96bd07a859ba2a0b292298494f5460b65f8bfc3b` (commit `d012c31375`),
 L = `3a1ddc7a801338f5c94bb0dd42bfeb435ed9c341` (commit `b4ce949755`),
 M = `36e8cb2084016c27ad422f7cb9782e7a7361a63a` (commit `c50329a67c`),
 N = `e9bb12ae243ee495a0e0848bab74f9d4fe1eb246` (commit `aff6c7b954`),
-O = `564b227dd9e2650d86372104862c111e33829486` (commit `3a9d7a460f`).
+O = `564b227dd9e2650d86372104862c111e33829486` (commit `3a9d7a460f`),
+P = `4d643f4b559fe120a4f7d54a1eded5c592d56dca` (commit `1a3ed3fa8d`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| cmd8 | `opclasscmds.c`, `sequence.c` (D017, D018) | L | reviewed: take as is; sections 4 and 5 of the review say which page and buffer twins to keep from `main` and which to add. `sequence.c` was tested side by side | `6ef8fdedbf4d7842625c6fc727a094107124aa11` | `cmd8.md`, `cmd8-review.md` |
-| cmd16 | `subscriptioncmds.c` (D029) | N | reviewed: take as is. Nothing was run; the `src/test/subscription` suites in the gate are its only test | `e552bfc6f25b0679e7f76fdc221b8fe4ba094ab0` | `cmd16.md`, `cmd16-review.md` |
-| cmd9 | `copyfrom.c`, `copyfromparse.c` (D019, D021) | L | reviewer running. The COPY input parser was tested side by side | `899963395d15216e760214daca6e5dcd16398408` | `cmd9.md`, `cmd9-review.md` |
-| cmd15 | `dbcommands.c` (D028) | N | reviewer running. Its tree has the `PG_ENSURE_ERROR_CLEANUP` twin (`storage/ipc.rs`) that later jobs copy | `e5e20a90ed1bf3ef24826450a410e33060eafe1e` | `cmd15.md`, `cmd15-review.md` |
-| cmd13 | `analyze.c` (D026) | M | porter running; `TEST: side by side` for the standard statistics functions | | `cmd13.md` |
-| cmd17 | `extension.c` (D030) | N | porter running; an optional side-by-side test of names, control files and update paths | | `cmd17.md` |
-| cmd18 | `repack.c` (D031) | N | porter running | | `cmd18.md` |
+| cmd18 | `repack.c` (D031) | N | reviewed: take as is. Nothing was run; the CONCURRENTLY path and the mapped-relation branch of `swap_relation_files` rest on reading. Merge: in `tableam.rs` keep both `table_relation_copy_for_cluster` and `table_relation_vacuum`; drop its `lib.rs` lines for `ipc` (already there) | `9490efac510a2b9c197a813dd36a6ddfdcce24aa` | `cmd18.md`, `cmd18-review.md` |
+| cmd17 | `extension.c` (D030) | N | reviewer running. Name checks, control-file parser and version graphs were tested side by side | `b44dbdb1fe659fc24937e6c102aaed89912c1973` | `cmd17.md`, `cmd17-review.md` |
+| cmd13 | `analyze.c` (D026) | M | reviewer running. Statistics functions, sampling and whole `analyze_rel` were tested side by side; the test cannot see a re-ordered floating-point expression, so the reviewer reads each one | `8359727379598b05046ff92cc151324309d7f532` | `cmd13.md`, `cmd13-review.md` |
 | cmd19 | `indexcmds.c` (D032) | O | porter running | | `cmd19.md` |
 | cmd20 | `typecmds.c` (D033) | O | porter running | | `cmd20.md` |
 | ex1 | `explain.c` (D034), part 1 of 2: the top through `ExplainNode` (C lines 1 to 2453) | O | porter running. Part 2 (`show_plan_tlist` to the end) starts from ex1's tree once ex1 is reviewed; the file comes in with `take.py <O> <part 2's tree>` | | `ex1.md` |
+| trig1 | `trigger.c` (D035), part 1 of 2: the top through `TriggerEnabled` (C lines 1 to 3596) | P | porter running. Part 2 is the "After-trigger stuff" section to the end | | `trig1.md` |
+| tc1 | `tablecmds.c` (D036), part 1 of 7. Parts by C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | porter running | | `tc1.md` |
+| tcop1 | `cmdtag.c`, `dest.c`, `fastpath.c`, `backend_startup.c`, `pquery.c` (D037, D038) | P | porter running | | `tcop1.md` |
 
 Merge notes already known for these:
 
@@ -195,13 +195,13 @@ Merge notes already known for these:
 - cmd8, cmd9 and later jobs were told that other trees hold
   `table_tuple_insert` and the page twins; `main` has them now.
 
-**Next in the queue** after those: phase D from D035
-(`python3 port/tools/queue.py` lists it), one file to a job:
-`trigger.c` (6,771 lines, two parts), `tablecmds.c` (23,438, six or seven
-parts); then `tcop` (D037 to D040), `libpq` (D041 to D048), `archive`,
-`bootstrap`, `postmaster` (D051 to D059) and `main`. Several small files
-of one directory make one job of 3,000 to 4,500 lines. The crates
-`be_tcop`, `be_libpq`, `be_archive`, `be_bootstrap`, `be_postmaster` and
+**Next in the queue** after those: the later parts of `explain.c`,
+`trigger.c` and `tablecmds.c` as each earlier part is reviewed; then
+`tcop/utility.c` (D039, 3,805 lines), `tcop/postgres.c` (D040, 5,324, two
+parts), `libpq` (D041 to D048), `archive`, `bootstrap`, `postmaster` (D051
+to D059) and `main` (`python3 port/tools/queue.py` lists them). Several
+small files of one directory make one job of 3,000 to 4,500 lines. The
+crates `be_libpq`, `be_archive`, `be_bootstrap`, `be_postmaster` and
 `be_main` exist, empty: a porter only adds its `pub mod` lines. A new
 porter starts from this commit's tree (`git rev-parse 'HEAD^{tree}'`).
 

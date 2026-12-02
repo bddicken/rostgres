@@ -2,16 +2,10 @@
 
 backend_sources += files(
   'analyze.c',
-  'copyfrom.c',
-  'copyfromparse.c',
-  'dbcommands.c',
   'explain.c',
   'extension.c',
   'indexcmds.c',
-  'opclasscmds.c',
   'repack.c',
-  'sequence.c',
-  'subscriptioncmds.c',
   'tablecmds.c',
   'trigger.c',
   'typecmds.c',

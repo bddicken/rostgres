@@ -1232,3 +1232,37 @@ pub unsafe fn table_finish_bulk_insert(rel: Relation, options: uint32) {
         (*(*rel).rd_tableam).finish_bulk_insert.unwrap_unchecked()(rel, options);
     }
 }
+
+/// Insert multiple tuples into a table.
+///
+/// This is like table_tuple_insert(), but inserts multiple tuples in one
+/// operation. That's often faster than calling table_tuple_insert() in a loop,
+/// because e.g. the AM can reduce WAL logging and page locking overhead.
+///
+/// Except for taking `nslots` tuples as input, and an array of TupleTableSlots
+/// in `slots`, the parameters for table_multi_insert() are the same as for
+/// table_tuple_insert().
+///
+/// Note: this leaks memory into the current memory context. You can create a
+/// temporary context before calling this, if that's a problem.
+///
+/// ```c
+/// static inline void
+/// table_multi_insert(Relation rel, TupleTableSlot **slots, int nslots,
+///                    CommandId cid, uint32 options, BulkInsertStateData *bistate)
+/// {
+///     rel->rd_tableam->multi_insert(rel, slots, nslots,
+///                                   cid, options, bistate);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_multi_insert(
+    rel: Relation,
+    slots: *mut *mut TupleTableSlot,
+    nslots: c_int,
+    cid: CommandId,
+    options: uint32,
+    bistate: *mut BulkInsertStateData,
+) {
+    (*(*rel).rd_tableam).multi_insert.unwrap_unchecked()(rel, slots, nslots, cid, options, bistate);
+}

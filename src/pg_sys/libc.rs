@@ -1039,6 +1039,14 @@ unsafe extern "C" {
     )]
     pub static stdout: *mut FILE;
 
+    /// `<stdio.h>`: the standard input stream.  A macro for `__stdinp` on
+    /// macOS and FreeBSD, a variable of this name in glibc and musl.
+    #[cfg_attr(
+        any(target_vendor = "apple", target_os = "freebsd"),
+        link_name = "__stdinp"
+    )]
+    pub static stdin: *mut FILE;
+
     /// `<stdio.h>`.
     pub fn fflush(stream: *mut FILE) -> c_int;
 

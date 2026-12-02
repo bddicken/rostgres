@@ -76,6 +76,8 @@ pub fn PG_VALID_FE_ENCODING(_enc: c_int) -> bool {
 pub use crate::pg_char_to_encoding_private as pg_char_to_encoding;
 /// `#define pg_encoding_to_char pg_encoding_to_char_private`
 pub use crate::pg_encoding_to_char_private as pg_encoding_to_char;
+/// `#define pg_valid_server_encoding pg_valid_server_encoding_private`
+pub use crate::pg_valid_server_encoding_private as pg_valid_server_encoding;
 
 /// `static inline bool is_valid_unicode_codepoint(char32_t c)`
 #[inline(always)]

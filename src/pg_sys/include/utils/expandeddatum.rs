@@ -32,6 +32,25 @@ pub unsafe fn EOHPGetRODatum(eohptr: *const ExpandedObjectHeader) -> Datum {
     PointerGetDatum((&raw const (*eohptr).eoh_ro_ptr).cast::<c_char>())
 }
 
+/// Does the Datum represent a writable expanded object?
+///
+/// ```c
+/// #define DatumIsReadWriteExpandedObject(d, isnull, typlen) \
+///     (((isnull) || (typlen) != -1) ? false : \
+///      VARATT_IS_EXTERNAL_EXPANDED_RW(DatumGetPointer(d)))
+/// ```
+///
+/// As for MakeExpandedObjectReadOnly below, typlen is an int16 at every call
+/// site so far; it is promoted to int for the comparison with -1.
+#[inline(always)]
+pub unsafe fn DatumIsReadWriteExpandedObject(d: Datum, isnull: bool, typlen: int16) -> bool {
+    if isnull || typlen as c_int != -1 {
+        false
+    } else {
+        VARATT_IS_EXTERNAL_EXPANDED_RW(DatumGetPointer(d))
+    }
+}
+
 /// ```c
 /// #define MakeExpandedObjectReadOnly(d, isnull, typlen) \
 ///     (((isnull) || (typlen) != -1) ? (d) : \

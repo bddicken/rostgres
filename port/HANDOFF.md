@@ -76,9 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed thirteen more executor files (`functions.c`,
-  `execPartition.c`, `nodeHashjoin.c` among them)
-  (2026-12-02): 421 of 898 C files (files landed since `fd279c0b3e` were ported without
+  the commit that landed `execMain.c`, `spi.c` and `nodeWindowAgg.c`
+  (2026-12-02): 424 of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -100,7 +99,10 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `createplan.c` (`1695997a38`, 398 files;
+  last on the commit that landed `functions.c` and twelve more executor
+  files (`8ea99621d9`, 421 files: the six known failures and one more,
+  `test_misc/010_index_concurrently_upsert`, which passed 6 times in 6
+  when run alone); before it `1695997a38`, 398 files, expected result;
   before it `9ea18cf697`, 388 files, `ae9ccfb23e`, 356 files, and
   `b984102eaa`, 339
   files, and `72ab71b1b4`, 309
@@ -530,6 +532,13 @@ commit.
   exemption for "the recursion depth at which stack-depth checks fire".
   Nobody has measured the debug/cassert profile, where Rust frames may be
   LARGER than the C's and something 19.0 accepts could fail here.
+  2026-12-02: it stopped the gate for the first time. `select
+  infinite_recurse()` gave a shorter error context than the oracle after
+  `execMain.c` was ported, because rustc kept `ExecutePlan` out of line
+  (64 more bytes per level, the limit reached 6% sooner). Inlining it
+  restored equality. The replay compares that context in full, so the
+  next port on that cycle (`execExprInterp.c`, `execTuples.c`, the
+  portal code in phase D) can do it again; the exemption would end that.
 
 ## Working agreements with the owner
 

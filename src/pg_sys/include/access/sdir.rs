@@ -30,6 +30,18 @@ pub fn ScanDirectionIsBackward(direction: ScanDirection) -> bool {
     direction == BackwardScanDirection
 }
 
+/// ScanDirectionIsNoMovement
+///     True iff scan direction indicates no movement.
+///
+/// ```c
+/// #define ScanDirectionIsNoMovement(direction) \
+///     ((bool) ((direction) == NoMovementScanDirection))
+/// ```
+#[inline(always)]
+pub fn ScanDirectionIsNoMovement(direction: ScanDirection) -> bool {
+    direction == NoMovementScanDirection
+}
+
 /// ScanDirectionIsForward
 ///     True iff scan direction is forward.
 ///

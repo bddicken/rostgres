@@ -9,9 +9,15 @@ resolver = "3"
 members = [
     "compat",
     "src/backend",
+    "src/backend/archive",
+    "src/backend/bootstrap",
     "src/backend/catalog",
+    "src/backend/commands",
     "src/backend/executor",
+    "src/backend/foreign",
     "src/backend/lib",
+    "src/backend/libpq",
+    "src/backend/main",
     "src/backend/nodes",
     "src/backend/optimizer/geqo",
     "src/backend/optimizer/path",
@@ -20,9 +26,11 @@ members = [
     "src/backend/optimizer/util",
     "src/backend/parser",
     "src/backend/partitioning",
+    "src/backend/postmaster",
     "src/backend/regex",
     "src/backend/rewrite",
     "src/backend/statistics",
+    "src/backend/tcop",
     "src/backend/tsearch",
     "src/backend/utils/activity",
     "src/backend/utils/adt",
@@ -76,6 +84,14 @@ be_utils_misc = { path = "src/backend/utils/misc" }
 be_utils_mmgr = { path = "src/backend/utils/mmgr" }
 be_utils_resowner = { path = "src/backend/utils/resowner" }
 be_utils_time = { path = "src/backend/utils/time" }
+be_archive = { path = "src/backend/archive" }
+be_bootstrap = { path = "src/backend/bootstrap" }
+be_commands = { path = "src/backend/commands" }
+be_foreign = { path = "src/backend/foreign" }
+be_libpq = { path = "src/backend/libpq" }
+be_main = { path = "src/backend/main" }
+be_postmaster = { path = "src/backend/postmaster" }
+be_tcop = { path = "src/backend/tcop" }
 
 [workspace.lints.rust]
 # The port is C-shaped: nearly every statement in a ported function is an
@@ -114,6 +130,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(RESOWNER_STATS)',
     'cfg(SELECTIVITY_DEBUG)',
     'cfg(SLEEP_ON_ASSERT)',
+    'cfg(SPI_EXECUTOR_STATS)',
     'cfg(TRACE_SORT)',
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',

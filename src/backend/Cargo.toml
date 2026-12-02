@@ -40,6 +40,14 @@ be_utils_misc.workspace = true
 be_utils_mmgr.workspace = true
 be_utils_resowner.workspace = true
 be_utils_time.workspace = true
+be_archive.workspace = true
+be_bootstrap.workspace = true
+be_commands.workspace = true
+be_foreign.workspace = true
+be_libpq.workspace = true
+be_main.workspace = true
+be_postmaster.workspace = true
+be_tcop.workspace = true
 
 [lints]
 workspace = true

@@ -230,10 +230,10 @@ C059	C	src/backend/executor	1	1993	1	done	nodeHashjoin.c
 C060	C	src/backend/executor	1	2691	0	todo	execTuples.c
 C061	C	src/backend/executor	1	2696	1	done	functions.c
 C062	C	src/backend/executor	1	2771	1	done	execPartition.c
-C063	C	src/backend/executor	1	3281	0	todo	execMain.c
-C064	C	src/backend/executor	1	3433	0	todo	spi.c
+C063	C	src/backend/executor	1	3281	1	done	execMain.c
+C064	C	src/backend/executor	1	3433	1	done	spi.c
 C065	C	src/backend/executor	1	3691	0	todo	nodeHash.c
-C066	C	src/backend/executor	1	4253	0	todo	nodeWindowAgg.c
+C066	C	src/backend/executor	1	4253	1	done	nodeWindowAgg.c
 C067	C	src/backend/executor	1	4885	0	todo	nodeAgg.c
 C068	C	src/backend/executor	1	5089	0	todo	execExpr.c
 C069	C	src/backend/executor	1	5592	0	todo	nodeModifyTable.c

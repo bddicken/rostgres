@@ -3,7 +3,28 @@
 version = 4
 
 [[package]]
+name = "be_archive"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_bootstrap"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_catalog"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_commands"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -17,7 +38,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_foreign"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_lib"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_libpq"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_main"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -80,6 +122,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_postmaster"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_regex"
 version = "19.0.0"
 dependencies = [
@@ -95,6 +144,13 @@ dependencies = [
 
 [[package]]
 name = "be_statistics"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_tcop"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -206,9 +262,15 @@ version = "19.0.0"
 name = "oxigres_backend"
 version = "19.0.0"
 dependencies = [
+ "be_archive",
+ "be_bootstrap",
  "be_catalog",
+ "be_commands",
  "be_executor",
+ "be_foreign",
  "be_lib",
+ "be_libpq",
+ "be_main",
  "be_nodes",
  "be_optimizer_geqo",
  "be_optimizer_path",
@@ -217,9 +279,11 @@ dependencies = [
  "be_optimizer_util",
  "be_parser",
  "be_partitioning",
+ "be_postmaster",
  "be_regex",
  "be_rewrite",
  "be_statistics",
+ "be_tcop",
  "be_tsearch",
  "be_utils_activity",
  "be_utils_adt",

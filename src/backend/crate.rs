@@ -11,9 +11,15 @@
 
 #![no_std]
 
+extern crate be_archive;
+extern crate be_bootstrap;
 extern crate be_catalog;
+extern crate be_commands;
 extern crate be_executor;
+extern crate be_foreign;
 extern crate be_lib;
+extern crate be_libpq;
+extern crate be_main;
 extern crate be_nodes;
 extern crate be_optimizer_geqo;
 extern crate be_optimizer_path;
@@ -22,9 +28,11 @@ extern crate be_optimizer_prep;
 extern crate be_optimizer_util;
 extern crate be_parser;
 extern crate be_partitioning;
+extern crate be_postmaster;
 extern crate be_regex;
 extern crate be_rewrite;
 extern crate be_statistics;
+extern crate be_tcop;
 extern crate be_tsearch;
 extern crate be_utils_activity;
 extern crate be_utils_adt;

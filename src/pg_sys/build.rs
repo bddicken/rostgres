@@ -50,6 +50,8 @@ const BLOCKLIST: &[&str] = &[
     "InvalidTransactionId",
     "FrozenTransactionId",
     "FirstNormalTransactionId",
+    // access/tupmacs.h: 0x204081U, an unsigned int
+    "SPREAD_BITS_MULTIPLIER_32",
     // access/xact.h
     "MinSizeOfXactInvals",
     "XACT_FLAGS_ACCESSEDTEMPNAMESPACE",
@@ -87,6 +89,11 @@ const BLOCKLIST: &[&str] = &[
     "END_TIMESTAMP",
     // executor/hashjoin.h: MAXALIGN(sizeof(...))
     "HJTUPLE_OVERHEAD",
+    "SKEW_BUCKET_OVERHEAD",
+    "HASH_CHUNK_HEADER_SIZE",
+    // executor/hashjoin.h: (Size) cast
+    "HASH_CHUNK_SIZE",
+    "HASH_CHUNK_THRESHOLD",
     // nodes/tidbitmap.h: MaxHeapTuplesPerPage, which has a cast
     "TBM_MAX_TUPLES_PER_PAGE",
     // portability/instr_time.h: INT64CONST

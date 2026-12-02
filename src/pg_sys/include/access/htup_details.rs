@@ -544,3 +544,17 @@ pub unsafe fn HeapTupleHeaderHasMatch(tup: *const MinimalTupleData) -> bool {
 pub unsafe fn HeapTupleHeaderSetMatch(tup: *mut MinimalTupleData) {
     (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int | HEAP_TUPLE_HAS_MATCH) as uint16;
 }
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderClearMatch(MinimalTupleData *tup)
+/// {
+///     tup->t_infomask2 &= ~HEAP_TUPLE_HAS_MATCH;
+/// }
+/// ```
+///
+/// t_infomask2 is a uint16, promoted to int for the `&=` and converted back.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderClearMatch(tup: *mut MinimalTupleData) {
+    (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int & !HEAP_TUPLE_HAS_MATCH) as uint16;
+}

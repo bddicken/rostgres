@@ -209,6 +209,16 @@ behaviour is defined, including the ones that look like accidents.
   `errmsg!` macro takes a literal and checks it at compile time. Say in a
   comment which formats can reach the call and that each takes the
   arguments passed.
+- A twin whose C body is undefined for an argument a caller really passes
+  computes what the compiled C gives on x86-64 and arm64, and its doc
+  comment says for which inputs, why, and what that result is.
+  `pg_rotate_right32(word, 0)` is the case: the header's
+  `(word >> n) | (word << (32 - n))` shifts by 32, compiled C returns
+  `word`, a plain Rust shift would trap, and `ExecHashGetBucketAndBatch`
+  calls it so whenever a hash table has one bucket and several batches. The
+  twin uses `wrapping_shr` and `wrapping_shl`. A twin all of whose callers
+  pass arguments the C defines (`pg_rotate_left32`: constants from 1 to 31)
+  keeps the header's body.
 
 ## 5. Integers
 

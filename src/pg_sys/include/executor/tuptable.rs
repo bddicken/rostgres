@@ -12,12 +12,38 @@ pub unsafe fn TTS_EMPTY(slot: *mut TupleTableSlot) -> bool {
     ((*slot).tts_flags as c_int & TTS_FLAG_EMPTY as c_int) != 0
 }
 
+/// `#define TTS_SHOULDFREE(slot) (((slot)->tts_flags & TTS_FLAG_SHOULDFREE) != 0)`
+///
+/// tts_flags is a uint16, promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn TTS_SHOULDFREE(slot: *mut TupleTableSlot) -> bool {
+    ((*slot).tts_flags as c_int & TTS_FLAG_SHOULDFREE as c_int) != 0
+}
+
 /// `#define TTS_FIXED(slot) (((slot)->tts_flags & TTS_FLAG_FIXED) != 0)`
 ///
 /// tts_flags is a uint16, promoted to int for the `&`.
 #[inline(always)]
 pub unsafe fn TTS_FIXED(slot: *mut TupleTableSlot) -> bool {
     ((*slot).tts_flags as c_int & TTS_FLAG_FIXED as c_int) != 0
+}
+
+/// `#define TTS_IS_HEAPTUPLE(slot) ((slot)->tts_ops == &TTSOpsHeapTuple)`
+#[inline(always)]
+pub unsafe fn TTS_IS_HEAPTUPLE(slot: *mut TupleTableSlot) -> bool {
+    (*slot).tts_ops == &raw const TTSOpsHeapTuple
+}
+
+/// `#define TTS_IS_MINIMALTUPLE(slot) ((slot)->tts_ops == &TTSOpsMinimalTuple)`
+#[inline(always)]
+pub unsafe fn TTS_IS_MINIMALTUPLE(slot: *mut TupleTableSlot) -> bool {
+    (*slot).tts_ops == &raw const TTSOpsMinimalTuple
+}
+
+/// `#define TTS_IS_BUFFERTUPLE(slot) ((slot)->tts_ops == &TTSOpsBufferHeapTuple)`
+#[inline(always)]
+pub unsafe fn TTS_IS_BUFFERTUPLE(slot: *mut TupleTableSlot) -> bool {
+    (*slot).tts_ops == &raw const TTSOpsBufferHeapTuple
 }
 
 /// `#define TupIsNull(slot) ((slot) == NULL || TTS_EMPTY(slot))`

@@ -23,6 +23,100 @@ pub unsafe fn att_isnull(ATT: c_int, BITS: *const uint8) -> bool {
     (*BITS.offset((ATT >> 3) as isize) as c_int & (1 << (ATT & 0x07))) == 0
 }
 
+/// populate_isnull_array
+///     Transform a tuple's null bitmap into a boolean array.
+///
+/// Caller must ensure that the isnull array is sized so it contains
+/// at least as many elements as there are bits in the 'bits' array.
+/// Callers should be aware that isnull is populated 8 elements at a time,
+/// effectively as if natts is rounded up to the next multiple of 8.
+///
+/// ```c
+/// static inline void
+/// populate_isnull_array(const uint8 *bits, int natts, bool *isnull)
+/// {
+///     int         nbytes = (natts + 7) >> 3;
+/// #define SPREAD_BITS_MULTIPLIER_32 0x204081U
+///
+///     for (int i = 0; i < nbytes; i++, isnull += 8)
+///     {
+///         uint64      isnull_8;
+///         uint8       nullbyte = ~bits[i];
+///
+///         isnull_8 = (nullbyte & 0xf) * SPREAD_BITS_MULTIPLIER_32;
+///         isnull_8 |= ((uint64) ((nullbyte >> 4) * SPREAD_BITS_MULTIPLIER_32)) << 32;
+///         isnull_8 &= UINT64CONST(0x0101010101010101);
+/// #ifdef WORDS_BIGENDIAN
+///         isnull_8 = pg_bswap64(isnull_8);
+/// #endif
+///         memcpy(isnull, &isnull_8, sizeof(uint64));
+///     }
+/// }
+/// ```
+///
+/// `~bits[i]` is computed in int and truncated to the uint8.  `nullbyte &
+/// 0xf` and `nullbyte >> 4` are ints, converted to unsigned int for the
+/// product with the `U` constant; the products (at most 15 * 0x204081) do
+/// not wrap.  The header's comments are kept in the body.
+#[inline(always)]
+pub unsafe fn populate_isnull_array(bits: *const uint8, natts: c_int, mut isnull: *mut bool) {
+    let nbytes: c_int = natts.wrapping_add(7) >> 3;
+
+    /*
+     * Multiplying the inverted NULL bitmap byte by this value results in the
+     * lowest bit in each byte being set the same as each bit of the inverted
+     * byte.  We perform this as 2 32-bit operations rather than a single
+     * 64-bit operation as multiplying by the required value to do this in
+     * 64-bits would result in overflowing a uint64 in some cases.
+     *
+     * XXX if we ever require BMI2 (-march=x86-64-v3), then this could be done
+     * more efficiently on most X86-64 CPUs with the PDEP instruction.  Beware
+     * that some chips (e.g. AMD's Zen2) are horribly inefficient at PDEP.
+     */
+    /* #define SPREAD_BITS_MULTIPLIER_32 0x204081U: the typed twin below */
+
+    let mut i: c_int = 0;
+    while i < nbytes {
+        let mut isnull_8: uint64;
+        let nullbyte: uint8 = !(*bits.offset(i as isize) as c_int) as uint8;
+
+        /* Convert the lower 4 bits of NULL bitmap word into a 64 bit int */
+        isnull_8 =
+            ((nullbyte as c_int & 0xf) as c_uint).wrapping_mul(SPREAD_BITS_MULTIPLIER_32) as uint64;
+
+        /*
+         * Convert the upper 4 bits of NULL bitmap word into a 64 bit int,
+         * shift into the upper 32 bit and bitwise-OR with the result of the
+         * lower 4 bits.
+         */
+        isnull_8 |= (((nullbyte as c_int >> 4) as c_uint).wrapping_mul(SPREAD_BITS_MULTIPLIER_32)
+            as uint64)
+            << 32;
+
+        /* Mask out all other bits apart from the lowest bit of each byte. */
+        isnull_8 &= 0x0101010101010101u64;
+
+        #[cfg(WORDS_BIGENDIAN)]
+        {
+            /*
+             * Fix byte order on big-endian machines before copying to the array.
+             */
+            isnull_8 = pg_bswap64(isnull_8);
+        }
+        crate::libc::memcpy(
+            isnull.cast::<c_void>(),
+            (&raw const isnull_8).cast::<c_void>(),
+            size_of::<uint64>(),
+        );
+        i += 1;
+        isnull = isnull.offset(8);
+    }
+}
+
+/// `#define SPREAD_BITS_MULTIPLIER_32 0x204081U`, defined inside
+/// populate_isnull_array; an unsigned int (BLOCKLIST).
+pub const SPREAD_BITS_MULTIPLIER_32: c_uint = 0x204081;
+
 /// Given an attbyval and an attlen from either a Form_pg_attribute or
 /// CompactAttribute and a pointer into a tuple's data area, return the
 /// correct value or pointer.
@@ -94,6 +188,205 @@ const _: () = assert!(
         && size_of::<int32>() == 4
         && size_of::<int64>() == 8
 );
+
+/// Same as fetch_att, but no error checking for invalid attlens for byval
+/// types.  This is safe to use when attlen comes from CompactAttribute as we
+/// validate the length when populating that struct.
+///
+/// ```c
+/// static inline Datum
+/// fetch_att_noerr(const void *T, bool attbyval, int attlen)
+/// {
+///     if (attbyval)
+///     {
+///         switch (attlen)
+///         {
+///             case sizeof(int32):
+///                 return Int32GetDatum(*((const int32 *) T));
+///             case sizeof(int16):
+///                 return Int16GetDatum(*((const int16 *) T));
+///             case sizeof(char):
+///                 return CharGetDatum(*((const char *) T));
+///             default:
+///                 Assert(attlen == sizeof(int64));
+///                 return Int64GetDatum(*((const int64 *) T));
+///         }
+///     }
+///     else
+///         return PointerGetDatum(T);
+/// }
+/// ```
+///
+/// The case labels are size_t constants converted to the int of the switch
+/// (sizes checked next to fetch_att); the Assert compares the int converted
+/// to size_t.
+#[inline(always)]
+pub unsafe fn fetch_att_noerr<P>(T: *const P, attbyval: bool, attlen: c_int) -> Datum {
+    if attbyval {
+        match attlen {
+            4 => Int32GetDatum(*(T as *const int32)),
+            2 => Int16GetDatum(*(T as *const int16)),
+            1 => CharGetDatum(*(T as *const c_char)),
+            _ => {
+                crate::Assert!(attlen as usize == size_of::<int64>());
+                Int64GetDatum(*(T as *const int64))
+            }
+        }
+    } else {
+        PointerGetDatum(T)
+    }
+}
+
+/// align_fetch_then_add
+///     Applies all the functionality of att_pointer_alignby(),
+///     fetch_att_noerr() and att_addlength_pointer(), resulting in the *off
+///     pointer to the perhaps unaligned number of bytes into 'tupptr', ready
+///     to deform the next attribute.
+///
+/// tupptr: pointer to the beginning of the tuple, after the header and any
+/// NULL bitmask.
+/// off: offset in bytes for reading tuple data, possibly unaligned.
+/// attbyval, attlen and attalignby are values from CompactAttribute.
+///
+/// ```c
+/// static inline Datum
+/// align_fetch_then_add(const char *tupptr, uint32 *off, bool attbyval, int attlen,
+///                      uint8 attalignby)
+/// ```
+///
+/// The C's types, written out: TYPEALIGN yields a uintptr_t, truncated to
+/// the uint32 `*off`; `*off += attlen` converts the int to unsigned int;
+/// `*off += VARSIZE_ANY(...)` and `*off += strlen(...) + 1` are computed in
+/// size_t and truncated to uint32.  All of them wrap, as in C.
+#[inline(always)]
+pub unsafe fn align_fetch_then_add(
+    tupptr: *const c_char,
+    off: *mut uint32,
+    attbyval: bool,
+    attlen: c_int,
+    attalignby: uint8,
+) -> Datum {
+    let res: Datum;
+
+    if attlen > 0 {
+        let offset_ptr: *const c_char;
+
+        *off = TYPEALIGN(attalignby as usize, *off as usize) as uint32;
+        offset_ptr = tupptr.add(*off as usize);
+        *off = (*off).wrapping_add(attlen as uint32);
+        if attbyval {
+            match attlen {
+                1 => return CharGetDatum(*offset_ptr),
+                2 => return Int16GetDatum(*(offset_ptr as *const int16)),
+                4 => return Int32GetDatum(*(offset_ptr as *const int32)),
+                _ => {
+                    /*
+                     * populate_compact_attribute_internal() should have
+                     * checked
+                     */
+                    crate::Assert!(attlen as usize == size_of::<int64>());
+                    return Int64GetDatum(*(offset_ptr as *const int64));
+                }
+            }
+        }
+        PointerGetDatum(offset_ptr)
+    } else if attlen == -1 {
+        if !VARATT_IS_SHORT(tupptr.add(*off as usize)) {
+            *off = TYPEALIGN(attalignby as usize, *off as usize) as uint32;
+        }
+
+        res = PointerGetDatum(tupptr.add(*off as usize));
+        *off = (*off as usize).wrapping_add(VARSIZE_ANY(DatumGetPointer(res))) as uint32;
+        res
+    } else {
+        crate::Assert!(attlen == -2);
+        *off = TYPEALIGN(attalignby as usize, *off as usize) as uint32;
+        res = PointerGetDatum(tupptr.add(*off as usize));
+        *off = (*off as usize).wrapping_add(strlen(tupptr.add(*off as usize)).wrapping_add(1))
+            as uint32;
+        res
+    }
+}
+
+/// first_null_attr
+///     Inspect a NULL bitmap from a tuple and return the 0-based attnum of the
+///     first NULL attribute.  Returns natts if no NULLs were found.
+///
+/// This is coded to expect that 'bits' contains at least one 0 bit somewhere
+/// in the array, but not necessarily < natts.  Note that natts may be passed
+/// as a value lower than the number of bits physically stored in the tuple's
+/// NULL bitmap, in which case we may not find a NULL and return natts.
+///
+/// The reason we require at least one 0 bit somewhere in the NULL bitmap is
+/// that the for loop that checks 0xFF bytes would loop to the last byte in
+/// the array if all bytes were 0xFF, and the subsequent code that finds the
+/// right-most 0 bit would access the first byte beyond the bitmap.  Provided
+/// we find a 0 bit before then, that won't happen.  Since tuples which have no
+/// NULLs don't have a NULL bitmap, this function won't get called for that
+/// case.
+///
+/// ```c
+/// static inline int
+/// first_null_attr(const uint8 *bits, int natts)
+/// ```
+///
+/// The `#ifdef USE_ASSERT_CHECKING` block is `if ASSERT_CHECKING`; its
+/// local `firstnull_check` is declared in every build (only the Assert
+/// reads it, and that is compiled out with it).  The uint8 is promoted to
+/// int for `!= 0xFF`; `res += ...` adds at most 8 to `bytenum << 3`.
+#[inline(always)]
+pub unsafe fn first_null_attr(bits: *const uint8, natts: c_int) -> c_int {
+    let nattByte: c_int = natts >> 3;
+    let mut bytenum: c_int;
+    let mut res: c_int;
+
+    let mut firstnull_check: c_int = natts;
+    if crate::ASSERT_CHECKING {
+        /* Do it the slow way and check we get the same answer. */
+        let mut i: c_int = 0;
+        while i < natts {
+            if att_isnull(i, bits) {
+                firstnull_check = i;
+                break;
+            }
+            i += 1;
+        }
+    }
+
+    /* Process all bytes up to just before the byte for the natts attribute */
+    bytenum = 0;
+    while bytenum < nattByte {
+        /* break if there's any NULL attrs (a 0 bit) */
+        if *bits.offset(bytenum as isize) as c_int != 0xFF {
+            break;
+        }
+        bytenum += 1;
+    }
+
+    /*
+     * Look for the highest 0-bit in the 'bytenum' element.  To do this, we
+     * promote the uint8 to uint32 before performing the bitwise NOT and
+     * looking for the first 1-bit.  This works even when the byte is 0xFF, as
+     * the bitwise NOT of 0xFF in 32 bits is 0xFFFFFF00, in which case
+     * pg_rightmost_one_pos32() will return 8.  We may end up with a value
+     * higher than natts here, but we'll fix that with the Min() below.
+     */
+    res = bytenum << 3;
+    res = res.wrapping_add(pg_rightmost_one_pos32(
+        !(*bits.offset(bytenum as isize) as uint32),
+    ));
+
+    /*
+     * Since we did no masking to mask out bits beyond the natts'th bit, we
+     * may have found a bit higher than natts, so we must cap res to natts
+     */
+    res = Min(res, natts);
+
+    /* Ensure we got the same answer as the att_isnull() loop got */
+    crate::Assert!(res == firstnull_check);
+
+    res
+}
 
 /// typalign_to_alignby: map a TYPALIGN_xxx value to the numeric alignment
 /// value it represents.  (We store TYPALIGN_xxx codes not the real alignment

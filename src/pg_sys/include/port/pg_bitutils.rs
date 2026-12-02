@@ -171,6 +171,28 @@ pub unsafe fn pg_popcount(mut buf: *const c_char, mut bytes: c_int) -> uint64 {
 
 /// ```c
 /// static inline uint32
+/// pg_rotate_right32(uint32 word, int n)
+/// {
+///     return (word >> n) | (word << (32 - n));
+/// }
+/// ```
+///
+/// n = 0 does reach this function: ExecHashGetBucketAndBatch passes
+/// log2_nbuckets, which is 0 when ExecChooseHashTableSize settles on one
+/// bucket and several batches (a very wide row and a small hash_mem).  The
+/// C's `word << 32` is then undefined, and the compiled C gives `word`: the
+/// shift instructions of x86-64 and arm64 take the count modulo 32 (and a
+/// compiler that sees the rotate idiom emits a rotate, with the same
+/// result).  The shifts are written as wrapping shifts, which take the count
+/// modulo 32 in the same way, so that n = 0 gives `word` here too instead of
+/// trapping in the cassert profile.  For n in 1..31 this is the C body.
+#[inline(always)]
+pub fn pg_rotate_right32(word: uint32, n: c_int) -> uint32 {
+    word.wrapping_shr(n as u32) | word.wrapping_shl(32_i32.wrapping_sub(n) as u32)
+}
+
+/// ```c
+/// static inline uint32
 /// pg_rotate_left32(uint32 word, int n)
 /// {
 ///     return (word << n) | (word >> (32 - n));
@@ -204,6 +226,24 @@ pub unsafe fn pg_nextpower2_64(num: uint64) -> uint64 {
     }
 
     (1 as uint64) << (pg_leftmost_one_pos64(num) + 1)
+}
+
+/// pg_prevpower2_32
+///      Returns the next lower power of 2 below 'num', or 'num' if it's
+///      already a power of 2.
+///
+/// 'num' mustn't be 0.
+///
+/// ```c
+/// static inline uint32
+/// pg_prevpower2_32(uint32 num)
+/// {
+///     return ((uint32) 1) << pg_leftmost_one_pos32(num);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn pg_prevpower2_32(num: uint32) -> uint32 {
+    (1 as uint32) << pg_leftmost_one_pos32(num)
 }
 
 /// pg_prevpower2_64
@@ -280,6 +320,31 @@ pub unsafe fn pg_leftmost_one_pos_size_t(word: usize) -> c_int {
 #[inline(always)]
 pub unsafe fn pg_prevpower2_size_t(num: usize) -> usize {
     pg_prevpower2_64(num as uint64) as usize
+}
+
+/// pg_ceil_log2_32
+///      Returns equivalent of ceil(log2(num))
+///
+/// ```c
+/// static inline uint32
+/// pg_ceil_log2_32(uint32 num)
+/// {
+///     if (num < 2)
+///         return 0;
+///     else
+///         return pg_leftmost_one_pos32(num - 1) + 1;
+/// }
+/// ```
+///
+/// The int from pg_leftmost_one_pos32 plus 1 (at most 32) is converted to
+/// the uint32 result.
+#[inline(always)]
+pub unsafe fn pg_ceil_log2_32(num: uint32) -> uint32 {
+    if num < 2 {
+        0
+    } else {
+        (pg_leftmost_one_pos32(num - 1) + 1) as uint32
+    }
 }
 
 /// pg_ceil_log2_64

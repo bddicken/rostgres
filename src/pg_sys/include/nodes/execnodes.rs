@@ -49,6 +49,15 @@ pub unsafe fn outerPlanState<T>(node: *const T) -> *mut PlanState {
     (*(node as *const PlanState)).lefttree
 }
 
+/// ```c
+/// #define ResetTupleHashIterator(htable, iter) \
+///     InitTupleHashIterator(htable, iter)
+/// ```
+#[inline(always)]
+pub unsafe fn ResetTupleHashIterator(htable: TupleHashTable, iter: *mut TupleHashIterator) {
+    InitTupleHashIterator(htable, iter)
+}
+
 /// Macros for inline access to certain instrumentation counters
 ///
 /// ```c
@@ -99,13 +108,4 @@ pub unsafe fn InstrCountTuples2<T>(node: *const T, delta: f64) {
     if !(*(node as *const PlanState)).instrument.is_null() {
         (*(*(node as *const PlanState)).instrument).ntuples2 += delta;
     }
-}
-
-/// ```c
-/// #define ResetTupleHashIterator(htable, iter) \
-///     InitTupleHashIterator(htable, iter)
-/// ```
-#[inline(always)]
-pub unsafe fn ResetTupleHashIterator(htable: TupleHashTable, iter: *mut TupleHashIterator) {
-    InitTupleHashIterator(htable, iter)
 }

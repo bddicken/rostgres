@@ -308,6 +308,41 @@ pub unsafe fn pg_atomic_fetch_sub_u32(ptr: *mut pg_atomic_uint32, sub_: int32) -
     AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_sub(sub_ as uint32, Ordering::SeqCst)
 }
 
+/// pg_atomic_compare_exchange_u64
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_compare_exchange_u64_impl` is generic-gcc.h's
+/// `__atomic_compare_exchange_n(&ptr->value, expected, newval, false,
+/// __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)`, or arch-x86.h's `lock cmpxchgq`, a
+/// strong compare-exchange with `SeqCst`.  On failure the value found is
+/// stored in `*expected`; on success `*expected` already holds it (arch-x86.h
+/// stores it again, which changes nothing).  Both impls begin with
+/// `AssertPointerAlignment(expected, 8)`.
+#[inline(always)]
+pub unsafe fn pg_atomic_compare_exchange_u64(
+    ptr: *mut pg_atomic_uint64,
+    expected: *mut uint64,
+    newval: uint64,
+) -> bool {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    /* AssertPointerAlignment(expected, 8) */
+    Assert!(TYPEALIGN(8, expected as usize) == expected as usize);
+    match AtomicU64::from_ptr(&raw mut (*ptr).value).compare_exchange(
+        *expected,
+        newval,
+        Ordering::SeqCst,
+        Ordering::SeqCst,
+    ) {
+        Ok(_) => true,
+        Err(current) => {
+            *expected = current;
+            false
+        }
+    }
+}
+
 /// pg_atomic_fetch_add_u64
 ///
 /// Full barrier semantics.

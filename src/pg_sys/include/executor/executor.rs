@@ -4,6 +4,66 @@ use core::ffi::*;
 
 use crate::*;
 
+/// Return size of the hash bucket. Useful for estimating memory usage.
+///
+/// ```c
+/// static inline size_t
+/// TupleHashEntrySize(void)
+/// {
+///     return sizeof(TupleHashEntryData);
+/// }
+/// ```
+#[inline(always)]
+pub fn TupleHashEntrySize() -> usize {
+    size_of::<TupleHashEntryData>()
+}
+
+/// Return tuple from hash entry.
+///
+/// ```c
+/// static inline MinimalTuple
+/// TupleHashEntryGetTuple(TupleHashEntry entry)
+/// {
+///     return entry->firstTuple;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn TupleHashEntryGetTuple(entry: TupleHashEntry) -> MinimalTuple {
+    (*entry).firstTuple
+}
+
+/// Get a pointer into the additional space allocated for this entry. The
+/// memory will be maxaligned and zeroed.
+///
+/// The amount of space available is the additionalsize requested in the call
+/// to BuildTupleHashTable(). If additionalsize was specified as zero, return
+/// NULL.
+///
+/// ```c
+/// static inline void *
+/// TupleHashEntryGetAdditional(TupleHashTable hashtable, TupleHashEntry entry)
+/// {
+///     if (hashtable->additionalsize > 0)
+///         return (char *) entry->firstTuple - hashtable->additionalsize;
+///     else
+///         return NULL;
+/// }
+/// ```
+///
+/// Returns `void *`; the caller casts it to the type it stores there.
+#[inline(always)]
+pub unsafe fn TupleHashEntryGetAdditional(
+    hashtable: TupleHashTable,
+    entry: TupleHashEntry,
+) -> *mut c_void {
+    if (*hashtable).additionalsize > 0 {
+        ((*entry).firstTuple as *mut c_char).wrapping_sub((*hashtable).additionalsize)
+            as *mut c_void
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
 /// ExecProcNode
 ///
 /// Execute the given node to return a(nother) tuple.
@@ -399,50 +459,4 @@ pub unsafe fn exec_rt_fetch(rti: Index, estate: *mut EState) -> *mut RangeTblEnt
 #[inline(always)]
 pub unsafe fn EvalPlanQualSetSlot(epqstate: *mut EPQState, slot: *mut TupleTableSlot) {
     (*epqstate).origslot = slot;
-}
-
-/// Return tuple from hash entry.
-///
-/// ```c
-/// static inline MinimalTuple
-/// TupleHashEntryGetTuple(TupleHashEntry entry)
-/// {
-///     return entry->firstTuple;
-/// }
-/// ```
-#[inline(always)]
-pub unsafe fn TupleHashEntryGetTuple(entry: TupleHashEntry) -> MinimalTuple {
-    (*entry).firstTuple
-}
-
-/// Get a pointer into the additional space allocated for this entry. The
-/// memory will be maxaligned and zeroed.
-///
-/// The amount of space available is the additionalsize requested in the call
-/// to BuildTupleHashTable(). If additionalsize was specified as zero, return
-/// NULL.
-///
-/// ```c
-/// static inline void *
-/// TupleHashEntryGetAdditional(TupleHashTable hashtable, TupleHashEntry entry)
-/// {
-///     if (hashtable->additionalsize > 0)
-///         return (char *) entry->firstTuple - hashtable->additionalsize;
-///     else
-///         return NULL;
-/// }
-/// ```
-///
-/// Returns `void *`; the caller casts it to the type it stores there.
-#[inline(always)]
-pub unsafe fn TupleHashEntryGetAdditional(
-    hashtable: TupleHashTable,
-    entry: TupleHashEntry,
-) -> *mut c_void {
-    if (*hashtable).additionalsize > 0 {
-        ((*entry).firstTuple as *mut c_char).wrapping_sub((*hashtable).additionalsize)
-            as *mut c_void
-    } else {
-        core::ptr::null_mut()
-    }
 }

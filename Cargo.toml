@@ -118,6 +118,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(EXEC_NESTLOOPDEBUG)',
     'cfg(GEQO_DEBUG)',
     'cfg(HASH_STATISTICS)',
+    'cfg(HJDEBUG)',
     'cfg(ILIST_DEBUG)',
     'cfg(NOT_USED)',
     'cfg(NUMERIC_DEBUG)',

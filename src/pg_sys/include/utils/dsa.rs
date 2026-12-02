@@ -4,6 +4,53 @@ use core::ffi::*;
 
 use crate::*;
 
+/// ```c
+/// #if SIZEOF_DSA_POINTER == 4
+/// ...
+/// #else
+/// typedef uint64 dsa_pointer;
+/// typedef pg_atomic_uint64 dsa_pointer_atomic;
+/// #define dsa_pointer_atomic_init pg_atomic_init_u64
+/// #define dsa_pointer_atomic_read pg_atomic_read_u64
+/// #define dsa_pointer_atomic_write pg_atomic_write_u64
+/// #define dsa_pointer_atomic_fetch_add pg_atomic_fetch_add_u64
+/// #define dsa_pointer_atomic_compare_exchange pg_atomic_compare_exchange_u64
+/// ...
+/// #endif
+/// ```
+///
+/// The 4-byte branch is for platforms without 64-bit atomics or with a
+/// 4-byte size_t, which pg_sys does not support (port/atomics.rs); there
+/// bindgen makes dsa_pointer_atomic a pg_atomic_uint32 and these twins fail
+/// to compile.
+#[inline(always)]
+pub unsafe fn dsa_pointer_atomic_init(ptr: *mut dsa_pointer_atomic, val: dsa_pointer) {
+    pg_atomic_init_u64(ptr, val)
+}
+
+/// `#define dsa_pointer_atomic_read pg_atomic_read_u64`; see dsa_pointer_atomic_init.
+#[inline(always)]
+pub unsafe fn dsa_pointer_atomic_read(ptr: *mut dsa_pointer_atomic) -> dsa_pointer {
+    pg_atomic_read_u64(ptr)
+}
+
+/// `#define dsa_pointer_atomic_write pg_atomic_write_u64`; see dsa_pointer_atomic_init.
+#[inline(always)]
+pub unsafe fn dsa_pointer_atomic_write(ptr: *mut dsa_pointer_atomic, val: dsa_pointer) {
+    pg_atomic_write_u64(ptr, val)
+}
+
+/// `#define dsa_pointer_atomic_compare_exchange pg_atomic_compare_exchange_u64`;
+/// see dsa_pointer_atomic_init.
+#[inline(always)]
+pub unsafe fn dsa_pointer_atomic_compare_exchange(
+    ptr: *mut dsa_pointer_atomic,
+    expected: *mut dsa_pointer,
+    newval: dsa_pointer,
+) -> bool {
+    pg_atomic_compare_exchange_u64(ptr, expected, newval)
+}
+
 /// `#define InvalidDsaPointer ((dsa_pointer) 0)`
 ///
 /// A sentinel value for dsa_pointer used to indicate failure to allocate.

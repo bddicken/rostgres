@@ -227,15 +227,15 @@ C056	C	src/backend/executor	1	1616	1	done	execParallel.c
 C057	C	src/backend/executor	1	1675	1	done	nodeMergejoin.c
 C058	C	src/backend/executor	1	1861	1	done	nodeIndexscan.c
 C059	C	src/backend/executor	1	1993	1	done	nodeHashjoin.c
-C060	C	src/backend/executor	1	2691	0	todo	execTuples.c
+C060	C	src/backend/executor	1	2691	1	done	execTuples.c
 C061	C	src/backend/executor	1	2696	1	done	functions.c
 C062	C	src/backend/executor	1	2771	1	done	execPartition.c
 C063	C	src/backend/executor	1	3281	1	done	execMain.c
 C064	C	src/backend/executor	1	3433	1	done	spi.c
-C065	C	src/backend/executor	1	3691	0	todo	nodeHash.c
+C065	C	src/backend/executor	1	3691	1	done	nodeHash.c
 C066	C	src/backend/executor	1	4253	1	done	nodeWindowAgg.c
-C067	C	src/backend/executor	1	4885	0	todo	nodeAgg.c
-C068	C	src/backend/executor	1	5089	0	todo	execExpr.c
+C067	C	src/backend/executor	1	4885	1	done	nodeAgg.c
+C068	C	src/backend/executor	1	5089	1	done	execExpr.c
 C069	C	src/backend/executor	1	5592	0	todo	nodeModifyTable.c
 C070	C	src/backend/executor	1	6033	0	todo	execExprInterp.c
 C071	C	src/pl/plpgsql	2	1207	0	todo	src/pl_handler.c src/pl_scanner.c

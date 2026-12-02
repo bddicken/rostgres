@@ -1,26 +1,13 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'execAmi.c',
   'execExpr.c',
   'execExprInterp.c',
-  'execGrouping.c',
   'execMain.c',
-  'execPartition.c',
-  'execReplication.c',
   'execTuples.c',
-  'functions.c',
   'nodeAgg.c',
-  'nodeBitmapHeapscan.c',
-  'nodeGatherMerge.c',
   'nodeHash.c',
-  'nodeHashjoin.c',
-  'nodeIncrementalSort.c',
-  'nodeIndexscan.c',
-  'nodeMemoize.c',
   'nodeModifyTable.c',
-  'nodeSetOp.c',
-  'nodeTidrangescan.c',
   'nodeWindowAgg.c',
   'spi.c',
 )

@@ -56,3 +56,16 @@ pub unsafe fn InitNonVacuumableSnapshot(
     (*snapshotdata).snapshot_type = SNAPSHOT_NON_VACUUMABLE;
     (*snapshotdata).vistest = vistestp;
 }
+
+/// Is the snapshot implemented as an MVCC snapshot (i.e. it uses
+/// SNAPSHOT_MVCC)? If so, there will be at most one visible tuple in a chain
+/// of updated tuples, and each visible tuple will be seen exactly once.
+///
+/// ```c
+/// #define IsMVCCSnapshot(snapshot)  \
+///     ((snapshot)->snapshot_type == SNAPSHOT_MVCC)
+/// ```
+#[inline(always)]
+pub unsafe fn IsMVCCSnapshot(snapshot: Snapshot) -> bool {
+    (*snapshot).snapshot_type == SNAPSHOT_MVCC
+}

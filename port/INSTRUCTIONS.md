@@ -93,13 +93,17 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `planner.c` and nine more executor files: **408 of
-898 C files** are Rust. Phase A is done except the loadable
+last commit landed thirteen executor files (`functions.c`,
+`execPartition.c`, `nodeHashjoin.c` among them): **421 of 898 C files**
+are Rust. Phase A is done except the loadable
 encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
 and the node-support files (section 8); phase C (planner and executor, 126
-files, 213,595 lines) is under way: 99 of its files are landed. The
-planner (`optimizer/`) is done; of the executor 23 files are left, the
-largest ones, and then `pl/plpgsql`. After C come D (commands, connections,
+files, 213,595 lines) is under way: 112 of its files are landed. The
+planner (`optimizer/`) is done; of the executor nine files are left, the
+largest ones, every one ported or being ported (table below). The five
+files of `pl/plpgsql` (C071 to C074) are skipped: PL/pgSQL is a loadable
+module, and the build cannot produce one from Rust yet (section 8, the
+same open decision as A069 to A073). The queue continues with phase D. After C come D (commands, connections,
 postmaster: 97 files, 165,725 lines), E (storage, access methods, WAL,
 replication: 257 files, 289,662 lines), F and G.
 
@@ -113,22 +117,19 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** The gate stopped once, at the behavior
-suite (our own scenario tests, each sent to the oracle and to this tree), on
-`soak/seed_2`, the test section 6 lists as unstable: table hashes differed
-with sizes and row counts equal. Rerun alone it was identical 3 times in 4
-against this tree, and the oracle against itself differed 2 times in 9, so
-it is the test. The rest was then run by hand: the behavior suite again,
-156 tests and 152,642 steps identical; 378 upstream test suites OK, 0
-failed, 18 skipped. Before the stop the gate had passed clippy, the audits
-and the wire-level replay of the regression suite (identical to the oracle
-over 586 recordings and 309,177 protocol messages).
+**Test results on that commit.** The gate passed on its first full run
+(a first attempt stopped in clippy on an unused import that the merge of
+two copies of `access/sdir.rs` had left): 378 upstream test suites OK, 0
+failed, 18 skipped; the wire-level replay of the regression suite identical
+to the oracle over 586 recordings and 309,177 protocol messages; the
+behavior suite (our own scenario tests, each sent to the oracle and to this
+tree) 156 tests and 152,642 steps identical.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
 ran on `1695997a38` (398 files): 372 OK, 20 skipped, and the six failures
-pristine 19.0 has in that container. It was not run on this commit; it is
-due on the next one (exec4, exec6 and exec9 each add a `build.rs`
-BLOCKLIST line). `instr_time.rs` has x86-64-only code that has never been
+pristine 19.0 has in that container. It was not run on `a13ab69f9c`; it is
+due on this commit (three new `build.rs` BLOCKLIST lines) and was started
+right after it. `instr_time.rs` has x86-64-only code that has never been
 compiled anywhere (the container is arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
@@ -148,24 +149,23 @@ C = `1c8d9229a1d9d92560a8c85973889e6694a28c1d` (commit `4a4cb4283a`),
 D = `1cb1c77fb2fd83a6fb9504a6aa049bdba13e215b` (commit `ae9ccfb23e`),
 E = `fa8d2b66f96d9bab5a87e6de2dbbe141e9ae1641` (commit `d26366ca38`),
 F = `d17363d85d337e526526756f4c4514da9d64d889` (commit `9ea18cf697`),
-G = `8e1533f33df2b014916b345c42ba5fbe601c89b0` (commit `1695997a38`).
+G = `8e1533f33df2b014916b345c42ba5fbe601c89b0` (commit `1695997a38`),
+H = `599e6813855f62d504de2d416728e69d70055fb5` (commit `a13ab69f9c`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| exec4 | 6 executor files (C046, C047: `nodeTidrangescan.c`, `execGrouping.c`, `execAmi.c`, `nodeBitmapHeapscan.c`, `nodeSetOp.c`, `nodeGatherMerge.c`) | C | reviewed: take as is (two optional `wrapping_*` edits in section 7 of the review). Merge it BEFORE exec6 and take its `src/pg_sys/include/lib/simplehash.rs` whole | `25d38dcc516fc61f9a0f803f8b7c4233085fd946` | `exec4.md`, `exec4-review.md` |
-| exec6 | `nodeIncrementalSort.c`, `nodeMemoize.c`, `execReplication.c` | D | reviewed: take as is; do not take its `simplehash.rs` (exec4's has the same `SH_DELETE_ITEM`); section 4 of the review lists what to add | `6e6b86030d2dde82b115bf41040d5a98fb309904` | `exec6.md`, `exec6-review.md` |
-| exec9 | `nodeIndexscan.c`, `nodeHashjoin.c` | E | reviewed: take as is; keep its `ScanDirectionCombine` (with `wrapping_mul`) in place of the one in `main`; section 4 of the review lists what to add | `ba151b04cdd607f51f735af4e9bb451d12cee204` | `exec9.md`, `exec9-review.md` |
-| functions | `functions.c` | F | reviewed: take as is; `main` already has `llast_node`, keep one copy | `33c3b1c0afcc7ddbbd355847c8376aa002015f28` | `functions.md`, `functions-review.md` |
-| execpartition | `execPartition.c` | G | ported; reviewer running | `3e46605c48e5f7bada2c316bc3520e4adab2f45f` | `execpartition.md`, `execpartition-review.md` |
+| execmain | `execMain.c` | G | reviewed: take as is; section 4 of the review lists what to add | `477212fab7015aff1c13cd40df7879fd947d6346` | `execmain.md`, `execmain-review.md` |
+| spi | `spi.c` | G | reviewed: take as is (one optional `wrapping_add`); section 4 of the review lists what to add (`wrapper.h` line `executor/spi_priv.h`, cfg `SPI_EXECUTOR_STATS`) | `692139a3f4a578b62a1fbd9b8813739ab57ed4dc` | `spi.md`, `spi-review.md` |
+| windowagg | `nodeWindowAgg.c` | G | reviewed: take as is; section 4 of the review lists what to add | `393d43d3cebd141785da19e3f332f42414b15f26` | `windowagg.md`, `windowagg-review.md` |
+| execexpr | `execExpr.c`, two parts | G | part 1 (C lines 1 to 2,677) ported, reviewer running; part 2 (`ExprEvalPushStep` to the end) porter running from part 1's tree; when both are reviewed, `take.py G <part 2's tree>` takes the whole file | part 1: `d4e43dc5e4b7f5203abc21d3ad73034903b85820` | `execexpr1.md`, `execexpr1-review.md`, `execexpr2.md` |
 | exectuples | `execTuples.c` | E | porter running; `TEST: side by side` for `slot_deform_heap_tuple` and the materialise and copy callbacks | | `exectuples.md` |
-| execmain | `execMain.c` | G | ported; reviewer started right after this commit | `477212fab7015aff1c13cd40df7879fd947d6346` | `execmain.md`, `execmain-review.md` |
-| spi | `spi.c` | G | porter running | | `spi.md` |
 | nodehash | `nodeHash.c` | G | porter running; `TEST: side by side` for `ExecChooseHashTableSize` and `ExecHashGetBucketAndBatch` | | `nodehash.md` |
-| windowagg | `nodeWindowAgg.c` | G | porter running | | `windowagg.md` |
 | nodeagg | `nodeAgg.c` | G | porter running; `TEST: side by side` for the four hash sizing functions | | `nodeagg.md` |
-| execexpr | `execExpr.c`, two parts | G | part 1 (C lines 1 to 2,677, through `ExecInitExprRec`) porter running; then a reviewer of part 1 and a porter of part 2 (`ExprEvalPushStep` to the end) from part 1's tree | | `execexpr1.md` |
+| modifytable | `nodeModifyTable.c`, two parts | H | part 1 (C lines 1 to 2,777, through `ExecUpdate`) porter running; then a reviewer of part 1 and a porter of part 2 (`ExecOnConflictLockRow` to the end) from part 1's tree | | `modifytable1.md` |
+| interp | `execExprInterp.c`, two parts | H | part 1 (C lines 1 to 2,999, through `ExecEvalStepOp`) porter running; then a reviewer of part 1 and a porter of part 2 (`ExecEvalFuncExprFusage` to the end) from part 1's tree. The Rust interpreter is the C's configuration without computed goto (a `match` in a loop; opcodes stay enum values): add that sentence to `port/RULES.md` when it lands | | `interp1.md` |
+| cmd1 | `foreign/foreign.c` and ten small `commands` files (D001 to D003) | this commit | porter started right after this commit; it creates the crates `be_foreign` and `be_commands` | | `cmd1.md` |
 
 Merge notes already known for these:
 
@@ -196,12 +196,15 @@ Merge notes already known for these:
   tables use changed, and the gate's optimised build is what shows a
   compile-time guard that misfires.
 
-**Next in the queue** after those, in two parts each: C069
-`nodeModifyTable.c` (5,592), C070 `execExprInterp.c` (6,033); then `pl/plpgsql` (C071 to C074: `pl_handler.c` with
-`pl_scanner.c`, `pl_funcs.c`, `pl_comp.c`, and `pl_exec.c` in three
-parts). `nodeHash.c` (batch files and shared memory), `nodeAgg.c` (spill
-files) and `execExprInterp.c` are candidates for `TEST: side by side` on
-their format-like parts (section 4). Then phase D.
+**Next in the queue** after those: phase D from D004
+(`python3 port/tools/queue.py` lists it), several small files to a job
+until the files reach 3,000 lines, then one file to a job; `trigger.c`
+(6,771 lines) in two parts and `tablecmds.c` (23,438) in six or seven.
+A porter started before `cmd1` is merged must create the crate
+`be_commands` identical to cmd1's (its tree is on the `TREE:` line of
+`cmd1.md` once it reports; until then start only jobs of other
+directories: `tcop`, `libpq`, `postmaster`). `execExprInterp.c` part 2 and
+`nodeModifyTable.c` part 2 start when their part 1 reports.
 
 ## 4. Roles, briefs and tests
 
@@ -547,6 +550,8 @@ Do not act on these unasked; remind the owner of them in status reports.
   its own that has not been started.
 - **A069 to A073**, the encoding-conversion procedures: loadable modules,
   which the build cannot yet produce from Rust. Needs a build rule.
+  **C071 to C074** (`src/pl/plpgsql`, five files, 14,594 lines) wait for
+  the same thing: `plpgsql` is a loadable module too.
 - **Two exemptions asked for and not decided**: the depth at which the
   stack-depth check fires, and the sign of a NaN result
   (`port/HANDOFF.md`, "Open items").

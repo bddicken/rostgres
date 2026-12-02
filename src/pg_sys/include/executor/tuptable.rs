@@ -143,6 +143,28 @@ pub unsafe fn ExecClearTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot {
     slot
 }
 
+/// ExecMaterializeSlot - force a slot into the "materialized" state.
+///
+/// This causes the slot's tuple to be a local copy not dependent on any
+/// external storage (i.e. pointing into a Buffer, or having allocations in
+/// another memory context).
+///
+/// A typical use for this operation is to prepare a computed tuple for being
+/// stored on disk.  The original data may or may not be virtual, but in any
+/// case we need a private copy for heap_insert to scribble on.
+///
+/// ```c
+/// static inline void
+/// ExecMaterializeSlot(TupleTableSlot *slot)
+/// {
+///     slot->tts_ops->materialize(slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecMaterializeSlot(slot: *mut TupleTableSlot) {
+    (*(*slot).tts_ops).materialize.unwrap_unchecked()(slot);
+}
+
 /// slot_is_current_xact_tuple - check if the slot's current tuple is created
 ///                              by the current transaction.
 ///
@@ -193,6 +215,26 @@ pub unsafe fn ExecCopySlotHeapTuple(slot: *mut TupleTableSlot) -> HeapTuple {
 #[inline(always)]
 pub unsafe fn ExecCopySlotMinimalTuple(slot: *mut TupleTableSlot) -> MinimalTuple {
     (*(*slot).tts_ops).copy_minimal_tuple.unwrap_unchecked()(slot, 0)
+}
+
+/// ExecCopySlotMinimalTupleExtra - return MinimalTuple allocated in caller's
+/// context, with extra bytes (maxaligned and zeroed) before the tuple for data
+/// the caller wishes to store along with the tuple (without requiring the
+/// caller to make an additional allocation).
+///
+/// ```c
+/// static inline MinimalTuple
+/// ExecCopySlotMinimalTupleExtra(TupleTableSlot *slot, Size extra)
+/// {
+///     return slot->tts_ops->copy_minimal_tuple(slot, extra);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ExecCopySlotMinimalTupleExtra(
+    slot: *mut TupleTableSlot,
+    extra: Size,
+) -> MinimalTuple {
+    (*(*slot).tts_ops).copy_minimal_tuple.unwrap_unchecked()(slot, extra)
 }
 
 /// slot_getsysattr - fetch a system attribute of the slot's current tuple.

@@ -6,7 +6,16 @@
 //! fields are read and written through the place `(*pointer).field`, never
 //! through a reference, so nothing assumes more alignment than the C does.
 
+use core::ffi::*;
+
 use crate::*;
+
+/// `#define MovedPartitionsBlockNumber    InvalidBlockNumber`
+///
+/// A BlockNumber, as InvalidBlockNumber is; bindgen gives an i64 (in
+/// BLOCKLIST).
+/// (MovedPartitionsOffsetNumber is a plain int, which bindgen gives.)
+pub const MovedPartitionsBlockNumber: BlockNumber = InvalidBlockNumber;
 
 /// ItemPointerGetBlockNumberNoCheck
 ///      Returns the block number of a disk item pointer.
@@ -139,6 +148,28 @@ pub unsafe fn ItemPointerSetInvalid(pointer: *mut ItemPointerData) {
     Assert!(!pointer.is_null());
     BlockIdSet(&raw mut (*pointer).ip_blkid, InvalidBlockNumber);
     (*pointer).ip_posid = InvalidOffsetNumber;
+}
+
+/// ItemPointerIndicatesMovedPartitions
+///      True iff the block number indicates the tuple has moved to another
+///      partition.
+///
+/// ```c
+/// static inline bool
+/// ItemPointerIndicatesMovedPartitions(const ItemPointerData *pointer)
+/// {
+///     return
+///         ItemPointerGetOffsetNumber(pointer) == MovedPartitionsOffsetNumber &&
+///         ItemPointerGetBlockNumberNoCheck(pointer) == MovedPartitionsBlockNumber;
+/// }
+/// ```
+///
+/// The OffsetNumber (uint16) is promoted to int for the comparison with the
+/// int MovedPartitionsOffsetNumber.
+#[inline(always)]
+pub unsafe fn ItemPointerIndicatesMovedPartitions(pointer: *const ItemPointerData) -> bool {
+    ItemPointerGetOffsetNumber(pointer) as c_int == MovedPartitionsOffsetNumber
+        && ItemPointerGetBlockNumberNoCheck(pointer) == MovedPartitionsBlockNumber
 }
 
 /// ItemPointerIsValid

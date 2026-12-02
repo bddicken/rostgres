@@ -38,6 +38,7 @@ const BLOCKLIST: &[&str] = &[
     "SizeofHeapTupleHeader",
     "MINIMAL_TUPLE_OFFSET",
     "MINIMAL_TUPLE_DATA_OFFSET",
+    "SizeofMinimalTupleHeader",
     // access/multixact.h
     "FirstMultiXactId",
     "InvalidMultiXactId",
@@ -58,6 +59,8 @@ const BLOCKLIST: &[&str] = &[
     "numattr",
     // catalog/partition.h: UINT64CONST.
     "HASH_PARTITION_SEED",
+    // executor/instrument_node.h: UINT64CONST
+    "PARALLEL_KEY_SCAN_INSTRUMENT_OFFSET",
     // c.h / postgres_ext.h
     "InvalidOid",
     "InvalidSubTransactionId",
@@ -82,8 +85,8 @@ const BLOCKLIST: &[&str] = &[
     "USECS_PER_MINUTE",
     "MIN_TIMESTAMP",
     "END_TIMESTAMP",
-    // executor/instrument_node.h: UINT64CONST
-    "PARALLEL_KEY_SCAN_INSTRUMENT_OFFSET",
+    // executor/hashjoin.h: MAXALIGN(sizeof(...))
+    "HJTUPLE_OVERHEAD",
     // nodes/tidbitmap.h: MaxHeapTuplesPerPage, which has a cast
     "TBM_MAX_TUPLES_PER_PAGE",
     // portability/instr_time.h: INT64CONST
@@ -132,6 +135,8 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfPageHeaderData",
     // storage/dsm_impl.h
     "DSM_HANDLE_INVALID",
+    // storage/itemptr.h: InvalidBlockNumber, a BlockNumber in C.
+    "MovedPartitionsBlockNumber",
     // storage/off.h
     "InvalidOffsetNumber",
     "FirstOffsetNumber",

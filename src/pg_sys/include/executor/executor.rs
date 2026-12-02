@@ -414,3 +414,35 @@ pub unsafe fn EvalPlanQualSetSlot(epqstate: *mut EPQState, slot: *mut TupleTable
 pub unsafe fn TupleHashEntryGetTuple(entry: TupleHashEntry) -> MinimalTuple {
     (*entry).firstTuple
 }
+
+/// Get a pointer into the additional space allocated for this entry. The
+/// memory will be maxaligned and zeroed.
+///
+/// The amount of space available is the additionalsize requested in the call
+/// to BuildTupleHashTable(). If additionalsize was specified as zero, return
+/// NULL.
+///
+/// ```c
+/// static inline void *
+/// TupleHashEntryGetAdditional(TupleHashTable hashtable, TupleHashEntry entry)
+/// {
+///     if (hashtable->additionalsize > 0)
+///         return (char *) entry->firstTuple - hashtable->additionalsize;
+///     else
+///         return NULL;
+/// }
+/// ```
+///
+/// Returns `void *`; the caller casts it to the type it stores there.
+#[inline(always)]
+pub unsafe fn TupleHashEntryGetAdditional(
+    hashtable: TupleHashTable,
+    entry: TupleHashEntry,
+) -> *mut c_void {
+    if (*hashtable).additionalsize > 0 {
+        ((*entry).firstTuple as *mut c_char).wrapping_sub((*hashtable).additionalsize)
+            as *mut c_void
+    } else {
+        core::ptr::null_mut()
+    }
+}

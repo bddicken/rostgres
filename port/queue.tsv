@@ -213,23 +213,23 @@ C042	C	src/backend/executor	5	1759	5	done	nodeCtescan.c nodeRecursiveunion.c nod
 C043	C	src/backend/executor	5	2080	5	done	nodeMergeAppend.c nodeNestloop.c nodeLockRows.c execCurrent.c instrument.c
 C044	C	src/backend/executor	5	2438	5	done	nodeBitmapIndexscan.c nodeGather.c nodeSort.c nodeForeignscan.c nodeTableFuncscan.c
 C045	C	src/backend/executor	4	2268	4	done	nodeSeqscan.c nodeLimit.c nodeTidscan.c nodeFunctionscan.c
-C046	C	src/backend/executor	3	1925	0	todo	nodeTidrangescan.c execGrouping.c execAmi.c
-C047	C	src/backend/executor	3	2215	0	todo	nodeBitmapHeapscan.c nodeSetOp.c nodeGatherMerge.c
+C046	C	src/backend/executor	3	1925	3	done	nodeTidrangescan.c execGrouping.c execAmi.c
+C047	C	src/backend/executor	3	2215	3	done	nodeBitmapHeapscan.c nodeSetOp.c nodeGatherMerge.c
 C048	C	src/backend/executor	2	1899	2	done	nodeIndexonlyscan.c execProcnode.c
 C049	C	src/backend/executor	2	2268	2	done	execSRF.c execIndexing.c
-C050	C	src/backend/executor	1	1246	0	todo	nodeIncrementalSort.c
-C051	C	src/backend/executor	1	1272	0	todo	nodeMemoize.c
-C052	C	src/backend/executor	1	1276	0	todo	execReplication.c
+C050	C	src/backend/executor	1	1246	1	done	nodeIncrementalSort.c
+C051	C	src/backend/executor	1	1272	1	done	nodeMemoize.c
+C052	C	src/backend/executor	1	1276	1	done	execReplication.c
 C053	C	src/backend/executor	1	1282	1	done	nodeAppend.c
 C054	C	src/backend/executor	1	1355	1	done	nodeSubplan.c
 C055	C	src/backend/executor	1	1525	1	done	execUtils.c
 C056	C	src/backend/executor	1	1616	1	done	execParallel.c
 C057	C	src/backend/executor	1	1675	1	done	nodeMergejoin.c
-C058	C	src/backend/executor	1	1861	0	todo	nodeIndexscan.c
-C059	C	src/backend/executor	1	1993	0	todo	nodeHashjoin.c
+C058	C	src/backend/executor	1	1861	1	done	nodeIndexscan.c
+C059	C	src/backend/executor	1	1993	1	done	nodeHashjoin.c
 C060	C	src/backend/executor	1	2691	0	todo	execTuples.c
-C061	C	src/backend/executor	1	2696	0	todo	functions.c
-C062	C	src/backend/executor	1	2771	0	todo	execPartition.c
+C061	C	src/backend/executor	1	2696	1	done	functions.c
+C062	C	src/backend/executor	1	2771	1	done	execPartition.c
 C063	C	src/backend/executor	1	3281	0	todo	execMain.c
 C064	C	src/backend/executor	1	3433	0	todo	spi.c
 C065	C	src/backend/executor	1	3691	0	todo	nodeHash.c

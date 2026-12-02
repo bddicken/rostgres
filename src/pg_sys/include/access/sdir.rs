@@ -10,11 +10,12 @@ use crate::*;
 ///
 /// `#define ScanDirectionCombine(a, b)  ((a) * (b))`
 ///
-/// Both operands are ScanDirection values (-1, 0 or +1), so the product
-/// cannot overflow.  The C expression is an int.
+/// The operands are int enum values and the product is an int; it wraps as
+/// C's does under -fwrapv (for the three values of the enum it cannot
+/// overflow).
 #[inline(always)]
 pub fn ScanDirectionCombine(a: ScanDirection, b: ScanDirection) -> c_int {
-    (a as c_int) * (b as c_int)
+    a.wrapping_mul(b)
 }
 
 /// ScanDirectionIsBackward

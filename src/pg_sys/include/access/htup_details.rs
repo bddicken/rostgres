@@ -429,6 +429,9 @@ pub unsafe fn heap_getattr(
     }
 }
 
+/// `#define SizeofMinimalTupleHeader offsetof(MinimalTupleData, t_bits)`
+pub const SizeofMinimalTupleHeader: usize = offset_of!(MinimalTupleData, t_bits);
+
 /// ```c
 /// #define MINIMAL_TUPLE_OFFSET \
 ///     ((offsetof(HeapTupleHeaderData, t_infomask2) - sizeof(uint32)) / MAXIMUM_ALIGNOF * MAXIMUM_ALIGNOF)
@@ -511,4 +514,33 @@ pub unsafe fn HeapTupleHeaderIsHeapOnly(tup: *const HeapTupleHeaderData) -> bool
 #[inline(always)]
 pub unsafe fn HeapTupleIsHeapOnly(tuple: *const HeapTupleData) -> bool {
     HeapTupleHeaderIsHeapOnly((*tuple).t_data)
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderHasMatch(const MinimalTupleData *tup)
+/// {
+///     return (tup->t_infomask2 & HEAP_TUPLE_HAS_MATCH) != 0;
+/// }
+/// ```
+///
+/// t_infomask2 is a uint16, promoted to int before the mask
+/// (`#define HEAP_TUPLE_HAS_MATCH HEAP_ONLY_TUPLE`, an int) is applied.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderHasMatch(tup: *const MinimalTupleData) -> bool {
+    ((*tup).t_infomask2 as c_int & HEAP_TUPLE_HAS_MATCH) != 0
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetMatch(MinimalTupleData *tup)
+/// {
+///     tup->t_infomask2 |= HEAP_TUPLE_HAS_MATCH;
+/// }
+/// ```
+///
+/// t_infomask2 is a uint16, promoted to int for the `|=` and converted back.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetMatch(tup: *mut MinimalTupleData) {
+    (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int | HEAP_TUPLE_HAS_MATCH) as uint16;
 }

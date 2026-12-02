@@ -22,14 +22,13 @@
 //! }
 //! ```
 //!
-//! Only what ported files use so far is here: SH_CREATE, SH_DESTROY,
-//! SH_GROW, SH_INSERT, SH_LOOKUP, SH_DELETE, SH_START_ITERATE,
-//! SH_START_ITERATE_AT and SH_ITERATE with the internal helpers they call,
-//! for a table that allocates in a memory context (no SH_RAW_ALLOCATOR).
-//! The rest of the header (SH_RESET, SH_INSERT_HASH, SH_LOOKUP_HASH,
-//! SH_DELETE_ITEM, SH_ESTIMATE_SPACE, SH_STAT) and the other
-//! configurations are to be added, carried over the same way, by the first
-//! port that needs them.
+//! Every function of the header is here (SH_CREATE, SH_DESTROY, SH_RESET,
+//! SH_GROW, SH_INSERT, SH_INSERT_HASH, SH_LOOKUP, SH_LOOKUP_HASH,
+//! SH_DELETE, SH_DELETE_ITEM, SH_START_ITERATE, SH_START_ITERATE_AT,
+//! SH_ITERATE, SH_ESTIMATE_SPACE and SH_STAT, with the internal helpers
+//! they call), for a table that allocates in a memory context (no
+//! SH_RAW_ALLOCATOR).  The other configurations are to be added, carried
+//! over the same way, by the first port that needs them.
 //!
 //! SH_USE_NONDEFAULT_ALLOCATOR (tidbitmap.c): SH_ALLOCATE and SH_FREE are
 //! methods of [`SimpleHash`] whose default bodies are the header's default
@@ -55,8 +54,9 @@
 //!   exported wrappers that take the bindgen types.
 //! * The function names reported in errors are typed by hand in the trait
 //!   (the `*_NAME` constants); nothing checks them against the prefix.
-//!   SH_ESTIMATE_SPACE and SH_STAT will need more of them.  The FRONTEND
-//!   variant (pg_fatal) is not covered.
+//!   SH_STAT_NAME is needed only by a table that calls SH_STAT.  The
+//!   FRONTEND variants (pg_fatal, and pg_log_info for sh_log) are not
+//!   covered.
 
 use core::ffi::*;
 
@@ -97,6 +97,14 @@ pub trait SimpleHash: Sized {
     /// `"<prefix>_insert_hash_internal"`.
     const SH_COMPUTE_SIZE_NAME: &'static CStr;
     const SH_INSERT_HASH_INTERNAL_NAME: &'static CStr;
+    /// `"<prefix>_stat"`, the `__func__` of SH_STAT, under which it logs.
+    /// Only a table that calls SH_STAT defines it.  The default value fails
+    /// to evaluate; SH_STAT's body names it.  Being an associated constant
+    /// it depends on `Self`, so it is evaluated only where SH_STAT is
+    /// instantiated for a table, in every profile (as for
+    /// SH_STATUS_MEMBER_MISSING below).
+    const SH_STAT_NAME: &'static CStr =
+        panic!("simplehash: a table that calls SH_STAT must define SH_STAT_NAME");
 
     /// `&a->SH_KEY`
     unsafe fn SH_KEY(a: *mut Self::SH_ELEMENT_TYPE) -> *mut Self::SH_KEY_TYPE;
@@ -429,6 +437,16 @@ pub unsafe fn SH_DESTROY<P: SimpleHash>(tb: *mut SH_TYPE<P>) {
     pfree(tb.cast::<c_void>());
 }
 
+/* reset the contents of a previously created hash table */
+pub unsafe fn SH_RESET<P: SimpleHash>(tb: *mut SH_TYPE<P>) {
+    crate::libc::memset(
+        (*tb).data.cast::<c_void>(),
+        0,
+        (size_of::<P::SH_ELEMENT_TYPE>() as uint64).wrapping_mul((*tb).size) as usize,
+    );
+    (*tb).members = 0;
+}
+
 /// Grow a hash table to at least `newsize` buckets.
 ///
 /// Usually this will automatically be called by insertions/deletions, when
@@ -739,6 +757,19 @@ pub unsafe fn SH_INSERT<P: SimpleHash>(
     SH_INSERT_HASH_INTERNAL(tb, key, hash, found)
 }
 
+/// Insert the key into the hash-table using an already-calculated hash. Set
+/// *found to true if the key already exists, false otherwise. Returns the
+/// hash-table entry in either case.
+#[inline(always)]
+pub unsafe fn SH_INSERT_HASH<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    key: P::SH_KEY_TYPE,
+    hash: uint32,
+    found: *mut bool,
+) -> *mut P::SH_ELEMENT_TYPE {
+    SH_INSERT_HASH_INTERNAL(tb, key, hash, found)
+}
+
 /// This is a separate static inline function, so it can be reliably be inlined
 /// into its wrapper functions even if SH_SCOPE is extern.
 #[inline(always)]
@@ -782,6 +813,18 @@ pub unsafe fn SH_LOOKUP<P: SimpleHash>(
 ) -> *mut P::SH_ELEMENT_TYPE {
     let hash: uint32 = P::SH_HASH_KEY(tb, key);
 
+    SH_LOOKUP_HASH_INTERNAL(tb, key, hash)
+}
+
+/// Lookup entry in hash table using an already-calculated hash.
+///
+/// Returns NULL if key not present.
+#[inline(always)]
+pub unsafe fn SH_LOOKUP_HASH<P: SimpleHash>(
+    tb: *mut SH_TYPE<P>,
+    key: P::SH_KEY_TYPE,
+    hash: uint32,
+) -> *mut P::SH_ELEMENT_TYPE {
     SH_LOOKUP_HASH_INTERNAL(tb, key, hash)
 }
 
@@ -849,6 +892,58 @@ pub unsafe fn SH_DELETE<P: SimpleHash>(tb: *mut SH_TYPE<P>, key: P::SH_KEY_TYPE)
         /* TODO: return false; if distance too big */
 
         curelem = SH_NEXT(tb, curelem, startelem);
+    }
+}
+
+/// Delete entry from hash table by entry pointer
+pub unsafe fn SH_DELETE_ITEM<P: SimpleHash>(tb: *mut SH_TYPE<P>, entry: *mut P::SH_ELEMENT_TYPE) {
+    let mut lastentry: *mut P::SH_ELEMENT_TYPE = entry;
+    let hash: uint32 = SH_ENTRY_HASH(tb, entry);
+    let startelem: uint32 = SH_INITIAL_BUCKET(tb, hash);
+    let mut curelem: uint32;
+
+    /* Calculate the index of 'entry' */
+    curelem = entry.offset_from((*tb).data) as uint32;
+
+    (*tb).members = (*tb).members.wrapping_sub(1);
+
+    /*
+     * Backward shift following elements till either an empty element or an
+     * element at its optimal position is encountered.
+     *
+     * While that sounds expensive, the average chain length is short, and
+     * deletions would otherwise require tombstones.
+     */
+    loop {
+        let curentry: *mut P::SH_ELEMENT_TYPE;
+        let curhash: uint32;
+        let curoptimal: uint32;
+
+        curelem = SH_NEXT(tb, curelem, startelem);
+        curentry = (*tb).data.add(curelem as usize);
+
+        if sh_status::<P>(curentry) != SH_STATUS_IN_USE {
+            sh_set_status::<P>(lastentry, SH_STATUS_EMPTY);
+            break;
+        }
+
+        curhash = SH_ENTRY_HASH(tb, curentry);
+        curoptimal = SH_INITIAL_BUCKET(tb, curhash);
+
+        /* current is at optimal position, done */
+        if curoptimal == curelem {
+            sh_set_status::<P>(lastentry, SH_STATUS_EMPTY);
+            break;
+        }
+
+        /* shift */
+        memcpy(
+            lastentry.cast::<c_void>(),
+            curentry.cast::<c_void>(),
+            size_of::<P::SH_ELEMENT_TYPE>(),
+        );
+
+        lastentry = curentry;
     }
 }
 
@@ -936,4 +1031,140 @@ pub unsafe fn SH_ITERATE<P: SimpleHash>(
     }
 
     core::ptr::null_mut()
+}
+
+/// Estimate the amount of space needed for a hashtable with nentries entries.
+/// Return SIZE_MAX if that's too many entries.
+///
+/// nentries is "double" because this is meant for use by the planner,
+/// which typically works with double rowcount estimates.  So we'd need to
+/// clamp to integer somewhere and that might as well be here.  We do expect
+/// the value not to be NaN or negative, else the result will be garbage.
+pub unsafe fn SH_ESTIMATE_SPACE<P: SimpleHash>(mut nentries: f64) -> usize {
+    let mut size: uint64;
+    let space: uint64;
+
+    /* scale request by SH_FILLFACTOR, as SH_CREATE does */
+    nentries /= P::SH_FILLFACTOR;
+
+    /* fail if we'd overrun SH_MAX_SIZE entries */
+    if nentries >= SH_MAX_SIZE as f64 {
+        return SIZE_MAX;
+    }
+
+    /* should be safe to convert to uint64 */
+    size = nentries as uint64;
+
+    /* supporting zero sized hashes would complicate matters */
+    size = if size > 2 { size } else { 2 }; /* Max(size, 2) */
+
+    /* round up size to the next power of 2, that's how bucketing works */
+    size = pg_nextpower2_64(size);
+
+    /* calculate space needed for ->data */
+    space = (size_of::<P::SH_ELEMENT_TYPE>() as uint64).wrapping_mul(size);
+
+    /* verify that allocation of ->data is possible on this platform */
+    if space >= (SIZE_MAX / 2) as uint64 {
+        return SIZE_MAX;
+    }
+
+    (space as usize).wrapping_add(size_of::<SH_TYPE<P>>())
+}
+
+/// Report some statistics about the state of the hashtable. For
+/// debugging/profiling purposes only.
+///
+/// sh_log is elog(LOG, ...) in the backend.  elog() reports `__func__`,
+/// which here is `<prefix>_stat` ([`SimpleHash::SH_STAT_NAME`]); pg_func!
+/// cannot give a generic function a name that depends on the instantiation,
+/// so, as sh_error does, the report is written out: errstart, the checked
+/// errmsg_internal format, and errfinish with that name.
+pub unsafe fn SH_STAT<P: SimpleHash>(tb: *mut SH_TYPE<P>) {
+    let mut max_chain_length: uint32 = 0;
+    let mut total_chain_length: uint32 = 0;
+    let avg_chain_length: f64;
+    let fillfactor: f64;
+    let mut i: uint32;
+
+    let collisions: *mut uint32 =
+        palloc0((*tb).size.wrapping_mul(size_of::<uint32>() as uint64) as Size).cast::<uint32>();
+    let mut total_collisions: uint32 = 0;
+    let mut max_collisions: uint32 = 0;
+    let avg_collisions: f64;
+
+    i = 0;
+    while (i as uint64) < (*tb).size {
+        let hash: uint32;
+        let optimal: uint32;
+        let dist: uint32;
+        let elem: *mut P::SH_ELEMENT_TYPE;
+
+        elem = (*tb).data.add(i as usize);
+
+        if sh_status::<P>(elem) != SH_STATUS_IN_USE {
+            i += 1;
+            continue;
+        }
+
+        hash = SH_ENTRY_HASH(tb, elem);
+        optimal = SH_INITIAL_BUCKET(tb, hash);
+        dist = SH_DISTANCE_FROM_OPTIMAL(tb, optimal, i);
+
+        if dist > max_chain_length {
+            max_chain_length = dist;
+        }
+        total_chain_length = total_chain_length.wrapping_add(dist);
+
+        *collisions.add(optimal as usize) = (*collisions.add(optimal as usize)).wrapping_add(1);
+        i += 1;
+    }
+
+    i = 0;
+    while (i as uint64) < (*tb).size {
+        let mut curcoll: uint32 = *collisions.add(i as usize);
+
+        if curcoll == 0 {
+            i += 1;
+            continue;
+        }
+
+        /* single contained element is not a collision */
+        curcoll -= 1;
+        total_collisions = total_collisions.wrapping_add(curcoll);
+        if curcoll > max_collisions {
+            max_collisions = curcoll;
+        }
+        i += 1;
+    }
+
+    /* large enough to be worth freeing, even if just used for debugging */
+    pfree(collisions.cast::<c_void>());
+
+    if (*tb).members > 0 {
+        fillfactor = (*tb).members as f64 / ((*tb).size as f64);
+        avg_chain_length = (total_chain_length as f64) / (*tb).members as f64;
+        avg_collisions = (total_collisions as f64) / (*tb).members as f64;
+    } else {
+        fillfactor = 0.0;
+        avg_chain_length = 0.0;
+        avg_collisions = 0.0;
+    }
+
+    /* sh_log(...): elog(LOG, ...), reported as from SH_STAT_NAME */
+    if errstart(LOG as c_int, TEXTDOMAIN) {
+        crate::__pg_printf!((crate::errmsg_internal) ()
+            "size: %llu, members: %u, filled: %f, total chain: %u, max chain: %u, avg chain: %f, total_collisions: %u, max_collisions: %u, avg_collisions: %f",
+            (*tb).size,
+            (*tb).members,
+            fillfactor,
+            total_chain_length,
+            max_chain_length,
+            avg_chain_length,
+            total_collisions,
+            max_collisions,
+            avg_collisions
+        );
+        errfinish(__pg_file!(), line!() as c_int, P::SH_STAT_NAME.as_ptr());
+    }
 }

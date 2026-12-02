@@ -676,3 +676,199 @@ pub unsafe fn table_scan_sample_next_tuple(
         .scan_sample_next_tuple
         .unwrap_unchecked()(scan, scanstate, slot)
 }
+
+/// table_beginscan_bm is an alternative entry point for setting up a
+/// TableScanDesc for a bitmap heap scan.  Although that scan technology is
+/// really quite unlike a standard seqscan, there is just enough commonality to
+/// make it worth using the same data structure.
+///
+/// flags is a bitmask of ScanOptions. No SO_INTERNAL_FLAGS are permitted.
+///
+/// ```c
+/// static inline TableScanDesc
+/// table_beginscan_bm(Relation rel, Snapshot snapshot,
+///                    int nkeys, ScanKeyData *key, uint32 flags)
+/// {
+///     uint32      internal_flags = SO_TYPE_BITMAPSCAN | SO_ALLOW_PAGEMODE;
+///
+///     return table_beginscan_common(rel, snapshot, nkeys, key, NULL,
+///                                   internal_flags, flags);
+/// }
+/// ```
+///
+/// The OR of enumerators is an int, converted to uint32 by the assignment.
+#[inline(always)]
+pub unsafe fn table_beginscan_bm(
+    rel: Relation,
+    snapshot: Snapshot,
+    nkeys: c_int,
+    key: *mut ScanKeyData,
+    flags: uint32,
+) -> TableScanDesc {
+    let internal_flags: uint32 = (SO_TYPE_BITMAPSCAN | SO_ALLOW_PAGEMODE) as uint32;
+
+    table_beginscan_common(rel, snapshot, nkeys, key, null_mut(), internal_flags, flags)
+}
+
+/// table_beginscan_tidrange is the entry point for setting up a TableScanDesc
+/// for a TID range scan.
+///
+/// flags is a bitmask of ScanOptions. No SO_INTERNAL_FLAGS are permitted.
+///
+/// ```c
+/// static inline TableScanDesc
+/// table_beginscan_tidrange(Relation rel, Snapshot snapshot,
+///                          ItemPointer mintid,
+///                          ItemPointer maxtid, uint32 flags)
+/// {
+///     TableScanDesc sscan;
+///     uint32      internal_flags = SO_TYPE_TIDRANGESCAN | SO_ALLOW_PAGEMODE;
+///
+///     sscan = table_beginscan_common(rel, snapshot, 0, NULL, NULL,
+///                                    internal_flags, flags);
+///
+///     /* Set the range of TIDs to scan */
+///     sscan->rs_rd->rd_tableam->scan_set_tidrange(sscan, mintid, maxtid);
+///
+///     return sscan;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_beginscan_tidrange(
+    rel: Relation,
+    snapshot: Snapshot,
+    mintid: ItemPointer,
+    maxtid: ItemPointer,
+    flags: uint32,
+) -> TableScanDesc {
+    let sscan: TableScanDesc;
+    let internal_flags: uint32 = (SO_TYPE_TIDRANGESCAN | SO_ALLOW_PAGEMODE) as uint32;
+
+    sscan = table_beginscan_common(
+        rel,
+        snapshot,
+        0,
+        null_mut(),
+        null_mut(),
+        internal_flags,
+        flags,
+    );
+
+    /* Set the range of TIDs to scan */
+    (*(*(*sscan).rs_rd).rd_tableam)
+        .scan_set_tidrange
+        .unwrap_unchecked()(sscan, mintid, maxtid);
+
+    sscan
+}
+
+/// table_rescan_tidrange resets the scan position and sets the minimum and
+/// maximum TID range to scan for a TableScanDesc created by
+/// table_beginscan_tidrange.
+///
+/// ```c
+/// static inline void
+/// table_rescan_tidrange(TableScanDesc sscan, ItemPointer mintid,
+///                       ItemPointer maxtid)
+/// {
+///     /* Ensure table_beginscan_tidrange() was used. */
+///     Assert((sscan->rs_flags & SO_TYPE_TIDRANGESCAN) != 0);
+///
+///     sscan->rs_rd->rd_tableam->scan_rescan(sscan, NULL, false, false, false, false);
+///     sscan->rs_rd->rd_tableam->scan_set_tidrange(sscan, mintid, maxtid);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_rescan_tidrange(
+    sscan: TableScanDesc,
+    mintid: ItemPointer,
+    maxtid: ItemPointer,
+) {
+    /* Ensure table_beginscan_tidrange() was used. */
+    Assert!(((*sscan).rs_flags & SO_TYPE_TIDRANGESCAN as uint32) != 0);
+
+    (*(*(*sscan).rs_rd).rd_tableam)
+        .scan_rescan
+        .unwrap_unchecked()(sscan, null_mut(), false, false, false, false);
+    (*(*(*sscan).rs_rd).rd_tableam)
+        .scan_set_tidrange
+        .unwrap_unchecked()(sscan, mintid, maxtid);
+}
+
+/// Fetch the next tuple from `sscan` for a TID range scan created by
+/// table_beginscan_tidrange().  Stores the tuple in `slot` and returns true,
+/// or returns false if no more tuples exist in the range.
+///
+/// ```c
+/// static inline bool
+/// table_scan_getnextslot_tidrange(TableScanDesc sscan, ScanDirection direction,
+///                                 TupleTableSlot *slot)
+/// {
+///     /* Ensure table_beginscan_tidrange() was used. */
+///     Assert((sscan->rs_flags & SO_TYPE_TIDRANGESCAN) != 0);
+///
+///     /* We don't expect actual scans using NoMovementScanDirection */
+///     Assert(direction == ForwardScanDirection ||
+///            direction == BackwardScanDirection);
+///
+///     return sscan->rs_rd->rd_tableam->scan_getnextslot_tidrange(sscan,
+///                                                                direction,
+///                                                                slot);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_getnextslot_tidrange(
+    sscan: TableScanDesc,
+    direction: ScanDirection,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    /* Ensure table_beginscan_tidrange() was used. */
+    Assert!(((*sscan).rs_flags & SO_TYPE_TIDRANGESCAN as uint32) != 0);
+
+    /* We don't expect actual scans using NoMovementScanDirection */
+    Assert!(direction == ForwardScanDirection || direction == BackwardScanDirection);
+
+    (*(*(*sscan).rs_rd).rd_tableam)
+        .scan_getnextslot_tidrange
+        .unwrap_unchecked()(sscan, direction, slot)
+}
+
+/// Fetch / check / return tuples as part of a bitmap table scan. `scan` needs
+/// to have been started via table_beginscan_bm(). Fetch the next tuple of a
+/// bitmap table scan into `slot` and return true if a visible tuple was found,
+/// false otherwise.
+///
+/// `recheck` is set by the table AM to indicate whether or not the tuple in
+/// `slot` should be rechecked. Tuples from lossy pages will always need to be
+/// rechecked, but some non-lossy pages' tuples may also require recheck.
+///
+/// `lossy_pages` is incremented if the block's representation in the bitmap is
+/// lossy; otherwise, `exact_pages` is incremented.
+///
+/// ```c
+/// static inline bool
+/// table_scan_bitmap_next_tuple(TableScanDesc scan,
+///                              TupleTableSlot *slot,
+///                              bool *recheck,
+///                              uint64 *lossy_pages,
+///                              uint64 *exact_pages)
+/// {
+///     return scan->rs_rd->rd_tableam->scan_bitmap_next_tuple(scan,
+///                                                            slot,
+///                                                            recheck,
+///                                                            lossy_pages,
+///                                                            exact_pages);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_scan_bitmap_next_tuple(
+    scan: TableScanDesc,
+    slot: *mut TupleTableSlot,
+    recheck: *mut bool,
+    lossy_pages: *mut uint64,
+    exact_pages: *mut uint64,
+) -> bool {
+    (*(*(*scan).rs_rd).rd_tableam)
+        .scan_bitmap_next_tuple
+        .unwrap_unchecked()(scan, slot, recheck, lossy_pages, exact_pages)
+}

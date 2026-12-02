@@ -141,6 +141,7 @@ mod include {
         /* src/include/executor/executor.h */
         #[allow(clippy::module_inception)]
         pub mod executor;
+        pub mod hashjoin;
         pub mod instrument_node;
         pub mod tuptable;
     }
@@ -236,6 +237,7 @@ mod include {
     }
     pub mod tcop {
         pub mod cmdtag;
+        pub mod utility;
     }
     pub mod tsearch {
         pub mod dicts {
@@ -366,6 +368,7 @@ pub use include::datatype::timestamp::*;
 pub use include::executor::execScan::*;
 pub use include::executor::execdebug::*;
 pub use include::executor::executor::*;
+pub use include::executor::hashjoin::*;
 pub use include::executor::instrument_node::*;
 pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
@@ -444,6 +447,7 @@ pub use include::storage::shm_toc::*;
 pub use include::storage::smgr::*;
 pub use include::storage::spin::*;
 pub use include::tcop::cmdtag::*;
+pub use include::tcop::utility::*;
 pub use include::tsearch::dicts::regis::*;
 pub use include::tsearch::dicts::spell::*;
 pub use include::tsearch::ts_locale::*;

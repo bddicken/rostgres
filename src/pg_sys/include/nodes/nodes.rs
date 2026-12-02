@@ -162,3 +162,15 @@ pub fn IS_OUTER_JOIN(jointype: JoinType) -> bool {
             | (1 << JOIN_RIGHT_ANTI))
         != 0
 }
+
+/// `#define DO_AGGSPLIT_SERIALIZE(as) (((as) & AGGSPLITOP_SERIALIZE) != 0)`
+#[inline(always)]
+pub fn DO_AGGSPLIT_SERIALIZE(as_: AggSplit) -> bool {
+    (as_ & AGGSPLITOP_SERIALIZE as AggSplit) != 0
+}
+
+/// `#define DO_AGGSPLIT_DESERIALIZE(as) (((as) & AGGSPLITOP_DESERIALIZE) != 0)`
+#[inline(always)]
+pub fn DO_AGGSPLIT_DESERIALIZE(as_: AggSplit) -> bool {
+    (as_ & AGGSPLITOP_DESERIALIZE as AggSplit) != 0
+}

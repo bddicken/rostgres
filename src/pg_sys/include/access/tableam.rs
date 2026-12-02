@@ -318,6 +318,32 @@ pub unsafe fn table_relation_toast_am(rel: Relation) -> Oid {
     (*(*rel).rd_tableam).relation_toast_am.unwrap_unchecked()(rel)
 }
 
+/// Estimate the current size of the relation, as an AM specific workhorse for
+/// estimate_rel_size(). Look there for an explanation of the parameters.
+///
+/// ```c
+/// static inline void
+/// table_relation_estimate_size(Relation rel, int32 *attr_widths,
+///                              BlockNumber *pages, double *tuples,
+///                              double *allvisfrac)
+/// {
+///     rel->rd_tableam->relation_estimate_size(rel, attr_widths, pages, tuples,
+///                                             allvisfrac);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_estimate_size(
+    rel: Relation,
+    attr_widths: *mut int32,
+    pages: *mut BlockNumber,
+    tuples: *mut f64,
+    allvisfrac: *mut f64,
+) {
+    (*(*rel).rd_tableam)
+        .relation_estimate_size
+        .unwrap_unchecked()(rel, attr_widths, pages, tuples, allvisfrac);
+}
+
 /// table_index_validate_scan - see validate_index() for an explanation.
 ///
 /// ```c

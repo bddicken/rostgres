@@ -183,6 +183,7 @@ mod include {
         pub mod extendplan;
         pub mod geqo;
         pub mod geqo_gene;
+        pub mod tlist;
     }
     pub mod parser {
         pub mod parse_type;
@@ -390,6 +391,7 @@ pub use include::nodes::value::*;
 pub use include::optimizer::extendplan::*;
 pub use include::optimizer::geqo::*;
 pub use include::optimizer::geqo_gene::*;
+pub use include::optimizer::tlist::*;
 pub use include::parser::parse_type::*;
 pub use include::parser::parsetree::*;
 pub use include::partitioning::partbounds::*;

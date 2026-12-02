@@ -93,14 +93,15 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 30 files (`partitioning`, `statistics`, `optimizer/geqo`
-and eleven files of `optimizer/util`): **339 of 898 C files** are Rust.
-Phase A is done except the loadable encoding-conversion modules (A069 to
-A073); phase B is done except `elog.c` and the node-support files
-(section 8); phase C (planner and executor, 126 files, 213,595 lines) is
-under way: 30 of its files are landed. After C come D (commands,
-connections, postmaster: 97 files, 165,725 lines), E (storage, access
-methods, WAL, replication: 257 files, 289,662 lines), F and G.
+last commit landed ten planner files (`plancat.c`, `relnode.c`,
+`pathnode.c`, four of `optimizer/prep`, three of `optimizer/path`): **349
+of 898 C files** are Rust. Phase A is done except the loadable
+encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
+and the node-support files (section 8); phase C (planner and executor, 126
+files, 213,595 lines) is under way: 40 of its files are landed. After C
+come D (commands, connections, postmaster: 97 files, 165,725 lines), E
+(storage, access methods, WAL, replication: 257 files, 289,662 lines), F
+and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -109,83 +110,90 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `partitioning`, `statistics`, `optimizer/geqo` (its seven files whose whole
 content is compiled out stay C and stay in `meson.build`: `geqo_cx.c`,
 `geqo_misc.c`, `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`,
-`geqo_px.c`; "not-built" in the ledger).
+`geqo_px.c`; "not-built" in the ledger). `optimizer/util` lacks only
+`clauses.c`.
 
-**Test results on that commit.** Every check of the gate passed: 378
-upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
-regression suite identical to the oracle over 586 recordings and 309,177
-protocol messages; the behavior suite (our own scenario tests, each sent to
-the oracle and to this tree) 156 tests and 152,642 steps identical. The
-gate script itself stopped once at the behavior suite, on `soak/seed_2`,
-which is unstable (section 6); the suite was rerun in full and was
-identical, and the remaining steps (upstream suites, ledger) were run by
-hand.
+**Test results on that commit.** The gate passed: 378 upstream test suites
+OK, 0 failed, 18 skipped; the wire-level replay of the regression suite
+identical to the oracle over 586 recordings and 309,177 protocol messages;
+the behavior suite (our own scenario tests, each sent to the oracle and to
+this tree) 156 tests and 152,642 steps identical. (On the commit before,
+`b984102eaa`, the gate script stopped once on the unstable behavior test
+`soak/seed_2`; section 6 says what to do then.)
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-ran on `72ab71b1b4` (309 files, the commit with the `build.rs` generator
-for `catalog/schemapg.h`): 372 OK, 20 skipped, and the six failures
-pristine 19.0 has in that container. Run it again on this commit or the
-next (new crates, new `wrapper.h` headers).
+ran on `b984102eaa` (339 files): 372 OK, 20 skipped, and the six failures
+pristine 19.0 has in that container. Run it again after the next batch or
+the one after.
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
-35 minutes with eight sub-agents running beside it. The sub-agents' weekly
-usage limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
+40 minutes with eight sub-agents running beside it. A porter of 3,000 to
+5,000 lines of planner C reports after one and a half to two and a half
+hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
+limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
 **In flight when this was written.** Every job below was told to write its
 final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
 (inside `.git`, so it is never committed), with `TREE:` and `BASE:` on the
 first two lines. A new session collects from there (section 5, step 1).
 The reports directory has the thread ids in `threads.txt`, with a running
-log of what was started and what each review said. Every job below has the
-base tree `3383cd378ebbd10bf0cc41dca5d217f58fcb3fd2` (the tree of commit
-`72ab71b1b4`), except clauses part 2.
+log of what was started and what each review said. Two base trees are in
+use: `3383cd378ebbd10bf0cc41dca5d217f58fcb3fd2` (the tree of commit
+`72ab71b1b4`; "old" below) and `b1689ad52fbb2cf2fe04f418f3b34ed1b8ef74ee`
+(the tree of `b984102eaa`; "new").
 
-| Job | Files | State | Port tree | Report files |
-|---|---|---|---|---|
-| plancat | `optimizer/util/plancat.c` | ported and reviewed: take as is; waits for the next batch | `96ef0ac5e8f405369c37c6a23ab352db99470a8c` | `plancat.md`, `plancat-review.md` |
-| relnode | `optimizer/util/relnode.c` | ported and reviewed: take as is; waits for the next batch | `e9cec1258011059539a981c56a008ad5c0aae5e9` | `relnode.md`, `relnode-review.md` |
-| pathnode | `optimizer/util/pathnode.c` | ported; reviewer running | `c751f9ad404593a4096b3bdfb4193cb47ac51edd` | `pathnode.md`, `pathnode-review.md` |
-| clauses1 | `optimizer/util/clauses.c`, part 1 of 2 (through `estimate_expression_value`) | ported and reviewed: take as is; does not land alone | `c2178a9efda3512d8f56c9f8291e88da81e06c2e` | `clauses1.md`, `clauses1-review.md` |
-| clauses2 | `clauses.c`, part 2 of 2 (from `eval_const_expressions_mutator`) | porter running, from part 1's tree; needs a reviewer, then `take.py 3383cd37... <its tree>` | | `clauses2.md` |
-| prep1 | `optimizer/prep/preptlist.c`, `prepqual.c`, `prepagg.c`, `prepunion.c` | ported; reviewer running | `d675ee0802b8cd081d6a8670c4ad11b041487b26` | `prep1.md`, `prep1-review.md` |
-| prepjt | `optimizer/prep/prepjointree.c` | porter running | | `prepjt.md` |
-| path1 | `optimizer/path/tidpath.c`, `clausesel.c`, `joinrels.c` | ported; reviewer running | `5cf8d5a314d62d785c1332c4a91e10b187e3ae85` | `path1.md`, `path1-review.md` |
-| path2 | `optimizer/path/pathkeys.c`, `joinpath.c` | porter running | | `path2.md` |
-| equiv | `optimizer/path/equivclass.c` | porter running | | `equiv.md` |
-| indxpath | `optimizer/path/indxpath.c` | porter running | | `indxpath.md` |
+| Job | Files | Base | State | Port tree | Report files |
+|---|---|---|---|---|---|
+| prepjt | `optimizer/prep/prepjointree.c` | old | ported and reviewed: take as is; waits for the next batch | `19ae37ed3c965c392da8c45b9bebfc33756395e0` | `prepjt.md`, `prepjt-review.md` |
+| path2 | `optimizer/path/pathkeys.c`, `joinpath.c` | old | ported and reviewed: take with one fix (the `#[cfg(NOT_USED)]` block in `add_paths_to_joinrel` becomes a comment; exact text in section 2 of the review file); waits for the next batch | `2083b5a39dbd674012f63a671046f015b767ee2d` | `path2.md`, `path2-review.md` |
+| clauses1 | `optimizer/util/clauses.c`, part 1 of 2 (through `estimate_expression_value`) | old | ported and reviewed: take as is; does not land alone | `c2178a9efda3512d8f56c9f8291e88da81e06c2e` | `clauses1.md`, `clauses1-review.md` |
+| clauses2 | `clauses.c`, part 2 of 2 (from `eval_const_expressions_mutator`) | part 1's tree | porter running; needs a reviewer (of part 2 only: `git diff c2178a9e <its tree>`), then `take.py 3383cd37... <its tree>` | | `clauses2.md` |
+| equiv | `optimizer/path/equivclass.c` | old | porter running | | `equiv.md` |
+| indxpath | `optimizer/path/indxpath.c` | old | porter running | | `indxpath.md` |
+| allpaths | `optimizer/path/allpaths.c` | new | porter running | | `allpaths.md` |
+| costsize1 | `optimizer/path/costsize.c`, part 1 of 2 (through `cost_group`) | new | porter running; part 2 (from `initial_cost_nestloop`) starts from its tree once it is reviewed | | `costsize1.md` |
+| plan1 | `optimizer/plan/planmain.c`, `planagg.c`, `analyzejoins.c` | new | porter running | | `plan1.md` |
+| subselect | `optimizer/plan/subselect.c` | new | porter running | | `subselect.md` |
+| setrefs | `optimizer/plan/setrefs.c` | new | porter running | | `setrefs.md` |
 
 Merge notes already known for these:
 
-- The crates `be_optimizer_prep` and `be_optimizer_path` do not exist in
-  `main` yet; each is created by more than one of these jobs in the same
-  way (`postmerge.py` unites the `pub mod` lines). `be_optimizer_util`
-  exists: the jobs that "create" it again add registration lines that are
-  already there. After each take, drop repeated crate lines in the root
-  `Cargo.toml`, `src/backend/Cargo.toml` and `src/backend/crate.rs`
-  (a clean three-way apply appends them a second time), and for
-  `Cargo.lock` keep main's side and let cargo rewrite it.
-- These jobs copied twins from the trees of the last batch, which are now
-  in `main` (`is_orclause`, `is_notclause`, `get_notclausearg`,
-  `IS_DUMMY_REL`, `IS_PARTITIONED_REL`, `IS_GROUPED_REL`, `IS_OTHER_REL`,
-  `RINFO_IS_PUSHED_DOWN`, `IS_OUTER_JOIN`): where a twin file conflicts and
-  main has everything, `keepours.py`; `dedupfn.py` drops equal second
-  copies. New twins to keep one copy of: `PATH_REQ_OUTER` (relnode and
-  pathnode both add it), `REL_HAS_ALL_PART_PROPS`, `IS_DUMMY_APPEND`
-  (path1), `RelationGetParallelWorkers`, `table_relation_estimate_size`
-  (plancat), `DO_AGGSPLIT_SERIALIZE`, `DO_AGGSPLIT_DESERIALIZE` and a new
-  twin file `include/optimizer/tlist.rs` (prep1; `lib.rs` already has a
-  `pub mod optimizer` block, so add `pub mod tlist;` to it).
-- plancat: drop its duplicate `#include "statistics/statistics.h"`.
-- path1 adds `'cfg(SELECTIVITY_DEBUG)'` to the root `Cargo.toml`.
+- The crate `be_optimizer_plan` does not exist in `main` yet; plan1,
+  subselect and setrefs each create it in the same way (`postmerge.py`
+  unites the `pub mod` lines). `be_optimizer_util`, `be_optimizer_prep`
+  and `be_optimizer_path` exist: jobs that "create" them again add
+  registration lines that are already there. After each take, drop
+  repeated crate lines in the root `Cargo.toml`, `src/backend/Cargo.toml`
+  and `src/backend/crate.rs` (a clean three-way apply appends them a
+  second time), and for `Cargo.lock` keep main's side and let cargo
+  rewrite it.
+- Run `take.py` ONCE per port. It stages everything first, so a second
+  run on a conflicted checkout stages the conflict markers and piles a
+  second set on top (2026-12-02; the cure was `git reset --hard HEAD`,
+  possible only because nothing else was in the checkout).
+- These jobs copied twins from trees that are now in `main`
+  (`is_orclause`, `is_notclause`, `get_notclausearg`, `IS_DUMMY_REL`,
+  `IS_PARTITIONED_REL`, `IS_GROUPED_REL`, `IS_OTHER_REL`,
+  `RINFO_IS_PUSHED_DOWN`, `IS_OUTER_JOIN`, `PATH_REQ_OUTER`,
+  `IsBuiltinBooleanOpfamily`): where a twin file conflicts, keep main's
+  side and append only the items main lacks (take them from
+  `git show "${T}:<file>"`); `dedupfn.py` drops equal second copies.
+- prepjt: new are `#include "optimizer/subselect.h"` and the twin
+  `range_table_entry_walker`.
+- path2: new are the twins `RELATION_WAS_MADE_UNIQUE`,
+  `EC_MUST_BE_REDUNDANT`, the twin files `include/access/sdir.rs`
+  (`ScanDirectionIsBackward`) and `include/optimizer/restrictinfo.rs`
+  (`clause_sides_match_join`); `lib.rs` has a `pub mod optimizer` block
+  already, so add `pub mod restrictinfo;` to it and do not take the
+  port's second block.
 
-**Next in the queue** after those: `optimizer/path` C030 `allpaths.c`
-(5,160 lines), C031 `costsize.c` (6,774: two parts); `optimizer/plan` C032
-`planmain.c` and `planagg.c` with C033 `analyzejoins.c` (3,077 together),
-C034 `subselect.c` (3,466), C035 `setrefs.c` (3,901), C036 `initsplan.c`
-(4,101), C037 `createplan.c` (7,392: two parts), C038 `planner.c` (9,312:
-three parts); then `executor` (C039 to C070) and `pl/plpgsql` (C071 to
-C074).
+**Next in the queue** after those: `optimizer/plan` C036 `initsplan.c`
+(4,101 lines), C037 `createplan.c` (7,392: two parts), C038 `planner.c`
+(9,312: three parts); `costsize.c` part 2 and `clauses.c` part 2 as their
+first parts are reviewed; then `executor` (C039 to C070: the first eleven
+segments are groups of small files, 880 to 2,438 lines each, to be put
+together two by two) and `pl/plpgsql` (C071 to C074).
 
 ## 4. Roles, briefs and tests
 

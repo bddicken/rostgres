@@ -15,6 +15,8 @@ extern crate be_catalog;
 extern crate be_lib;
 extern crate be_nodes;
 extern crate be_optimizer_geqo;
+extern crate be_optimizer_path;
+extern crate be_optimizer_prep;
 extern crate be_optimizer_util;
 extern crate be_parser;
 extern crate be_partitioning;

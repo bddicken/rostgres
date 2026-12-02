@@ -184,15 +184,15 @@ C013	C	src/backend/optimizer/util	2	1718	2	done	paramassign.c inherit.c
 C014	C	src/backend/optimizer/util	2	2452	2	done	appendinfo.c tlist.c
 C015	C	src/backend/optimizer/util	1	1537	1	done	var.c
 C016	C	src/backend/optimizer/util	1	2364	1	done	predtest.c
-C017	C	src/backend/optimizer/util	1	2917	0	todo	plancat.c
-C018	C	src/backend/optimizer/util	1	3379	0	todo	relnode.c
-C019	C	src/backend/optimizer/util	1	4558	0	todo	pathnode.c
+C017	C	src/backend/optimizer/util	1	2917	1	done	plancat.c
+C018	C	src/backend/optimizer/util	1	3379	1	done	relnode.c
+C019	C	src/backend/optimizer/util	1	4558	1	done	pathnode.c
 C020	C	src/backend/optimizer/util	1	6819	0	todo	clauses.c
-C021	C	src/backend/optimizer/prep	3	1911	0	todo	preptlist.c prepqual.c prepagg.c
-C022	C	src/backend/optimizer/prep	1	1804	0	todo	prepunion.c
+C021	C	src/backend/optimizer/prep	3	1911	3	done	preptlist.c prepqual.c prepagg.c
+C022	C	src/backend/optimizer/prep	1	1804	1	done	prepunion.c
 C023	C	src/backend/optimizer/prep	1	4981	0	todo	prepjointree.c
-C024	C	src/backend/optimizer/path	2	1587	0	todo	tidpath.c clausesel.c
-C025	C	src/backend/optimizer/path	1	2161	0	todo	joinrels.c
+C024	C	src/backend/optimizer/path	2	1587	2	done	tidpath.c clausesel.c
+C025	C	src/backend/optimizer/path	1	2161	1	done	joinrels.c
 C026	C	src/backend/optimizer/path	1	2307	0	todo	pathkeys.c
 C027	C	src/backend/optimizer/path	1	2654	0	todo	joinpath.c
 C028	C	src/backend/optimizer/path	1	4041	0	todo	equivclass.c

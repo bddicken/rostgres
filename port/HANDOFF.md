@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `partitioning`, `statistics`, `optimizer/geqo`
-  and the first eleven files of `optimizer/util` (2026-12-02): 339
+  the commit that landed `plancat.c`, `relnode.c`, `pathnode.c` and the
+  first files of `optimizer/prep` and `optimizer/path` (2026-12-02): 349
   of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -100,9 +100,10 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `objectaddress.c`, `guc.c` and
-  `relcache.c` (`72ab71b1b4`, 309 files, the first with the `build.rs`
-  generator for `catalog/schemapg.h`; before it `27588783a4`, 306 files;
+  last on the commit that landed `partitioning`, `statistics` and
+  `optimizer/geqo` (`b984102eaa`, 339 files; before it `72ab71b1b4`, 309
+  files, the first with the `build.rs` generator for
+  `catalog/schemapg.h`, and `27588783a4`, 306 files;
   earlier milestones: `dd916c1ebf`, 296 files,
   was the first with bison 3 and the second bindgen run for `gram.h`; the `dynahash.c` commit was the first
   with the spinlock and CRC twins built by GCC; the `wparser_def.c` one

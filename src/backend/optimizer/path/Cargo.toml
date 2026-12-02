@@ -1,0 +1,18 @@
+[package]
+name = "be_optimizer_path"
+description = "src/backend/optimizer/path: path generation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# pg_config.h's symbols as cfgs
+build = "../../../pg_sys/config_cfgs.rs"
+
+[lib]
+path = "crate.rs"
+
+[dependencies]
+pg_sys.workspace = true
+
+[lints]
+workspace = true

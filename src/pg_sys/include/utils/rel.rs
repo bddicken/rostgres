@@ -173,6 +173,26 @@ pub unsafe fn RelationIsUsedAsCatalogTable(relation: Relation) -> bool {
     }
 }
 
+/// RelationGetParallelWorkers
+///      Returns the relation's parallel_workers reloption setting.
+///      Note multiple eval of argument!
+///
+/// ```c
+/// #define RelationGetParallelWorkers(relation, defaultpw) \
+///     ((relation)->rd_options ? \
+///      ((StdRdOptions *) (relation)->rd_options)->parallel_workers : (defaultpw))
+/// ```
+///
+/// parallel_workers is an int; every caller passes an int default.
+#[inline(always)]
+pub unsafe fn RelationGetParallelWorkers(relation: Relation, defaultpw: c_int) -> c_int {
+    if !(*relation).rd_options.is_null() {
+        (*((*relation).rd_options as *mut StdRdOptions)).parallel_workers
+    } else {
+        defaultpw
+    }
+}
+
 /// RelationIsSecurityView
 ///      Returns whether the relation is security view, or not.  Note multiple
 ///      eval of argument!

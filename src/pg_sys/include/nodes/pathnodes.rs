@@ -127,3 +127,43 @@ pub unsafe fn get_pathtarget_sortgroupref(target: *const PathTarget, colno: c_in
         0 as Index
     }
 }
+
+/// ```c
+/// #define PATH_REQ_OUTER(path)  \
+///     ((path)->param_info ? (path)->param_info->ppi_req_outer : (Relids) NULL)
+/// ```
+#[inline(always)]
+pub unsafe fn PATH_REQ_OUTER(path: *const Path) -> Relids {
+    if !(*path).param_info.is_null() {
+        (*(*path).param_info).ppi_req_outer
+    } else {
+        core::ptr::null_mut()
+    }
+}
+
+/// Convenience macro to make sure that a partitioned relation has all the
+/// required members set.
+///
+/// ```c
+/// #define REL_HAS_ALL_PART_PROPS(rel) \
+///     ((rel)->part_scheme && (rel)->boundinfo && (rel)->nparts > 0 && \
+///      (rel)->part_rels && (rel)->partexprs && (rel)->nullable_partexprs)
+/// ```
+#[inline(always)]
+pub unsafe fn REL_HAS_ALL_PART_PROPS(rel: *const RelOptInfo) -> bool {
+    !(*rel).part_scheme.is_null()
+        && !(*rel).boundinfo.is_null()
+        && (*rel).nparts > 0
+        && !(*rel).part_rels.is_null()
+        && !(*rel).partexprs.is_null()
+        && !(*rel).nullable_partexprs.is_null()
+}
+
+/// ```c
+/// #define IS_DUMMY_APPEND(p) \
+///     (IsA((p), AppendPath) && ((AppendPath *) (p))->subpaths == NIL)
+/// ```
+#[inline(always)]
+pub unsafe fn IS_DUMMY_APPEND<T>(p: *const T) -> bool {
+    IsA(p, T_AppendPath) && (*(p as *const AppendPath)).subpaths.is_null()
+}

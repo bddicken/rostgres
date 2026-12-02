@@ -2,7 +2,4 @@
 
 backend_sources += files(
   'clauses.c',
-  'pathnode.c',
-  'plancat.c',
-  'relnode.c',
 )

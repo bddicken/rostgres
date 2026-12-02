@@ -13,6 +13,8 @@ members = [
     "src/backend/lib",
     "src/backend/nodes",
     "src/backend/optimizer/geqo",
+    "src/backend/optimizer/path",
+    "src/backend/optimizer/prep",
     "src/backend/optimizer/util",
     "src/backend/parser",
     "src/backend/partitioning",
@@ -54,6 +56,8 @@ be_utils_sort = { path = "src/backend/utils/sort" }
 be_catalog = { path = "src/backend/catalog" }
 be_nodes = { path = "src/backend/nodes" }
 be_optimizer_geqo = { path = "src/backend/optimizer/geqo" }
+be_optimizer_path = { path = "src/backend/optimizer/path" }
+be_optimizer_prep = { path = "src/backend/optimizer/prep" }
 be_optimizer_util = { path = "src/backend/optimizer/util" }
 be_parser = { path = "src/backend/parser" }
 be_partitioning = { path = "src/backend/partitioning" }
@@ -101,6 +105,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(REG_DEBUG)',
     'cfg(RELCACHE_FORCE_RELEASE)',
     'cfg(RESOWNER_STATS)',
+    'cfg(SELECTIVITY_DEBUG)',
     'cfg(SLEEP_ON_ASSERT)',
     'cfg(TRACE_SORT)',
     'cfg(TRUST_STRXFRM)',

@@ -31,6 +31,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_optimizer_path"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_optimizer_prep"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_optimizer_util"
 version = "19.0.0"
 dependencies = [
@@ -182,6 +196,8 @@ dependencies = [
  "be_lib",
  "be_nodes",
  "be_optimizer_geqo",
+ "be_optimizer_path",
+ "be_optimizer_prep",
  "be_optimizer_util",
  "be_parser",
  "be_partitioning",

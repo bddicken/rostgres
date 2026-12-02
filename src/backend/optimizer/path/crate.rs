@@ -1,0 +1,9 @@
+//! src/backend/optimizer/path: path generation.
+//!
+//! One module per ported C file, with the same base name.
+
+#![no_std]
+
+pub mod clausesel;
+pub mod joinrels;
+pub mod tidpath;

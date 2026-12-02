@@ -1,5 +1,6 @@
 //! Twins of the macros in src/include/utils/backend_status.h.
 
+use core::ffi::*;
 use core::ptr::{read_volatile, write_volatile};
 
 use crate::*;
@@ -42,4 +43,46 @@ pub unsafe fn PGSTAT_END_WRITE_ACTIVITY(beentry: *mut PgBackendStatus) {
     write_volatile(cc, read_volatile(cc).wrapping_add(1));
     Assert!((read_volatile(cc) & 1) == 0);
     END_CRIT_SECTION();
+}
+
+/// ```c
+/// #define pgstat_begin_read_activity(beentry, before_changecount) \
+///     do { \
+///         (before_changecount) = (beentry)->st_changecount; \
+///         pg_read_barrier(); \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_begin_read_activity(
+    beentry: *mut PgBackendStatus,
+    before_changecount: *mut c_int,
+) {
+    *before_changecount = read_volatile(&raw const (*beentry).st_changecount);
+    pg_read_barrier();
+}
+
+/// ```c
+/// #define pgstat_end_read_activity(beentry, after_changecount) \
+///     do { \
+///         pg_read_barrier(); \
+///         (after_changecount) = (beentry)->st_changecount; \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_end_read_activity(
+    beentry: *mut PgBackendStatus,
+    after_changecount: *mut c_int,
+) {
+    pg_read_barrier();
+    *after_changecount = read_volatile(&raw const (*beentry).st_changecount);
+}
+
+/// ```c
+/// #define pgstat_read_activity_complete(before_changecount, after_changecount) \
+///     ((before_changecount) == (after_changecount) && \
+///      ((before_changecount) & 1) == 0)
+/// ```
+#[inline(always)]
+pub fn pgstat_read_activity_complete(before_changecount: c_int, after_changecount: c_int) -> bool {
+    (before_changecount) == (after_changecount) && ((before_changecount) & 1) == 0
 }

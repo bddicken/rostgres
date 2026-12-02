@@ -1,8 +1,6 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'backend_status.c',
-  'pgstat_shmem.c',
 )
 
 # wait_event.c used to be built here as a static library of its own

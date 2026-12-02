@@ -61,6 +61,7 @@ const BLOCKLIST: &[&str] = &[
     "PG_UINT32_MAX",
     "PG_UINT64_MAX",
     "SIZE_T_ALIGN_MASK",
+    // common/hashfn_unstable.h
     // common/relpath.h
     "InvalidRelFileNumber",
     // catalog/system_fk_info.h: a static array, which bindgen would declare
@@ -150,6 +151,7 @@ const BLOCKLIST: &[&str] = &[
     // utils/dsa.h
     "InvalidDsaPointer",
     "DSA_MIN_SEGMENT_SIZE",
+    "DSA_DEFAULT_INIT_SEGMENT_SIZE",
     "DSA_MAX_SEGMENT_SIZE",
     "DSA_HANDLE_INVALID",
     // utils/geo_decls.h: a double constant that bindgen does not emit.

@@ -3,6 +3,28 @@
 use crate::*;
 
 /// ```c
+/// #define SearchSysCacheCopy1(cacheId, key1) \
+///     SearchSysCacheCopy(cacheId, key1, 0, 0, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheCopy1(cacheId: SysCacheIdentifier, key1: Datum) -> HeapTuple {
+    SearchSysCacheCopy(cacheId, key1, 0, 0, 0)
+}
+
+/// ```c
+/// #define SearchSysCacheCopy2(cacheId, key1, key2) \
+///     SearchSysCacheCopy(cacheId, key1, key2, 0, 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SearchSysCacheCopy2(
+    cacheId: SysCacheIdentifier,
+    key1: Datum,
+    key2: Datum,
+) -> HeapTuple {
+    SearchSysCacheCopy(cacheId, key1, key2, 0, 0)
+}
+
+/// ```c
 /// #define SearchSysCacheExists1(cacheId, key1) \
 ///     SearchSysCacheExists(cacheId, key1, 0, 0, 0)
 /// ```

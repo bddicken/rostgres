@@ -1,0 +1,124 @@
+/*-------------------------------------------------------------------------
+ *
+ * rewriteSupport.rs
+ *
+ *
+ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1994, Regents of the University of California
+ *
+ *
+ * IDENTIFICATION
+ *	  src/backend/rewrite/rewriteSupport.rs
+ *
+ * Ported from rewriteSupport.c.
+ *
+ *-------------------------------------------------------------------------
+ */
+#![allow(non_snake_case)]
+
+use core::ffi::c_char;
+
+use pg_sys::*;
+
+pg_check_decl!(IsDefinedRewriteRule(_, _));
+pg_check_decl!(SetRelationRuleStatus(_, _));
+pg_check_decl!(get_rewrite_oid(_, _, _));
+
+/*
+ * Is there a rule by the given name?
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IsDefinedRewriteRule(owningRel: Oid, ruleName: *const c_char) -> bool {
+    SearchSysCacheExists2(
+        RULERELNAME,
+        ObjectIdGetDatum(owningRel),
+        PointerGetDatum(ruleName),
+    )
+}
+
+/*
+ * SetRelationRuleStatus
+ *		Set the value of the relation's relhasrules field in pg_class.
+ *
+ * NOTE: caller must be holding an appropriate lock on the relation.
+ *
+ * NOTE: an important side-effect of this operation is that an SI invalidation
+ * message is sent out to all backends --- including me --- causing relcache
+ * entries to be flushed or updated with the new set of rules for the table.
+ * This must happen even if we find that no change is needed in the pg_class
+ * row.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn SetRelationRuleStatus(relationId: Oid, relHasRules: bool) {
+    pg_func!(SetRelationRuleStatus);
+    let relationRelation: Relation;
+    let tuple: HeapTuple;
+    let classForm: Form_pg_class;
+
+    /*
+     * Find the tuple to update in pg_class, using syscache for the lookup.
+     */
+    relationRelation = table_open(RelationRelationId as Oid, RowExclusiveLock as LOCKMODE);
+    tuple = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(relationId));
+    if !HeapTupleIsValid(tuple) {
+        elog!(ERROR, "cache lookup failed for relation %u", relationId);
+    }
+    classForm = GETSTRUCT(tuple) as Form_pg_class;
+
+    if (*classForm).relhasrules != relHasRules {
+        /* Do the update */
+        (*classForm).relhasrules = relHasRules;
+
+        CatalogTupleUpdate(relationRelation, &raw mut (*tuple).t_self, tuple);
+    } else {
+        /* no need to change tuple, but force relcache rebuild anyway */
+        CacheInvalidateRelcacheByTuple(tuple);
+    }
+
+    heap_freetuple(tuple);
+    table_close(relationRelation, RowExclusiveLock as LOCKMODE);
+}
+
+/*
+ * Find rule oid.
+ *
+ * If missing_ok is false, throw an error if rule name not found.  If
+ * true, just return InvalidOid.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn get_rewrite_oid(
+    relid: Oid,
+    rulename: *const c_char,
+    missing_ok: bool,
+) -> Oid {
+    pg_func!(get_rewrite_oid);
+    let tuple: HeapTuple;
+    let ruleform: Form_pg_rewrite;
+    let ruleoid: Oid;
+
+    /* Find the rule's pg_rewrite tuple, get its OID */
+    tuple = SearchSysCache2(
+        RULERELNAME,
+        ObjectIdGetDatum(relid),
+        PointerGetDatum(rulename),
+    );
+    if !HeapTupleIsValid(tuple) {
+        if missing_ok {
+            return InvalidOid;
+        }
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_UNDEFINED_OBJECT),
+            errmsg!(
+                "rule \"%s\" for relation \"%s\" does not exist",
+                rulename,
+                get_rel_name(relid)
+            )
+        );
+    }
+    ruleform = GETSTRUCT(tuple) as Form_pg_rewrite;
+    Assert!(relid == (*ruleform).ev_class);
+    ruleoid = (*ruleform).oid;
+    ReleaseSysCache(tuple);
+    ruleoid
+}

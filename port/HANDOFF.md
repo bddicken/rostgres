@@ -69,8 +69,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `parse_utilcmd.c`, `parse_expr.c`, `pgstat.c` and
-  five more `utils/activity` files: 256
+  the commit that landed the seven `rewrite` files and the last two
+  `utils/activity` files (`pgstat_shmem.c`, `backend_status.c`): 265
   of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -93,8 +93,8 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `typcache.c` and twelve `utils/activity`
-  files (`f769cb126f`, 238 files; earlier milestones: the `dynahash.c` commit was the first
+  last on the commit that landed `parse_utilcmd.c`, `parse_expr.c` and
+  `pgstat.c` (`e7f03cb680`, 256 files; earlier milestones: the `dynahash.c` commit was the first
   with the spinlock and CRC twins built by GCC; the `wparser_def.c` one
   the first with the glibc `isascii` twin; the first set the first with
   the `int128` alignment rule and the memory-debugging cfgs; one pushed
@@ -304,27 +304,29 @@ its last part is back and every part is reviewed.
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
 
-Running at the commit that landed `parse_utilcmd.c`, `parse_expr.c` and
-`pgstat.c` (the pipeline rolls, so this list is only right as of the commit
-that last touched it); every job below is `TEST: none` unless said.
-`catalog` porters: `pg_inherits.c`, `pg_subscription.c`, `catalog.c`,
-`pg_enum.c`, `pg_aggregate.c`; `pg_type.c`, `storage.c`, `pg_operator.c`,
-`pg_proc.c`; `pg_depend.c`, `pg_constraint.c`, `pg_publication.c`;
-`pg_shdepend.c` with `dependency.c`; `index.c`; `heap.c` (the last three
-start from tree `76e2a71848da`).
-In review: fifteen small `catalog` files (B061 to B063; base tree
-`f239b744e44d`, tree `f0a72433f65d`); eight small `parser` files (B044,
-B045; base `f7e6d24695b7`, tree `c9f1acb983d5`; it adds a second bindgen
-run for `gram.h`, needs `backend_parser` in the `depends:` of
-`oxigres_backend`, and `parser.c` must be taken out of `parser_sources` by
-hand).
-Reviewed ("take as is") and waiting for the next batch: `pgstat_shmem.c`
-with `backend_status.c` (base `f7e6d24695b7`, tree `0e209e50446f`; keep
-main's copies of the duplicated twins, see the reviewer's list); six
-`rewrite` files (base `a70d6498780a`, tree `9f4d83b3d8e4`);
-`rewriteHandler.c` (base `f239b744e44d`, tree `5840b6d54641`).
-Next in line: `aclchk.c`, `namespace.c`, `objectaddress.c`, `relcache.c`
-and `guc.c` (two parts each or one big job), then phase C.
+Running at the commit that landed the `rewrite` directory (the pipeline
+rolls, so this list is only right as of the commit that last touched it);
+every job below is `TEST: none` unless said.
+Porters, each one file from tree `c8f36edf5826` unless said:
+`pg_shdepend.c` with `dependency.c`, `index.c`, `heap.c` (these three from
+tree `76e2a71848da`); `aclchk.c`; `namespace.c`; `objectaddress.c`;
+`relcache.c`.
+In review: `pg_type.c`, `storage.c`, `pg_operator.c`, `pg_proc.c` (base
+tree `f239b744e44d`, tree `bcf13b6f97f4`; `storage.c` is to be read twice).
+Reviewed ("take as is") and waiting for the next batch, all from base
+`f239b744e44d` unless said: fifteen small `catalog` files (tree
+`f0a72433f65d`); `catalog.c`, `pg_inherits.c`, `pg_subscription.c`,
+`pg_enum.c`, `pg_aggregate.c` (tree `75c0de7ca8f8`); `pg_depend.c`,
+`pg_constraint.c`, `pg_publication.c` (tree `7ee43270834c`); eight small
+`parser` files (base `f7e6d24695b7`, tree `c9f1acb983d5`: it adds a second
+bindgen run for `gram.h`, needs `backend_parser` in the `depends:` of
+`oxigres_backend`, `parser_sources = []` with `parser.c` removed by hand,
+`parser/scanner.h` in `wrapper.h`, and a paragraph in RULES.md section 4;
+its reviewer's report has the exact steps). In every one of these, keep
+main's copy of the twins that several porters wrote (`objectaddress.rs`,
+`SearchSysCache*`, `InvokeObjectPost*`, `query_tree_walker`,
+`type_is_array`).
+Next in line: `guc.c`, then phase C.
 `elog.c` waits: it defines variadic C functions (`errmsg` and
 its siblings) that C code calls, which stable Rust cannot define; it
 needs a decision (a C shim for those entry points, or leaving the file C
@@ -450,6 +452,13 @@ its harness was built.
   inlines for constant lengths: same value, and only this machine's branch
   (`USE_ARMV8_CRC32C`) has been compiled.
 
+- **`%llu` and translated messages.** RULES.md section 7 writes the C's
+  `PRIu64`/`PRId64` in message formats as `%llu`/`%lld`. gettext looks a
+  message up by its format text, and on Linux the C's text has `%lu`, so in
+  a build with NLS (translations) the ported messages that contain a 64-bit
+  format would come out untranslated there. No test build here has NLS on.
+  Found in review (2026-12-02), not fixed: it needs the format text to follow
+  the platform, a change to the `printf.rs` macros.
 - **`wipe_mem` and the optimizer.** rustc's LLVM deleted the `memset` of
   the `wipe_mem` twin wherever a `free()` followed it (dead store before
   free), so freed blocks of `bump.rs` and `slab.rs` were not clobbered with

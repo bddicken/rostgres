@@ -128,3 +128,81 @@ pub unsafe fn RelationIsUsedAsCatalogTable(relation: Relation) -> bool {
         false
     }
 }
+
+/// RelationIsSecurityView
+///      Returns whether the relation is security view, or not.  Note multiple
+///      eval of argument!
+///
+/// ```c
+/// #define RelationIsSecurityView(relation) \
+///     (AssertMacro(relation->rd_rel->relkind == RELKIND_VIEW), \
+///      (relation)->rd_options ? \
+///       ((ViewOptions *) (relation)->rd_options)->security_barrier : false)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationIsSecurityView(relation: Relation) -> bool {
+    Assert!((*(*relation).rd_rel).relkind == RELKIND_VIEW as c_char);
+    if !(*relation).rd_options.is_null() {
+        (*((*relation).rd_options as *mut ViewOptions)).security_barrier
+    } else {
+        false
+    }
+}
+
+/// RelationHasSecurityInvoker
+///      Returns true if the relation has the security_invoker property set.
+///      Note multiple eval of argument!
+///
+/// ```c
+/// #define RelationHasSecurityInvoker(relation) \
+///     (AssertMacro(relation->rd_rel->relkind == RELKIND_VIEW), \
+///      (relation)->rd_options ? \
+///       ((ViewOptions *) (relation)->rd_options)->security_invoker : false)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationHasSecurityInvoker(relation: Relation) -> bool {
+    Assert!((*(*relation).rd_rel).relkind == RELKIND_VIEW as c_char);
+    if !(*relation).rd_options.is_null() {
+        (*((*relation).rd_options as *mut ViewOptions)).security_invoker
+    } else {
+        false
+    }
+}
+
+/// RelationHasCheckOption
+///      Returns true if the relation is a view defined with either the local
+///      or the cascaded check option.  Note multiple eval of argument!
+///
+/// ```c
+/// #define RelationHasCheckOption(relation) \
+///     (AssertMacro(relation->rd_rel->relkind == RELKIND_VIEW), \
+///      (relation)->rd_options && \
+///      ((ViewOptions *) (relation)->rd_options)->check_option != \
+///      VIEW_OPTION_CHECK_OPTION_NOT_SET)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationHasCheckOption(relation: Relation) -> bool {
+    Assert!((*(*relation).rd_rel).relkind == RELKIND_VIEW as c_char);
+    !(*relation).rd_options.is_null()
+        && (*((*relation).rd_options as *mut ViewOptions)).check_option
+            != VIEW_OPTION_CHECK_OPTION_NOT_SET
+}
+
+/// RelationHasCascadedCheckOption
+///      Returns true if the relation is a view defined with the cascaded check
+///      option.  Note multiple eval of argument!
+///
+/// ```c
+/// #define RelationHasCascadedCheckOption(relation) \
+///     (AssertMacro(relation->rd_rel->relkind == RELKIND_VIEW), \
+///      (relation)->rd_options && \
+///      ((ViewOptions *) (relation)->rd_options)->check_option == \
+///       VIEW_OPTION_CHECK_OPTION_CASCADED)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationHasCascadedCheckOption(relation: Relation) -> bool {
+    Assert!((*(*relation).rd_rel).relkind == RELKIND_VIEW as c_char);
+    !(*relation).rd_options.is_null()
+        && (*((*relation).rd_options as *mut ViewOptions)).check_option
+            == VIEW_OPTION_CHECK_OPTION_CASCADED
+}

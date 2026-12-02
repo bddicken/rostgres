@@ -57,3 +57,23 @@ pub unsafe fn pgstat_should_count_relation(rel: Relation) -> bool {
         false
     }
 }
+
+/// ```c
+/// #define pgstat_count_conn_active_time(n) \
+///     (pgStatActiveTime += (n))
+/// ```
+///
+/// PgStat_Counter is int64; the addition wraps, as under -fwrapv.
+#[inline(always)]
+pub unsafe fn pgstat_count_conn_active_time(n: PgStat_Counter) {
+    pgStatActiveTime = pgStatActiveTime.wrapping_add(n);
+}
+
+/// ```c
+/// #define pgstat_count_conn_txn_idle_time(n) \
+///     (pgStatTransactionIdleTime += (n))
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_count_conn_txn_idle_time(n: PgStat_Counter) {
+    pgStatTransactionIdleTime = pgStatTransactionIdleTime.wrapping_add(n);
+}

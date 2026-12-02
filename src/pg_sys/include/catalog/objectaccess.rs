@@ -20,6 +20,77 @@ pub unsafe fn InvokeFunctionExecuteHook(objectId: Oid) {
 }
 
 /// ```c
+/// #define InvokeObjectPostCreateHook(classId,objectId,subId)          \
+///     InvokeObjectPostCreateHookArg((classId),(objectId),(subId),false)
+/// ```
+///
+/// The C passes `subId` as written to the `int` parameter of
+/// RunObjectPostCreateHook; the caller converts.
+#[inline(always)]
+pub unsafe fn InvokeObjectPostCreateHook(classId: Oid, objectId: Oid, subId: core::ffi::c_int) {
+    InvokeObjectPostCreateHookArg(classId, objectId, subId, false)
+}
+
+/// ```c
+/// #define InvokeObjectPostCreateHookArg(classId,objectId,subId,is_internal) \
+///     do {                                                            \
+///         if (object_access_hook)                                     \
+///             RunObjectPostCreateHook((classId),(objectId),(subId),   \
+///                                     (is_internal));                 \
+///     } while(0)
+/// ```
+///
+/// As for InvokeFunctionExecuteHook, the hook variable is read by value.
+#[inline(always)]
+pub unsafe fn InvokeObjectPostCreateHookArg(
+    classId: Oid,
+    objectId: Oid,
+    subId: core::ffi::c_int,
+    is_internal: bool,
+) {
+    if (&raw const object_access_hook).read().is_some() {
+        RunObjectPostCreateHook(classId, objectId, subId, is_internal);
+    }
+}
+
+/// ```c
+/// #define InvokeObjectPostAlterHook(classId,objectId,subId)           \
+///     InvokeObjectPostAlterHookArg((classId),(objectId),(subId),      \
+///                                  InvalidOid,false)
+/// ```
+///
+/// The C passes `subId` as written to the `int` parameter of
+/// RunObjectPostAlterHook; the caller converts.
+#[inline(always)]
+pub unsafe fn InvokeObjectPostAlterHook(classId: Oid, objectId: Oid, subId: core::ffi::c_int) {
+    InvokeObjectPostAlterHookArg(classId, objectId, subId, InvalidOid, false)
+}
+
+/// ```c
+/// #define InvokeObjectPostAlterHookArg(classId,objectId,subId,        \
+///                                      auxiliaryId,is_internal)       \
+///     do {                                                            \
+///         if (object_access_hook)                                     \
+///             RunObjectPostAlterHook((classId),(objectId),(subId),    \
+///                                    (auxiliaryId),(is_internal));    \
+///     } while(0)
+/// ```
+///
+/// As for InvokeFunctionExecuteHook, the hook variable is read by value.
+#[inline(always)]
+pub unsafe fn InvokeObjectPostAlterHookArg(
+    classId: Oid,
+    objectId: Oid,
+    subId: core::ffi::c_int,
+    auxiliaryId: Oid,
+    is_internal: bool,
+) {
+    if (&raw const object_access_hook).read().is_some() {
+        RunObjectPostAlterHook(classId, objectId, subId, auxiliaryId, is_internal);
+    }
+}
+
+/// ```c
 /// #define InvokeObjectPostAlterHookArgStr(classId,objectName,subId,     \
 ///                                      auxiliaryId,is_internal)       \
 ///     do {                                                            \

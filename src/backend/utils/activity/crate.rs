@@ -5,6 +5,7 @@
 #![no_std]
 
 pub mod backend_progress;
+pub mod backend_status;
 pub mod pgstat;
 pub mod pgstat_archiver;
 pub mod pgstat_backend;
@@ -16,6 +17,7 @@ pub mod pgstat_io;
 pub mod pgstat_lock;
 pub mod pgstat_relation;
 pub mod pgstat_replslot;
+pub mod pgstat_shmem;
 pub mod pgstat_slru;
 pub mod pgstat_subscription;
 pub mod pgstat_wal;

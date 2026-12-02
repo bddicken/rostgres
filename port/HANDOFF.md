@@ -74,6 +74,15 @@ Updated 2026-12-01, during work on the second development machine.
   (`src/backend/lib`, `src/backend/utils/adt`, and the first files of
   `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of `regex`)
   and the first of phase B (`nodes`, `utils/mmgr`).
+- Since 2026-12-01 `main` also carries the behavior suite
+  (`compat/behavior/`, `compat/run-behavior.sh`; it arrived by a pull
+  request merged on GitHub while a set was running, and was merged into
+  `phase-a`): 143 scenario tests, about 152,000 steps, each sent to the
+  oracle and to this tree on a fresh cluster and compared statement by
+  statement, then by on-disk state, `pg_dump` and reload. The gate runs it
+  (two minutes). First run against this tree, with 163 files ported: 143
+  identical, 0 different. Before pushing, always `git fetch` and merge
+  `origin/main` if it has moved: the owner merges pull requests there.
 - Every commit on the branch passed `port/tools/gate.sh`. On the second
   machine that is 378 upstream tests OK, 0 failed, 18 skipped, and the
   wire-level replay of the regression suite identical to pristine 19.0 over

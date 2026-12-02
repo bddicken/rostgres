@@ -10,8 +10,9 @@
 #   3. no ported file uses a macro constant whose C type bindgen lost, and
 #      every PG_TRY block has the shape port/RULES.md gives
 #   4. wire-level replay of the regression suite against the oracle
-#   5. every upstream test suite        (skipped with --quick)
-#   6. ledger and queue regenerated
+#   5. the behavior suite: our scenario tests, oracle against this tree
+#   6. every upstream test suite        (skipped with --quick)
+#   7. ledger and queue regenerated
 set -eu
 
 top=$(cd "$(dirname "$0")/../.." && pwd)
@@ -35,6 +36,14 @@ python3 port/tools/try-audit.py
 
 step "regression replay against the oracle"
 compat/run-regress.sh
+
+step "behavior suite against the oracle"
+compat/run-behavior.sh >build/behavior.log 2>&1 || {
+	grep -E '^(DIFFERENT|INVALID) ' build/behavior.log | head -20
+	tail -5 build/behavior.log
+	exit 1
+}
+tail -1 build/behavior.log
 
 if ! $quick; then
 	step "upstream test suites"

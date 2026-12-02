@@ -98,6 +98,18 @@ pub type clockid_t = c_int;
 #[cfg(not(windows))]
 pub const CLOCK_REALTIME: clockid_t = 0;
 
+/// `<time.h>`: `#define CLOCK_MONOTONIC_RAW _CLOCK_MONOTONIC_RAW` on macOS,
+/// where `_CLOCK_MONOTONIC_RAW = 4` in the clockid_t enum.
+#[cfg(target_vendor = "apple")]
+pub const CLOCK_MONOTONIC_RAW: clockid_t = 4;
+
+/// `<time.h>`: `#define CLOCK_MONOTONIC 1` in glibc and musl (the Linux
+/// kernel's number), `#define CLOCK_MONOTONIC 4` on FreeBSD.
+#[cfg(target_os = "linux")]
+pub const CLOCK_MONOTONIC: clockid_t = 1;
+#[cfg(target_os = "freebsd")]
+pub const CLOCK_MONOTONIC: clockid_t = 4;
+
 /// `<math.h>`: isnan() for a double argument.
 ///
 /// isnan() is a type-generic macro that compilers expand in line, so there

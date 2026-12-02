@@ -16,6 +16,12 @@ pub fn OidIsValid(objectId: Oid) -> bool {
     objectId != InvalidOid
 }
 
+/// `#define RegProcedureIsValid(p) OidIsValid(p)`
+#[inline(always)]
+pub fn RegProcedureIsValid(p: RegProcedure) -> bool {
+    OidIsValid(p)
+}
+
 /// `#define atooid(x) ((Oid) strtoul((x), NULL, 10))`
 ///
 /// strtoul() returns an unsigned long, which the cast truncates to Oid.

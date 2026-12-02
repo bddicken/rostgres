@@ -69,8 +69,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed the regex compiler (`regcomp.c` and the six
-  files it includes; `src/backend/regex` is all Rust): 225 of 898 C files (files landed since `fd279c0b3e` were ported without
+  the commit that landed `typcache.c` and twelve `utils/activity` files
+  (`src/backend/regex` has been all Rust since the commit before): 238 of
+  898 C files, 120 of 454 segments (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -312,10 +313,7 @@ with the file the twelve-file job added.
 `parser` in six jobs: eight small files (B044, B045); `parse_collate.c`,
 `parse_oper.c`, `parse_cte.c`; `parse_target.c` with `parse_agg.c`;
 `parse_coerce.c`; `parse_func.c`; `analyze.c`.
-Reviewed and waiting for the next batch: `utils/cache/typcache.c` (tree
-`ec27a97d9c59`) and twelve `utils/activity` files (B028, B029, B031; tree
-`88e514231314`; both add `access/parallel.rs` with `IsParallelWorker`:
-keep one; drop the tree's `START_CRIT_SECTION` twins, main has them).
+In review: `parse_func.c` (tree `2031fd4f9d1e`).
 Next in line: the rest of `parser` (`parse_clause.c`, `parse_relation.c`,
 `parse_utilcmd.c`, `parse_expr.c`), `rewrite`, `relcache.c` and `guc.c` in two parts each,
 `catalog`. `elog.c` waits: it defines variadic C functions (`errmsg` and

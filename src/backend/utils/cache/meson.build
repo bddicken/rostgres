@@ -2,5 +2,4 @@
 
 backend_sources += files(
   'relcache.c',
-  'typcache.c',
 )

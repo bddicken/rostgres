@@ -190,14 +190,25 @@ const BLOCKLIST: &[&str] = &[
     "pg_char_properties",
     // utils/relmapper.h: offsetof, a size_t in C.
     "MinSizeOfRelmapUpdate",
+    // utils/pgstat_internal.h: a static const array, as above, and
+    // lengthof() of it, a size_t in C; bindgen makes it an i32.  Their twins
+    // are in include/utils/pgstat_internal.rs.
+    "slru_names",
+    "SLRU_NUM_ELEMENTS",
     // Each of these expands to three comma-separated arguments.  Bindgen
     // evaluates that as a comma expression and emits the last one as the
     // value.  See AllocSetContextCreate in include/utils/memutils.rs.
     "ALLOCSET_DEFAULT_SIZES",
     "ALLOCSET_SMALL_SIZES",
     "ALLOCSET_START_SMALL_SIZES",
+    // utils/typcache.h: ((uint64) 1)
+    "INVALID_TUPLEDESC_IDENTIFIER",
     // utils/varbit.h
     "VARBITHDRSZ",
+    // utils/wait_classes.h: 0x...U is an unsigned int in C; bindgen makes
+    // them i32.  See include/utils/wait_classes.rs.
+    "PG_WAIT_EXTENSION",
+    "PG_WAIT_INJECTIONPOINT",
     // libxml/globals.h: the variable xmlFree, which has the name of the
     // function-like macro its twin stands for (xmlFree(ptr), a call through
     // the variable, or free(ptr) in Apple's headers).  See
@@ -1057,6 +1068,22 @@ fn main() {
         syscache_info(&text).unwrap_or_else(|e| panic!("{}: {e}", syscache_info_h.display()));
     fs::write(out_dir.join("syscache_info.rs"), table).unwrap();
 
+    // utils/wait_event_funcs_data.c is generated at build time by
+    // src/backend/utils/activity/generate-wait_event_types.pl, and is
+    // #included by wait_event_funcs.c inside the initializer of a static
+    // array, which bindgen never sees.  Generate the Rust table from the
+    // file itself, so that its contents and order are the C's.
+    let wait_event_funcs_data_c = build_include.join("utils/wait_event_funcs_data.c");
+    println!(
+        "cargo:rerun-if-changed={}",
+        wait_event_funcs_data_c.display()
+    );
+    let text = fs::read_to_string(&wait_event_funcs_data_c)
+        .unwrap_or_else(|e| panic!("{}: {e}", wait_event_funcs_data_c.display()));
+    let table = wait_event_funcs_data(&text)
+        .unwrap_or_else(|e| panic!("{}: {e}", wait_event_funcs_data_c.display()));
+    fs::write(out_dir.join("wait_event_funcs_data.rs"), table).unwrap();
+
     // Whether the C side was built with assertions.  The Rust Assert! macro
     // must agree with it, independently of the Cargo profile.
     let cassert = pg_config
@@ -1677,6 +1704,78 @@ fn syscache_info(header: &str) -> Result<String, String> {
          }}\n",
         n = designators.len(),
         designators = designators.join(",\n            "),
+    ))
+}
+
+/// The Rust twin of the initializer elements in utils/wait_event_funcs_data.c:
+/// after the file's header comment, one line per element,
+///
+/// ```text
+///     {"Activity", "ArchiverMain", "Waiting in main loop of archiver process"},
+/// ```
+///
+/// Each C string literal may use the escapes \' \" and \\ (the generator
+/// writes the first two); any other escape, and any line of another form,
+/// is an error, so that a change in the file's format cannot silently drop
+/// or alter an element.
+fn wait_event_funcs_data(file: &str) -> Result<String, String> {
+    let end = file
+        .find("*/")
+        .ok_or("no header comment; has the file's format changed?")?;
+    let mut elems: Vec<String> = Vec::new();
+    for line in file[end + 2..].lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let bad = || format!("unexpected line in wait_event_funcs_data.c: {line}");
+        let mut rest = line
+            .strip_prefix('{')
+            .and_then(|l| l.strip_suffix("},"))
+            .ok_or_else(bad)?;
+        let mut fields: Vec<String> = Vec::new();
+        loop {
+            rest = rest.strip_prefix('"').ok_or_else(bad)?;
+            // The literal's value, re-escaped for a Rust c"..." literal.
+            let mut value = String::new();
+            let mut chars = rest.char_indices();
+            let close = loop {
+                match chars.next() {
+                    None => return Err(bad()),
+                    Some((i, '"')) => break i,
+                    Some((_, '\\')) => match chars.next() {
+                        Some((_, '\'')) => value.push('\''),
+                        Some((_, '"')) => value.push_str("\\\""),
+                        Some((_, '\\')) => value.push_str("\\\\"),
+                        _ => return Err(bad()),
+                    },
+                    Some((_, c)) if c.is_ascii() && !c.is_ascii_control() => value.push(c),
+                    Some(_) => return Err(bad()),
+                }
+            };
+            fields.push(value);
+            rest = &rest[close + 1..];
+            if rest.is_empty() {
+                break;
+            }
+            rest = rest.strip_prefix(", ").ok_or_else(bad)?;
+        }
+        let [type_, name, description] = &fields[..] else {
+            return Err(bad());
+        };
+        elems.push(format!(
+            "    [c\"{type_}\", c\"{name}\", c\"{description}\"],\n"
+        ));
+    }
+    if elems.is_empty() {
+        return Err("no elements".into());
+    }
+    Ok(format!(
+        "/// The elements of utils/wait_event_funcs_data.c, generated from it by\n\
+         /// build.rs: type, name and description of each wait event.\n\
+         pub static wait_event_funcs_data: [[&CStr; 3]; {}] = [\n{}];\n",
+        elems.len(),
+        elems.concat()
     ))
 }
 

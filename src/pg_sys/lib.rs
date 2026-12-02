@@ -50,6 +50,7 @@ mod include {
     pub mod funcapi;
     pub mod miscadmin;
     pub mod pg_config_manual;
+    pub mod pgstat;
     pub mod port;
     pub mod postgres;
     pub mod varatt;
@@ -67,6 +68,7 @@ mod include {
         pub mod itup;
         pub mod multixact;
         pub mod multixact_internal;
+        pub mod parallel;
         pub mod stratnum;
         pub mod tableam;
         pub mod transam;
@@ -111,6 +113,7 @@ mod include {
         pub mod tuptable;
     }
     pub mod lib {
+        pub mod dshash;
         pub mod ilist;
         pub mod pairingheap;
         pub mod qunique;
@@ -163,6 +166,7 @@ mod include {
     }
     pub mod replication {
         pub mod slot;
+        pub mod worker_internal;
     }
     pub mod storage {
         pub mod block;
@@ -201,6 +205,7 @@ mod include {
         pub mod acl;
         pub mod array;
         pub mod arrayaccess;
+        pub mod backend_status;
         pub mod builtins;
         pub mod cash;
         pub mod date;
@@ -229,6 +234,7 @@ mod include {
         pub mod pg_crc;
         pub mod pg_locale_c;
         pub mod pg_lsn;
+        pub mod pgstat_internal;
         pub mod pgstat_kind;
         pub mod portal;
         pub mod ps_status;
@@ -245,9 +251,12 @@ mod include {
         pub mod syscache;
         pub mod timestamp;
         pub mod tuplesort;
+        pub mod typcache;
         pub mod uuid;
         pub mod varbit;
+        pub mod wait_classes;
         pub mod wait_event;
+        pub mod wait_event_funcs_data;
         pub mod xid8;
         pub mod xml;
     }
@@ -264,6 +273,7 @@ pub use include::access::htup_details::*;
 pub use include::access::itup::*;
 pub use include::access::multixact::*;
 pub use include::access::multixact_internal::*;
+pub use include::access::parallel::*;
 pub use include::access::stratnum::*;
 pub use include::access::tableam::*;
 pub use include::access::transam::*;
@@ -296,6 +306,7 @@ pub use include::executor::executor::*;
 pub use include::executor::tuptable::*;
 pub use include::fmgr::*;
 pub use include::funcapi::*;
+pub use include::lib::dshash::*;
 pub use include::lib::ilist::*;
 pub use include::lib::pairingheap::*;
 pub use include::lib::qunique::*;
@@ -325,6 +336,7 @@ pub use include::nodes::tidbitmap::*;
 pub use include::nodes::value::*;
 pub use include::parser::parsetree::*;
 pub use include::pg_config_manual::*;
+pub use include::pgstat::*;
 pub use include::port::atomics::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
@@ -338,6 +350,7 @@ pub use include::regex::regcustom::*;
 pub use include::regex::regex::*;
 pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
+pub use include::replication::worker_internal::*;
 pub use include::storage::block::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::dsm_impl::*;
@@ -362,6 +375,7 @@ pub use include::unicode::utypes::*;
 pub use include::utils::acl::*;
 pub use include::utils::array::*;
 pub use include::utils::arrayaccess::*;
+pub use include::utils::backend_status::*;
 pub use include::utils::builtins::*;
 pub use include::utils::cash::*;
 pub use include::utils::date::*;
@@ -389,6 +403,7 @@ pub use include::utils::palloc::*;
 pub use include::utils::pg_crc::*;
 pub use include::utils::pg_locale_c::*;
 pub use include::utils::pg_lsn::*;
+pub use include::utils::pgstat_internal::*;
 pub use include::utils::pgstat_kind::*;
 pub use include::utils::portal::*;
 pub use include::utils::ps_status::*;
@@ -407,9 +422,12 @@ pub use include::utils::sortsupport::*;
 pub use include::utils::syscache::*;
 pub use include::utils::timestamp::*;
 pub use include::utils::tuplesort::*;
+pub use include::utils::typcache::*;
 pub use include::utils::uuid::*;
 pub use include::utils::varbit::*;
+pub use include::utils::wait_classes::*;
 pub use include::utils::wait_event::*;
+pub use include::utils::wait_event_funcs_data::*;
 pub use include::utils::xid8::*;
 pub use include::utils::xml::*;
 pub use include::varatt::*;

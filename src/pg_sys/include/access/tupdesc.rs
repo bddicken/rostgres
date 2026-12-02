@@ -93,3 +93,17 @@ pub unsafe fn ReleaseTupleDesc(tupdesc: TupleDesc) {
         DecrTupleDescRefCount(tupdesc);
     }
 }
+
+/// ```c
+/// #define PinTupleDesc(tupdesc) \
+///     do { \
+///         if ((tupdesc)->tdrefcount >= 0) \
+///             IncrTupleDescRefCount(tupdesc); \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn PinTupleDesc(tupdesc: TupleDesc) {
+    if (*tupdesc).tdrefcount >= 0 {
+        IncrTupleDescRefCount(tupdesc);
+    }
+}

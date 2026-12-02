@@ -17,3 +17,4 @@ pub mod relmapper;
 pub mod spccache;
 pub mod syscache;
 pub mod ts_cache;
+pub mod typcache;

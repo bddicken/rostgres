@@ -60,6 +60,19 @@ pub unsafe fn pg_atomic_init_u32(ptr: *mut pg_atomic_uint32, val: uint32) {
     core::ptr::write_volatile(&raw mut (*ptr).value, val);
 }
 
+/// pg_atomic_fetch_add_u32 - atomically add to variable
+///
+/// Returns the value of ptr before the arithmetic operation.
+///
+/// Full barrier semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_fetch_add_u32(ptr: *mut pg_atomic_uint32, add_: int32) -> uint32 {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+    /* pg_atomic_fetch_add_u32_impl(ptr, add_) */
+    AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_add(add_ as uint32, Ordering::SeqCst)
+}
+
 /// pg_atomic_add_fetch_u32 - atomically add to variable
 ///
 /// Returns the value of ptr after the arithmetic operation.

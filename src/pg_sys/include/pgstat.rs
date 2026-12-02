@@ -1,0 +1,59 @@
+//! Twins of the macros in src/include/pgstat.h.
+
+use core::ffi::*;
+
+use crate::*;
+
+/// ```c
+/// #define pgstat_is_ioop_tracked_in_bytes(io_op) \
+///     (((unsigned int) (io_op)) < IOOP_NUM_TYPES && \
+///      ((unsigned int) (io_op)) >= IOOP_EXTEND)
+/// ```
+///
+/// The int operands are converted to unsigned int by the usual arithmetic
+/// conversions.
+#[inline(always)]
+pub fn pgstat_is_ioop_tracked_in_bytes(io_op: IOOp) -> bool {
+    (io_op as c_uint) < IOOP_NUM_TYPES as c_uint && (io_op as c_uint) >= IOOP_EXTEND as c_uint
+}
+
+/// ```c
+/// #define pgstat_count_buffer_read_time(n) \
+///     (pgStatBlockReadTime += (n))
+/// ```
+///
+/// PgStat_Counter is an int64; the addition wraps (-fwrapv).
+#[inline(always)]
+pub unsafe fn pgstat_count_buffer_read_time(n: PgStat_Counter) {
+    pgStatBlockReadTime = pgStatBlockReadTime.wrapping_add(n);
+}
+
+/// ```c
+/// #define pgstat_count_buffer_write_time(n) \
+///     (pgStatBlockWriteTime += (n))
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_count_buffer_write_time(n: PgStat_Counter) {
+    pgStatBlockWriteTime = pgStatBlockWriteTime.wrapping_add(n);
+}
+
+/// If stats are enabled, but pending data hasn't been prepared yet, call
+/// pgstat_assoc_relation() to do so. See its comment for why this is done
+/// separately from pgstat_init_relation().
+///
+/// ```c
+/// #define pgstat_should_count_relation(rel)                           \
+///     (likely((rel)->pgstat_info != NULL) ? true :                    \
+///      ((rel)->pgstat_enabled ? pgstat_assoc_relation(rel), true : false))
+/// ```
+#[inline(always)]
+pub unsafe fn pgstat_should_count_relation(rel: Relation) -> bool {
+    if likely(!(*rel).pgstat_info.is_null()) {
+        true
+    } else if (*rel).pgstat_enabled {
+        pgstat_assoc_relation(rel);
+        true
+    } else {
+        false
+    }
+}

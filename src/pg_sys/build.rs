@@ -47,6 +47,8 @@ const BLOCKLIST: &[&str] = &[
     "InvalidTransactionId",
     "FrozenTransactionId",
     "FirstNormalTransactionId",
+    // access/xact.h
+    "MinSizeOfXactInvals",
     // bootstrap/bootstrap.h: a global whose name ported code uses for
     // locals (tsvector_op.rs), which a glob import would make a compile
     // error; no ported code needs the global itself.
@@ -186,6 +188,8 @@ const BLOCKLIST: &[&str] = &[
     // into a reference to an external symbol that does not exist.  Its twin
     // is in include/utils/pg_locale_c.rs.
     "pg_char_properties",
+    // utils/relmapper.h: offsetof, a size_t in C.
+    "MinSizeOfRelmapUpdate",
     // Each of these expands to three comma-separated arguments.  Bindgen
     // evaluates that as a comma expression and emits the last one as the
     // value.  See AllocSetContextCreate in include/utils/memutils.rs.
@@ -236,6 +240,14 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // <fcntl.h>, from c.h: utils/sort/logtape.c and sharedtuplestore.c pass
     // O_RDONLY to BufFileOpenFileSet().
     "O_RDONLY",
+    // <fcntl.h>, <unistd.h> and <errno.h>: utils/cache/relmapper.c opens,
+    // reads and writes its map file directly.
+    "O_WRONLY",
+    "O_CREAT",
+    "O_TRUNC",
+    "read",
+    "write",
+    "ENOSPC",
     // <sys/stat.h>
     "stat",
     "S_IFMT",
@@ -407,12 +419,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "open",
     "fcntl",
     "O_RDWR",
-    "O_CREAT",
     "O_EXCL",
     "F_SETFD",
     "FD_CLOEXEC",
-    "read",
-    "write",
     "pwrite",
     "close",
     "chdir",
@@ -465,6 +474,10 @@ const MANUAL_CFGS: &[&str] = &[
     // seen here).  It also makes NON_EXEC_STATIC variables (c.h) global
     // (utils/misc/injection_point.c: ActiveInjectionPoints).
     "EXEC_BACKEND",
+    // Defined in an assert-enabled build, or by a developer; enables the
+    // debug_discard_caches GUC's forced cache flushes
+    // (utils/cache/inval.c: AcceptInvalidationMessages()).
+    "DISCARD_CACHES_ENABLED",
     // Developer symbols that pg_config_manual.h has commented out.  They
     // are listed so that a developer who uncomments one gets the Rust
     // built the same way as the C (USE_VALGRIND then fails to compile where

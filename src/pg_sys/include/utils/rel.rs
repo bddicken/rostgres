@@ -4,6 +4,15 @@ use core::ffi::*;
 
 use crate::*;
 
+/// RelationIsValid
+///      True iff relation descriptor is valid.
+///
+/// `#define RelationIsValid(relation) ((relation) != NULL)`
+#[inline(always)]
+pub fn RelationIsValid(relation: Relation) -> bool {
+    !relation.is_null()
+}
+
 /// RelationGetRelid
 ///      Returns the OID of the relation
 ///

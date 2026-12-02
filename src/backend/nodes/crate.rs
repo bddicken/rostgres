@@ -9,6 +9,7 @@ pub mod extensible;
 pub mod list;
 pub mod makefuncs;
 pub mod multibitmapset;
+pub mod nodeFuncs;
 pub mod params;
 pub mod print;
 pub mod read;

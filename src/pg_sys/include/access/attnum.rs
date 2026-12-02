@@ -2,6 +2,21 @@
 
 use crate::*;
 
+/// AttributeNumberIsValid
+///     True iff the attribute number is valid.
+///
+/// ```c
+/// #define AttributeNumberIsValid(attributeNumber) \
+///     ((bool) ((attributeNumber) != InvalidAttrNumber))
+/// ```
+///
+/// Generic: callers pass an AttrNumber or an int, which the comparison
+/// computes in int.
+#[inline(always)]
+pub fn AttributeNumberIsValid<T: Into<core::ffi::c_int>>(attributeNumber: T) -> bool {
+    attributeNumber.into() != InvalidAttrNumber as core::ffi::c_int
+}
+
 /// AttrNumberIsForUserDefinedAttr
 ///     True iff the attribute number corresponds to a user defined attribute.
 ///

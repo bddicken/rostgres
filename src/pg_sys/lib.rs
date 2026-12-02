@@ -74,8 +74,10 @@ mod include {
         pub mod tupmacs;
         pub mod visibilitymap;
         pub mod xact;
+        pub mod xlog;
         pub mod xlog_internal;
         pub mod xlogdefs;
+        pub mod xlogreader;
     }
     pub mod catalog {
         pub mod namespace;
@@ -131,6 +133,7 @@ mod include {
     }
     pub mod nodes {
         pub mod bitmapset;
+        pub mod execnodes;
         pub mod memnodes;
         /* src/include/nodes/nodes.h */
         pub mod miscnodes;
@@ -232,6 +235,7 @@ mod include {
         pub mod rangetypes;
         pub mod rel;
         pub mod relcache;
+        pub mod relmapper;
         pub mod relptr;
         pub mod resowner;
         pub mod selfuncs;
@@ -267,8 +271,10 @@ pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
 pub use include::access::visibilitymap::*;
 pub use include::access::xact::*;
+pub use include::access::xlog::*;
 pub use include::access::xlog_internal::*;
 pub use include::access::xlogdefs::*;
+pub use include::access::xlogreader::*;
 pub use include::c::*;
 pub use include::catalog::namespace::*;
 pub use include::catalog::objectaccess::*;
@@ -305,6 +311,7 @@ pub use include::libxml::xmlversion::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
 pub use include::nodes::bitmapset::*;
+pub use include::nodes::execnodes::*;
 pub use include::nodes::memnodes::*;
 pub use include::nodes::miscnodes::*;
 pub use include::nodes::nodeFuncs::*;
@@ -389,7 +396,10 @@ pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
 #[allow(unused_imports)]
 pub use include::utils::relcache::*;
+pub use include::utils::relmapper::*;
 pub use include::utils::relptr::*;
+#[allow(unused_imports)]
+pub use include::utils::resowner::*;
 pub use include::utils::selfuncs::*;
 pub use include::utils::snapmgr::*;
 pub use include::utils::snapshot::*;

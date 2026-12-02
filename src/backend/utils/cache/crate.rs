@@ -5,11 +5,15 @@
 #![no_std]
 
 pub mod attoptcache;
+pub mod catcache;
 pub mod evtcache;
 pub mod funccache;
+pub mod inval;
 pub mod lsyscache;
 pub mod partcache;
+pub mod plancache;
 pub mod relfilenumbermap;
+pub mod relmapper;
 pub mod spccache;
 pub mod syscache;
 pub mod ts_cache;

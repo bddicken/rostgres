@@ -121,6 +121,27 @@ pub unsafe fn expression_tree_walker<C>(
 }
 
 /// ```c
+/// #define query_tree_walker(q, w, c, f) \
+///     query_tree_walker_impl(q, (tree_walker_callback) (w), c, f)
+/// ```
+///
+/// Generic in the context's pointer type, as the expression walker's twin is.
+#[inline(always)]
+pub unsafe fn query_tree_walker<C>(
+    q: *mut Query,
+    w: unsafe extern "C" fn(*mut Node, *mut C) -> bool,
+    c: *mut C,
+    f: c_int,
+) -> bool {
+    query_tree_walker_impl(
+        q,
+        core::mem::transmute::<*const (), tree_walker_callback>(w as *const ()),
+        c as *mut c_void,
+        f,
+    )
+}
+
+/// ```c
 /// #define expression_tree_mutator(n, m, c) \
 ///     expression_tree_mutator_impl(n, (tree_mutator_callback) (m), c)
 /// ```

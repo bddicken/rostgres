@@ -90,6 +90,15 @@ pub unsafe fn AllocSetContextCreate(
     )
 }
 
+/// ```c
+/// #define MemoryContextCopyAndSetIdentifier(cxt, id) \
+///     MemoryContextSetIdentifier(cxt, MemoryContextStrdup(cxt, id))
+/// ```
+#[inline(always)]
+pub unsafe fn MemoryContextCopyAndSetIdentifier(cxt: MemoryContext, id: *const core::ffi::c_char) {
+    crate::MemoryContextSetIdentifier(cxt, crate::MemoryContextStrdup(cxt, id))
+}
+
 /// pg_memory_is_all_zeros
 ///
 /// Test if a memory region starting at "ptr" and of size "len" is full of
@@ -239,13 +248,4 @@ pub unsafe fn pg_memory_is_all_zeros<T>(ptr: *const T, len: usize) -> bool {
     }
 
     true
-}
-
-/// ```c
-/// #define MemoryContextCopyAndSetIdentifier(cxt, id) \
-///     MemoryContextSetIdentifier(cxt, MemoryContextStrdup(cxt, id))
-/// ```
-#[inline(always)]
-pub unsafe fn MemoryContextCopyAndSetIdentifier(cxt: MemoryContext, id: *const core::ffi::c_char) {
-    crate::MemoryContextSetIdentifier(cxt, crate::MemoryContextStrdup(cxt, id))
 }

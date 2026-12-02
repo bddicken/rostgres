@@ -24,3 +24,8 @@ pub unsafe fn IsolationUsesXactSnapshot() -> bool {
 pub unsafe fn IsolationIsSerializable() -> bool {
     XactIsoLevel == XACT_SERIALIZABLE
 }
+
+/// `#define MinSizeOfXactInvals offsetof(xl_xact_invals, msgs)`
+///
+/// A size_t in C (BLOCKLIST in build.rs).
+pub const MinSizeOfXactInvals: usize = core::mem::offset_of!(xl_xact_invals, msgs);

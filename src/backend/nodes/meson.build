@@ -1,7 +1,6 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'nodeFuncs.c',
 )
 
 # these include .c files generated in ../../include/nodes, seems nicer to not

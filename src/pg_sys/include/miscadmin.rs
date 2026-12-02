@@ -101,3 +101,30 @@ pub unsafe fn AmBackgroundWorkerProcess() -> bool {
 pub unsafe fn AmLogicalSlotSyncWorkerProcess() -> bool {
     core::ptr::read(&raw const crate::MyBackendType) == crate::B_SLOTSYNC_WORKER
 }
+
+/// `#define START_CRIT_SECTION()  (CritSectionCount++)`
+///
+/// CritSectionCount is `volatile uint32`: one load and one store.
+#[inline(always)]
+pub unsafe fn START_CRIT_SECTION() {
+    core::ptr::write_volatile(
+        &raw mut crate::CritSectionCount,
+        core::ptr::read_volatile(&raw const crate::CritSectionCount).wrapping_add(1),
+    );
+}
+
+/// ```c
+/// #define END_CRIT_SECTION() \
+/// do { \
+///     Assert(CritSectionCount > 0); \
+///     CritSectionCount--; \
+/// } while(0)
+/// ```
+#[inline(always)]
+pub unsafe fn END_CRIT_SECTION() {
+    crate::Assert!(core::ptr::read_volatile(&raw const crate::CritSectionCount) > 0);
+    core::ptr::write_volatile(
+        &raw mut crate::CritSectionCount,
+        core::ptr::read_volatile(&raw const crate::CritSectionCount).wrapping_sub(1),
+    );
+}

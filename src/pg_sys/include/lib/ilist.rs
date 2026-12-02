@@ -25,6 +25,23 @@ pub fn dlist_member_check(_head: *const dlist_head, _node: *const dlist_node) {}
 #[inline(always)]
 pub fn dlist_check(_head: *const dlist_head) {}
 
+/// Static initializer of a dlist_head.
+///
+/// ```c
+/// #define DLIST_STATIC_INIT(name) {{&(name).head, &(name).head}}
+/// ```
+///
+/// The C macro names the variable being initialized; the twin takes its
+/// address, as `static mut x: dlist_head = unsafe { DLIST_STATIC_INIT(&raw mut x) };`.
+pub const unsafe fn DLIST_STATIC_INIT(name: *mut dlist_head) -> dlist_head {
+    dlist_head {
+        head: dlist_node {
+            prev: &raw mut (*name).head,
+            next: &raw mut (*name).head,
+        },
+    }
+}
+
 /* doubly linked list implementation */
 
 /// Initialize a doubly linked list.
@@ -182,6 +199,38 @@ pub unsafe fn dlist_pop_head_node(head: *mut dlist_head) -> *mut dlist_node {
     node = (*head).head.next;
     dlist_delete(node);
     node
+}
+
+/// Move element from its current position in the list to the head position in
+/// the same list.
+///
+/// Undefined behaviour if 'node' is not already part of the list.
+///
+/// ```c
+/// static inline void
+/// dlist_move_head(dlist_head *head, dlist_node *node)
+/// {
+///     /* fast path if it's already at the head */
+///     if (head->head.next == node)
+///         return;
+///
+///     dlist_delete(node);
+///     dlist_push_head(head, node);
+///
+///     dlist_check(head);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_move_head(head: *mut dlist_head, node: *mut dlist_node) {
+    /* fast path if it's already at the head */
+    if (*head).head.next == node {
+        return;
+    }
+
+    dlist_delete(node);
+    dlist_push_head(head, node);
+
+    dlist_check(head);
 }
 
 /// Check whether 'node' has a following node.
@@ -588,4 +637,88 @@ pub unsafe fn slist_push_head(head: *mut slist_head, node: *mut slist_node) {
     (*head).head.next = node;
 
     slist_check(head);
+}
+
+/// Initialize a singly linked list.
+/// Previous state will be thrown away without any cleanup.
+///
+/// ```c
+/// static inline void
+/// slist_init(slist_head *head)
+/// {
+///     head->head.next = NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slist_init(head: *mut slist_head) {
+    (*head).head.next = core::ptr::null_mut();
+}
+
+/// Return the containing struct of 'type' where 'membername' is the slist_node
+/// pointed at by 'ptr'.
+///
+/// This is used to convert a slist_node * back to its containing struct.
+///
+/// ```c
+/// #define slist_container(type, membername, ptr) \
+///     (StaticAssertVariableIsOfTypeMacro(ptr, slist_node *), \
+///      StaticAssertVariableIsOfTypeMacro(((type *) NULL)->membername, slist_node), \
+///      ((type *) ((char *) (ptr) - offsetof(type, membername))))
+/// ```
+///
+/// As dlist_container!: the static assertions become typed bindings.
+#[macro_export]
+macro_rules! slist_container {
+    ($type:ty, $membername:ident, $ptr:expr) => {{
+        let __ptr: *mut $crate::slist_node = $ptr;
+        let __container: *mut $type = (__ptr as *mut ::core::ffi::c_char)
+            .wrapping_sub(::core::mem::offset_of!($type, $membername))
+            .cast::<$type>();
+        let _: *mut $crate::slist_node = &raw mut (*__container).$membername;
+        __container
+    }};
+}
+
+/// Iterate through the list pointed at by 'lhead' storing the state in 'iter'.
+///
+/// Access the current element with iter.cur.
+///
+/// It's allowed to modify the list while iterating, with the exception of
+/// deleting the iterator's current node; deletion of that node requires
+/// care if the iteration is to be continued afterward.  (Doing so and also
+/// deleting or inserting adjacent list elements might misbehave; also, if
+/// the user frees the current node's storage, continuing the iteration is
+/// not safe.)
+///
+/// ```c
+/// #define slist_foreach(iter, lhead) \
+///     for (StaticAssertVariableIsOfTypeMacro(iter, slist_iter), \
+///          StaticAssertVariableIsOfTypeMacro(lhead, slist_head *), \
+///          (iter).cur = (lhead)->head.next; \
+///          (iter).cur != NULL; \
+///          (iter).cur = (iter).cur->next)
+/// ```
+///
+/// As dlist_foreach!, the twin takes the loop body as its last argument and
+/// does the step at the top of every iteration but the first, so that a
+/// `continue` in the body still runs it.  `iter` names a `slist_iter`
+/// variable of the caller's.
+#[macro_export]
+macro_rules! slist_foreach {
+    ($iter:ident, $lhead:expr, $body:block) => {{
+        let __lhead: *mut $crate::slist_head = $lhead;
+        let mut __first: bool = true;
+        $iter.cur = (*__lhead).head.next;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                $iter.cur = (*$iter.cur).next;
+            }
+            __first = false;
+            if $iter.cur.is_null() {
+                break;
+            }
+            $body
+        }
+    }};
 }

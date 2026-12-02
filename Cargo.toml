@@ -75,7 +75,10 @@ non_upper_case_globals = "allow"
 # without the config_cfgs.rs build script, would otherwise compile code out
 # with only a warning.
 unexpected_cfgs = { level = "deny", check-cfg = [
+    'cfg(CACHEDEBUG)',
     'cfg(CASHDEBUG)',
+    'cfg(CATCACHE_FORCE_RELEASE)',
+    'cfg(CATCACHE_STATS)',
     'cfg(DEBUG_BOUNDED_SORT)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',

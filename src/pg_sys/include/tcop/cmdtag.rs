@@ -16,3 +16,13 @@ pub unsafe fn SetQueryCompletion(
     (*qc).commandTag = commandTag;
     (*qc).nprocessed = nprocessed;
 }
+
+/// ```c
+/// static inline void
+/// CopyQueryCompletion(QueryCompletion *dst, const QueryCompletion *src)
+/// ```
+#[inline]
+pub unsafe fn CopyQueryCompletion(dst: *mut QueryCompletion, src: *const QueryCompletion) {
+    (*dst).commandTag = (*src).commandTag;
+    (*dst).nprocessed = (*src).nprocessed;
+}

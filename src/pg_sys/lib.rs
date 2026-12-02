@@ -168,6 +168,7 @@ mod include {
         /* src/include/libpq/libpq.h */
         #[allow(clippy::module_inception)]
         pub mod libpq;
+        pub mod pqcomm;
         pub mod pqformat;
     }
     /* libxml2's headers (<libxml/...>), in a build with libxml */
@@ -404,6 +405,7 @@ pub use include::lib::qunique::*;
 pub use include::lib::simplehash::*;
 pub use include::lib::stringinfo::*;
 pub use include::libpq::libpq::*;
+pub use include::libpq::pqcomm::*;
 pub use include::libpq::pqformat::*;
 #[cfg(USE_LIBXML)]
 pub use include::libxml::chvalid::*;

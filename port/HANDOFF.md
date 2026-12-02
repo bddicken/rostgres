@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `repack.c`, `extension.c`, `analyze.c`,
-  `typecmds.c` and `indexcmds.c` (2026-12-02): 483 of 898 C
+  the commit that landed `utility.c`, `cmdtag.c`, `dest.c`, `fastpath.c`,
+  `backend_startup.c` and `pquery.c` (2026-12-02): 489 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -564,6 +564,19 @@ commit.
   `match` dispatch's jump-table register costs), and it landed. The
   release profile (no assertions) still has the larger frame; there is no
   oracle without assertions to compare it with.
+  A third time, also 2026-12-02, with the first `tcop` files: this time
+  the frames were under the recursion, not in it. rustc inlined
+  `BackendInitialize` (a 1 kB host-name buffer) into `BackendMain`, 1.5 kB
+  more stack under every statement, three recursion levels fewer;
+  `#[inline(never)]` cured that. What cannot be cured by tuning: a
+  `PG_TRY` in Rust costs two extra frames (`pg_rust_try()` and the body
+  closure), so `PortalRun` now uses 208 bytes more than in C. The test
+  passes because the last recursion level happens to leave that much
+  free. `PostgresMain` will get the same extra frames for its `sigsetjmp`
+  block. So equality of this depth now rests on a margin of less than one
+  level (about 513 bytes), and the decision on the exemption is close to
+  forced: without it, the next such port may need bytes taken back from
+  other frames by hand, with no end in sight.
 
 ## Working agreements with the owner
 

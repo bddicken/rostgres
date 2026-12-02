@@ -278,9 +278,9 @@ D033	D	src/backend/commands	1	4798	1	done	typecmds.c
 D034	D	src/backend/commands	1	5324	0	todo	explain.c
 D035	D	src/backend/commands	1	6771	0	todo	trigger.c
 D036	D	src/backend/commands	1	23438	0	todo	tablecmds.c
-D037	D	src/backend/tcop	4	2109	0	todo	cmdtag.c dest.c fastpath.c backend_startup.c
-D038	D	src/backend/tcop	1	1792	0	todo	pquery.c
-D039	D	src/backend/tcop	1	3805	0	todo	utility.c
+D037	D	src/backend/tcop	4	2109	4	done	cmdtag.c dest.c fastpath.c backend_startup.c
+D038	D	src/backend/tcop	1	1792	1	done	pquery.c
+D039	D	src/backend/tcop	1	3805	1	done	utility.c
 D040	D	src/backend/tcop	1	5324	0	todo	postgres.c
 D041	D	src/backend/libpq	5	1239	0	todo	pqsignal.c be-fe-helpers.c auth-sasl.c pqmq.c crypt.c
 D042	D	src/backend/libpq	4	1927	0	todo	be-secure.c be-secure-common.c ifaddr.c pqformat.c

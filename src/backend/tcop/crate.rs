@@ -3,3 +3,10 @@
 //! One module per ported C file, with the same base name.
 
 #![no_std]
+
+pub mod backend_startup;
+pub mod cmdtag;
+pub mod dest;
+pub mod fastpath;
+pub mod pquery;
+pub mod utility;

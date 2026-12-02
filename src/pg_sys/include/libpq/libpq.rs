@@ -18,6 +18,18 @@ pub unsafe fn pq_putmessage(msgtype: c_char, s: *const c_char, len: usize) -> c_
     (*PqCommMethods).putmessage.unwrap_unchecked()(msgtype, s, len)
 }
 
+/// ```c
+/// #define pq_putmessage_noblock(msgtype, s, len) \
+///     (PqCommMethods->putmessage_noblock(msgtype, s, len))
+/// ```
+///
+/// The call goes through the function pointer without a NULL test, as the
+/// C's does.  The function pointer returns nothing.
+#[inline(always)]
+pub unsafe fn pq_putmessage_noblock(msgtype: c_char, s: *const c_char, len: usize) {
+    (*PqCommMethods).putmessage_noblock.unwrap_unchecked()(msgtype, s, len)
+}
+
 /// `#define pq_flush() (PqCommMethods->flush())`
 ///
 /// The call goes through the function pointer without a NULL test, as the

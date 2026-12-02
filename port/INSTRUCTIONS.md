@@ -93,17 +93,18 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed five more files of `commands` (`repack.c`,
-`extension.c`, `analyze.c`, `typecmds.c`, `indexcmds.c`): **483 of 898 C
-files** are Rust. Of `commands` only `explain.c`, `trigger.c` and
-`tablecmds.c` are still C, each being ported in parts. Phase A is done except the
+last commit landed the first six files of `tcop` (`utility.c`,
+`cmdtag.c`, `dest.c`, `fastpath.c`, `backend_startup.c`, `pquery.c`):
+**489 of 898 C files** are Rust. Of `commands` only `explain.c`,
+`trigger.c` and `tablecmds.c` are still C; the first two are ported and
+reviewed and come in with the next batch. Phase A is done except the
 loadable encoding-conversion modules (A069 to A073); phase B is done except
 `elog.c` and the node-support files (section 8); phase C (planner and
 executor, 126 files, 213,595 lines) is done except the five files of
 `pl/plpgsql` (C071 to C074), which are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
-postmaster: 97 files, 165,725 lines) is under way: 53 of its files are
+postmaster: 97 files, 165,725 lines) is under way: 59 of its files are
 landed. After D come E (storage, access methods, WAL, replication: 257
 files, 289,662 lines), F and G.
 
@@ -118,20 +119,24 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** The gate passed on its first run: 378
+**Test results on that commit.** The gate passed on its second run: 378
 upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
 regression suite identical to the oracle over 586 recordings and 309,177
 protocol messages; the behavior suite (our own scenario tests, each sent to
-the oracle and to this tree) 156 tests and 152,642 steps identical.
+the oracle and to this tree) 156 tests and 152,642 steps identical. The
+first run stopped at the replay of `infinite_recurse` (section 6, the
+stack-depth entry, has the cause and what is left of it).
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-finished on `48e2ec9bb4` (478 files): 372 OK, 20 skipped, and the six
+finished on `d86a8c3af2` (483 files): 372 OK, 20 skipped, and the six
 failures pristine 19.0 has in that container. The check builds and tests;
 it does not run clippy, so Linux-only code is never linted. It was started
 on this commit right after the push (log: `linux-<commit>.log` in the
 session's scratch directory; if no result is recorded in `threads.txt`,
-run it again). `instr_time.rs` and `simd.rs` have x86-64-only code that has
-never been compiled anywhere (the container is arm64).
+run it again). This run is the first with `backend_startup.rs`, whose SSL
+and GSS branches depend on the container's configuration.
+`instr_time.rs` and `simd.rs` have x86-64-only code that has never been
+compiled anywhere (the container is arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -161,20 +166,24 @@ M = `36e8cb2084016c27ad422f7cb9782e7a7361a63a` (commit `c50329a67c`),
 N = `e9bb12ae243ee495a0e0848bab74f9d4fe1eb246` (commit `aff6c7b954`),
 O = `564b227dd9e2650d86372104862c111e33829486` (commit `3a9d7a460f`),
 P = `4d643f4b559fe120a4f7d54a1eded5c592d56dca` (commit `1a3ed3fa8d`),
-Q = `2ecc5c3e8caabf1582bee10efae404dcce2b935f` (commit `48e2ec9bb4`).
+Q = `2ecc5c3e8caabf1582bee10efae404dcce2b935f` (commit `48e2ec9bb4`),
+R = `64f745ba326b71c6e05a7d11cd113ef19af97a6e` (commit `d86a8c3af2`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| ex1, ex2 | `explain.c` (D034) in two parts | O | part 1 (the top through `ExplainNode`) reviewed: take as is, tree `a5cdd42d56677b84bb13fa656ca1954599a38881`. Part 2 (ex2, the last: `show_plan_tlist` to the end) porter running from that tree. The file comes in with `take.py <O> <ex2's tree>` after ex2 is reviewed | | `ex1.md`, `ex1-review.md`, `ex2.md` |
-| trig1, trig2 | `trigger.c` (D035) in two parts | P | part 1 (the top through `TriggerEnabled`) reviewed: take as is, tree `956cb44c241130772b22b44ba8d65f8fbe2d938f`. Part 2 (trig2, the last: the "After-trigger stuff" section) porter running from that tree. Comes in with `take.py <P> <trig2's tree>` | | `trig1.md`, `trig1-review.md`, `trig2.md` |
-| tc1 to tc7 | `tablecmds.c` (D036) in seven parts. By C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | part 1 reviewed: take as is, tree `d3d0f9d6641e437386906cae9afcbef089b8d0f7`; its review (section 6) has notes every later part's porter must read. Part 2 (tc2) porter running from that tree. Each later part starts from the previous part's tree once that part is reviewed. Comes in with `take.py <P> <tc7's tree>`; then `const-audit.py` must be clean (part 1 adds `SizeOfHeapTruncate`) | | `tc1.md`, `tc1-review.md`, `tc2.md` |
-| tcop1 | `cmdtag.c`, `dest.c`, `fastpath.c`, `backend_startup.c`, `pquery.c` (D037, D038) | P | porter running | | `tcop1.md` |
-| tcop2 | `utility.c` (D039) | Q | porter running | | `tcop2.md` |
-| pg1 | `postgres.c` (D040), part 1 of 2: the top through `drop_unnamed_stmt` | Q | porter running. Part 2 (`quickdie` to the end, with `PostgresMain`) needs pm1's twin for a direct `sigsetjmp()` and starts only after pm1 and pg1 are both reviewed | | `pg1.md` |
+| ex1, ex2 | `explain.c` (D034) in two parts | O | both parts reviewed: take as is. Bring in with `take.py <O> 15b8f3e5e1c6d4d008800a7320037e036a38f190`, then `land.py`. Nothing of it has run: the gate is its first execution | `15b8f3e5e1c6d4d008800a7320037e036a38f190` | `ex1.md`, `ex1-review.md`, `ex2.md`, `ex2-review.md` |
+| trig1, trig2 | `trigger.c` (D035) in two parts | P | both parts reviewed: take as is. Bring in with `take.py <P> dc99180b2f15f99f265934610028a373cb1d1837`, then `land.py`. Nothing of it has run | `dc99180b2f15f99f265934610028a373cb1d1837` | `trig1.md`, `trig1-review.md`, `trig2.md`, `trig2-review.md` |
+| tc1 to tc7 | `tablecmds.c` (D036) in seven parts. By C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | parts 1 and 2 reviewed: take as is; part 2's tree is `7f6a5593f7cdf79649728e656da22b8e1082b8ea`. The reviews' notes for later porters: `tc1-review.md` section 6, `tc2-review.md` section 7. Part 3 (tc3) porter running from part 2's tree. Each later part starts from the previous part's tree once that part is reviewed. Comes in with `take.py <P> <tc7's tree>`; then `const-audit.py` must be clean (part 1 adds `SizeOfHeapTruncate`) | | `tc1.md` to `tc3.md`, `tc1-review.md`, `tc2-review.md` |
+| pg1 | `postgres.c` (D040), part 1 of 2: the top through `drop_unnamed_stmt` | Q | reviewed: take as is, tree `9b3ca7d51cc0aceffb1493aa303bc2a17e6304ee`; notes for part 2 in `pg1-review.md` section 7. Part 2 (`quickdie` to the end, with `PostgresMain`) needs pm1's twin for a direct `sigsetjmp()`: start it from pg1's tree once pm1 is reviewed and its rule text is in RULES.md, and give its porter pm1's tree to copy the twin from. `PostgresMain`'s frame is 752 bytes in the C object with the `exec_*_message` functions inlined: compare (section 6, stack depth) | | `pg1.md`, `pg1-review.md` |
 | libpq1 | `pqsignal.c`, `be-fe-helpers.c`, `auth-sasl.c`, `pqmq.c`, `crypt.c`, `be-secure.c`, `be-secure-common.c`, `ifaddr.c`, `pqformat.c` (D041, D042) | Q | porter running; `TEST: side by side` for `pqformat.c` (wire format) and parts of `crypt.c` (stored password hashes) | | `libpq1.md` |
+| libpq2 | `be-fsstubs.c`, `auth-oauth.c`, `auth-scram.c` (D043, D044) | R | porter running; `TEST: side by side` for the parsing and secret functions of `auth-scram.c` | | `libpq2.md` |
+| libpq3 | `pqcomm.c`, `bootstrap.c`, `shell_archive.c` (D045, D050, D049) | R | porter running. `pqcomm.c` has branches only Linux compiles (keepalive options, `POLLRDHUP`): the Linux check is their first compile | | `libpq3.md` |
+| libpq4 | `hba.c` (D048) | R | porter running; `TEST: side by side` for the tokenizer, `parse_hba_line`, `check_hba` and the ident maps | | `libpq4.md` |
+| libpq5 | `auth.c` (D047) | R | porter running; no test possible for most methods (PAM, LDAP, RADIUS, ident, GSS need outside services): reading only. It must bring optional library headers (PAM, LDAP) into bindgen | | `libpq5.md` |
 | pm1 | `interrupt.c`, `auxprocess.c`, `fork_process.c`, `walwriter.c`, `pmchild.c`, `bgwriter.c`, `startup.c`, `pgarch.c` (D051, D052), and the design of the twin for a direct `sigsetjmp()` block | Q | porter running. Ten C files call `sigsetjmp()` directly at the bottom of the error stack instead of using `PG_TRY` (`postgres.c`, `walwriter.c`, `bgwriter.c`, `pgarch.c`, `checkpointer.c`, `autovacuum.c`, `bgworker.c`, `walsummarizer.c`; phase E: `slotsync.c`, `method_worker.c`). Rust cannot call it, so pm1 writes one C helper next to `pg_rust_try()` and its Rust twin, tests it, and proposes the RULES.md text. **Start no other file of that list before pm1 is reviewed and its rule text is in RULES.md** | | `pm1.md` |
+| pm2 | `launch_backend.c`, `syslogger.c`, `main.c` (D053, D056, D060) | R | porter running. `main()` becomes a Rust function: watch its frame (stack depth) | | `pm2.md` |
 
 Merge notes already known for these:
 
@@ -195,17 +204,14 @@ Merge notes already known for these:
   `table_tuple_insert` and the page twins; `main` has them now.
 
 **Next in the queue** after those: the later parts of `tablecmds.c` and
-part 2 of `postgres.c` as said above; then `libpq` from D043
-(`be-fsstubs.c`, `auth-oauth.c`, `auth-scram.c` make one job; `pqcomm.c`;
-`be-secure-openssl.c`; `auth.c`; `hba.c`), `archive` and `bootstrap`
-(D049, D050: one job), `postmaster` from D053 (`launch_backend.c`,
-`syslogger.c` can start now; `bgworker.c`, `checkpointer.c`,
-`walsummarizer.c`, `autovacuum.c` wait for pm1; `postmaster.c`, 4,750
-lines) and `main` (`python3 port/tools/queue.py` lists them). Several
-small files of one directory make one job of 3,000 to 4,500 lines. The
-crates `be_archive`, `be_bootstrap` and `be_main` exist, empty: a porter
-only adds its `pub mod` lines. A new porter starts from this commit's tree
-(`git rev-parse 'HEAD^{tree}'`).
+part 2 of `postgres.c` as said above; `be-secure-openssl.c` (D046, 2,564
+lines: it needs the OpenSSL headers in bindgen, and the Linux container may
+build without SSL); of `postmaster`, `bgworker.c`, `checkpointer.c`,
+`walsummarizer.c` and `autovacuum.c` (all four wait for pm1) and
+`postmaster.c` (D059, 4,750 lines, can start now); then phase E
+(`python3 port/tools/queue.py` lists the segments). Several small files of
+one directory make one job of 3,000 to 4,500 lines. A new porter starts
+from this commit's tree (`git rev-parse 'HEAD^{tree}'`).
 
 ## 4. Roles, briefs and tests
 
@@ -516,6 +522,24 @@ port of that batch. Record the commit and the result in
   of line to blame. A frame can be measured without the server: build the
   crate as Meson does (`port/tools/cargo-build.sh` has the flags) and
   disassemble the function from `target/cassert/libbe_executor.rlib`.
+  A third time (2026-12-02, the first `tcop` files) the frames at fault
+  were not in the cycle but under it: everything a backend runs sits on
+  `main`, `PostmasterMain`, `BackendMain`, `PostgresMain`,
+  `exec_simple_query`, `PortalRun`, and their stack use moves the depth
+  too. rustc had inlined `BackendInitialize`, with its 1 kB host-name
+  buffer, into `BackendMain` (1,536 bytes of frame where the C has 16; the
+  recursion stopped three levels early, a level being about 513 bytes);
+  the cure was `#[inline(never)]`. What is left cannot be tuned away: a
+  `PG_TRY` in Rust runs its body through `pg_rust_try()` and a closure, so
+  `PortalRun` (224 bytes) plus `pg_rust_try` (304) plus the closure (48)
+  stand where the C's `PortalRun` has 368, 208 bytes more. The test
+  passes because 208 bytes fit in what the last level leaves free, by
+  margin and not by construction. Expect it to tip when `postgres.c` part
+  2 lands (`PostgresMain` gets the same shim for its `sigsetjmp` block, and
+  the cassert profile's pointer checks add spill slots to large
+  functions); then measure every frame from `main` down and take back
+  bytes where the Rust has more than the C, or the owner decides the
+  exemption.
 - **A fault that clippy and the porter's debug build cannot see.** The
   Meson build compiles Rust with the Cargo profile `cassert`, which is
   optimised and has overflow checks. Twice on 2026-12-02 the gate failed

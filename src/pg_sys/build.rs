@@ -431,6 +431,12 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // timeval, whose tv_usec is an int on macOS and a long in glibc.
     "gettimeofday",
     "timeval",
+    // tcop/backend_startup.c: _exit() from <unistd.h> (the startup-packet
+    // signal and timeout handlers), gai_strerror() from <netdb.h> (which
+    // libpq/pqcomm.h includes), EINTR from <errno.h> (c.h)
+    "_exit",
+    "gai_strerror",
+    "EINTR",
     // utils/fmgr/dfmgr.c.  <dlfcn.h> from system_headers.h (in libc on
     // macOS and in glibc 2.34 and later, in libdl before; the postgres
     // link line has whatever Meson found for dfmgr.c).  RTLD_GLOBAL is 0x8

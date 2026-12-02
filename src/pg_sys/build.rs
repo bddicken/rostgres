@@ -330,6 +330,28 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // timeval, whose tv_usec is an int on macOS and a long in glibc.
     "gettimeofday",
     "timeval",
+    // utils/fmgr/dfmgr.c.  <dlfcn.h> from system_headers.h (in libc on
+    // macOS and in glibc 2.34 and later, in libdl before; the postgres
+    // link line has whatever Meson found for dfmgr.c).  RTLD_GLOBAL is 0x8
+    // on macOS and 0x100 in glibc.  <sys/stat.h>: dev_t and ino_t, the
+    // types of st_dev and st_ino (ino_t is 64 bits on macOS, an unsigned
+    // long in glibc).
+    "dlopen",
+    "dlsym",
+    "dlclose",
+    "dlerror",
+    "RTLD_NOW",
+    "RTLD_GLOBAL",
+    "dev_t",
+    "ino_t",
+    // utils/error/assert.c.  fileno() from <stdio.h> and sleep() from
+    // <unistd.h>; backtrace() and backtrace_symbols_fd() from <execinfo.h>
+    // (system_headers.h), under HAVE_BACKTRACE_SYMBOLS.  Their parameters
+    // are ints on macOS and in glibc, size_t in FreeBSD's libexecinfo.
+    "fileno",
+    "sleep",
+    "backtrace",
+    "backtrace_symbols_fd",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -401,6 +423,8 @@ const CONFIG_CFGS: &[&str] = &[
     "WORDS_BIGENDIAN",
     // c.h: HAVE_PG_INTEGER_CONSTANT_P follows from it (see port/pg_crc32c.rs)
     "HAVE__BUILTIN_CONSTANT_P",
+    // utils/error/assert.c: backtrace() and backtrace_symbols_fd()
+    "HAVE_BACKTRACE_SYMBOLS",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

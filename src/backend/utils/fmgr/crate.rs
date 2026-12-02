@@ -4,5 +4,6 @@
 
 #![no_std]
 
+pub mod dfmgr;
 pub mod fmgr;
 pub mod funcapi;

@@ -175,7 +175,8 @@ format_function!($
     errdetail_log,
     errhint,
     errhint_internal,
-    errcontext_msg
+    errcontext_msg,
+    write_stderr
 );
 
 /// `#define errcontext set_errcontext_domain(TEXTDOMAIN), errcontext_msg`

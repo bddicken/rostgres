@@ -15,6 +15,23 @@
 #include <sys/time.h>
 
 /*
+ * utils/fmgr/dfmgr.c: dlopen() and friends, under the same #ifndef.  On
+ * WIN32 port/win32_port.h (from c.h) declares the src/port replacements.
+ */
+#ifndef WIN32
+#include <dlfcn.h>
+#endif
+
+/*
+ * utils/error/assert.c: sleep() from <unistd.h>, and backtrace() and
+ * backtrace_symbols_fd() from <execinfo.h> under the same #ifdef
+ */
+#include <unistd.h>
+#ifdef HAVE_EXECINFO_H
+#include <execinfo.h>
+#endif
+
+/*
  * utils/adt/pg_locale_icu.c: the ICU headers it includes, under the same
  * #ifdef.  Bindgen emits only the items build.rs names in ICU_FUNCTIONS and
  * ICU_ALLOWLIST; the include directories are Meson's for the ICU dependency.

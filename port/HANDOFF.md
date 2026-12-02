@@ -69,11 +69,12 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `ruleutils.c` (with `portalmem.c`): 174 of 898 C
-  files, 91 of 454 segments, in phase A (`src/backend/lib`, all of
-  `src/backend/utils/adt`, and the first files of `utils/mb`, `utils/hash`,
-  `utils/sort`, `tsearch`, the first of `regex`) and the first of phase B
-  (`nodes`, `utils/mmgr`, `utils/fmgr`).
+  the commit that landed `dfmgr.c`, `resowner.c` and the three small
+  `utils/error` files: 179 of 898 C files, 94 of 454 segments, in phase A
+  (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
+  of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
+  `regex`) and the first of phase B (`nodes`, `utils/mmgr`, all of
+  `utils/fmgr` and `utils/resowner`, the first of `utils/error`).
   Since that commit every `palloc` and `pfree` in the server runs through
   Rust (`mcxt.rs` and the five allocators).
 - Since 2026-12-01 `main` also carries the behavior suite
@@ -300,16 +301,18 @@ its last part is back and every part is reviewed.
 |---|---|---|---|
 | `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (set 3): `combine` to the end of `regc_nfa.c` (and `nstates += 1` in `newstate` becomes a `wrapping_add`); 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 and 2 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
-Running at the commit that landed `ruleutils.c` (the pipeline rolls, so
-this list is only right as of the commit that last touched it): the regex
-compiler part 3; `utils/mmgr/freepage.c`; `utils/mmgr/dsa.c`;
-`utils/error/assert.c` with `csvlog.c` and `jsonlog.c`; ten small files of
-`utils/misc` (segments B021 and B022); `tzparser.c`, `ps_status.c` and
-`injection_point.c` (B023); `timeout.c` and `guc_funcs.c` (B024). Reviewed
-and waiting for the next batch: `utils/fmgr/dfmgr.c` (tree
-`c4461d2bbeb7`). In review: `utils/resowner/resowner.c` (tree
-`3a03af435bd2`). New whole-file porters start from the tree of the last
-gated commit.
+Running at the commit that landed `dfmgr.c` (the pipeline rolls, so this
+list is only right as of the commit that last touched it): the regex
+compiler part 3; ten small files of `utils/misc` (segments B021 and B022);
+`tzparser.c`, `ps_status.c` and `injection_point.c` (B023); `timeout.c` and
+`guc_funcs.c` (B024); `combocid.c` and `snapmgr.c` (B034); `miscinit.c`
+(B027); `postinit.c` and `usercontext.c` (B026); `nodes/params.c`,
+`print.c` and `read.c`. Reviewed and waiting for the next batch:
+`utils/mmgr/freepage.c` (tree `1eec3cf74414`) and `utils/mmgr/dsa.c` (tree
+`2c79c1468961`; both add `include/utils/freepage.rs`: keep one file with
+the twins of both; in `dsa.rs`, `dsa_dump` needs `(*span).start as u64`
+for the build with 32-bit `dsa_pointer`). New whole-file porters start
+from the tree of the last gated commit.
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -438,6 +441,10 @@ its harness was built.
   `BumpReset`, `AllocSetReset`, `GenerationReset` and `SlabReset` shows the
   `memset` before each `free` again. The same could happen to any other
   store the C makes just before `free()`; none is known.
+- `freepage.c` (19.0, upstream) fails its own check under the developer
+  symbol `FPM_EXTRA_ASSERTS` (`fpm->free_pages == sum_free_pages(fpm)`, in
+  4 of the porter's 16 random runs of the pristine C); the Rust fails the
+  same assertion at the same operation. No build defines the symbol.
 - `bump.c` (19.0, upstream) does not compile with
   `RANDOMIZE_ALLOCATED_MEMORY` and without assertions (`BumpAllocLarge` names
   `chunk`, declared only under `MEMORY_CONTEXT_CHECKING`); `bump.rs` fails

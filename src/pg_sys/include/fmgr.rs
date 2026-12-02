@@ -623,3 +623,46 @@ pub unsafe fn FmgrHookIsNeeded(fn_oid: Oid) -> bool {
         (&raw const needs_fmgr_hook).read().unwrap_unchecked()(fn_oid)
     }
 }
+
+/// ```c
+/// #define PG_MODULE_ABI_DATA \
+/// { \
+///     PG_VERSION_NUM / 100, \
+///     FUNC_MAX_ARGS, \
+///     INDEX_MAX_KEYS, \
+///     NAMEDATALEN, \
+///     FLOAT8PASSBYVAL, \
+///     FMGR_ABI_EXTRA, \
+/// }
+/// ```
+///
+/// Macro to fill the ABI fields.  The C macro is a brace initializer, which
+/// bindgen does not evaluate; the twin is the value it initializes.  The
+/// string fills `abi_extra` as a C string initializer does: its bytes, then
+/// zeroes to the end of the array.  The compile-time check on the length is
+/// fmgr.h's
+/// `StaticAssertDecl(sizeof(FMGR_ABI_EXTRA) <= sizeof(((Pg_abi_values *) 0)->abi_extra), ...)`.
+pub const PG_MODULE_ABI_DATA: Pg_abi_values = Pg_abi_values {
+    version: PG_VERSION_NUM / 100,
+    funcmaxargs: FUNC_MAX_ARGS,
+    indexmaxkeys: INDEX_MAX_KEYS,
+    namedatalen: NAMEDATALEN,
+    float8byval: FLOAT8PASSBYVAL,
+    abi_extra: abi_extra_init(FMGR_ABI_EXTRA),
+};
+
+/// The `abi_extra` array that the string initializer `FMGR_ABI_EXTRA` gives.
+const fn abi_extra_init(s: &CStr) -> [c_char; 32] {
+    let b = s.to_bytes_with_nul();
+    let mut a: [c_char; 32] = [0; 32];
+    let mut i = 0;
+
+    if b.len() > a.len() {
+        panic!("FMGR_ABI_EXTRA too long");
+    }
+    while i < b.len() {
+        a[i] = b[i] as c_char;
+        i += 1;
+    }
+    a
+}

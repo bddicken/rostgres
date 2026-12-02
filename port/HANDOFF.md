@@ -299,7 +299,7 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (set 3): `combine` to the end of `regc_nfa.c` (and `nstates += 1` in `newstate` becomes a `wrapping_add`); 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 and 2 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
+| `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (`a99237f4915c`: `combine` to the end; `regc_nfa.rs` is complete; harness under `agents/regcomp3/`). The three remaining pieces are ported in parallel, each from part 3's tree and each inside its own module: (a) `regc_lex.c` with `regc_cvec.c`, (b) `regc_color.c`, (c) `regc_locale.c` with `regc_pg_locale.c`. When the three are reviewed, merge them (three-way, base part 3's tree) into one tree and give that to a short finishing job: remove the last `PORT IN PROGRESS` markers, rerun the whole-unit comparison, compile once with `--cfg REG_DEBUG`, write the ledger notes; only then take the chain into the main checkout | 1, 2 and 3 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
 Running at the commit that landed `dfmgr.c` (the pipeline rolls, so this
 list is only right as of the commit that last touched it): the regex
@@ -526,8 +526,16 @@ its harness was built.
   the integrator lands them together and does the one build and gate run,
   then commits and pushes. Before this the work went in closed sets (two
   of them: the slots were idle about 45% of the time in the second).
-  Porters do not build a scratch server or run the regression suite; they
-  keep a time-boxed side-by-side comparison with the C (the integrator's
-  choice, told to the owner).
+- Eight slots, not more: the machine has eight cores (owner, 2026-12-01,
+  when asked about sixteen).
+- The side-by-side comparison with the C is only for code where a slip is
+  silent (`TEST: side by side` in the brief; the list is in
+  `port/PROCESS.md`, "Porter: one file"); every other job is `TEST: none`:
+  the porter writes, rereads with script checks, the reviewer reads, the
+  gate tests (owner, 2026-12-01, to raise the pace: until then every
+  porter built a side-by-side harness, about half its time). Jobs are
+  3,000 to 4,000 lines, briefs are short, large files are split into
+  parallel pieces. No porter builds a scratch server or runs the
+  regression suite.
 - Explain testing jargon the first time it is used.
 - A difference from 19.0 is a bug even when the new behaviour looks better.

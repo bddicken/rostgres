@@ -71,10 +71,19 @@ started on Opus 5.5 at high effort.
      drop it, and repeat.
    The whole-server testing happens here and only here: a porter does not
    link a scratch `postgres`, run `initdb` or run the regression schedule
-   for its own file. What a porter still does is the side-by-side comparison
-   of its Rust with the original C in one test module, time-boxed to about
-   twenty minutes of test time, because that comparison finds what the
-   regression suite cannot see. A part of a file ported in parts does not
+   for its own file. A porter compares its Rust side by side with the
+   original C in one test module only where the brief says
+   `TEST: side by side` (section "Porter: one file" says for which kind of
+   code); that comparison finds what the regression suite cannot see, and
+   costs about half the porter's time, so the default is `TEST: none`.
+   Since the same day: a job is 3,000 to 4,000 lines of C (several small
+   files, or one large one), not 1,500 to 2,000; a brief is short (the
+   files, the start tree, the scratch directory and ports, the test kind,
+   and what is truly particular to the files), since the C is the
+   specification and long hint lists were often wrong; and a file too
+   large for one job is split into pieces that run in parallel from one
+   start tree, each inside its own range of functions, merged three-way
+   and finished by one short job. A part of a file ported in parts does not
    land; its chain's next part starts as soon as the part is reviewed.
 7. Commit the segment: the ports, their `pg_sys` additions, and the
    regenerated ledger and queue, in one commit. Changes to the tooling or the
@@ -107,8 +116,32 @@ You are given one C file. Produce its Rust port, in your own worktree.
 - Do not delete the C file, do not edit any `meson.build`, do not run ninja,
   meson or the test scripts. The integrator does that with all the segment's
   ports together.
-- Test your port side by side with the original C, and in no other way
-  (owner, 2026-12-01). Run the pristine 19.0 server from `.oracle/install`
+- How much you test depends on the file, and your brief says which of two
+  kinds it is (owner, 2026-12-01: the side-by-side test took about half of
+  every porter's time, and the port was moving at about 1% of the code an
+  hour).
+  **`TEST: none`**, the default, for code in which a slip shows as a wrong
+  result or an error that the reviewer's reading and the integrator's
+  whole-server tests can see: catalog lookups, option handling, sequences
+  of calls, SQL-callable wrappers, set-up and tear-down. Build no harness,
+  run no server, plant no mistakes. Instead, when the port is written,
+  read it once more against the C from the first function to the last,
+  as a reviewer would (section "Reviewer: one port"), with these checks by
+  script where they apply: the list of functions of the C against the
+  Rust's; the multiset of string literals; for each `switch`, the case
+  labels; the exported names (`nm` of the C object against the
+  `#[unsafe(no_mangle)]` items). Give hand-declared structs compile-time
+  size and offset assertions with the numbers taken from the C (a
+  ten-line C program with `sizeof`/`offsetof`, compiled against the
+  oracle's headers, is allowed).
+  **`TEST: side by side`** for code in which a slip corrupts memory or
+  data silently, or whose exact bytes matter and no test of the
+  integrator's covers them: allocators, shared-memory structures and
+  lock-free protocols, on-disk and wire formats and what is serialised
+  for other processes, sorting and hashing internals, numeric and
+  floating-point algorithms, tokenizers and parsers, long formatting code
+  whose output clients see. For those, the rest of this item applies.
+  Run the pristine 19.0 server from `.oracle/install`
   on a data directory of your own, and load into it ONE module that holds
   the original C file compiled with its exported names prefixed `c_` (its
   statics made visible where you want to call them) and a throwaway copy
@@ -130,7 +163,8 @@ You are given one C file. Produce its Rust port, in your own worktree.
   of your own against it. The integrator builds and tests the whole server
   once for all the ports of a set. (Briefs and reports from before
   2026-12-01 call that the "whole file" test; it is gone.)
-- Plant five deliberate mistakes, and never more than ten, one at a time
+- Only with `TEST: side by side`: plant five deliberate mistakes, and
+  never more than ten, one at a time
   in the Rust, each in a different kind of code (a branch, a boundary, an
   error path, a conversion, a call's arguments), and check that the test
   fails for each. If one is not caught, say whether it is unobservable or
@@ -179,8 +213,9 @@ You are given one C file. Produce its Rust port, in your own worktree.
   the Rust, which must be the same; the private structs you defined and
   how you checked their layouts; where the C differs from what your brief
   said (the C is right); what the side-by-side test ran (rough counts)
-  and which functions or branches it did NOT run; which deliberate
-  mistakes were caught and by what; each place where you are unsure the
+  and which functions or branches it did NOT run, and which deliberate
+  mistakes were caught and by what (or, with `TEST: none`, the results of
+  the script checks and of your second reading); each place where you are unsure the
   Rust matches the C; anything in the C you could not express under the
   rules.
 

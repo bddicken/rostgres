@@ -69,11 +69,11 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit of the second set built and tested as one batch (`mcxt.c`,
-  `aset.c` and seven others): 172 of 898 C files, 89 of 454 segments, in
-  phase A (`src/backend/lib`, `src/backend/utils/adt`, and the first files
-  of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
-  `regex`) and the first of phase B (`nodes`, `utils/mmgr`, `utils/fmgr`).
+  the commit that landed `ruleutils.c` (with `portalmem.c`): 174 of 898 C
+  files, 91 of 454 segments, in phase A (`src/backend/lib`, all of
+  `src/backend/utils/adt`, and the first files of `utils/mb`, `utils/hash`,
+  `utils/sort`, `tsearch`, the first of `regex`) and the first of phase B
+  (`nodes`, `utils/mmgr`, `utils/fmgr`).
   Since that commit every `palloc` and `pfree` in the server runs through
   Rust (`mcxt.rs` and the five allocators).
 - Since 2026-12-01 `main` also carries the behavior suite
@@ -253,7 +253,7 @@ large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 | A062 | `jsonfuncs.c` | 6,096 | Landed. |
 | A066 | `selfuncs.c` | 9,251 | Landed. |
 | A067 | `numeric.c` | 12,201 | Landed. |
-| A068 | `ruleutils.c` | 13,899 | In flight, six parts; the last file of `utils/adt`. |
+| A068 | `ruleutils.c` | 13,899 | Landed (six parts); `utils/adt` is complete. |
 
 Then `utils/mb`, `utils/sort`, `utils/hash`, `regex` and `tsearch` finish
 phase A; their crates exist (empty until the first file lands in each).
@@ -298,16 +298,18 @@ its last part is back and every part is reviewed.
 
 | File | Base tree | Parts done (tree handed back) | Reviews |
 |---|---|---|---|
-| `ruleutils.c` | `63cad4bda50d` | 1 (`6481fdb15ed9`), 2 (`b288e61aff68`), 3 (`644858e54e62`), 4 (`b0605d30c18c`, `get_variable` to `get_json_expr_options`; 19 stubs left); 5 (`fbf39a5caad5`, `get_rule_expr` to `get_coercion_expr`; 19 stubs left, listed in its report); 6 (set 3): `get_const_expr` to the end | 1 to 5 clean. Part 6 needs twins `llast_node` and `list_nth_node` (the second is in main since `tidbitmap.c`), calls `get_agg_expr_helper`/`get_windowfunc_expr_helper` from `get_json_agg_constructor` and `get_rule_expr_funccall` from `get_from_clause_item`, and `generate_function_name` must always write `*use_variadic_p`. At merge: `for_each_from!` in the chain's `pg_list.rs` is a copy of main's: keep one. At merge: the chain's `nodes/bitmapset.rs` (`bms_is_empty`) is already in main from `selfuncs.c`: keep one. `PRETTY_SCHEMA` is defined and never used by the C: the last porter gives it a permanent `allow` with that reason |
 | `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (set 3): `combine` to the end of `regc_nfa.c` (and `nstates += 1` in `newstate` becomes a `wrapping_add`); 4: `regc_lex.c` and `regc_cvec.c`; 5: `regc_color.c`; 6: `regc_locale.c` and `regc_pg_locale.c`, the whole-unit test and the ledger notes | 1 and 2 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
-Running since 2026-12-01 19:38 (the last closed set; the pipeline rolls
-from here, so this list is only right as of the commit that last touched
-it): `ruleutils.c` part 6 (the last); the regex compiler part 3;
-`utils/mmgr/portalmem.c`; `utils/mmgr/freepage.c`; `utils/mmgr/dsa.c`;
-`utils/fmgr/dfmgr.c`; `utils/resowner/resowner.c`; `utils/error/assert.c`
-with `csvlog.c` and `jsonlog.c`. The six new ones start from the tree of
-the set-2 commit, `c1c7f1b37327`.
+Running at the commit that landed `ruleutils.c` (the pipeline rolls, so
+this list is only right as of the commit that last touched it): the regex
+compiler part 3; `utils/mmgr/freepage.c`; `utils/mmgr/dsa.c`;
+`utils/error/assert.c` with `csvlog.c` and `jsonlog.c`; ten small files of
+`utils/misc` (segments B021 and B022); `tzparser.c`, `ps_status.c` and
+`injection_point.c` (B023); `timeout.c` and `guc_funcs.c` (B024). Reviewed
+and waiting for the next batch: `utils/fmgr/dfmgr.c` (tree
+`c4461d2bbeb7`). In review: `utils/resowner/resowner.c` (tree
+`3a03af435bd2`). New whole-file porters start from the tree of the last
+gated commit.
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under

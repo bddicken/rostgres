@@ -53,6 +53,7 @@ const BLOCKLIST: &[&str] = &[
     "numattr",
     // c.h / postgres_ext.h
     "InvalidOid",
+    "InvalidSubTransactionId",
     "PG_UINT32_MAX",
     "PG_UINT64_MAX",
     "SIZE_T_ALIGN_MASK",

@@ -896,11 +896,12 @@ unsafe extern "C" {
 
     pub fn strcat(dest: *mut c_char, src: *const c_char) -> *mut c_char;
     pub fn strchr(s: *const c_char, c: c_int) -> *mut c_char;
-    pub fn strrchr(s: *const c_char, c: c_int) -> *mut c_char;
 
     pub fn strcmp(s1: *const c_char, s2: *const c_char) -> c_int;
 
     pub fn strcpy(dest: *mut c_char, src: *const c_char) -> *mut c_char;
+
+    pub fn strcspn(s: *const c_char, reject: *const c_char) -> usize;
 
     pub fn strlen(s: *const c_char) -> usize;
 
@@ -911,6 +912,8 @@ unsafe extern "C" {
     /// `<string.h>` (POSIX 2008; port.h declares a src/port replacement
     /// where the C library lacks it, no HAVE_STRNLEN)
     pub fn strnlen(s: *const c_char, maxlen: usize) -> usize;
+
+    pub fn strrchr(s: *const c_char, c: c_int) -> *mut c_char;
 
     /// `<string.h>`; port.h declares the src/port replacement of the same
     /// name where the C library lacks it (no HAVE_STRSEP).

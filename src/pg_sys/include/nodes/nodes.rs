@@ -109,3 +109,20 @@ pub unsafe fn makeNode<T>(tag: NodeTag) -> *mut T {
 pub unsafe fn copyObject<T>(obj: *const T) -> *mut T {
     copyObjectImpl(obj as *const core::ffi::c_void) as *mut T
 }
+
+/// Test whether an AggSplit value selects each primitive option:
+///
+/// `#define DO_AGGSPLIT_COMBINE(as) (((as) & AGGSPLITOP_COMBINE) != 0)`
+///
+/// The operand is an AggSplit, whose type (an enum with no negative
+/// member) is unsigned int; the int constant is converted to it.
+#[inline(always)]
+pub fn DO_AGGSPLIT_COMBINE(as_: AggSplit) -> bool {
+    (as_ & AGGSPLITOP_COMBINE as AggSplit) != 0
+}
+
+/// `#define DO_AGGSPLIT_SKIPFINAL(as) (((as) & AGGSPLITOP_SKIPFINAL) != 0)`
+#[inline(always)]
+pub fn DO_AGGSPLIT_SKIPFINAL(as_: AggSplit) -> bool {
+    (as_ & AGGSPLITOP_SKIPFINAL as AggSplit) != 0
+}

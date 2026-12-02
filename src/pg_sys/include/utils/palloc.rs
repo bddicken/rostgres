@@ -63,6 +63,20 @@ pub unsafe fn repalloc_array_extended<T>(pointer: *mut T, count: Size, flags: c_
     repalloc_mul_extended(pointer.cast(), size_of::<T>(), count, flags).cast()
 }
 
+/// `#define repalloc0_array(pointer, type, oldcount, count) ((type *) repalloc0(pointer, mul_size(sizeof(type), oldcount), mul_size(sizeof(type), count)))`
+///
+/// `oldcount` and `count` are converted to Size by the calls to mul_size();
+/// the caller writes those conversions.
+#[inline(always)]
+pub unsafe fn repalloc0_array<T>(pointer: *mut T, oldcount: Size, count: Size) -> *mut T {
+    repalloc0(
+        pointer.cast(),
+        mul_size(size_of::<T>(), oldcount),
+        mul_size(size_of::<T>(), count),
+    )
+    .cast()
+}
+
 /// ```c
 /// static inline MemoryContext
 /// MemoryContextSwitchTo(MemoryContext context)

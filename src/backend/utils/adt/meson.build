@@ -5,7 +5,6 @@
 # auto-vectorization.  It is numeric.rs now, in the be_utils_adt crate.
 
 backend_sources += files(
-  'ruleutils.c',
 )
 
 

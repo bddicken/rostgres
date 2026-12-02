@@ -133,6 +133,35 @@ pub unsafe fn llast(l: *const List) -> *mut *mut c_void {
     lfirst(list_last_cell(l))
 }
 
+/// `#define linitial_node(type,l) castNode(type, linitial(l))`
+///
+/// As for lfirst_node, the caller writes the type as the type parameter and
+/// the tag out.
+#[inline(always)]
+pub unsafe fn linitial_node<T>(_type_: NodeTag, l: *const List) -> *mut T {
+    castNode::<T, c_void>(_type_, *linitial(l))
+}
+
+/// `#define lsecond_node(type,l) castNode(type, lsecond(l))`
+#[inline(always)]
+pub unsafe fn lsecond_node<T>(_type_: NodeTag, l: *const List) -> *mut T {
+    castNode::<T, c_void>(_type_, *lsecond(l))
+}
+
+/// `#define lthird_node(type,l) castNode(type, lthird(l))`
+#[inline(always)]
+pub unsafe fn lthird_node<T>(_type_: NodeTag, l: *const List) -> *mut T {
+    castNode::<T, c_void>(_type_, *lthird(l))
+}
+
+/// `#define lfourth(l) lfirst(list_nth_cell(l, 3))`
+///
+/// An lvalue, like linitial.
+#[inline(always)]
+pub unsafe fn lfourth(l: *const List) -> *mut *mut c_void {
+    lfirst(list_nth_cell(l, 3))
+}
+
 /// `#define linitial_oid(l) lfirst_oid(list_nth_cell(l, 0))`
 #[inline(always)]
 pub unsafe fn linitial_oid(l: *const List) -> Oid {
@@ -260,6 +289,55 @@ pub unsafe fn list_nth_cell(list: *const List, n: c_int) -> *mut ListCell {
     Assert!(list != NIL.cast_const());
     Assert!(n >= 0 && n < (*list).length);
     (*list).elements.offset(n as isize)
+}
+
+/// Return the index of the cell "c" within list "l".
+///
+/// ```c
+/// static inline int
+/// list_cell_number(const List *l, const ListCell *c)
+/// {
+///     Assert(c >= &l->elements[0] && c < &l->elements[l->length]);
+///     return c - l->elements;
+/// }
+/// ```
+///
+/// The ptrdiff_t difference is converted to int at the return, as in C.
+#[inline(always)]
+pub unsafe fn list_cell_number(l: *const List, c: *const ListCell) -> c_int {
+    Assert!(
+        c >= (*l).elements.offset(0).cast_const()
+            && c < (*l).elements.offset((*l).length as isize).cast_const()
+    );
+    c.offset_from((*l).elements) as c_int
+}
+
+/// Get the address of the next cell after "c" within list "l", or NULL if none.
+///
+/// ```c
+/// static inline ListCell *
+/// lnext(const List *l, const ListCell *c)
+/// {
+///     Assert(c >= &l->elements[0] && c < &l->elements[l->length]);
+///     c++;
+///     if (c < &l->elements[l->length])
+///         return (ListCell *) c;
+///     else
+///         return NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn lnext(l: *const List, mut c: *const ListCell) -> *mut ListCell {
+    Assert!(
+        c >= (*l).elements.offset(0).cast_const()
+            && c < (*l).elements.offset((*l).length as isize).cast_const()
+    );
+    c = c.offset(1);
+    if c < (*l).elements.offset((*l).length as isize).cast_const() {
+        c as *mut ListCell
+    } else {
+        core::ptr::null_mut()
+    }
 }
 
 /// Return the last cell in a non-NIL List.
@@ -584,6 +662,208 @@ macro_rules! forthree {
     }};
 }
 
+/// forfour -
+///    the same for four lists
+///
+/// ```c
+/// #define forfour(cell1, list1, cell2, list2, cell3, list3, cell4, list4) \
+///     for (ForFourState cell1##__state = {(list1), (list2), (list3), (list4), 0}; \
+///          multi_for_advance_cell(cell1, cell1##__state, l1, i), \
+///          multi_for_advance_cell(cell2, cell1##__state, l2, i), \
+///          multi_for_advance_cell(cell3, cell1##__state, l3, i), \
+///          multi_for_advance_cell(cell4, cell1##__state, l4, i), \
+///          (cell1 != NULL && cell2 != NULL && cell3 != NULL && cell4 != NULL); \
+///          cell1##__state.i++)
+/// ```
+///
+/// As for forboth!: the body is the last argument, the step is done at the
+/// top of every iteration but the first, and all four cells are assigned
+/// before the test.
+#[macro_export]
+macro_rules! forfour {
+    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $cell3:ident, $list3:expr, $cell4:ident, $list4:expr, $body:block) => {{
+        let mut __state = $crate::ForFourState {
+            l1: $list1,
+            l2: $list2,
+            l3: $list3,
+            l4: $list4,
+            i: 0,
+        };
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                __state.i += 1;
+            }
+            __first = false;
+            $cell1 = if !__state.l1.is_null() && __state.i < (*__state.l1).length {
+                (*__state.l1).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell2 = if !__state.l2.is_null() && __state.i < (*__state.l2).length {
+                (*__state.l2).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell3 = if !__state.l3.is_null() && __state.i < (*__state.l3).length {
+                (*__state.l3).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell4 = if !__state.l4.is_null() && __state.i < (*__state.l4).length {
+                (*__state.l4).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            if !(!$cell1.is_null() && !$cell2.is_null() && !$cell3.is_null() && !$cell4.is_null()) {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// forfive -
+///    the same for five lists
+///
+/// ```c
+/// #define forfive(cell1, list1, cell2, list2, cell3, list3, cell4, list4, cell5, list5) \
+///     for (ForFiveState cell1##__state = {(list1), (list2), (list3), (list4), (list5), 0}; \
+///          multi_for_advance_cell(cell1, cell1##__state, l1, i), \
+///          multi_for_advance_cell(cell2, cell1##__state, l2, i), \
+///          multi_for_advance_cell(cell3, cell1##__state, l3, i), \
+///          multi_for_advance_cell(cell4, cell1##__state, l4, i), \
+///          multi_for_advance_cell(cell5, cell1##__state, l5, i), \
+///          (cell1 != NULL && cell2 != NULL && cell3 != NULL && \
+///           cell4 != NULL && cell5 != NULL); \
+///          cell1##__state.i++)
+/// ```
+///
+/// As for forboth!: the body is the last argument, the step is done at the
+/// top of every iteration but the first, and all five cells are assigned
+/// before the test.
+#[macro_export]
+macro_rules! forfive {
+    ($cell1:ident, $list1:expr, $cell2:ident, $list2:expr, $cell3:ident, $list3:expr, $cell4:ident, $list4:expr, $cell5:ident, $list5:expr, $body:block) => {{
+        let mut __state = $crate::ForFiveState {
+            l1: $list1,
+            l2: $list2,
+            l3: $list3,
+            l4: $list4,
+            l5: $list5,
+            i: 0,
+        };
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                __state.i += 1;
+            }
+            __first = false;
+            $cell1 = if !__state.l1.is_null() && __state.i < (*__state.l1).length {
+                (*__state.l1).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell2 = if !__state.l2.is_null() && __state.i < (*__state.l2).length {
+                (*__state.l2).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell3 = if !__state.l3.is_null() && __state.i < (*__state.l3).length {
+                (*__state.l3).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell4 = if !__state.l4.is_null() && __state.i < (*__state.l4).length {
+                (*__state.l4).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell5 = if !__state.l5.is_null() && __state.i < (*__state.l5).length {
+                (*__state.l5).elements.offset(__state.i as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            if !(!$cell1.is_null()
+                && !$cell2.is_null()
+                && !$cell3.is_null()
+                && !$cell4.is_null()
+                && !$cell5.is_null())
+            {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// for_each_cell -
+///    a convenience macro which loops through a list starting from a
+///    specified cell
+///
+/// The caller must be sure that initcell is a member of the list.
+///
+/// ```c
+/// #define for_each_cell(cell, lst, initcell) \
+///     for (ForEachState cell##__state = for_each_cell_setup(lst, initcell); \
+///          (cell##__state.l != NIL && \
+///           cell##__state.i < cell##__state.l->length) ? \
+///          (cell = &cell##__state.l->elements[cell##__state.i], true) : \
+///          (cell = NULL, false); \
+///          cell##__state.i++)
+/// ```
+///
+/// As for foreach!, the twin takes the loop body as its last argument, and
+/// the step is done at the top of every iteration but the first, so that
+/// `continue` in the body still runs it.
+#[macro_export]
+macro_rules! for_each_cell {
+    ($cell:ident, $lst:expr, $initcell:expr, $body:block) => {{
+        let mut __state: $crate::ForEachState = $crate::for_each_cell_setup($lst, $initcell);
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                __state.i += 1;
+            }
+            __first = false;
+            if !__state.l.is_null() && __state.i < (*__state.l).length {
+                $cell = (*__state.l).elements.offset(__state.i as isize);
+            } else {
+                $cell = ::core::ptr::null_mut();
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// ```c
+/// static inline ForEachState
+/// for_each_cell_setup(const List *lst, const ListCell *initcell)
+/// {
+///     ForEachState r = {lst,
+///     initcell ? list_cell_number(lst, initcell) : list_length(lst)};
+///
+///     return r;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn for_each_cell_setup(lst: *const List, initcell: *const ListCell) -> ForEachState {
+    let r: ForEachState = ForEachState {
+        l: lst,
+        i: if !initcell.is_null() {
+            list_cell_number(lst, initcell)
+        } else {
+            list_length(lst)
+        },
+    };
+
+    r
+}
+
 /// foreach_delete_current -
 ///    delete the current list element from the List associated with a
 ///    surrounding foreach() or foreach_*() loop, returning the new List
@@ -695,6 +975,49 @@ macro_rules! foreach_oid {
     }};
 }
 
+/// foreach_node -
+///    The same as foreach_ptr, but asserts that the element is of the specified
+///    node type.
+///
+/// ```c
+/// #define foreach_node(type, var, lst) \
+///     for (type * var = 0, *var##__outerloop = (type *) 1; \
+///          var##__outerloop; \
+///          var##__outerloop = 0) \
+///         for (ForEachState var##__state = {(lst), 0}; \
+///              (var##__state.l != NIL && \
+///               var##__state.i < var##__state.l->length && \
+///              (var = lfirst_node(type, &var##__state.l->elements[var##__state.i]), true)); \
+///              var##__state.i++)
+/// ```
+///
+/// As for lfirst_node, the caller writes the tag out after the type, and as
+/// for foreach_ptr the state variable's name before the list:
+/// `foreach_node(TargetEntry, tle, tlist) { ... }` becomes
+/// `foreach_node!(TargetEntry, T_TargetEntry, tle, tle__state, tlist, { ... });`.
+/// The loop is foreach_internal's, written out with lfirst_node.
+#[macro_export]
+macro_rules! foreach_node {
+    ($type:ty, $tag:expr, $var:ident, $state:ident, $lst:expr, $body:block) => {{
+        #[allow(unused_assignments)]
+        let mut $var: *mut $type = ::core::ptr::null_mut();
+        let mut $state: $crate::ForEachState = $crate::ForEachState { l: $lst, i: -1 };
+        loop {
+            $state.i += 1;
+            if !(!$state.l.is_null() && $state.i < (*$state.l).length && {
+                $var = $crate::lfirst_node::<$type>(
+                    $tag,
+                    (*$state.l).elements.offset($state.i as isize),
+                );
+                true
+            }) {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
 /// The internal implementation of the above macros.  Do not use directly.
 ///
 /// ```c
@@ -737,34 +1060,4 @@ macro_rules! foreach_internal {
             $body
         }
     }};
-}
-
-/// lnext
-///     Get the address of the next cell after "c" within list "l", or NULL
-///     if there is no next cell.
-///
-/// ```c
-/// static inline ListCell *
-/// lnext(const List *l, const ListCell *c)
-/// {
-///     Assert(c >= &l->elements[0] && c < &l->elements[l->length]);
-///     c++;
-///     if (c < &l->elements[l->length])
-///         return (ListCell *) c;
-///     else
-///         return NULL;
-/// }
-/// ```
-#[inline(always)]
-pub unsafe fn lnext(l: *const List, mut c: *const ListCell) -> *mut ListCell {
-    Assert!(
-        c >= (*l).elements.offset(0).cast_const()
-            && c < (*l).elements.offset((*l).length as isize).cast_const()
-    );
-    c = c.add(1);
-    if c < (*l).elements.offset((*l).length as isize).cast_const() {
-        c as *mut ListCell
-    } else {
-        core::ptr::null_mut()
-    }
 }

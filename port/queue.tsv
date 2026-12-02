@@ -67,7 +67,7 @@ A064	A	src/backend/utils/adt	1	7011	1	done	timestamp.c
 A065	A	src/backend/utils/adt	1	7016	1	done	arrayfuncs.c
 A066	A	src/backend/utils/adt	1	9251	1	done	selfuncs.c
 A067	A	src/backend/utils/adt	1	12201	1	done	numeric.c
-A068	A	src/backend/utils/adt	1	13899	0	todo	ruleutils.c
+A068	A	src/backend/utils/adt	1	13899	1	done	ruleutils.c
 A069	A	src/backend/utils/mb	5	367	0	todo	wstrcmp.c wstrncmp.c conversion_procs/utf8_and_big5/utf8_and_big5.c conversion_procs/utf8_and_euc2004/utf8_and_euc2004.c conversion_procs/utf8_and_euc_cn/utf8_and_euc_cn.c
 A070	A	src/backend/utils/mb	5	405	0	todo	conversion_procs/utf8_and_euc_jp/utf8_and_euc_jp.c conversion_procs/utf8_and_euc_kr/utf8_and_euc_kr.c conversion_procs/utf8_and_euc_tw/utf8_and_euc_tw.c conversion_procs/utf8_and_gbk/utf8_and_gbk.c conversion_procs/utf8_and_johab/utf8_and_johab.c
 A071	A	src/backend/utils/mb	5	442	0	todo	conversion_procs/utf8_and_sjis/utf8_and_sjis.c conversion_procs/utf8_and_sjis2004/utf8_and_sjis2004.c conversion_procs/utf8_and_uhc/utf8_and_uhc.c stringinfo_mb.c conversion_procs/latin2_and_win1250/latin2_and_win1250.c
@@ -105,7 +105,7 @@ B011	B	src/backend/utils/error	3	629	0	todo	assert.c csvlog.c jsonlog.c
 B012	B	src/backend/utils/error	1	4295	0	todo	elog.c
 B013	B	src/backend/utils/mmgr	3	2225	3	done	alignedalloc.c bump.c slab.c
 B014	B	src/backend/utils/mmgr	1	1247	1	done	generation.c
-B015	B	src/backend/utils/mmgr	1	1361	0	todo	portalmem.c
+B015	B	src/backend/utils/mmgr	1	1361	1	done	portalmem.c
 B016	B	src/backend/utils/mmgr	1	1832	1	done	aset.c
 B017	B	src/backend/utils/mmgr	1	1886	0	todo	freepage.c
 B018	B	src/backend/utils/mmgr	1	1953	1	done	mcxt.c

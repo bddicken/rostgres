@@ -7,6 +7,9 @@ use crate::*;
 /// `#define InvalidOid ((Oid) 0)`
 pub const InvalidOid: Oid = 0;
 
+/// `#define InvalidSubTransactionId ((SubTransactionId) 0)`
+pub const InvalidSubTransactionId: SubTransactionId = 0;
+
 /// `#define OidIsValid(objectId)  ((bool) ((objectId) != InvalidOid))`
 #[inline(always)]
 pub fn OidIsValid(objectId: Oid) -> bool {

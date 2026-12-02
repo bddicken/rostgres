@@ -9,4 +9,5 @@ pub mod aset;
 pub mod bump;
 pub mod generation;
 pub mod mcxt;
+pub mod portalmem;
 pub mod slab;

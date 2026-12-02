@@ -4,5 +4,4 @@ backend_sources += files(
   'dsa.c',
   'freepage.c',
   'memdebug.c',
-  'portalmem.c',
 )

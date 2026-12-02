@@ -80,6 +80,7 @@ mod include {
         pub mod objectaccess;
         pub mod pg_aggregate;
         pub mod pg_class;
+        pub mod pg_trigger;
         pub mod pg_type;
         pub mod system_fk_info;
     }
@@ -132,8 +133,10 @@ mod include {
         pub mod nodeFuncs;
         #[allow(clippy::module_inception)]
         pub mod nodes;
+        pub mod parsenodes;
         pub mod pathnodes;
         pub mod pg_list;
+        pub mod plannodes;
         pub mod primnodes;
         pub mod tidbitmap;
         pub mod value;
@@ -167,6 +170,9 @@ mod include {
         pub mod procnumber;
         pub mod s_lock;
         pub mod spin;
+    }
+    pub mod tcop {
+        pub mod cmdtag;
     }
     pub mod tsearch {
         pub mod dicts {
@@ -213,6 +219,7 @@ mod include {
         pub mod pg_locale_c;
         pub mod pg_lsn;
         pub mod pgstat_kind;
+        pub mod portal;
         pub mod rangetypes;
         pub mod rel;
         pub mod relcache;
@@ -254,6 +261,7 @@ pub use include::catalog::namespace::*;
 pub use include::catalog::objectaccess::*;
 pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_class::*;
+pub use include::catalog::pg_trigger::*;
 pub use include::catalog::pg_type::*;
 pub use include::catalog::system_fk_info::*;
 pub use include::commands::trigger::*;
@@ -287,8 +295,10 @@ pub use include::nodes::memnodes::*;
 pub use include::nodes::miscnodes::*;
 pub use include::nodes::nodeFuncs::*;
 pub use include::nodes::nodes::*;
+pub use include::nodes::parsenodes::*;
 pub use include::nodes::pathnodes::*;
 pub use include::nodes::pg_list::*;
+pub use include::nodes::plannodes::*;
 pub use include::nodes::primnodes::*;
 pub use include::nodes::tidbitmap::*;
 pub use include::nodes::value::*;
@@ -318,6 +328,7 @@ pub use include::storage::proc::*;
 pub use include::storage::procnumber::*;
 pub use include::storage::s_lock::*;
 pub use include::storage::spin::*;
+pub use include::tcop::cmdtag::*;
 pub use include::tsearch::dicts::regis::*;
 pub use include::tsearch::dicts::spell::*;
 pub use include::tsearch::ts_locale::*;
@@ -355,6 +366,7 @@ pub use include::utils::pg_crc::*;
 pub use include::utils::pg_locale_c::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::pgstat_kind::*;
+pub use include::utils::portal::*;
 pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
 #[allow(unused_imports)]

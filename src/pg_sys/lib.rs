@@ -229,6 +229,7 @@ mod include {
         pub mod rel;
         pub mod relcache;
         pub mod relptr;
+        pub mod resowner;
         pub mod selfuncs;
         pub mod snapmgr;
         pub mod snapshot;
@@ -238,6 +239,7 @@ mod include {
         pub mod tuplesort;
         pub mod uuid;
         pub mod varbit;
+        pub mod wait_event;
         pub mod xid8;
         pub mod xml;
     }
@@ -314,6 +316,7 @@ pub use include::port::atomics::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
 pub use include::port::pg_crc32c::*;
+pub use include::port::pg_lfind::*;
 pub use include::port::simd::*;
 pub use include::port::*;
 pub use include::portability::instr_time::*;
@@ -390,6 +393,7 @@ pub use include::utils::timestamp::*;
 pub use include::utils::tuplesort::*;
 pub use include::utils::uuid::*;
 pub use include::utils::varbit::*;
+pub use include::utils::wait_event::*;
 pub use include::utils::xid8::*;
 pub use include::utils::xml::*;
 pub use include::varatt::*;

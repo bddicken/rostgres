@@ -739,3 +739,116 @@ pub unsafe fn vector8_shift_right(v1: Vector8, i: c_int) -> Vector8 {
         }
     }
 }
+
+/// Load a chunk of memory into the given vector.
+///
+/// ```c
+/// #ifdef USE_SSE2
+///     *v = _mm_loadu_si128((const __m128i *) s);
+/// #elif defined(USE_NEON)
+///     *v = vld1q_u32(s);
+/// #endif
+/// ```
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector32_load(v: *mut Vector32, s: *const uint32) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        *v = _mm_loadu_si128(s as *const __m128i);
+    }
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    {
+        *v = vld1q_u32(s);
+    }
+}
+
+/// Create a vector with all elements set to the same value.
+///
+/// ```c
+/// #ifdef USE_SSE2
+///     return _mm_set1_epi32(c);
+/// #elif defined(USE_NEON)
+///     return vdupq_n_u32(c);
+/// #endif
+/// ```
+///
+/// `_mm_set1_epi32` takes an int; the uint32 is converted to it.
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector32_broadcast(c: uint32) -> Vector32 {
+    #[cfg(target_arch = "x86_64")]
+    return _mm_set1_epi32(c as i32);
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    return vdupq_n_u32(c);
+}
+
+/// Exactly like vector8_is_highbit_set except for the input type, so it
+/// looks at each byte separately.
+///
+/// ```c
+/// #if defined(USE_NEON)
+///     return vector8_is_highbit_set((Vector8) v);
+/// #else
+///     return vector8_is_highbit_set(v);
+/// #endif
+/// ```
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector32_is_highbit_set(v: Vector32) -> bool {
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    return vector8_is_highbit_set(vreinterpretq_u8_u32(v));
+    #[cfg(target_arch = "x86_64")]
+    return vector8_is_highbit_set(v);
+}
+
+/// Return the bitwise OR of the inputs
+///
+/// ```c
+/// #ifdef USE_SSE2
+///     return _mm_or_si128(v1, v2);
+/// #elif defined(USE_NEON)
+///     return vorrq_u32(v1, v2);
+/// #endif
+/// ```
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector32_or(v1: Vector32, v2: Vector32) -> Vector32 {
+    #[cfg(target_arch = "x86_64")]
+    return _mm_or_si128(v1, v2);
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    return vorrq_u32(v1, v2);
+}
+
+/// Return a vector with all bits set in each lane where the corresponding
+/// lanes in the inputs are equal.
+///
+/// ```c
+/// #ifdef USE_SSE2
+///     return _mm_cmpeq_epi32(v1, v2);
+/// #elif defined(USE_NEON)
+///     return vceqq_u32(v1, v2);
+/// #endif
+/// ```
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
+#[inline(always)]
+pub unsafe fn vector32_eq(v1: Vector32, v2: Vector32) -> Vector32 {
+    #[cfg(target_arch = "x86_64")]
+    return _mm_cmpeq_epi32(v1, v2);
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    return vceqq_u32(v1, v2);
+}

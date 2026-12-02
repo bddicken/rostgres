@@ -114,17 +114,17 @@ B020	B	src/backend/utils/resowner	1	1120	1	done	resowner.c
 B021	B	src/backend/utils/misc	5	495	0	todo	pg_config.c pg_rusage.c superuser.c help_config.c queryenvironment.c
 B022	B	src/backend/utils/misc	5	1118	0	todo	conffiles.c rls.c stack_depth.c pg_controldata.c sampling.c
 B023	B	src/backend/utils/misc	3	1674	3	done	tzparser.c ps_status.c injection_point.c
-B024	B	src/backend/utils/misc	2	1837	0	todo	timeout.c guc_funcs.c
+B024	B	src/backend/utils/misc	2	1837	2	done	timeout.c guc_funcs.c
 B025	B	src/backend/utils/misc	1	6863	0	todo	guc.c
-B026	B	src/backend/utils/init	2	1638	0	todo	usercontext.c postinit.c
-B027	B	src/backend/utils/init	1	1901	0	todo	miscinit.c
+B026	B	src/backend/utils/init	2	1638	2	done	usercontext.c postinit.c
+B027	B	src/backend/utils/init	1	1901	1	done	miscinit.c
 B028	B	src/backend/utils/activity	5	651	0	todo	pgstat_archiver.c wait_event_funcs.c pgstat_bgwriter.c pgstat_checkpointer.c pgstat_subscription.c
 B029	B	src/backend/utils/activity	5	980	0	todo	pgstat_lock.c backend_progress.c pgstat_wal.c pgstat_slru.c pgstat_function.c
 B030	B	src/backend/utils/activity	5	2057	0	todo	pgstat_replslot.c pgstat_xact.c pgstat_backend.c wait_event.c pgstat_database.c
 B031	B	src/backend/utils/activity	2	1565	0	todo	pgstat_io.c pgstat_relation.c
 B032	B	src/backend/utils/activity	2	2487	0	todo	pgstat_shmem.c backend_status.c
 B033	B	src/backend/utils/activity	1	2180	0	todo	pgstat.c
-B034	B	src/backend/utils/time	2	2370	0	todo	combocid.c snapmgr.c
+B034	B	src/backend/utils/time	2	2370	2	done	combocid.c snapmgr.c
 B035	B	src/backend/utils/cache	5	1399	0	todo	attoptcache.c spccache.c relfilenumbermap.c evtcache.c partcache.c
 B036	B	src/backend/utils/cache	3	2142	0	todo	funccache.c ts_cache.c syscache.c
 B037	B	src/backend/utils/cache	1	1142	0	todo	relmapper.c

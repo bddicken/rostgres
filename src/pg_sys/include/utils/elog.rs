@@ -179,6 +179,63 @@ format_function!($
     write_stderr
 );
 
+/// Calls an elog.h function that takes a singular and a plural format
+/// string and a count, `f(fmt_singular, fmt_plural, n, ...)`, checking the
+/// arguments against both formats at compile time: the plural one decides
+/// how each argument is passed, the singular one must accept the same
+/// arguments.  The count is passed as written; the caller converts it to
+/// unsigned long, as the C's call does implicitly.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __pg_printf_plural {
+    (@go ($f:path) ($s:expr, $p:expr, $n:expr) ($idx:expr) ($($done:expr,)*)) => {
+        $f($s, $p, $n, $($done,)*)
+    };
+    (@go ($f:path) ($s:expr, $p:expr, $n:expr) ($idx:expr) ($($done:expr,)*)
+     $head:expr $(, $rest:expr)*) => {
+        $crate::__pg_printf_plural!(@go ($f) ($s, $p, $n) ($idx + 1usize)
+            (
+                $($done,)*
+                <_ as $crate::printf::PrintfArg<{ __PG_FMT.kinds[$idx] }>>::into_abi($head),
+            )
+            $($rest),*)
+    };
+    (($f:path) $fmt_singular:literal, $fmt_plural:literal, $n:expr $(, $arg:expr)* $(,)?) => {{
+        const __PG_FMT: $crate::printf::Parsed = $crate::printf::parse($fmt_plural);
+        const _: () = $crate::printf::check_count(
+            &__PG_FMT,
+            0usize $(+ $crate::__pg_one!($arg))*,
+        );
+        /* the singular format, checked against the same arguments; never run */
+        if false {
+            $crate::__pg_printf!(($crate::errmsg_internal) () $fmt_singular $(, $arg)*);
+        }
+        $crate::__pg_printf_plural!(@go ($f)
+            (
+                ::core::concat!($fmt_singular, "\0").as_ptr().cast::<::core::ffi::c_char>(),
+                ::core::concat!($fmt_plural, "\0").as_ptr().cast::<::core::ffi::c_char>(),
+                $n
+            )
+            (0usize) () $($arg),*)
+    }};
+}
+
+/// `errmsg_plural!("singular", "plural", n as c_ulong, args...)`
+#[macro_export]
+macro_rules! errmsg_plural {
+    ($($args:tt)+) => {
+        $crate::__pg_printf_plural!(($crate::errmsg_plural) $($args)+)
+    };
+}
+
+/// `errdetail_plural!("singular", "plural", n as c_ulong, args...)`
+#[macro_export]
+macro_rules! errdetail_plural {
+    ($($args:tt)+) => {
+        $crate::__pg_printf_plural!(($crate::errdetail_plural) $($args)+)
+    };
+}
+
 /// `#define errcontext set_errcontext_domain(TEXTDOMAIN), errcontext_msg`
 ///
 /// A comma expression in C: its value is errcontext_msg()'s.  The format is

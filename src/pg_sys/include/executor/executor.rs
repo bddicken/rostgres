@@ -176,3 +176,24 @@ pub unsafe fn ResetPerTupleExprContext(estate: *mut EState) {
         ResetExprContext((*estate).es_per_tuple_exprcontext);
     }
 }
+
+/// ```c
+/// #define do_text_output_oneline(tstate, str_to_emit) \
+///     do { \
+///         Datum   values_[1]; \
+///         bool    isnull_[1]; \
+///         values_[0] = PointerGetDatum(cstring_to_text(str_to_emit)); \
+///         isnull_[0] = false; \
+///         do_tup_output(tstate, values_, isnull_); \
+///         pfree(DatumGetPointer(values_[0])); \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn do_text_output_oneline(tstate: *mut TupOutputState, str_to_emit: *const c_char) {
+    let mut values_: [Datum; 1] = [0; 1];
+    let mut isnull_: [bool; 1] = [false; 1];
+    values_[0] = PointerGetDatum(cstring_to_text(str_to_emit));
+    isnull_[0] = false;
+    do_tup_output(tstate, values_.as_ptr(), isnull_.as_ptr());
+    pfree(DatumGetPointer(values_[0]));
+}

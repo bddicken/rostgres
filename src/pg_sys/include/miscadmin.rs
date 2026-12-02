@@ -47,3 +47,57 @@ pub unsafe fn CHECK_FOR_INTERRUPTS() {
 pub unsafe fn IsBootstrapProcessingMode() -> bool {
     core::ptr::read(&raw const crate::Mode) == crate::BootstrapProcessing
 }
+
+/// `#define HOLD_INTERRUPTS()  (InterruptHoldoffCount++)`
+///
+/// InterruptHoldoffCount is `volatile uint32`: one volatile load and one
+/// volatile store, and the unsigned increment wraps, as in C.
+#[inline(always)]
+pub unsafe fn HOLD_INTERRUPTS() {
+    let p = &raw mut crate::InterruptHoldoffCount;
+    core::ptr::write_volatile(p, read_volatile(p).wrapping_add(1));
+}
+
+/// ```c
+/// #define RESUME_INTERRUPTS() \
+/// do { \
+///     Assert(InterruptHoldoffCount > 0); \
+///     InterruptHoldoffCount--; \
+/// } while(0)
+/// ```
+#[inline(always)]
+pub unsafe fn RESUME_INTERRUPTS() {
+    let p = &raw mut crate::InterruptHoldoffCount;
+    crate::Assert!(read_volatile(p) > 0);
+    core::ptr::write_volatile(p, read_volatile(p).wrapping_sub(1));
+}
+
+/// `#define AmRegularBackendProcess() (MyBackendType == B_BACKEND)`
+#[inline(always)]
+pub unsafe fn AmRegularBackendProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_BACKEND
+}
+
+/// `#define AmAutoVacuumLauncherProcess() (MyBackendType == B_AUTOVAC_LAUNCHER)`
+#[inline(always)]
+pub unsafe fn AmAutoVacuumLauncherProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_AUTOVAC_LAUNCHER
+}
+
+/// `#define AmAutoVacuumWorkerProcess() (MyBackendType == B_AUTOVAC_WORKER)`
+#[inline(always)]
+pub unsafe fn AmAutoVacuumWorkerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_AUTOVAC_WORKER
+}
+
+/// `#define AmBackgroundWorkerProcess() (MyBackendType == B_BG_WORKER)`
+#[inline(always)]
+pub unsafe fn AmBackgroundWorkerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_BG_WORKER
+}
+
+/// `#define AmLogicalSlotSyncWorkerProcess() (MyBackendType == B_SLOTSYNC_WORKER)`
+#[inline(always)]
+pub unsafe fn AmLogicalSlotSyncWorkerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_SLOTSYNC_WORKER
+}

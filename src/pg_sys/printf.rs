@@ -265,6 +265,33 @@ macro_rules! __pg_printf {
             )
             $($rest),*)
     };
+    // A format the C translates first, `_("format")` (as appendStringInfo()
+    // calls do; errmsg() and friends translate inside): checked as written,
+    // passed through gettext().
+    (@gotr ($f:path) ($($pre:expr,)*) $fmt:literal ($idx:expr) ($($done:expr,)*)) => {
+        $f(
+            $($pre,)*
+            $crate::gettext(::core::concat!($fmt, "\0").as_ptr().cast::<::core::ffi::c_char>()),
+            $($done,)*
+        )
+    };
+    (@gotr ($f:path) ($($pre:expr,)*) $fmt:literal ($idx:expr) ($($done:expr,)*)
+     $head:expr $(, $rest:expr)*) => {
+        $crate::__pg_printf!(@gotr ($f) ($($pre,)*) $fmt ($idx + 1usize)
+            (
+                $($done,)*
+                <_ as $crate::printf::PrintfArg<{ __PG_FMT.kinds[$idx] }>>::into_abi($head),
+            )
+            $($rest),*)
+    };
+    (($f:path) ($($pre:expr),*) _($fmt:literal) $(, $arg:expr)* $(,)?) => {{
+        const __PG_FMT: $crate::printf::Parsed = $crate::printf::parse($fmt);
+        const _: () = $crate::printf::check_count(
+            &__PG_FMT,
+            0usize $(+ $crate::__pg_one!($arg))*,
+        );
+        $crate::__pg_printf!(@gotr ($f) ($($pre,)*) $fmt (0usize) () $($arg),*)
+    }};
     (($f:path) ($($pre:expr),*) $fmt:literal $(, $arg:expr)* $(,)?) => {{
         const __PG_FMT: $crate::printf::Parsed = $crate::printf::parse($fmt);
         const _: () = $crate::printf::check_count(

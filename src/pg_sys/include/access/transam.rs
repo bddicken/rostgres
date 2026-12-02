@@ -185,6 +185,42 @@ pub fn TransactionIdPrecedesOrEquals(id1: TransactionId, id2: TransactionId) -> 
     diff <= 0
 }
 
+/// TransactionIdFollows --- is id1 logically > id2?
+///
+/// ```c
+/// static inline bool
+/// TransactionIdFollows(TransactionId id1, TransactionId id2)
+/// ```
+#[inline(always)]
+pub fn TransactionIdFollows(id1: TransactionId, id2: TransactionId) -> bool {
+    let diff: int32;
+
+    if !TransactionIdIsNormal(id1) || !TransactionIdIsNormal(id2) {
+        return id1 > id2;
+    }
+
+    diff = id1.wrapping_sub(id2) as int32;
+    diff > 0
+}
+
+/// TransactionIdFollowsOrEquals --- is id1 logically >= id2?
+///
+/// ```c
+/// static inline bool
+/// TransactionIdFollowsOrEquals(TransactionId id1, TransactionId id2)
+/// ```
+#[inline(always)]
+pub fn TransactionIdFollowsOrEquals(id1: TransactionId, id2: TransactionId) -> bool {
+    let diff: int32;
+
+    if !TransactionIdIsNormal(id1) || !TransactionIdIsNormal(id2) {
+        return id1 >= id2;
+    }
+
+    diff = id1.wrapping_sub(id2) as int32;
+    diff >= 0
+}
+
 /// Compute FullTransactionId for the given TransactionId, assuming xid was
 /// between [oldestXid, nextXid] at the time when TransamVariables->nextXid was
 /// nextFullXid.  When adding calls, evaluate what prevents xid from preceding

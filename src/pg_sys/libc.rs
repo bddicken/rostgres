@@ -199,6 +199,53 @@ pub const ENOENT: c_int = 2;
 ))]
 pub const ENOENT: c_int = 2;
 
+/// utils/init/miscinit.c: EPERM 1, ESRCH 3, EACCES 13, EEXIST 17,
+/// ENOTDIR 20 and ENOSPC 28, the same in the macOS SDK's sys/errno.h,
+/// FreeBSD's sys/errno.h and Linux's asm-generic/errno-base.h; the Linux
+/// values have not been checked against a Linux system here.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const EPERM: c_int = 1;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const EPERM: c_int = 1;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const ESRCH: c_int = 3;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const ESRCH: c_int = 3;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const EACCES: c_int = 13;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const EACCES: c_int = 13;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const EEXIST: c_int = 17;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const EEXIST: c_int = 17;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const ENOTDIR: c_int = 20;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const ENOTDIR: c_int = 20;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const ENOSPC: c_int = 28;
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub const ENOSPC: c_int = 28;
+
 #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
 pub const EMSGSIZE: c_int = 40;
 #[cfg(all(
@@ -418,6 +465,48 @@ pub unsafe fn __assert_failed(
 #[inline(always)]
 pub unsafe fn errno() -> *mut c_int {
     __errno_location()
+}
+
+/// `<signal.h>`: remove a signal from a signal set.
+///
+/// The macOS SDK declares a function and then hides it behind a macro, which
+/// is what the compiled C uses:
+///
+/// ```c
+/// __header_always_inline unsigned int
+/// __sigbits(int __signo)
+/// {
+///     if (__signo == 0 || __signo > __DARWIN_NSIG)
+///         return (0);
+///     return (1U << (__signo - 1));
+/// }
+/// #define sigdelset(set, signo)   (*(set) &= ~__sigbits(signo), 0)
+/// ```
+///
+/// sigset_t is a 32-bit unsigned int there and __DARWIN_NSIG is 32.  In
+/// glibc and FreeBSD sigdelset() is a function, declared below.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn sigdelset(set: *mut crate::sigset_t, signo: c_int) -> c_int {
+    *set &= !__sigbits(signo);
+    0
+}
+
+/// See sigdelset().
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+fn __sigbits(__signo: c_int) -> c_uint {
+    /* __DARWIN_NSIG is 32 */
+    if __signo == 0 || __signo > 32 {
+        return 0;
+    }
+    1u32.wrapping_shl((__signo - 1) as c_uint)
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+unsafe extern "C" {
+    /// `<signal.h>`: a function in glibc, musl and FreeBSD.
+    pub fn sigdelset(set: *mut crate::sigset_t, signo: c_int) -> c_int;
 }
 
 /*
@@ -803,6 +892,9 @@ unsafe extern "C" {
     /// _GNU_SOURCE) declares it in a header.
     #[cfg(not(windows))]
     pub static mut environ: *mut *mut c_char;
+
+    /// `<stdlib.h>`.
+    pub fn atol(nptr: *const c_char) -> c_long;
 
     /// `<time.h>`.
     #[cfg(not(windows))]

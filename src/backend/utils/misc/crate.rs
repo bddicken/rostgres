@@ -4,6 +4,8 @@
 
 #![no_std]
 
+pub mod guc_funcs;
 pub mod injection_point;
 pub mod ps_status;
+pub mod timeout;
 pub mod tzparser;

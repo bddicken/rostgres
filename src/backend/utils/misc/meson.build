@@ -3,7 +3,6 @@
 backend_sources += files(
   'conffiles.c',
   'guc.c',
-  'guc_funcs.c',
   'guc_tables.c',
   'help_config.c',
   'pg_config.c',
@@ -14,7 +13,6 @@ backend_sources += files(
   'sampling.c',
   'stack_depth.c',
   'superuser.c',
-  'timeout.c',
 )
 
 guc_scan = custom_target('guc_scan',

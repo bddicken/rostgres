@@ -16,3 +16,11 @@ use crate::*;
 pub unsafe fn IsolationUsesXactSnapshot() -> bool {
     XactIsoLevel >= XACT_REPEATABLE_READ
 }
+
+/// `#define IsolationIsSerializable() (XactIsoLevel == XACT_SERIALIZABLE)`
+///
+/// XactIsoLevel and XACT_SERIALIZABLE are both ints.
+#[inline(always)]
+pub unsafe fn IsolationIsSerializable() -> bool {
+    XactIsoLevel == XACT_SERIALIZABLE
+}

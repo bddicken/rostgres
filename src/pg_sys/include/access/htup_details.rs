@@ -429,3 +429,47 @@ pub const MINIMAL_TUPLE_OFFSET: usize =
 
 /// `#define MINIMAL_TUPLE_DATA_OFFSET offsetof(MinimalTupleData, t_infomask2)`
 pub const MINIMAL_TUPLE_DATA_OFFSET: usize = offset_of!(MinimalTupleData, t_infomask2);
+
+/// ```c
+/// static inline TransactionId
+/// HeapTupleHeaderGetUpdateXid(const HeapTupleHeaderData *tup)
+/// {
+///     if (!((tup)->t_infomask & HEAP_XMAX_INVALID) &&
+///         ((tup)->t_infomask & HEAP_XMAX_IS_MULTI) &&
+///         !((tup)->t_infomask & HEAP_XMAX_LOCK_ONLY))
+///         return HeapTupleGetUpdateXid(tup);
+///     else
+///         return HeapTupleHeaderGetRawXmax(tup);
+/// }
+/// ```
+///
+/// t_infomask is a uint16, promoted to int before each mask (an int) is
+/// applied.  HeapTupleHeaderGetRawXmax is `tup->t_choice.t_heap.t_xmax`.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetUpdateXid(tup: *const HeapTupleHeaderData) -> TransactionId {
+    if ((*tup).t_infomask as c_int & HEAP_XMAX_INVALID) == 0
+        && ((*tup).t_infomask as c_int & HEAP_XMAX_IS_MULTI) != 0
+        && ((*tup).t_infomask as c_int & HEAP_XMAX_LOCK_ONLY) == 0
+    {
+        HeapTupleGetUpdateXid(tup)
+    } else {
+        (*tup).t_choice.t_heap.t_xmax
+    }
+}
+
+/// HeapTupleHeaderGetRawCommandId will give you what's in the header whether
+/// it is useful or not.  Most code should use HeapTupleHeaderGetCmin or
+/// HeapTupleHeaderGetCmax instead, but note that those Assert that you can
+/// get a legitimate result, ie you are in the originating transaction!
+///
+/// ```c
+/// static inline CommandId
+/// HeapTupleHeaderGetRawCommandId(const HeapTupleHeaderData *tup)
+/// {
+///     return tup->t_choice.t_heap.t_field3.t_cid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetRawCommandId(tup: *const HeapTupleHeaderData) -> CommandId {
+    (*tup).t_choice.t_heap.t_field3.t_cid
+}

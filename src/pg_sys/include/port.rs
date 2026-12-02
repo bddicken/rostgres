@@ -8,6 +8,7 @@ pub mod atomics;
 pub mod pg_bitutils;
 pub mod pg_bswap;
 pub mod pg_crc32c;
+pub mod pg_lfind;
 pub mod simd;
 
 use core::ffi::*;
@@ -144,4 +145,27 @@ pub unsafe fn qsort<T>(
     d: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int,
 ) {
     pg_qsort(a as *mut c_void, b, c, Some(d));
+}
+
+/// ```c
+/// /* port/pqsignal.c (see also interfaces/libpq/legacy-pqsignal.c) */
+/// #ifdef FRONTEND
+/// #define pqsignal pqsignal_fe
+/// #else
+/// #define pqsignal pqsignal_be
+/// #endif
+/// ```
+///
+/// Only the backend branch: pg_sys is backend code.
+#[inline(always)]
+pub unsafe fn pqsignal(signo: c_int, func: pqsigfunc) {
+    pqsignal_be(signo, func)
+}
+
+/// `#define pg_pwrite pwrite` (outside WIN32; win32_port.h declares a
+/// function of that name instead).
+#[cfg(not(windows))]
+#[inline(always)]
+pub unsafe fn pg_pwrite(fd: c_int, buf: *const c_void, size: usize, offset: crate::off_t) -> isize {
+    crate::pwrite(fd, buf, size, offset)
 }

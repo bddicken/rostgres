@@ -83,6 +83,18 @@ pub unsafe fn PG_GETARG_INTERVAL_P(fcinfo: FunctionCallInfo, n: usize) -> *mut I
     DatumGetIntervalP(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/* Macros for doing timestamp arithmetic without assuming timestamp's units */
+
+/// `#define TimestampTzPlusMilliseconds(tz,ms) ((tz) + ((ms) * (int64) 1000))`
+///
+/// The product and the sum are computed in int64, to which the caller
+/// converts `ms` (an `int` in every use so far).  The backend is built with
+/// -fwrapv, so both wrap.
+#[inline(always)]
+pub fn TimestampTzPlusMilliseconds(tz: TimestampTz, ms: int64) -> TimestampTz {
+    tz.wrapping_add(ms.wrapping_mul(1000 as int64))
+}
+
 /// `#define timestamptz_cmp_internal(dt1,dt2) timestamp_cmp_internal(dt1, dt2)`
 #[inline(always)]
 pub unsafe fn timestamptz_cmp_internal(dt1: TimestampTz, dt2: TimestampTz) -> c_int {

@@ -14,6 +14,10 @@
 /* utils/adt/timestamp.c: gettimeofday() and struct timeval */
 #include <sys/time.h>
 
+/* utils/init/postinit.c: kill(), SIGINT, SIGTERM; access(), F_OK */
+#include <signal.h>
+#include <unistd.h>
+
 /*
  * utils/fmgr/dfmgr.c: dlopen() and friends, under the same #ifndef.  On
  * WIN32 port/win32_port.h (from c.h) declares the src/port replacements.
@@ -30,6 +34,20 @@
 #ifdef HAVE_EXECINFO_H
 #include <execinfo.h>
 #endif
+
+/*
+ * utils/init/miscinit.c: open(), fcntl() and their flags; read(), write(),
+ * pwrite(), close(), unlink(), chdir(), getppid(), setsid(), geteuid();
+ * kill(), sigprocmask() and the signal numbers; umask(); utime(); getenv();
+ * fscanf()
+ */
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
 
 /*
  * utils/adt/pg_locale_icu.c: the ICU headers it includes, under the same

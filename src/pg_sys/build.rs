@@ -220,6 +220,10 @@ const BLOCKLIST: &[&str] = &[
 const SYSTEM_ALLOWLIST: &[&str] = &[
     // <stdio.h>
     "fread",
+    // utils/time/snapmgr.c
+    "fwrite",
+    "fileno",
+    "rename",
     "feof",
     "ferror",
     "fseeko",
@@ -237,6 +241,10 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "S_IFMT",
     "S_IFDIR",
     "S_IFREG",
+    // utils/time/snapmgr.c: fstat(); unlink() from <unistd.h>, which port.h
+    // includes
+    "fstat",
+    "unlink",
     // <libintl.h>, which c.h includes only when ENABLE_NLS is defined; GNU
     // libintl may give gettext a different link name.
     "gettext",
@@ -317,6 +325,13 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "strdup",
     "free",
     "strlcpy",
+    // utils/init/postinit.c: <signal.h> and <unistd.h> (system_headers.h):
+    // kill() with the signal numbers it sends, access() with F_OK.
+    "kill",
+    "SIGINT",
+    "SIGTERM",
+    "access",
+    "F_OK",
     // utils/mmgr/bump.c, slab.c: the memory managers take their blocks from
     // malloc() (free() is above).
     "malloc",
@@ -324,6 +339,7 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "realloc",
     // <libintl.h>, under ENABLE_NLS (see gettext above)
     "textdomain",
+    "bindtextdomain",
     "bind_textdomain_codeset",
     // macOS only: what the inline functions above call, from <runetype.h>
     // and <xlocale/_ctype.h>
@@ -372,6 +388,48 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "HANDLE",
     "CloseHandle",
     "CreateEventA",
+    // utils/misc/timeout.c: <sys/time.h>, setitimer(), struct itimerval and
+    // ITIMER_REAL (it_value's tv_usec is an int on macOS and a long in
+    // glibc); <signal.h>, from c.h: SIGALRM.
+    "setitimer",
+    "itimerval",
+    "ITIMER_REAL",
+    "SIGALRM",
+    // utils/init/miscinit.c.  <fcntl.h>: open() and fcntl(), whose flags
+    // differ by platform (O_CREAT is 0x200 on macOS, 0100 in glibc).
+    // <unistd.h>: read(), write(), pwrite() (pg_pwrite outside Windows),
+    // close(), unlink(), chdir(), getppid(), setsid(), geteuid().
+    // <signal.h>: kill(), sigprocmask(), SIGQUIT and SIG_SETMASK (3 on
+    // macOS, 2 in glibc).  <sys/stat.h>: umask().  <utime.h>: utime() and
+    // struct utimbuf.  <stdlib.h>: getenv().  <stdio.h>: fscanf().
+    // <string.h>: strlcat() (where the C library has none, port.h declares
+    // the src/port one, as for strlcpy).  macOS names some of these
+    // differently on x86-64 ($UNIX2003, $NOCANCEL), which bindgen follows.
+    "open",
+    "fcntl",
+    "O_RDWR",
+    "O_CREAT",
+    "O_EXCL",
+    "F_SETFD",
+    "FD_CLOEXEC",
+    "read",
+    "write",
+    "pwrite",
+    "close",
+    "unlink",
+    "chdir",
+    "getppid",
+    "setsid",
+    "geteuid",
+    "kill",
+    "sigprocmask",
+    "SIGQUIT",
+    "SIG_SETMASK",
+    "umask",
+    "utime",
+    "getenv",
+    "fscanf",
+    "strlcat",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -388,6 +446,11 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
 const MANUAL_CFGS: &[&str] = &[
     "MEMORY_CONTEXT_CHECKING",
     "CLOBBER_FREED_MEMORY",
+    // Defined on Windows (not Cygwin); a developer may also define it in
+    // pg_config_manual.h to test those code paths (a -D in CFLAGS is not
+    // seen here).  It also makes NON_EXEC_STATIC variables (c.h) global
+    // (utils/misc/injection_point.c: ActiveInjectionPoints).
+    "EXEC_BACKEND",
     // Developer symbols that pg_config_manual.h has commented out.  They
     // are listed so that a developer who uncomments one gets the Rust
     // built the same way as the C (USE_VALGRIND then fails to compile where
@@ -398,10 +461,10 @@ const MANUAL_CFGS: &[&str] = &[
     // adds it to pg_config_manual.h).  It adds a field to FreePageManager,
     // so the bindings must follow it like the C does.
     "FPM_EXTRA_ASSERTS",
-    // Defined on Windows (not Cygwin), or by a developer to test the
-    // Windows-only paths; makes NON_EXEC_STATIC variables (c.h) global
-    // (utils/misc/injection_point.c: ActiveInjectionPoints).
-    "EXEC_BACKEND",
+    // utils/init/postinit.c.  USE_SSL follows from USE_OPENSSL; HAVE_SETSID
+    // comes from port.h, everywhere but Windows.
+    "USE_SSL",
+    "HAVE_SETSID",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -457,6 +520,8 @@ const CONFIG_CFGS: &[&str] = &[
     // setproctitle() and setproctitle_fast() in libc.rs
     "HAVE_SETPROCTITLE",
     "HAVE_SETPROCTITLE_FAST",
+    // libpq/libpq-be.h (Port's GSS members) and utils/init/postinit.c
+    "ENABLE_GSS",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

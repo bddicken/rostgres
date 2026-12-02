@@ -4,6 +4,17 @@ use core::ffi::*;
 
 use crate::*;
 
+/// macro for fetching the Plan associated with a SubPlan node
+///
+/// ```c
+/// #define planner_subplan_get_plan(root, subplan) \
+///     ((Plan *) list_nth((root)->glob->subplans, (subplan)->plan_id - 1))
+/// ```
+#[inline(always)]
+pub unsafe fn planner_subplan_get_plan(root: *mut PlannerInfo, subplan: *mut SubPlan) -> *mut Plan {
+    list_nth((*(*root).glob).subplans, (*subplan).plan_id - 1) as *mut Plan
+}
+
 /// In places where it's known that simple_rte_array[] must have been prepared
 /// already, we just index into it to fetch RTEs.  In code that might be
 /// executed before or after entering query_planner(), use this macro.
@@ -42,6 +53,18 @@ pub unsafe fn IS_SIMPLE_REL(rel: *const RelOptInfo) -> bool {
     (*rel).reloptkind == RELOPT_BASEREL || (*rel).reloptkind == RELOPT_OTHER_MEMBER_REL
 }
 
+/// Is the given relation a join relation?
+///
+/// ```c
+/// #define IS_JOIN_REL(rel) \
+///     ((rel)->reloptkind == RELOPT_JOINREL || \
+///      (rel)->reloptkind == RELOPT_OTHER_JOINREL)
+/// ```
+#[inline(always)]
+pub unsafe fn IS_JOIN_REL(rel: *const RelOptInfo) -> bool {
+    (*rel).reloptkind == RELOPT_JOINREL || (*rel).reloptkind == RELOPT_OTHER_JOINREL
+}
+
 /// Is given relation partitioned?
 ///
 /// It's not enough to test whether rel->part_scheme is set, because it might
@@ -69,6 +92,19 @@ pub unsafe fn IS_PARTITIONED_REL(rel: *mut RelOptInfo) -> bool {
 #[inline(always)]
 pub unsafe fn IS_DUMMY_REL(r: *mut RelOptInfo) -> bool {
     is_dummy_rel(r)
+}
+
+/// ```c
+/// #define PATH_REQ_OUTER(path)  \
+///     ((path)->param_info ? (path)->param_info->ppi_req_outer : (Relids) NULL)
+/// ```
+#[inline(always)]
+pub unsafe fn PATH_REQ_OUTER(path: *const Path) -> Relids {
+    if !(*path).param_info.is_null() {
+        (*(*path).param_info).ppi_req_outer
+    } else {
+        core::ptr::null_mut()
+    }
 }
 
 /// Is the given relation a grouped relation?
@@ -125,19 +161,6 @@ pub unsafe fn get_pathtarget_sortgroupref(target: *const PathTarget, colno: c_in
         *(*target).sortgrouprefs.offset(colno as isize)
     } else {
         0 as Index
-    }
-}
-
-/// ```c
-/// #define PATH_REQ_OUTER(path)  \
-///     ((path)->param_info ? (path)->param_info->ppi_req_outer : (Relids) NULL)
-/// ```
-#[inline(always)]
-pub unsafe fn PATH_REQ_OUTER(path: *const Path) -> Relids {
-    if !(*path).param_info.is_null() {
-        (*(*path).param_info).ppi_req_outer
-    } else {
-        core::ptr::null_mut()
     }
 }
 

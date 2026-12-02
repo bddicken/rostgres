@@ -113,6 +113,18 @@ behaviour is defined, including the ones that look like accidents.
   signatures, as `pg_check_decl!` requires, and convert the pointer once on entry
   or at the return. A flexible array member is a `[T; 0]` field, addressed with
   `&raw mut`.
+- A simplehash element whose status member is not a `char` (`ECDerivesEntry`,
+  `TupleHashEntryData`: `uint32`) does not implement `SH_STATUS_MEMBER`; it
+  implements `SH_GET_STATUS` as `(*a).status as c_int` and `SH_SET_STATUS` as
+  `(*a).status = status as <type>`, and never casts a pointer to the status
+  member to `*mut c_char`. A table that implements neither `SH_STATUS_MEMBER` nor
+  the two accessors is rejected by `cargo build` in every profile, through
+  the associated constant `SH_STATUS_MEMBER_MISSING`, but not by `cargo
+  check` or clippy, so build the workspace before committing such an
+  instantiation. (A compile-time guard in a default trait body must depend
+  on `Self`: an inline `const { panic!() }` that does not is evaluated when
+  `pg_sys` itself is built optimised, which is the profile Meson uses and
+  clippy does not.)
 - A twin that itself reports an error (`typalign_to_alignby`) cannot use
   `errmsg!` and friends by name: inside `pg_sys` those generated macros are not
   nameable. Write `crate::ereport!(ERROR, crate::__pg_printf!((crate::errmsg_internal) () "format", args))`,

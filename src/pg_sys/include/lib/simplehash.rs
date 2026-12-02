@@ -25,11 +25,11 @@
 //! Only what ported files use so far is here: SH_CREATE, SH_DESTROY,
 //! SH_GROW, SH_INSERT, SH_LOOKUP, SH_DELETE, SH_START_ITERATE,
 //! SH_START_ITERATE_AT and SH_ITERATE with the internal helpers they call,
-//! for a table that allocates in a memory context (no SH_RAW_ALLOCATOR)
-//! and whose element's status member is a `char`.  The rest of the header
-//! (SH_RESET, SH_INSERT_HASH, SH_LOOKUP_HASH, SH_DELETE_ITEM,
-//! SH_ESTIMATE_SPACE, SH_STAT) and the other configurations are to be
-//! added, carried over the same way, by the first port that needs them.
+//! for a table that allocates in a memory context (no SH_RAW_ALLOCATOR).
+//! The rest of the header (SH_RESET, SH_INSERT_HASH, SH_LOOKUP_HASH,
+//! SH_DELETE_ITEM, SH_ESTIMATE_SPACE, SH_STAT) and the other
+//! configurations are to be added, carried over the same way, by the first
+//! port that needs them.
 //!
 //! SH_USE_NONDEFAULT_ALLOCATOR (tidbitmap.c): SH_ALLOCATE and SH_FREE are
 //! methods of [`SimpleHash`] whose default bodies are the header's default
@@ -42,8 +42,12 @@
 //!
 //! * SH_RAW_ALLOCATOR cannot be expressed: the table always has `ctx` and
 //!   its header is allocated with MemoryContextAllocZero.
-//! * The status member must be a `char`.  TupleHashEntryData.status
-//!   (execGrouping.c) is a uint32; do not reach it by casting the pointer.
+//! * The status member is a `char` reached through SH_STATUS_MEMBER, or,
+//!   for an element whose status member has another type (ECDerivesEntry
+//!   in equivclass.c and TupleHashEntryData in execGrouping.c have a
+//!   uint32), read and written by the instantiation's own SH_GET_STATUS
+//!   and SH_SET_STATUS.  Do not reach a uint32 status by casting the
+//!   pointer.
 //! * A table declared in a header with SH_SCOPE extern and SH_DECLARE
 //!   (tuplehash in execnodes.h) is used by C code through bindgen's
 //!   `<prefix>_hash` type and the `<prefix>_*` symbols.  SH_TYPE<P> has the
@@ -68,7 +72,9 @@ use crate::*;
 #[allow(non_snake_case)]
 pub trait SimpleHash: Sized {
     /// SH_ELEMENT_TYPE: the type of the contained elements.  It must have a
-    /// `char` member for the status ([`SimpleHash::SH_STATUS_MEMBER`]).
+    /// `char` member for the status ([`SimpleHash::SH_STATUS_MEMBER`]), or
+    /// a member of another integer type that [`SimpleHash::SH_GET_STATUS`]
+    /// and [`SimpleHash::SH_SET_STATUS`] read and write.
     type SH_ELEMENT_TYPE;
     /// SH_KEY_TYPE: the type of the hashtable's key.
     type SH_KEY_TYPE: Copy;
@@ -94,8 +100,34 @@ pub trait SimpleHash: Sized {
 
     /// `&a->SH_KEY`
     unsafe fn SH_KEY(a: *mut Self::SH_ELEMENT_TYPE) -> *mut Self::SH_KEY_TYPE;
-    /// `&a->status`
-    unsafe fn SH_STATUS_MEMBER(a: *mut Self::SH_ELEMENT_TYPE) -> *mut c_char;
+    /// Not to be defined by an instantiation.  Its default value fails to
+    /// evaluate; the default body of SH_STATUS_MEMBER names it.  Being an
+    /// associated constant it depends on `Self`, so it is evaluated only
+    /// where that default body is instantiated for a table, in every
+    /// profile.  (An inline `const { panic!() }` there does not depend on
+    /// `Self` and is evaluated when pg_sys itself is built optimised.)
+    const SH_STATUS_MEMBER_MISSING: *mut c_char =
+        panic!("simplehash: implement SH_STATUS_MEMBER, or SH_GET_STATUS and SH_SET_STATUS");
+    /// `&a->status`, for a status member that is a `char`.  An
+    /// instantiation whose status member has another type does not
+    /// implement this, and overrides SH_GET_STATUS and SH_SET_STATUS
+    /// instead; if it does neither, the build fails where the default body
+    /// is instantiated (SH_STATUS_MEMBER_MISSING).
+    #[allow(unused_variables)]
+    unsafe fn SH_STATUS_MEMBER(a: *mut Self::SH_ELEMENT_TYPE) -> *mut c_char {
+        Self::SH_STATUS_MEMBER_MISSING
+    }
+    /// `a->status`, converted to `int` as the C's comparisons with the
+    /// SH_STATUS constants convert it (a `char` is promoted to `int`).
+    #[inline(always)]
+    unsafe fn SH_GET_STATUS(a: *mut Self::SH_ELEMENT_TYPE) -> c_int {
+        *Self::SH_STATUS_MEMBER(a) as c_int
+    }
+    /// `a->status = status`
+    #[inline(always)]
+    unsafe fn SH_SET_STATUS(a: *mut Self::SH_ELEMENT_TYPE, status: SH_STATUS) {
+        *Self::SH_STATUS_MEMBER(a) = status as c_char;
+    }
     /// SH_HASH_KEY(tb, key): generate hash for the key
     unsafe fn SH_HASH_KEY(tb: *mut SH_TYPE<Self>, key: Self::SH_KEY_TYPE) -> uint32;
     /// SH_EQUAL(tb, a, b): compare two table keys
@@ -187,13 +219,13 @@ pub const SH_MAX_FILLFACTOR: f64 = 0.98;
 /// `entry->status`, promoted to `int` as the C's comparisons promote it.
 #[inline(always)]
 unsafe fn sh_status<P: SimpleHash>(entry: *mut P::SH_ELEMENT_TYPE) -> c_int {
-    *P::SH_STATUS_MEMBER(entry) as c_int
+    P::SH_GET_STATUS(entry)
 }
 
 /// `entry->status = status`
 #[inline(always)]
 unsafe fn sh_set_status<P: SimpleHash>(entry: *mut P::SH_ELEMENT_TYPE, status: SH_STATUS) {
-    *P::SH_STATUS_MEMBER(entry) = status as c_char;
+    P::SH_SET_STATUS(entry, status);
 }
 
 /// SH_COMPARE_KEYS(tb, ahash, akey, b)

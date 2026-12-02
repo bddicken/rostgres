@@ -4,7 +4,9 @@
 
 #![no_std]
 
+pub mod allpaths;
 pub mod clausesel;
+pub mod equivclass;
 pub mod indxpath;
 pub mod joinpath;
 pub mod joinrels;

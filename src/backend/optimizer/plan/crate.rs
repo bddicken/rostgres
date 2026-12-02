@@ -5,5 +5,8 @@
 #![no_std]
 
 pub mod analyzejoins;
+pub mod initsplan;
 pub mod planagg;
 pub mod planmain;
+pub mod setrefs;
+pub mod subselect;

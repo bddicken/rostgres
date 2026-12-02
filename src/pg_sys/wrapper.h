@@ -199,6 +199,7 @@
 #include "executor/functions.h"
 #include "executor/instrument.h"
 #include "executor/nodeSetOp.h"
+#include "executor/nodeSubplan.h"
 #include "executor/spi.h"
 #include "fmgr.h"
 #include "foreign/fdwapi.h"

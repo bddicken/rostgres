@@ -5,6 +5,7 @@
 #![no_std]
 
 pub mod appendinfo;
+pub mod clauses;
 pub mod extendplan;
 pub mod inherit;
 pub mod joininfo;

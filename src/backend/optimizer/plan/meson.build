@@ -2,8 +2,5 @@
 
 backend_sources += files(
   'createplan.c',
-  'initsplan.c',
   'planner.c',
-  'setrefs.c',
-  'subselect.c',
 )

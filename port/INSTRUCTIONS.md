@@ -93,38 +93,44 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed seven planner files (`prepjointree.c`, `pathkeys.c`,
-`joinpath.c`, `indxpath.c`, `planmain.c`, `planagg.c`, `analyzejoins.c`):
-**356 of 898 C files** are Rust. Phase A is done except the loadable
-encoding-conversion modules (A069 to A073); phase B is done except `elog.c`
-and the node-support files (section 8); phase C (planner and executor, 126
-files, 213,595 lines) is under way: 47 of its files are landed, and every
-remaining planner file and the first 40 executor files are in flight.
-After C come D (commands, connections, postmaster: 97 files, 165,725
-lines), E (storage, access methods, WAL, replication: 257 files, 289,662
-lines), F and G.
+last commit landed six planner files (`clauses.c`, `equivclass.c`,
+`allpaths.c`, `subselect.c`, `setrefs.c`, `initsplan.c`): **362 of 898 C
+files** are Rust. Phase A is done except the loadable encoding-conversion
+modules (A069 to A073); phase B is done except `elog.c` and the
+node-support files (section 8); phase C (planner and executor, 126 files,
+213,595 lines) is under way: 53 of its files are landed. Of the planner
+only `costsize.c` (ported and reviewed), `createplan.c` and `planner.c`
+(in parts) are left; 60 of the executor's 70 files are in flight. After C
+come D (commands, connections, postmaster: 97 files, 165,725 lines), E
+(storage, access methods, WAL, replication: 257 files, 289,662 lines), F
+and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
 `utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
 (the scanner and grammar stay generated C until phase F), `catalog`,
-`partitioning`, `statistics`, `optimizer/prep`, `optimizer/geqo` (its seven
-files whose whole content is compiled out stay C and stay in `meson.build`:
-`geqo_cx.c`, `geqo_misc.c`, `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`,
-`geqo_pmx.c`, `geqo_px.c`; "not-built" in the ledger).
+`partitioning`, `statistics`, `optimizer/prep`, `optimizer/util`,
+`optimizer/geqo` (its seven files whose whole content is compiled out stay
+C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`, `geqo_mutation.c`,
+`geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`; "not-built" in the
+ledger).
 
-**Test results on that commit.** The gate passed: 378 upstream test suites
-OK, 0 failed, 18 skipped; the wire-level replay of the regression suite
-identical to the oracle over 586 recordings and 309,177 protocol messages;
-the behavior suite (our own scenario tests, each sent to the oracle and to
-this tree) 156 tests and 152,642 steps identical. (The behavior test
-`soak/seed_2` is unstable and stopped the gate script once, two commits
-earlier; section 6 says what to do then.)
+**Test results on that commit.** The gate passed, on its third run: 378
+upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
+regression suite identical to the oracle over 586 recordings and 309,177
+protocol messages; the behavior suite (our own scenario tests, each sent to
+the oracle and to this tree) 156 tests and 152,642 steps identical. The
+first two runs found two faults that review and clippy had passed, both
+sent back to their porters and fixed (section 6 has both): a compile-time
+guard in the shared `simplehash.rs` template that broke the optimised
+build, and a plain addition in `setrefs.rs` that trapped where the C wraps
+and crashed the server in two regression tests.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-ran on `b984102eaa` (339 files): 372 OK, 20 skipped, and the six failures
-pristine 19.0 has in that container. It is due again: run it on this
-commit or the next.
+ran on `ae9ccfb23e` (356 files): 372 OK, 20 skipped, and the six failures
+pristine 19.0 has in that container. Run it again after the next batch
+(the executor ports add system-facing twins and a `build.rs` BLOCKLIST
+entry, and one of them has x86-64-only code never compiled here).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -139,66 +145,64 @@ final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
 first two lines. A new session collects from there (section 5, step 1).
 The reports directory has the thread ids in `threads.txt`, with a running
 log of what was started and what each review said. Base trees in use:
-A = `3383cd378ebbd10bf0cc41dca5d217f58fcb3fd2` (commit `72ab71b1b4`),
 B = `b1689ad52fbb2cf2fe04f418f3b34ed1b8ef74ee` (commit `b984102eaa`),
-C = `1c8d9229a1d9d92560a8c85973889e6694a28c1d` (commit `4a4cb4283a`).
+C = `1c8d9229a1d9d92560a8c85973889e6694a28c1d` (commit `4a4cb4283a`),
+D = `1cb1c77fb2fd83a6fb9504a6aa049bdba13e215b` (commit `ae9ccfb23e`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| clauses | `optimizer/util/clauses.c` (two parts, both ported) | A | reviewed: take as is. `take.py A <tree>` takes the whole file | `424e9fff87c61c75f6e612b5fc3a4e4ca0e1c557` | `clauses1.md`, `clauses2.md`, and their `-review.md` |
-| equiv | `optimizer/path/equivclass.c` | A | reviewed: take with one fix (`_root` becomes `root` under `#[allow(unused_variables)]` in `eclass_useful_for_merging`; text in section 2 of the review) and add the review's sentence about simplehash status members to `port/RULES.md`. It changes the shared template `src/pg_sys/include/lib/simplehash.rs` | `e7c58f68d59c9871bdcb25d8ec2321440512b6a3` | `equiv.md`, `equiv-review.md` |
-| allpaths | `optimizer/path/allpaths.c` | B | reviewed: take with one fix (the `rowsptr` rewrite in `generate_gather_paths` and `generate_useful_gather_paths`; text in section 1 of the review); adds `'cfg(OPTIMIZER_DEBUG)'` | `fbe80457746248725539a3ebbc27e9c93e993b72` | `allpaths.md`, `allpaths-review.md` |
-| subselect | `optimizer/plan/subselect.c` | B | reviewed: take as is | `502c7e9b9a2f27d5c9f5a99f030c4760d49c0902` | `subselect.md`, `subselect-review.md` |
-| setrefs | `optimizer/plan/setrefs.c` | B | reviewed: take as is | `7f8e013e91030a05a1f9b6f2d2e64a1d96e367d6` | `setrefs.md`, `setrefs-review.md` |
-| costsize1 | `optimizer/path/costsize.c`, part 1 of 2 (through `cost_group`) | B | reviewed: take as is; does not land alone | `f631c7dc69d20576c0849a5cf6e801a67b7d52a8` | `costsize1.md`, `costsize1-review.md` |
-| costsize2 | `costsize.c`, part 2 of 2 (from `initial_cost_nestloop`) | part 1's tree | porter running; needs a reviewer of part 2 (`git diff f631c7dc <its tree>`), then `take.py B <its tree>` | | `costsize2.md` |
-| initsplan | `optimizer/plan/initsplan.c` | C | porter running | | `initsplan.md` |
-| createplan1 | `optimizer/plan/createplan.c`, part 1 of 2 (through `create_bitmap_subplan`) | C | porter running; part 2 (from `create_tidscan_plan`) starts from its tree once it is reviewed | | `createplan1.md` |
-| planner1 | `optimizer/plan/planner.c`, part 1 of 3 (through `limit_needed`) | C | porter running; part 2 is `preprocess_groupclause` through `postprocess_setop_tlist` (C lines 3,136 to 6,118), part 3 `optimize_window_clauses` to the end | | `planner1.md` |
-| exec1 | 15 executor files (C039, C040, C041) | C | porter running | | `exec1.md` |
-| exec2 | 10 executor files (C042, C043) | C | porter running | | `exec2.md` |
-| exec3 | 9 executor files (C044, C045) | C | porter running | | `exec3.md` |
-| exec4 | 6 executor files (C046, C047: `nodeTidrangescan.c`, `execGrouping.c`, `execAmi.c`, `nodeBitmapHeapscan.c`, `nodeSetOp.c`, `nodeGatherMerge.c`) | C, with `simplehash.rs` from equiv's tree | porter running | | `exec4.md` |
+| costsize | `optimizer/path/costsize.c` (two parts, both ported) | B | reviewed: take as is. `take.py B <tree>` takes the whole file | `4d44ccda0eb4c1635ef2470f2b628c4680cb7a28` | `costsize1.md`, `costsize2.md`, and their `-review.md` |
+| exec1 | 15 executor files (C039, C040, C041) | C | reviewed: take as is; add the two sentences of its review's section 2 to `port/RULES.md` | `b424ab1ab2628f18c9754d8355f656d58b928f94` | `exec1.md`, `exec1-review.md` |
+| exec2 | 10 executor files (C042, C043) | C | reviewed: take as is (one comment word in `nodeNestloop.rs`) | `3a1c3e77cfa7c3517dd537b24a474362374a1f66` | `exec2.md`, `exec2-review.md` |
+| exec3 | 9 executor files (C044, C045) | C | ported; reviewer running | `1445606d4399d9819543730915e52193e7532dcc` | `exec3.md`, `exec3-review.md` |
+| exec4 | 6 executor files (C046, C047) | C, with an early copy of `simplehash.rs` | porter running; at the merge keep main's `simplehash.rs` | | `exec4.md` |
+| exec5 | `nodeIndexonlyscan.c`, `execProcnode.c`, `execSRF.c`, `execIndexing.c` | D | porter running | | `exec5.md` |
+| exec6 | `nodeIncrementalSort.c`, `nodeMemoize.c`, `execReplication.c` | D | porter running | | `exec6.md` |
+| exec7 | `nodeAppend.c`, `nodeSubplan.c`, `execUtils.c` | D | porter running | | `exec7.md` |
+| exec8 | `execParallel.c`, `nodeMergejoin.c` | D | porter running | | `exec8.md` |
+| createplan1 | `optimizer/plan/createplan.c`, part 1 of 2 (through `create_bitmap_subplan`) | C | reviewed: take as is; does not land alone | `e8fbbad6737624e17b8814e7719c0501b326b88e` | `createplan1.md`, `createplan1-review.md` |
+| createplan2 | `createplan.c`, part 2 of 2 (from `create_tidscan_plan`) | part 1's tree | porter running; needs a reviewer of part 2, then `take.py C <its tree>` | | `createplan2.md` |
+| planner1 | `optimizer/plan/planner.c`, part 1 of 3 (through `limit_needed`) | C | reviewed: one fix (two `memset` sizes), which part 2's porter was told to apply | `a0530a4cd6db14a27bd3682ab08e914692731a73` | `planner1.md`, `planner1-review.md` |
+| planner2 | `planner.c`, part 2 of 3 (`preprocess_groupclause` through `postprocess_setop_tlist`, C lines 3,136 to 6,118) | part 1's tree | porter running; then a reviewer, then part 3 (`optimize_window_clauses` to the end) from its tree; `take.py C <part 3's tree>` at the end | | `planner2.md` |
 
 Merge notes already known for these:
 
-- `be_optimizer_util`, `be_optimizer_prep`, `be_optimizer_path` and
-  `be_optimizer_plan` exist in `main`; jobs that "create" them again add
-  registration lines that are already there. `be_executor` does not
-  exist: exec1 to exec4 each create it the same way (`postmerge.py` unites
-  the `pub mod` lines). After each take, drop repeated crate lines in the
-  root `Cargo.toml`, `src/backend/Cargo.toml` and `src/backend/crate.rs`
-  (a clean three-way apply appends them a second time), and for
-  `Cargo.lock` keep main's side and let cargo rewrite it.
+- `be_executor` does not exist in `main`: every executor job creates it
+  the same way (`postmerge.py` unites the `pub mod` lines). The four
+  optimizer crates exist; jobs that "create" them again add registration
+  lines that are already there. After each take, drop repeated crate
+  lines in the root `Cargo.toml`, `src/backend/Cargo.toml` and
+  `src/backend/crate.rs` (a clean three-way apply appends them a second
+  time), and for `Cargo.lock` keep main's side and let cargo rewrite it.
 - Run `take.py` ONCE per port. It stages everything first, so a second
   run on a conflicted checkout stages the conflict markers and piles a
   second set on top (2026-12-02; the cure was `git reset --hard HEAD`,
   possible only because nothing else was in the checkout).
-- These jobs copied twins from trees that are now in `main`: where a twin
-  file conflicts, keep main's side and append only the items main lacks
-  (take them from `git show "${T}:<file>"`); `dedupfn.py` drops equal
-  second copies. New twins to keep one copy of: `IS_JOIN_REL` (equiv and
-  allpaths, identical), `planner_subplan_get_plan` (subselect).
-- The four executor jobs write twins of the same executor headers without
-  seeing each other's: expect the same twin two to four times, possibly
-  with different text. Keep one copy of each and have a reviewer read the
-  copy that is kept.
-- equiv's change to `simplehash.rs` shows a missing status accessor only
-  in a full `cargo build`, not in clippy; the gate builds.
+- The executor jobs wrote twins of the same executor headers without
+  seeing each other's (exec5 to exec8 were told to copy exec1's and
+  exec2's). Merge exec1 first, then exec2, then the others; where a twin
+  file conflicts, keep main's side and append only the items main lacks;
+  where git merges two copies of a twin without a conflict the build
+  fails with "defined multiple times": `dedupfn.py` drops equal second
+  copies and reports copies that differ. The reviews of exec2 and exec3
+  say, twin by twin, whether their copy is identical to exec1's.
+  `src/pg_sys/include/access/sdir.rs` is in `main` with
+  `ScanDirectionIsBackward`; the executor jobs add
+  `ScanDirectionIsForward` in a file of the same name: one file, both
+  functions, one pair of `lib.rs` lines.
+- costsize: new are `#include "executor/nodeHash.h"` and
+  `"executor/nodeMemoize.h"`; keep main's `RELATION_WAS_MADE_UNIQUE`.
 
-**Next in the queue** after those: `executor` C048 (`nodeIndexonlyscan.c`,
-`execProcnode.c`) with C049 (`execSRF.c`, `execIndexing.c`), 4,167 lines
-together; C050 to C055 (`nodeIncrementalSort.c`, `nodeMemoize.c`,
-`execReplication.c`, `nodeAppend.c`, `nodeSubplan.c`, `execUtils.c`: 1,246
-to 1,525 lines each, three to a job); C056 to C059 (`execParallel.c`,
-`nodeMergejoin.c`, `nodeIndexscan.c`, `nodeHashjoin.c`: two to a job);
-then one file to a job: `execTuples.c`, `functions.c`, `execPartition.c`,
-`execMain.c`, `spi.c`, `nodeHash.c`, `nodeWindowAgg.c`, `nodeAgg.c`, and in
-two parts each `execExpr.c`, `nodeModifyTable.c`, `execExprInterp.c`; then
-`pl/plpgsql` (C071 to C074). `execTuples.c` (tuple slot implementations),
-`nodeHash.c` and `nodeHashjoin.c` (batch files written to disk and shared
-memory) and `execExprInterp.c` are candidates for `TEST: side by side` on
-their format-like parts (section 4).
+**Next in the queue** after those: `executor` C058 `nodeIndexscan.c` with
+C059 `nodeHashjoin.c` (3,854 lines together); then one file to a job:
+C060 `execTuples.c`, C061 `functions.c`, C062 `execPartition.c`, C063
+`execMain.c`, C064 `spi.c`, C065 `nodeHash.c`, C066 `nodeWindowAgg.c`,
+C067 `nodeAgg.c`, and in two parts each C068 `execExpr.c`, C069
+`nodeModifyTable.c`, C070 `execExprInterp.c`; then `pl/plpgsql` (C071 to
+C074). `execTuples.c` (tuple slot implementations), `nodeHash.c` and
+`nodeHashjoin.c` (batch files written to disk and shared memory) and
+`execExprInterp.c` are candidates for `TEST: side by side` on their
+format-like parts (section 4).
 
 ## 4. Roles, briefs and tests
 
@@ -480,6 +484,28 @@ port of that batch. Record the commit and the result in
   if `--self` shows the same difference, rerun the suite and run the
   gate's remaining steps (upstream suites, `ledger.py`). Any other
   difference is a port's.
+- **A fault that clippy and the porter's debug build cannot see.** The
+  Meson build compiles Rust with the Cargo profile `cassert`, which is
+  optimised and has overflow checks. Twice on 2026-12-02 the gate failed
+  on something only that profile shows:
+  - a plain `+=` on an unsigned field (`varnosyn` in `setrefs.rs`, which
+    can hold a special varno converted to unsigned) trapped where the C's
+    unsigned addition wraps, and the backend aborted with `TRAP: Rust
+    panic: "attempt to add with overflow"` in the server log of the
+    regression replay. The reviewer had called the additions "bounded by
+    construction". Porter and reviewer briefs now say: a value is bounded
+    only if every caller guarantees it; anything from data, and any field
+    that can hold a converted special value, gets `wrapping_*`; reviewers
+    list every plain operator on a non-counter and what bounds it;
+  - a compile-time guard written as an inline `const { panic!() }` in a
+    default trait body was evaluated when `pg_sys` itself was built
+    optimised (`port/RULES.md`, section 4, simplehash). Porters who touch
+    a template or instantiate one are told to run
+    `cargo build --offline --profile cassert -p <crate> -j2`.
+  When the replay reports many recordings differing by shifted OIDs and
+  "the database system is not yet accepting connections", the server
+  crashed: the work directory the replay keeps (its path is in the log)
+  has `b/server.log` with the `TRAP:` line and the statement.
 - **Old worktrees.** `~/.t3/worktrees/oxigres/` holds one checkout per
   past porter (over 150). They are disposable except those of jobs still
   in flight; `git worktree prune` after deleting directories.

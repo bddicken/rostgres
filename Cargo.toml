@@ -101,6 +101,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(ILIST_DEBUG)',
     'cfg(NOT_USED)',
     'cfg(NUMERIC_DEBUG)',
+    'cfg(OPTIMIZER_DEBUG)',
     'cfg(PAIRINGHEAP_DEBUG)',
     'cfg(RANDOMIZE_ALLOCATED_MEMORY)',
     'cfg(REALLOCATE_BITMAPSETS)',

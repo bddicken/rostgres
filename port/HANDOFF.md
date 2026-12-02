@@ -76,9 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `prepjointree.c`, `indxpath.c`, `joinpath.c`,
-  `pathkeys.c` and the first three files of `optimizer/plan`
-  (2026-12-02): 356 of 898 C files (files landed since `fd279c0b3e` were ported without
+  the commit that landed `clauses.c`, `equivclass.c`, `allpaths.c`,
+  `subselect.c`, `setrefs.c` and `initsplan.c` (2026-12-02): 362 of 898
+  C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
@@ -100,8 +100,9 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `partitioning`, `statistics` and
-  `optimizer/geqo` (`b984102eaa`, 339 files; before it `72ab71b1b4`, 309
+  last on the commit that landed `prepjointree.c` and the first files of
+  `optimizer/plan` (`ae9ccfb23e`, 356 files; before it `b984102eaa`, 339
+  files, and `72ab71b1b4`, 309
   files, the first with the `build.rs` generator for
   `catalog/schemapg.h`, and `27588783a4`, 306 files;
   earlier milestones: `dd916c1ebf`, 296 files,

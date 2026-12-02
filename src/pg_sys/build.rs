@@ -116,6 +116,8 @@ const BLOCKLIST: &[&str] = &[
     "InvalidBlockNumber",
     // storage/bufpage.h
     "SizeOfPageHeaderData",
+    // storage/dsm_impl.h
+    "DSM_HANDLE_INVALID",
     // storage/off.h
     "InvalidOffsetNumber",
     "FirstOffsetNumber",
@@ -143,6 +145,9 @@ const BLOCKLIST: &[&str] = &[
     "DATEVAL_NOEND",
     // utils/dsa.h
     "InvalidDsaPointer",
+    "DSA_MIN_SEGMENT_SIZE",
+    "DSA_MAX_SEGMENT_SIZE",
+    "DSA_HANDLE_INVALID",
     // utils/geo_decls.h: a double constant that bindgen does not emit.
     "EPSILON",
     // utils/inet.h: defined in terms of AF_INET from <sys/socket.h>, which
@@ -352,6 +357,21 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "sleep",
     "backtrace",
     "backtrace_symbols_fd",
+    // utils/misc/tzparser.c: <string.h>, strtok_r()
+    "strtok_r",
+    // utils/misc/ps_status.c: <stdlib.h>, exit(); <crt_externs.h> on macOS
+    // (system_headers.h), _NSGetArgv(); setproctitle() and
+    // setproctitle_fast() (<unistd.h> on FreeBSD, <stdlib.h> on NetBSD and
+    // OpenBSD), where HAVE_SETPROCTITLE and HAVE_SETPROCTITLE_FAST say the C
+    // library has them; on Windows, the event functions of <windows.h> (the
+    // build is not UNICODE, so CreateEvent is CreateEventA).
+    "exit",
+    "_NSGetArgv",
+    "setproctitle",
+    "setproctitle_fast",
+    "HANDLE",
+    "CloseHandle",
+    "CreateEventA",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -374,6 +394,14 @@ const MANUAL_CFGS: &[&str] = &[
     // a Valgrind client request has no twin, which is the intent).
     "USE_VALGRIND",
     "RANDOMIZE_ALLOCATED_MEMORY",
+    // utils/freepage.h: a developer symbol that nothing defines (a developer
+    // adds it to pg_config_manual.h).  It adds a field to FreePageManager,
+    // so the bindings must follow it like the C does.
+    "FPM_EXTRA_ASSERTS",
+    // Defined on Windows (not Cygwin), or by a developer to test the
+    // Windows-only paths; makes NON_EXEC_STATIC variables (c.h) global
+    // (utils/misc/injection_point.c: ActiveInjectionPoints).
+    "EXEC_BACKEND",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -425,6 +453,10 @@ const CONFIG_CFGS: &[&str] = &[
     "HAVE__BUILTIN_CONSTANT_P",
     // utils/error/assert.c: backtrace() and backtrace_symbols_fd()
     "HAVE_BACKTRACE_SYMBOLS",
+    // utils/misc/ps_status.c: which way the ps display is updated, and
+    // setproctitle() and setproctitle_fast() in libc.rs
+    "HAVE_SETPROCTITLE",
+    "HAVE_SETPROCTITLE_FAST",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

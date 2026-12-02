@@ -69,8 +69,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `dfmgr.c`, `resowner.c` and the three small
-  `utils/error` files: 179 of 898 C files, 94 of 454 segments, in phase A
+  the commit that landed `freepage.c`, `dsa.c`, `tzparser.c`,
+  `ps_status.c` and `injection_point.c`: 184 of 898 C files, 97 of 454
+  segments, in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
   of `utils/mb`, `utils/hash`, `utils/sort`, `tsearch`, the first of
   `regex`) and the first of phase B (`nodes`, `utils/mmgr`, all of
@@ -301,18 +302,25 @@ its last part is back and every part is reviewed.
 |---|---|---|---|
 | `regex`: the compiler unit, `regcomp.c` with the six files it includes | `657aeeebf1fd` | 1 (`b98998f182eb`: `regcomp.c` itself; one module per C file, statics as `pub(crate)` functions, `struct vars` and the per-unit macro helpers in `regcomp.rs` (`NOERR!`/`NOERRN!`/`NOERRZ!` as crate-local macros), stubs for the included files' statics in their own modules; its harness is under `agents/regcomp1/`); 2 (`41f820bc2c9f`: `regc_nfa.c` from the top through `push`; harness under `agents/regcomp2/`); 3 (`a99237f4915c`: `combine` to the end; `regc_nfa.rs` is complete; harness under `agents/regcomp3/`). The three remaining pieces are ported in parallel, each from part 3's tree and each inside its own module: (a) `regc_lex.c` with `regc_cvec.c`, (b) `regc_color.c`, (c) `regc_locale.c` with `regc_pg_locale.c`. When the three are reviewed, merge them (three-way, base part 3's tree) into one tree and give that to a short finishing job: remove the last `PORT IN PROGRESS` markers, rerun the whole-unit comparison, compile once with `--cfg REG_DEBUG`, write the ledger notes; only then take the chain into the main checkout | 1, 2 and 3 reviewed: no behavioural difference; in 1, all 45 stub signatures, the `struct vars` layout and every `NOERR`-family exit checked |
 
-Running at the commit that landed `dfmgr.c` (the pipeline rolls, so this
-list is only right as of the commit that last touched it): the regex
-compiler part 3; ten small files of `utils/misc` (segments B021 and B022);
-`tzparser.c`, `ps_status.c` and `injection_point.c` (B023); `timeout.c` and
-`guc_funcs.c` (B024); `combocid.c` and `snapmgr.c` (B034); `miscinit.c`
-(B027); `postinit.c` and `usercontext.c` (B026); `nodes/params.c`,
-`print.c` and `read.c`. Reviewed and waiting for the next batch:
-`utils/mmgr/freepage.c` (tree `1eec3cf74414`) and `utils/mmgr/dsa.c` (tree
-`2c79c1468961`; both add `include/utils/freepage.rs`: keep one file with
-the twins of both; in `dsa.rs`, `dsa_dump` needs `(*span).start as u64`
-for the build with 32-bit `dsa_pointer`). New whole-file porters start
-from the tree of the last gated commit.
+Running at the commit that landed `freepage.c` and `dsa.c` (the pipeline
+rolls, so this list is only right as of the commit that last touched it):
+the regex pieces (a) `regc_lex.c` with `regc_cvec.c` and (c)
+`regc_locale.c` with `regc_pg_locale.c` (piece (b), `regc_color.c`, is
+reviewed: tree `8d4932e52db6`; it added a `pub(crate)` stub
+`cclass_column_index` to `regc_locale.rs` that piece (c) replaces); ten
+small files of `utils/misc` (B021 and B022); `combocid.c` and `snapmgr.c`
+(B034); `miscinit.c` (B027); `postinit.c` and `usercontext.c` (B026);
+`nodes/params.c`, `print.c` and `read.c`. In review: `timeout.c` and
+`guc_funcs.c` (B024; tree `67efc5de9b89`). All of these were briefed
+before the testing change of 2026-12-01 and carry the full side-by-side
+test; jobs started after it say `TEST: none` or `TEST: side by side`.
+Next in line: eight small `utils/cache` files as one job; `relmapper.c`
+with `inval.c`; `lsyscache.c`; `catcache.c` with `plancache.c`;
+`typcache.c`; `nodeFuncs.c`; `utils/activity` in three groups;
+`relcache.c` and `guc.c` in two parts each. `elog.c` waits: it defines
+variadic C functions (`errmsg` and its siblings) that C code calls, which
+stable Rust cannot define; it needs a decision (a C shim for those entry
+points, or leaving the file C until the callers are Rust).
 
 The trees are unreferenced git objects in the second machine's repository;
 `git gc --prune=now` would delete them. The porters' test harnesses are under
@@ -441,6 +449,10 @@ its harness was built.
   `BumpReset`, `AllocSetReset`, `GenerationReset` and `SlabReset` shows the
   `memset` before each `free` again. The same could happen to any other
   store the C makes just before `free()`; none is known.
+- `regc_locale.c` (19.0, upstream): a failed allocation inside
+  `cclasscvec` under `REG_ICASE` with a `[:class:]` crashes the regex
+  compile (found by the `regc_color.c` porter's allocation-failure
+  injection; pristine C and Rust crash at the same allocation).
 - `freepage.c` (19.0, upstream) fails its own check under the developer
   symbol `FPM_EXTRA_ASSERTS` (`fpm->free_pages == sum_free_pages(fpm)`, in
   4 of the porter's 16 random runs of the pristine C); the Rust fails the

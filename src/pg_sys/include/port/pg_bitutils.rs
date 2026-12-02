@@ -228,6 +228,24 @@ pub unsafe fn pg_nextpower2_size_t(num: usize) -> usize {
     pg_nextpower2_64(num as uint64) as usize
 }
 
+/// ```c
+/// #if SIZEOF_SIZE_T == 4
+/// #define pg_leftmost_one_pos_size_t pg_leftmost_one_pos32
+/// ...
+/// #else
+/// #define pg_leftmost_one_pos_size_t pg_leftmost_one_pos64
+/// ...
+/// #endif
+/// ```
+///
+/// As for pg_nextpower2_size_t: pg_sys supports only 64-bit targets, so this
+/// is pg_leftmost_one_pos64, and the conversion of the argument to uint64
+/// changes nothing.
+#[inline(always)]
+pub unsafe fn pg_leftmost_one_pos_size_t(word: usize) -> c_int {
+    pg_leftmost_one_pos64(word as uint64)
+}
+
 /// pg_ceil_log2_64
 ///      Returns equivalent of ceil(log2(num))
 ///

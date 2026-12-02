@@ -7,6 +7,8 @@
 pub mod alignedalloc;
 pub mod aset;
 pub mod bump;
+pub mod dsa;
+pub mod freepage;
 pub mod generation;
 pub mod mcxt;
 pub mod portalmem;

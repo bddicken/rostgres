@@ -57,6 +57,11 @@
 #include "icu_link_names.h"
 #endif
 
+/* utils/misc/ps_status.c: _NSGetArgv(), under the same #if */
+#if defined(__darwin__)
+#include <crt_externs.h>
+#endif
+
 /* utils/adt/pg_locale_libc.c: gnu_get_libc_version(), under the same #ifdef */
 #ifdef __GLIBC__
 #include <gnu/libc-version.h>

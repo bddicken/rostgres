@@ -798,6 +798,12 @@ unsafe extern "C" {
 
     pub fn atoi(nptr: *const c_char) -> c_int;
 
+    /// `extern char **environ;`, which utils/misc/ps_status.c declares itself
+    /// (`#if !defined(WIN32)`): neither the macOS SDK nor glibc (without
+    /// _GNU_SOURCE) declares it in a header.
+    #[cfg(not(windows))]
+    pub static mut environ: *mut *mut c_char;
+
     /// `<time.h>`.
     #[cfg(not(windows))]
     pub fn clock_gettime(clock_id: clockid_t, tp: *mut timespec) -> c_int;
@@ -937,3 +943,13 @@ unsafe extern "C" {
 
     pub fn strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_longlong;
 }
+
+/// `<handleapi.h>` (Windows):
+/// `#define INVALID_HANDLE_VALUE ((HANDLE)(LONG_PTR)-1)`
+#[cfg(windows)]
+pub const INVALID_HANDLE_VALUE: crate::HANDLE = -1isize as crate::HANDLE;
+
+/// `<synchapi.h>` (Windows): `#define CreateEvent CreateEventA` in a build
+/// without UNICODE, which Postgres is.
+#[cfg(windows)]
+pub use crate::CreateEventA as CreateEvent;

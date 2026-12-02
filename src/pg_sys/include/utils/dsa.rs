@@ -1,6 +1,6 @@
 //! Twins of the macros in src/include/utils/dsa.h.
 
-use crate::{DSA_ALLOC_ZERO, dsa_allocate_extended, dsa_area, dsa_pointer};
+use crate::*;
 
 /// `#define InvalidDsaPointer ((dsa_pointer) 0)`
 ///
@@ -30,3 +30,20 @@ pub unsafe fn dsa_allocate(area: *mut dsa_area, size: usize) -> dsa_pointer {
 pub unsafe fn dsa_allocate0(area: *mut dsa_area, size: usize) -> dsa_pointer {
     dsa_allocate_extended(area, size, DSA_ALLOC_ZERO)
 }
+
+/// `#define DSA_MIN_SEGMENT_SIZE ((size_t) (256 * 1024))`
+///
+/// The minimum size of a DSM segment.
+pub const DSA_MIN_SEGMENT_SIZE: Size = (256 * 1024) as Size;
+
+/// `#define DSA_MAX_SEGMENT_SIZE ((size_t) 1 << DSA_OFFSET_WIDTH)`
+///
+/// The maximum size of a DSM segment.  DSA_OFFSET_WIDTH (27 or 40, chosen
+/// by the header's #if on SIZEOF_DSA_POINTER) comes from the bindings, which
+/// follow that #if.
+pub const DSA_MAX_SEGMENT_SIZE: Size = (1 as Size) << DSA_OFFSET_WIDTH;
+
+/// `#define DSA_HANDLE_INVALID ((dsa_handle) DSM_HANDLE_INVALID)`
+///
+/// Sentinel value to use for invalid dsa_handles.
+pub const DSA_HANDLE_INVALID: dsa_handle = DSM_HANDLE_INVALID as dsa_handle;

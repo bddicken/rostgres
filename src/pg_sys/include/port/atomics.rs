@@ -14,10 +14,35 @@
 //! * `pg_atomic_add_fetch_u32_impl` and `pg_atomic_sub_fetch_u32_impl` are
 //!   generic.h's: the fetch form, then the same arithmetic on the old value,
 //!   in uint32.
+//! * `pg_atomic_read_u32_impl` and `pg_atomic_write_u32_impl` are generic.h's
+//!   plain read and store of `ptr->value` (no barrier), volatile accesses
+//!   here.  So are `pg_atomic_init_u64_impl`, and `pg_atomic_read_u64_impl`
+//!   and `pg_atomic_write_u64_impl` where the architecture's header defines
+//!   PG_HAVE_8BYTE_SINGLE_COPY_ATOMICITY (arch-x86.h on x86-64, arch-arm.h
+//!   on aarch64, arch-ppc.h on PowerPC); elsewhere generic.h makes them a
+//!   compare-exchange with 0 and an exchange, both full-barrier.
+//! * `pg_compiler_barrier_impl` is generic-gcc.h's empty asm with a memory
+//!   clobber.  `pg_read_barrier_impl` and `pg_write_barrier_impl` are
+//!   arch-x86.h's compiler barrier on x86, and elsewhere generic-gcc.h's
+//!   compiler barrier followed by `__atomic_thread_fence(__ATOMIC_ACQUIRE)`
+//!   or `(__ATOMIC_RELEASE)`, which `fence(Ordering::Acquire)` and
+//!   `fence(Ordering::Release)` are.  On PowerPC arch-ppc.h makes both an
+//!   `lwsync`, which is what either fence compiles to there.
+//!
+//! The 64-bit twins assume the platform has 64-bit atomics, as every
+//! supported one does; PG_HAVE_ATOMIC_U64_SIMULATION (the spinlock fallback)
+//! has no twin, and a target without them fails to compile.
+//!
+//! * `pg_read_barrier_impl` is arch-x86.h's `pg_compiler_barrier_impl()` on
+//!   x86 and x86-64, and elsewhere generic-gcc.h's compiler barrier followed
+//!   by `__atomic_thread_fence(__ATOMIC_ACQUIRE)`.  The compiler barrier, an
+//!   empty asm with a "memory" clobber, is `compiler_fence(SeqCst)`.
 //!
 //! Only what ported files use so far is here.
 
 use core::sync::atomic::{AtomicU32, Ordering};
+#[allow(unused_imports)]
+use core::sync::atomic::{AtomicU64, fence};
 
 use crate::*;
 
@@ -65,4 +90,189 @@ pub unsafe fn pg_atomic_sub_fetch_u32(ptr: *mut pg_atomic_uint32, sub_: int32) -
     AtomicU32::from_ptr(&raw mut (*ptr).value)
         .fetch_sub(sub_ as uint32, Ordering::SeqCst)
         .wrapping_sub(sub_ as uint32)
+}
+
+/* 32-bit ARM has 64-bit atomics in Rust, but the C simulates them there. */
+#[cfg(any(not(target_has_atomic = "64"), target_arch = "arm"))]
+compile_error!(
+    "the pg_atomic_*_u64 twins need 64-bit atomics (no twin of PG_HAVE_ATOMIC_U64_SIMULATION)"
+);
+
+/// pg_compiler_barrier - prevent the compiler from moving code across
+///
+/// `#define pg_compiler_barrier_impl() __asm__ __volatile__("" ::: "memory")`
+///
+/// An asm block without `nomem` may read and write any memory, which is
+/// what the C's memory clobber says.
+#[inline(always)]
+pub fn pg_compiler_barrier() {
+    unsafe { core::arch::asm!("", options(nostack, preserves_flags)) }
+}
+
+/// pg_read_barrier - prevent the CPU from reordering memory access
+///
+/// x86 (arch-x86.h): `#define pg_read_barrier_impl() pg_compiler_barrier_impl()`
+///
+/// elsewhere (generic-gcc.h):
+/// ```c
+/// #define pg_read_barrier_impl() do \
+/// { \
+///     pg_compiler_barrier_impl(); \
+///     __atomic_thread_fence(__ATOMIC_ACQUIRE); \
+/// } while (0)
+/// ```
+#[inline(always)]
+pub fn pg_read_barrier() {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        pg_compiler_barrier();
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        pg_compiler_barrier();
+        fence(Ordering::Acquire);
+    }
+}
+
+/// pg_write_barrier - prevent the CPU from reordering memory access
+///
+/// x86 (arch-x86.h): `#define pg_write_barrier_impl() pg_compiler_barrier_impl()`
+///
+/// elsewhere (generic-gcc.h): the compiler barrier, then
+/// `__atomic_thread_fence(__ATOMIC_RELEASE)`.
+#[inline(always)]
+pub fn pg_write_barrier() {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        pg_compiler_barrier();
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        pg_compiler_barrier();
+        fence(Ordering::Release);
+    }
+}
+
+/// pg_atomic_read_u32 - unlocked read from atomic variable.
+///
+/// No barrier semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_read_u32(ptr: *mut pg_atomic_uint32) -> uint32 {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+    /* pg_atomic_read_u32_impl(ptr): return ptr->value */
+    core::ptr::read_volatile(&raw const (*ptr).value)
+}
+
+/// pg_atomic_write_u32 - write to atomic variable.
+///
+/// No barrier semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_write_u32(ptr: *mut pg_atomic_uint32, val: uint32) {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+
+    /* pg_atomic_write_u32_impl(ptr, val): ptr->value = val */
+    core::ptr::write_volatile(&raw mut (*ptr).value, val);
+}
+
+/// pg_atomic_init_u64
+///
+/// No barrier semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_init_u64(ptr: *mut pg_atomic_uint64, val: uint64) {
+    /*
+     * Can't necessarily enforce alignment - and don't need it - when using
+     * the spinlock based fallback implementation. Therefore only assert when
+     * not using it.
+     */
+    /* AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    /* pg_atomic_init_u64_impl(ptr, val): ptr->value = val_ */
+    core::ptr::write_volatile(&raw mut (*ptr).value, val);
+}
+
+/// pg_atomic_read_u64
+///
+/// No barrier semantics where 64-bit reads are single-copy atomic.
+#[inline(always)]
+pub unsafe fn pg_atomic_read_u64(ptr: *mut pg_atomic_uint64) -> uint64 {
+    /* AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    ))]
+    {
+        /*
+         * On this platform aligned 64-bit reads are guaranteed to be atomic.
+         */
+        /* AssertPointerAlignment(ptr, 8) */
+        Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+        core::ptr::read_volatile(&raw const (*ptr).value)
+    }
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    )))]
+    {
+        let old: uint64 = 0;
+
+        /*
+         * 64-bit reads aren't atomic on all platforms. In the generic
+         * implementation implement them as a compare/exchange with 0. That'll
+         * fail or succeed, but always return the old value. Possibly might store
+         * a 0, but only if the previous value also was a 0 - i.e. harmless.
+         */
+        match AtomicU64::from_ptr(&raw mut (*ptr).value).compare_exchange(
+            old,
+            0,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(v) | Err(v) => v,
+        }
+    }
+}
+
+/// pg_atomic_write_u64
+///
+/// No barrier semantics where 64-bit writes are single-copy atomic.
+#[inline(always)]
+pub unsafe fn pg_atomic_write_u64(ptr: *mut pg_atomic_uint64, val: uint64) {
+    /* AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    ))]
+    {
+        /*
+         * On this platform aligned 64bit writes are guaranteed to be atomic,
+         * except if using the fallback implementation, where can't guarantee the
+         * required alignment.
+         */
+        /* AssertPointerAlignment(ptr, 8) */
+        Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+        core::ptr::write_volatile(&raw mut (*ptr).value, val);
+    }
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "powerpc",
+        target_arch = "powerpc64"
+    )))]
+    {
+        /*
+         * 64 bit writes aren't safe on all platforms. In the generic
+         * implementation implement them as an atomic exchange.
+         */
+        AtomicU64::from_ptr(&raw mut (*ptr).value).swap(val, Ordering::SeqCst);
+    }
 }

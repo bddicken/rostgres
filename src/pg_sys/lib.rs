@@ -160,6 +160,7 @@ mod include {
     pub mod storage {
         pub mod block;
         pub mod bufpage;
+        pub mod dsm_impl;
         pub mod itemptr;
         pub mod lock;
         pub mod locktag;
@@ -169,6 +170,7 @@ mod include {
         pub mod proc;
         pub mod procnumber;
         pub mod s_lock;
+        pub mod shmem;
         pub mod spin;
     }
     pub mod tcop {
@@ -201,7 +203,9 @@ mod include {
         pub mod expandeddatum;
         pub mod expandedrecord;
         pub mod float;
+        pub mod freepage;
         pub mod geo_decls;
+        pub mod guc;
         pub mod inet;
         pub mod injection_point;
         pub mod jsonb;
@@ -220,9 +224,11 @@ mod include {
         pub mod pg_lsn;
         pub mod pgstat_kind;
         pub mod portal;
+        pub mod ps_status;
         pub mod rangetypes;
         pub mod rel;
         pub mod relcache;
+        pub mod relptr;
         pub mod selfuncs;
         pub mod snapmgr;
         pub mod snapshot;
@@ -318,6 +324,7 @@ pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
 pub use include::storage::block::*;
 pub use include::storage::bufpage::*;
+pub use include::storage::dsm_impl::*;
 pub use include::storage::itemptr::*;
 pub use include::storage::lock::*;
 pub use include::storage::locktag::*;
@@ -348,6 +355,7 @@ pub use include::utils::elog::*;
 pub use include::utils::expandeddatum::*;
 pub use include::utils::expandedrecord::*;
 pub use include::utils::float::*;
+pub use include::utils::freepage::*;
 pub use include::utils::geo_decls::*;
 pub use include::utils::inet::*;
 pub use include::utils::injection_point::*;
@@ -367,10 +375,12 @@ pub use include::utils::pg_locale_c::*;
 pub use include::utils::pg_lsn::*;
 pub use include::utils::pgstat_kind::*;
 pub use include::utils::portal::*;
+pub use include::utils::ps_status::*;
 pub use include::utils::rangetypes::*;
 pub use include::utils::rel::*;
 #[allow(unused_imports)]
 pub use include::utils::relcache::*;
+pub use include::utils::relptr::*;
 pub use include::utils::selfuncs::*;
 pub use include::utils::snapmgr::*;
 pub use include::utils::snapshot::*;

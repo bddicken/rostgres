@@ -12,6 +12,7 @@ pub mod inval;
 pub mod lsyscache;
 pub mod partcache;
 pub mod plancache;
+pub mod relcache;
 pub mod relfilenumbermap;
 pub mod relmapper;
 pub mod spccache;

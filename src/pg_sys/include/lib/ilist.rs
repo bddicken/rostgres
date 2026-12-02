@@ -670,6 +670,35 @@ pub unsafe fn slist_init(head: *mut slist_head) {
     (*head).head.next = core::ptr::null_mut();
 }
 
+/// Delete the list element the iterator currently points to.
+///
+/// Caution: this modifies iter->cur, so don't use that again in the current
+/// loop iteration.
+///
+/// ```c
+/// static inline void
+/// slist_delete_current(slist_mutable_iter *iter)
+/// {
+///     iter->prev->next = iter->next;
+///     iter->cur = iter->prev;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slist_delete_current(iter: *mut slist_mutable_iter) {
+    /*
+     * Update previous element's forward link.  If the iteration is at the
+     * first list element, iter->prev will point to the list header's "head"
+     * field, so we don't need a special case for that.
+     */
+    (*(*iter).prev).next = (*iter).next;
+
+    /*
+     * Reset cur to prev, so that prev will continue to point to the prior
+     * valid list element after slist_foreach_modify() advances to the next.
+     */
+    (*iter).cur = (*iter).prev;
+}
+
 /// Return the containing struct of 'type' where 'membername' is the slist_node
 /// pointed at by 'ptr'.
 ///
@@ -729,6 +758,63 @@ macro_rules! slist_foreach {
         loop {
             if !__first {
                 $iter.cur = (*$iter.cur).next;
+            }
+            __first = false;
+            if $iter.cur.is_null() {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// Iterate through the list pointed at by 'lhead' storing the state in 'iter'.
+///
+/// Access the current element with iter.cur.
+///
+/// The only list modification allowed while iterating is to remove the current
+/// node via slist_delete_current() (*not* slist_delete()).  Insertion or
+/// deletion of nodes adjacent to the current node would misbehave.
+///
+/// ```c
+/// #define slist_foreach_modify(iter, lhead) \
+///     for (StaticAssertVariableIsOfTypeMacro(iter, slist_mutable_iter), \
+///          StaticAssertVariableIsOfTypeMacro(lhead, slist_head *), \
+///          (iter).prev = &(lhead)->head, \
+///          (iter).cur = (iter).prev->next, \
+///          (iter).next = (iter).cur ? (iter).cur->next : NULL; \
+///          (iter).cur != NULL; \
+///          (iter).prev = (iter).cur, \
+///          (iter).cur = (iter).next, \
+///          (iter).next = (iter).next ? (iter).next->next : NULL)
+/// ```
+///
+/// As dlist_foreach_modify!, the twin takes the loop body as its last
+/// argument and does the step at the top of every iteration but the first,
+/// so that a `continue` in the body still runs it.  `iter` names a
+/// `slist_mutable_iter` variable of the caller's.
+#[macro_export]
+macro_rules! slist_foreach_modify {
+    ($iter:ident, $lhead:expr, $body:block) => {{
+        let __lhead: *mut $crate::slist_head = $lhead;
+        let mut __first: bool = true;
+        $iter.prev = &raw mut (*__lhead).head;
+        $iter.cur = (*$iter.prev).next;
+        $iter.next = if !$iter.cur.is_null() {
+            (*$iter.cur).next
+        } else {
+            ::core::ptr::null_mut()
+        };
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                $iter.prev = $iter.cur;
+                $iter.cur = $iter.next;
+                $iter.next = if !$iter.next.is_null() {
+                    (*$iter.next).next
+                } else {
+                    ::core::ptr::null_mut()
+                };
             }
             __first = false;
             if $iter.cur.is_null() {

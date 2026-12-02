@@ -1,5 +1,9 @@
 # How the queue is worked
 
+The integrator's steps as they are run today are in `port/INSTRUCTIONS.md`,
+section 5; where the "Integrator" section below differs, that file wins.
+The "Porter" and "Reviewer" sections are current.
+
 `port/queue.tsv` lists every C file of the server in the order it is ported,
 in segments of a few files. `port/tools/queue.py --next` prints the next one.
 One segment is finished, tested and committed before the next starts.

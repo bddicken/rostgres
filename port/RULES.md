@@ -158,6 +158,16 @@ behaviour is defined, including the ones that look like accidents.
   where the C's body is that formatting loop line for line, so that
   allocations, their order and `errno` handling stay the same; the port's
   comment quotes the C's loop.
+  The same form is allowed where the C's body has code before the
+  formatting call as well (`do_serialize` in `guc.c`): the macro calls a
+  private function holding the code before, then the checked twin
+  (`snprintf!` for the C's `vsnprintf`; both are `pg_vsnprintf`), then a
+  private function holding the rest; each helper names the C function in
+  `pg_func!`. The macro evaluates its arguments after the first helper,
+  where the C evaluates them before the call, so an argument that can raise
+  an error or change `errno` is bound to a local before the macro. A C call
+  whose computed format contains no `%` (`b ? "true" : "false"`) becomes one
+  literal call per branch; a computed format with a `%` is not allowed.
 - A backend-private header that includes a bison-generated one
   (`src/backend/parser/gramparse.h` includes `gram.h`) is bound in a bindgen
   run of its own (`src/pg_sys/gram_wrapper.h`, module `pg_sys::gramparse`),

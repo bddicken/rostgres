@@ -38,6 +38,18 @@ pub unsafe fn HeapTupleHeaderGetXmin(tup: *const HeapTupleHeaderData) -> Transac
 }
 
 /// ```c
+/// static inline void
+/// HeapTupleHeaderSetXmin(HeapTupleHeaderData *tup, TransactionId xid)
+/// {
+///     tup->t_choice.t_heap.t_xmin = xid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetXmin(tup: *mut HeapTupleHeaderData, xid: TransactionId) {
+    (*tup).t_choice.t_heap.t_xmin = xid;
+}
+
+/// ```c
 /// static inline bool
 /// HeapTupleHeaderXminCommitted(const HeapTupleHeaderData *tup)
 /// {

@@ -668,6 +668,20 @@ pub fn pg_cmp_s32(a: int32, b: int32) -> c_int {
 
 /// ```c
 /// static inline int
+/// pg_cmp_s16(int16 a, int16 b)
+/// {
+///     return (int32) a - (int32) b;
+/// }
+/// ```
+///
+/// The difference of two int16 values fits in an int32, so it cannot wrap.
+#[inline(always)]
+pub fn pg_cmp_s16(a: int16, b: int16) -> c_int {
+    a as int32 - b as int32
+}
+
+/// ```c
+/// static inline int
 /// pg_cmp_u32(uint32 a, uint32 b)
 /// {
 ///     return (a > b) - (a < b);

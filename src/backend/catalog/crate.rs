@@ -12,6 +12,7 @@ pub mod index;
 pub mod indexing;
 pub mod namespace;
 pub mod objectaccess;
+pub mod objectaddress;
 pub mod partition;
 pub mod pg_aggregate;
 pub mod pg_attrdef;

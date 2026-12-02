@@ -13,6 +13,21 @@ pub fn RelationIsValid(relation: Relation) -> bool {
     !relation.is_null()
 }
 
+/// RelationHasReferenceCountZero
+///      True iff relation reference count is zero.
+///
+/// Note:
+///      Assumes relation descriptor is valid.
+///
+/// ```c
+/// #define RelationHasReferenceCountZero(relation) \
+///         ((bool)((relation)->rd_refcnt == 0))
+/// ```
+#[inline(always)]
+pub unsafe fn RelationHasReferenceCountZero(relation: Relation) -> bool {
+    (*relation).rd_refcnt == 0
+}
+
 /// RelationGetRelid
 ///      Returns the OID of the relation
 ///
@@ -105,6 +120,20 @@ pub unsafe fn RelationIsMapped(relation: Relation) -> bool {
 #[inline(always)]
 pub unsafe fn RelationGetNumberOfAttributes(relation: Relation) -> int16 {
     (*(*relation).rd_rel).relnatts
+}
+
+/// IndexRelationGetNumberOfAttributes
+///      Returns the number of attributes in an index.
+///
+/// ```c
+/// #define IndexRelationGetNumberOfAttributes(relation) \
+///         ((relation)->rd_index->indnatts)
+/// ```
+///
+/// indnatts is an int16, the type of the C expression.
+#[inline(always)]
+pub unsafe fn IndexRelationGetNumberOfAttributes(relation: Relation) -> int16 {
+    (*(*relation).rd_index).indnatts
 }
 
 /// IndexRelationGetNumberOfKeyAttributes
@@ -306,4 +335,21 @@ pub unsafe fn RelationNeedsWAL(relation: Relation) -> bool {
 pub unsafe fn RELATION_IS_OTHER_TEMP(relation: Relation) -> bool {
     (*(*relation).rd_rel).relpersistence == RELPERSISTENCE_TEMP as c_char
         && !(*relation).rd_islocaltemp
+}
+
+/// RelationIsAccessibleInLogicalDecoding
+///      True if we need to log enough information to have access via
+///      decoding snapshot.
+///
+/// ```c
+/// #define RelationIsAccessibleInLogicalDecoding(relation) \
+///     (XLogLogicalInfoActive() && \
+///      RelationNeedsWAL(relation) && \
+///      (IsCatalogRelation(relation) || RelationIsUsedAsCatalogTable(relation)))
+/// ```
+#[inline(always)]
+pub unsafe fn RelationIsAccessibleInLogicalDecoding(relation: Relation) -> bool {
+    XLogLogicalInfoActive()
+        && RelationNeedsWAL(relation)
+        && (IsCatalogRelation(relation) || RelationIsUsedAsCatalogTable(relation))
 }

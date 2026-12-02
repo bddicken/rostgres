@@ -1,0 +1,508 @@
+# Continuing the port: instructions for a new session
+
+Written 2026-12-02 by the session that ran the port from 163 to 309 files,
+for a fresh session that has none of its history. Read `CLAUDE.md` first,
+then this file from top to bottom, then `port/RULES.md` (binding for every
+port). `port/PROCESS.md` has the porter's and the reviewer's duties in full;
+`port/HANDOFF.md` keeps the history, the machine set-up and the list of open
+items. Where this file and those two disagree about how the work is run,
+this file is the newer one and wins.
+
+Section 3 is the state at the handoff and goes stale: update it at every
+commit (step 9 of section 5), so that the next session can start from it too.
+
+## 1. What this is
+
+Oxigres is PostgreSQL 19.0 being ported to Rust in place. The repository is
+a fork of Postgres in which one C file at a time is replaced by a Rust file
+next to it (`foo.c` becomes `foo.rs`). The Rust is compiled into a static
+library that Meson links into the `postgres` binary, and every ported
+function keeps its C name and signature, so the C that is left calls it
+without knowing. Every commit is a complete, working Postgres.
+
+The bar: a client, a data directory or a replica must not be able to tell
+this server from 19.0. A difference from 19.0 is a bug, even where the new
+behaviour looks better; improvements come after the port. The only allowed
+differences are listed in `compat/EXEMPTIONS.md`.
+
+The order of work is `port/queue.tsv`: 454 segments (groups of a few files)
+in seven phases, leaves first. `python3 port/tools/queue.py` prints the
+totals, `python3 port/tools/queue.py --next` the next segment, and
+`awk -F'\t' '$7=="todo"' port/queue.tsv` everything not started. What each
+file's port was compared against, and what was never run, is in the notes
+column of `port/ledger.tsv`.
+
+Words used below:
+
+- **Oracle**: a pristine 19.0 source tree, build and install under
+  `.oracle/`, never edited. Every comparison is against it.
+- **Twin**: the hand-written Rust version of a C macro or inline function,
+  under `src/pg_sys/include/` in a file named after the header.
+- **Tree id**: what `git add -A && git write-tree` prints. Sub-agents hand
+  their work back as a tree id and never commit. The trees are unreferenced
+  git objects in this repository, so do not run `git gc --prune=now`.
+- **The gate**: `port/tools/gate.sh`, every check a commit must pass
+  (section 5, step 7).
+- **Side-by-side test**: a harness that calls the C function and its Rust
+  port on the same inputs and compares the results. Only used for code
+  where a slip is silent (section 4).
+
+## 2. The owner's standing instructions
+
+These were given in so many words and hold until the owner changes them.
+
+1. Keep going down the queue until the job is finished, without asking for
+   a go-ahead per file or per batch. Decisions that are the owner's
+   (section 8) are noted and left alone; the work goes around them.
+2. The main session (Claude Fable) only orchestrates: it picks the files,
+   writes the briefs, merges, runs the gate, commits and pushes. Every
+   porter and every reviewer is a sub-agent on **Claude Opus 5.5 at high
+   effort**. The main session does not port or review files itself, and
+   does not switch a sub-agent to another model when Opus is unavailable.
+   Small fixes that a reviewer spelled out are applied by the main session
+   at the merge.
+3. **At most eight sub-agents at a time**, porters and reviewers together
+   (the machine has eight cores). Not more, even if it would be faster.
+4. **Rolling pipeline.** A slot that frees is refilled at once: when a
+   porter reports, start that port's reviewer; when a reviewer reports,
+   start the next porter. Reviewed ports wait; they are merged, built and
+   tested together, one gate run per batch of about four to eight jobs.
+5. **Side-by-side tests only for risky code** (`TEST: side by side` in the
+   brief; section 4 says what counts). Every other job is `TEST: none`: the
+   porter writes, rereads and checks by script; a separate reviewer reads
+   every function; the gate is the first time the code runs. Where a brief
+   does ask for a side-by-side test, the porter plants five to ten
+   deliberate mistakes to show the test can see one, never more.
+6. Jobs of 3,000 to 4,000 lines of C or more per porter, short briefs, big
+   files split into parts.
+7. **Push after every gated commit** to `origin/phase-a` and, as a
+   fast-forward, to `origin/main`: `git fetch origin`, then
+   `git push origin phase-a phase-a:main`. Never force. The owner merges
+   pull requests into `main` on GitHub: if `origin/main` has moved, merge
+   it into `phase-a` first, run fmt, clippy and `compat/run-behavior.sh`
+   again, then push.
+8. Commits are unsigned on this machine (no signing key; the owner allowed
+   it). Sub-agents never commit.
+9. Be honest about what is tested. When the owner asks how well something
+   is tested, say what was run and what rests on reading alone.
+10. Explain testing and tooling jargon the first time it is used in a
+    message to the owner. Report pace in files and lines, not adjectives.
+
+## 3. State at the handoff
+
+Update this section at every commit.
+
+**Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
+commit that added this file landed `objectaddress.c`, `guc.c` and
+`relcache.c`: **309 of 898 C files** are Rust. Phase A is done except the
+loadable encoding-conversion modules (A069 to A073); phase B is done except
+`elog.c` and the node-support files (section 8); phase C (planner and
+executor, 126 files, 213,595 lines) has just started. After C come D
+(commands, connections, postmaster: 97 files, 165,725 lines), E (storage,
+access methods, WAL, replication: 257 files, 289,662 lines), F and G.
+
+Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
+`utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
+`utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
+(the scanner and grammar stay generated C until phase F), `catalog`.
+
+**Test results on that commit.** The gate passed: 378 upstream test suites
+OK, 0 failed, 18 skipped; the wire-level replay of the regression suite
+identical to the oracle over 586 recordings and 309,177 protocol messages;
+the behavior suite (our own scenario tests, each sent to the oracle and to
+this tree) 156 tests and 152,642 steps identical.
+
+**Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
+ran on the commit before this one (`27588783a4`, 306 files): 372 OK, 20
+skipped, and the six failures pristine 19.0 has in that container. The
+commit that added this file changed `src/pg_sys/build.rs` (a generator for
+`catalog/schemapg.h`), so run the check on it or on the next commit.
+
+**Pace.** With eight slots and `TEST: none`, the last full day landed about
+140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
+35 minutes with eight sub-agents running beside it. The sub-agents' weekly
+usage limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
+
+**In flight when this was written.** Every job below was told to write its
+final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
+(inside `.git`, so it is never committed), with `TREE:` and `BASE:` on the
+first two lines. A new session collects from there (section 5, step 1). The
+thread ids let you read or resume a job with the T3 tools; all of them start
+`thread:delegated-task:command%3Amcp%3A`, shortened to `…` here, and the
+reports directory has the full ids in `threads.txt`.
+
+| Job | Files | Base tree | State | Report file |
+|---|---|---|---|---|
+| partbounds | `partitioning/partbounds.c` | `8f9fa333d5e0` | ported (tree `5d8132587e25`) and reviewed: take as is; waits for the next batch | `partbounds-review.md` |
+| part1 | `partitioning/partdesc.c`, `partprune.c` | `8f9fa333d5e0` | ported (tree `3b082fa449d8`) and reviewed: take as is; waits for the next batch | `part1.md`, `part1-review.md` |
+| opt1 | `optimizer/geqo` (8 files); `optimizer/util/joininfo.c`, `extendplan.c`, `orclauses.c`, `placeholder.c`, `restrictinfo.c` | `8f9fa333d5e0` | ported (tree `c1e655afc914`) and reviewed: take with one fix (the `GEQO_DEBUG` code goes under `#[cfg(GEQO_DEBUG)]`; exact text in section 2 of the review file); waits for the next batch | `opt1.md`, `opt1-review.md` |
+| opt2 | `optimizer/util/paramassign.c`, `inherit.c`, `appendinfo.c`, `tlist.c` | `7f1a054828c8` | ported (tree `9fad966c8947`) and reviewed: take as is; waits for the next batch | `opt2.md`, `opt2-review.md` |
+| opt3 | `optimizer/util/var.c`, `predtest.c` | `7f1a054828c8` | porter running | `opt3.md` |
+| stats1 | `statistics/mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`, `attribute_stats.c` | `8f9fa333d5e0` | porter running; side-by-side test for the ndistinct and dependencies serialise/deserialise functions | `stats1.md` |
+| stats2 | `statistics/mcv.c`, `extended_stats.c`, `extended_stats_funcs.c` | `8f9fa333d5e0` | porter running; side-by-side test for the MCV serialise/deserialise functions | `stats2.md` |
+
+Full tree ids: `8f9fa333d5e0db5c2a25f07efa9d9957660601f3`,
+`7f1a054828c8c11abf14f52f95bc275799d48c08` (bases);
+`5d8132587e25e56b23bf8c2e55b9abe416aa0243` (partbounds),
+`3b082fa449d8d7c5e7f3383d37166c8ba9e3e479` (part1),
+`c1e655afc914d45cbda5e94448ff8ac31db871af` (opt1),
+`9fad966c894723b736adf7bfeeb6e95490b75edb` (opt2).
+
+Merge notes already known for these:
+
+- The crates `be_partitioning`, `be_statistics`, `be_optimizer_geqo` and
+  `be_optimizer_util` do not exist in `main` yet. Each is created by more
+  than one of these jobs in the same way; at the merge the copies differ
+  only in the `pub mod` lines of `crate.rs` (`postmerge.py` unites them),
+  and the root `Cargo.toml`, `src/backend/Cargo.toml`,
+  `src/backend/crate.rs` and `Cargo.lock` conflict (keep both sides' lines
+  once; for `Cargo.lock` keep either side and let cargo rewrite it).
+- partbounds: drop its `table_scan_getnextslot` twin (main has it) and its
+  duplicate `#include "partitioning/partdesc.h"` line in `wrapper.h`.
+- Several of these add the same twins (`is_orclause`, `IS_DUMMY_REL`,
+  `IS_PARTITIONED_REL`, `partition_bound_accepts_nulls`,
+  `partition_bound_has_default`, a `partitioning/partbounds.rs` twin file,
+  an `optimizer` module in `src/pg_sys/lib.rs`): keep one copy of each.
+- `optimizer/geqo/meson.build` also lists seven files whose whole content
+  is compiled out (`geqo_cx.c`, `geqo_misc.c`, `geqo_mutation.c`,
+  `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`; "not-built" in the
+  ledger). They stay in the build as they are.
+
+**Next in the queue** after those: `optimizer/util` C017 `plancat.c`
+(2,917 lines), C018 `relnode.c` (3,379), C019 `pathnode.c` (4,558), C020
+`clauses.c` (6,819: split in two parts); then `optimizer/prep` (C021 to
+C023), `optimizer/path` (C024 to C031), `optimizer/plan` (C032 to C038),
+`executor` (C039 to C070).
+
+## 4. Roles, briefs and tests
+
+**Starting a sub-agent.** Use the T3 tool `delegate_task` (load it with
+ToolSearch; call `orchestrator_capabilities` once before the first use):
+
+- target `{"model": "claude-opus-5-5", "options": {"effort": "high"}}`,
+  `mode: "async"`;
+- a porter: `role: "implementation"`, `isolation: "worktree"`;
+- a reviewer: `role: "review"`, `isolation: "shared"` (it only reads).
+
+A finished sub-agent wakes the main session with its report; do not poll.
+`task_status` reads a finished task's summary again, `t3_thread_read` reads
+a thread, `t3_thread_send` (mode `auto`) continues one.
+
+**Three real briefs are in `port/briefs/`**: `example-porter.md`,
+`example-porter-side-by-side.md` and `example-reviewer.md`. Write new ones
+in the same shape. They are deliberately short on procedure (the rules are
+in the repository) and long on what is particular to the file.
+
+A **porter brief** has these parts, in this order:
+
+1. One paragraph: what Oxigres is and that a difference from the C is a bug.
+2. **Your job**: the files with line counts and one line each on what they
+   do; the crate (and, for a directory that has no crate yet, "create it
+   exactly as `src/backend/rewrite/` is set up" for a one-level directory or
+   "as `src/backend/utils/adt/`" for a two-level one, and whether other
+   porters are creating the same crate at the same time); that the exported
+   names must equal `nm -gU build/src/backend/postgres_lib.a.p/<dir>_<name>.c.o`
+   (the object's name is the path under `src/backend` with `/` as `_`);
+   "Do not touch the C files or the `meson.build` source list. Do not
+   commit."
+3. **Start**: `git read-tree -u --reset <tree id of the last gated commit>`
+   (`git rev-parse 'HEAD^{tree}'` in the main checkout, when nothing is
+   staged). A worktree starts from an older commit, so this line is needed.
+4. **Rules**: `CLAUDE.md`, `port/RULES.md`, `port/PROCESS.md` section
+   "Porter: one file".
+5. **The test line**, copied from the examples: `TEST: none`, or which
+   functions get a side-by-side harness.
+6. **Conventions**: three to five finished ports that resemble the file
+   ("model files"); grep before adding a twin; RULES section 7 on array
+   indexing that can panic.
+7. **Particular**: the functions of the file by name (get them with
+   `grep -nE '^[a-zA-Z_][a-zA-Z0-9_]*\(' file.c`), grouped, with what must
+   be exact in each group. Say that the brief may be wrong about names and
+   the C is to be followed.
+8. **Scratch**: a directory of its own under your scratchpad,
+   `<scratchpad>/agents/<job name>/`, nothing in `/tmp`.
+9. **Checks before reporting**: `cargo fmt --all --check`;
+   `PG_BUILD_DIR=/Users/bddicken/dev/oxigres/build cargo clippy --quiet --offline --workspace -j2 -- -D warnings`;
+   `python3 port/tools/const-audit.py`; the note that `PRId64` is `ll` on
+   macOS and `l` on Linux.
+10. "Do not end your turn while a build is running; your LAST message must
+    be the full report", and that the same report goes to
+    `/Users/bddicken/dev/oxigres/.git/oxigres-reports/<job>.md` with
+    `TREE:` and `BASE:` on its first two lines.
+11. **Report**: tree id; exported names against `nm`; every `pg_sys`
+    addition; files touched to create a crate; private structs and statics;
+    the script checks' results; where the C differed from the brief; where
+    the porter is less than sure; that the ledger notes are written.
+
+A **reviewer brief** has: the same opening; "READING review: change
+nothing, commit nothing, build nothing heavy"; the files, base tree B and
+port tree T, and how to read them (`git diff --stat B T`,
+`git show "${T}:path"` with the braces, which zsh needs); "This port was NOT
+tested side by side: read every function fully, do not sample, say which
+functions you did not finish", with the file's branch coverage from
+`port/ledger.tsv` (columns 5 and 6) so that the reviewer knows what no test
+runs; the list of what to check with the most care (the porter's "less than
+sure" items go in here, each with "say whether a rule needs another form
+and give the text"); the new twins to read against their headers; and the
+report format: differences, rule violations, merge notes against the main
+checkout, functions read, a one-line verdict (take as is, take with listed
+fixes and exact replacement text, or send back), also written to
+`.git/oxigres-reports/<job>-review.md`.
+
+**What gets `TEST: side by side`.** Code where a wrong result is stored or
+sent and nothing fails: on-disk and wire formats (serialise and deserialise
+functions, tuple and page layouts, WAL records), hash functions whose value
+is stored, sort comparators of stored order, arithmetic on stored values
+(numerics, timestamps), encoding conversion. Everything else is
+`TEST: none`. Phase E (storage, access methods, WAL) is mostly the first
+kind; whether its files all get side-by-side tests is an open question for
+the owner (section 8).
+
+**Sizing jobs.** One porter per 3,000 to 4,000 lines of C: several small
+files of one directory together, or one large file. A file over about
+5,000 lines is split in parts by function groups (`port/PROCESS.md`, "A
+file in parts": the parts are done one after the other from one another's
+trees, so prefer whole files while the queue has them). Files of one
+directory may be ported in parallel by several porters from the same base
+tree; they call each other through the C bindings.
+
+## 5. The loop, step by step
+
+**Step 1: at the start of a session.**
+
+```sh
+cd /Users/bddicken/dev/oxigres
+git status --short | head            # expect clean
+git fetch origin && git status -sb | head -1
+git log --oneline -3
+python3 port/tools/queue.py | tail -1
+ls -la .git/oxigres-reports/
+ls build/install/bin/postgres .oracle/install/bin/postgres
+```
+
+Then collect the work in flight (section 3): for each job, read its report
+file. If the file is not there, read the thread (`t3_thread_read` with the
+id from `threads.txt`): a job that is still running will write the file
+later; a job that failed or stopped is continued with `t3_thread_send`
+("continue from where you stopped; your worktree still holds your work;
+your LAST message must be the full report") or, if that does not work,
+started again with a new brief from the same base tree. Start a reviewer
+for every port that has none. Fill the remaining slots, up to eight, with
+porters for the next segments.
+
+**Step 2: keep eight slots full.** Each time a sub-agent reports:
+
+- a porter: note the tree id, then start its reviewer (base tree B, port
+  tree T, the porter's "less than sure" items);
+- a reviewer: note the verdict and the fixes to apply at the merge, then
+  start the next porter from the queue.
+
+Keep a list of what is in flight and what is reviewed and waiting, in
+section 3 of this file at each commit and in your own notes between
+commits.
+
+**Step 3: when to merge.** When about four to eight jobs are reviewed and
+waiting (or fewer, if nothing else will be ready for an hour), and no gate
+is running. Never change the main checkout while a gate is reading it.
+
+**Step 4: merge each reviewed port into the main checkout.**
+
+```sh
+python3 port/tools/take.py <base tree> <port tree>   # 3-way merge into the index, ledger notes
+git diff --name-only --diff-filter=U                 # conflicted files
+```
+
+Conflicts are almost always two ports adding to the same shared file.
+Resolve them in this order, and resolve all of them before going on:
+
+- `src/pg_sys/include/catalog/objectaddress.rs` and any file a reviewer
+  said to keep as main has it: `git checkout -q HEAD -- <file>`.
+- A twin file where main already has everything the port adds (the
+  reviewer's merge notes say so): `python3 port/tools/keepours.py <file>`.
+- A twin file where both sides added different items at the same place:
+  `python3 port/tools/umerge.py <file>` keeps both. If it leaves a mess
+  (two functions interleaved), rebuild the file: take main's version
+  (`git show :2:<file> > <file>`) and append the port's new items from
+  `git show "${T}:<file>"`.
+- Then `python3 port/tools/postmerge.py`: it unites what is left in the
+  list-like files (`manual_cfgs.h`, the arrays in `build.rs`, `wrapper.h`,
+  `lib.rs`, the `crate.rs` module lists), drops duplicate lines, and
+  reports any conflict marker still present.
+- Then `python3 port/tools/dedupfn.py`: it drops the second copy of a twin
+  that two ports both added, when the copies are equal in code, and
+  reports copies that differ (decide by hand; the line it always prints
+  about `FIN_CRC32C` in `pg_crc32c.rs` is expected). Run it only after no
+  file has conflict markers.
+- `grep -rn '^<<<<<<<\|^>>>>>>>' src Cargo.toml` must print nothing. Then
+  `git add -A`.
+
+Apply the fixes the reviewer listed, with the reviewer's exact text. If a
+fix is described as optional and you are not sure it compiles, leave it
+out (one such "optional" initialiser failed clippy on 2026-12-02).
+
+**Step 5: land.** `python3 port/tools/land.py <path/to/file.c>...` for
+every merged file: it removes the C file from its `meson.build`, deletes
+it, and updates the ledger and the queue. It cannot handle a file that is
+not a plain entry in a source list (`parser.c` and `wait_event.c` were
+landed by hand: edit the `meson.build`, `git rm` the file, run
+`python3 port/tools/ledger.py`).
+
+**Step 6: lint.**
+
+```sh
+cargo fmt --all            # then look at the diff: only formatting
+PG_BUILD_DIR=$PWD/build cargo clippy --quiet --offline --workspace -- -D warnings
+git add -A
+```
+
+Run `port/tests/pg_sys-checks.sh` as well when the batch changed a
+checking macro (`printf.rs`, the `ereport!` family, `appendStringInfo!`,
+`pg_check_decl!`, `pg_func!`). Build errors at this point are nearly
+always merge leftovers: a twin defined twice, a missing `pub mod` or
+`#include`, a `BLOCKLIST` name listed twice.
+
+**Step 7: the gate**, in the background, with its output in a log:
+
+```sh
+(port/tools/gate.sh > "$S/gate-batchN.log" 2>&1; echo "gate exit $?" >> "$S/gate-batchN.log")
+```
+
+(`$S` is your scratchpad.) It runs fmt and clippy, the Meson build and
+install, the constant audit and the `PG_TRY` audit, the wire replay against
+the oracle, the behavior suite against the oracle, the upstream test
+suites, and the ledger check. Wait for it with `t3_background_wait`; go on
+starting sub-agents meanwhile, but take nothing into the checkout. Read the
+log for `gate passed` and `gate exit 0`. Expected numbers: 378 upstream
+suites OK, 0 failed, 18 skipped; replay "identical"; behavior "0
+different".
+
+**Step 8: if the gate fails.** Find the first failure in the log. A build
+failure is fixed as in step 6. A test failure is a behavioural difference:
+find the failing test and the diff (`build/testrun/...`, or the replay's
+and the behavior suite's own reports), work out which of the batch's files
+it is in (the test's subject, or land the batch's files one at a time),
+and give that file back to a sub-agent with the evidence: what was run,
+expected and actual output, the base and port trees. Do not debug a port in
+the main session, and do not commit around a failure by leaving the file
+out without recording why. `port/BASELINE.md` lists what pristine 19.0
+itself fails here.
+
+**Step 9: commit and push.**
+
+- Update section 3 of this file (file count, in-flight table, what is
+  next) and the status paragraph of `port/HANDOFF.md` ("Where it stands").
+- `git add -A && git commit` with a message that names the files ported,
+  what `pg_sys` or `port/RULES.md` gained, and the file count; it ends
+  with the `Co-Authored-By` line the session's instructions give.
+- `git fetch -q origin`; if `origin/main` moved, merge it first
+  (instruction 7 of section 2); `git push origin phase-a phase-a:main`;
+  `git fetch -q . phase-a:main` moves the local `main`.
+
+**Step 10: the Linux check**, after a batch that touched
+`src/pg_sys/build.rs`, system bindings (`libc.rs`, `SYSTEM_ALLOWLIST`) or
+platform-specific code, and otherwise every second or third batch:
+
+```sh
+git -C .claude/worktrees/linux-check checkout -q --detach <commit>
+port/docker/test.sh .claude/worktrees/linux-check --num-processes 3
+```
+
+in the background (about an hour). It builds and tests the commit in a
+Linux container from a separate checkout, so the main checkout may change
+meanwhile. The result to expect is 372 OK, 20 skipped and the six failures
+pristine 19.0 has in that container (`recovery/017_shm`, `ecpg/001`,
+`ecpg/002`, `test_aio/001`, `003`, `004`). Anything else is a bug in a
+port of that batch. Record the commit and the result in
+`port/HANDOFF.md`.
+
+## 6. Things that go wrong
+
+- **The sub-agents' usage limit.** A sub-agent ends with "Claude API rate
+  limit reached... resets 6am (America/Phoenix)". Its worktree keeps the
+  work. After the reset, continue each thread with `t3_thread_send`. Until
+  then do the work that needs no sub-agent (merge, gate, commit, Linux
+  check) and tell the owner; do not port in the main session.
+- **A sub-agent ends its turn early**, with a build still running or
+  without the report. Send "continue; your LAST message must be the full
+  report" to its thread.
+- **zsh and `git show`.** `git show $T:path` misreads `:p`; write
+  `git show "${T}:path"`.
+- **`take.py` says "no conflicts left" while a file still has markers.**
+  Always run the grep of step 4.
+- **Running `dedupfn.py` or `git add -A` on a file with conflict markers**
+  makes the next take pile onto a broken file. If it happens:
+  `git checkout -q HEAD -- <file>` and add the port's new items by hand.
+- **`const-audit.py` reads the bindings of the last build**, so after a
+  merge that adds a `BLOCKLIST` entry it complains until the tree is
+  rebuilt; the gate rebuilds first.
+- **A cfg from `pg_config.h`** (such as `USE_ICU`) reaches a backend crate
+  only through `build = ".../pg_sys/config_cfgs.rs"` in its `Cargo.toml`;
+  a new crate without that line fails with `unexpected_cfgs`.
+- **Shared memory on macOS.** A test server killed with `kill -9` leaks a
+  segment, and 32 leaks make every test fail to start a server.
+  `port/tools/shm-clean.sh` (the gate runs it first); `ipcs -m` shows them.
+- **The Linux container has no `rustfmt`**: generated bindings are one
+  line there, so nothing in `build.rs` may depend on their formatting.
+- **Old worktrees.** `~/.t3/worktrees/oxigres/` holds one checkout per
+  past porter (over 150). They are disposable except those of jobs still
+  in flight; `git worktree prune` after deleting directories.
+- More, with the history behind each, in `port/HANDOFF.md`: "What goes
+  wrong, and what to do" and "Open items".
+
+## 7. What is and is not well tested
+
+Say this plainly when asked.
+
+- Every commit passed the gate, so the whole server agrees with 19.0 on
+  everything the upstream suites, the wire replay and the behavior suite
+  exercise.
+- The first 163 files (most of phase A) were each compared side by side
+  with their C by the porter, then read by a reviewer.
+- Files landed since then (commit `fd279c0b3e` onward) were ported
+  `TEST: none` unless their ledger note says otherwise: written, reread
+  with script checks, read in full by a separate reviewer, and first run
+  by the gate. Their error paths and the branches no upstream test reaches
+  rest on reading alone. The ledger has each file's line and branch
+  coverage; several catalog and planner files are under 70% of branches.
+- No reviewer has found a behavioural difference so far; reviews have
+  found rule violations, wrong comments and build problems, all fixed.
+- Never compiled here: x86-64-only code, the `ENABLE_GSS` branches of
+  `backend_status.rs`, the `EXEC_BACKEND` code of `guc.rs`, and the
+  non-assert side of each assert-only cfg (the build here has assertions
+  on, as the oracle's does).
+- Linux is checked every few batches, not every commit.
+
+## 8. Decisions that are the owner's
+
+Do not act on these unasked; remind the owner of them in status reports.
+
+- **`elog.c`** defines variadic C functions (`errmsg` and its siblings)
+  that C code calls; stable Rust cannot define those. It needs a small C
+  shim for the entry points, or to stay C until its callers are Rust.
+- **The node-support files** (`copyfuncs.c`, `equalfuncs.c`, `outfuncs.c`,
+  `readfuncs.c`, `queryjumblefuncs.c`) include code generated by
+  `gen_node_support.pl`; they wait for that script to emit Rust, a job of
+  its own that has not been started.
+- **A069 to A073**, the encoding-conversion procedures: loadable modules,
+  which the build cannot yet produce from Rust. Needs a build rule.
+- **Two exemptions asked for and not decided**: the depth at which the
+  stack-depth check fires, and the sign of a NaN result
+  (`port/HANDOFF.md`, "Open items").
+- **`%llu` in translated messages**: RULES section 7 writes the C's
+  `PRIu64` as `%llu`; on Linux with translations enabled the message id
+  would not match the catalog and the message would stay in English. Not
+  fixed.
+- **Whether storage, access-method and WAL files (phase E) all get
+  side-by-side tests.** The current rule tests on-disk formats that way
+  and nothing else.
+- x86-64 has never been built; there is no CI; mutation testing
+  (`port/tools/mutate.py`) is deferred.
+
+## 9. Status reports to the owner
+
+Short and concrete: files landed and the count out of 898; what the last
+gate and the last Linux check showed; what is in flight; anything that
+failed, with the evidence; the open decisions of section 8 when they block
+something. At the end of the whole job also say: commits on this machine
+are unsigned; which exemptions are pending; which rules changed in
+`port/RULES.md`; that x86-64 was never compiled; and what was skipped.

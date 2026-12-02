@@ -90,6 +90,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(RANDOMIZE_ALLOCATED_MEMORY)',
     'cfg(REALLOCATE_BITMAPSETS)',
     'cfg(REG_DEBUG)',
+    'cfg(RELCACHE_FORCE_RELEASE)',
     'cfg(RESOWNER_STATS)',
     'cfg(SLEEP_ON_ASSERT)',
     'cfg(TRACE_SORT)',

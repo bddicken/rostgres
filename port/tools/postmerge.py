@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""After a take: unite leftover conflicts in the list-like files and drop
+the duplicates that two ports adding the same thing leave behind.
+Run from the top of the checkout.  Prints what it changed."""
+import re, subprocess, sys, os
+pat = re.compile(r"<<<<<<< ours\n(.*?)=======\n(.*?)>>>>>>> theirs\n", re.S)
+def unite(p):
+    s = open(p).read()
+    if "<<<<<<< ours" in s:
+        s = pat.sub(lambda m: m.group(1) + m.group(2), s)
+        open(p, "w").write(s); print("united", p)
+# 1. manual_cfgs.h
+p = "src/pg_sys/manual_cfgs.h"; unite(p)
+s = open(p).read()
+names = []
+for n in re.findall(r"^PG_MANUAL_CFG\((\w+)\)", s, re.M):
+    if n not in names: names.append(n)
+start = re.search(r"^#ifdef \w+\nPG_MANUAL_CFG", s, re.M).start()
+end = s.rindex("\n#endif")
+new = s[:start] + "".join("#ifdef %s\nPG_MANUAL_CFG(%s)\n#endif\n" % (n, n) for n in names) + s[end:]
+if new != s: open(p, "w").write(new); print("rebuilt", p, len(names), "cfgs")
+# 2. build.rs arrays
+p = "src/pg_sys/build.rs"; unite(p)
+s = open(p).read()
+for arr in ("const MANUAL_CFGS", "const CONFIG_CFGS", "const SYSTEM_ALLOWLIST", "const BLOCKLIST"):
+    if arr not in s: continue
+    i = s.index(arr); j = s.index("\n];", i)
+    seen = set(); out = []
+    for line in s[i:j].split("\n"):
+        m = re.match(r'\s*"([^"]+)",\s*$', line)
+        if m:
+            if m.group(1) in seen: print("dup dropped:", arr, m.group(1)); continue
+            seen.add(m.group(1))
+        out.append(line)
+    s = s[:i] + "\n".join(out) + s[j:]
+open(p, "w").write(s)
+# 3. wrapper.h and system_headers.h duplicate includes
+for p in ("src/pg_sys/wrapper.h",):
+    unite(p)
+    L = open(p).read().split("\n"); seen = set(); out = []
+    for l in L:
+        if l.startswith("#include "):
+            if l in seen: print("dup include dropped:", l); continue
+            seen.add(l)
+        out.append(l)
+    open(p, "w").write("\n".join(out))
+# 4. lib.rs: duplicate `pub use` lines, and duplicate `pub mod x;` lines
+#    inside the same enclosing module block
+p = "src/pg_sys/lib.rs"; unite(p)
+L = open(p).read().split("\n"); out = []
+stack = []; seen_mod = set(); seen_use = set()
+for l in L:
+    k = l.strip()
+    m = re.match(r"pub mod (\w+) \{$", k)
+    if m: stack.append(m.group(1))
+    elif k == "}" and stack: stack.pop()
+    m = re.match(r"pub mod (\w+);$", k)
+    if m:
+        key = ("/".join(stack), m.group(1))
+        if key in seen_mod: print("dup mod dropped:", key); continue
+        seen_mod.add(key)
+    if re.match(r"pub use [\w:]+::\*;$", k):
+        if k in seen_use: print("dup use dropped:", k); continue
+        seen_use.add(k)
+    out.append(l)
+open(p, "w").write("\n".join(out))
+# 5. crate.rs module lists: only where a conflict is left; unite and sort the conflict region
+for root, d, files in os.walk("src/backend"):
+    if "crate.rs" in files:
+        p = os.path.join(root, "crate.rs"); s = open(p).read()
+        if "<<<<<<< ours" in s:
+            def f(m):
+                lines = sorted(set((m.group(1) + m.group(2)).strip("\n").split("\n")))
+                return "\n".join(lines) + "\n"
+            open(p, "w").write(pat.sub(f, s)); print("module list united", p)
+# 6. anything still carrying conflict markers
+import subprocess as _sp
+_out = _sp.run(["git", "grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "src", "port", "Cargo.toml"], capture_output=True, text=True).stdout.strip()
+_wt = _sp.run("grep -rlE '^(<<<<<<< |>>>>>>> )' src/pg_sys src/backend --include=*.rs --include=*.h --include=*.toml --include=*.build 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
+if _out or _wt: print("CONFLICT MARKERS LEFT IN:\n" + "\n".join(sorted(set((_out + "\n" + _wt).split()))))

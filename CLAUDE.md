@@ -6,6 +6,9 @@ be a working Postgres that behaves exactly like 19.0.
 
 Read these before changing anything:
 
+- `port/INSTRUCTIONS.md`: start here to continue the port. The current
+  state, the owner's standing instructions, and the exact steps of the
+  work loop.
 - `PLAN.md`: strategy, phases, test layers.
 - `port/RULES.md`: how a C file is translated. Binding for every port.
 - `port/PROCESS.md`: how the work queue (`port/queue.tsv`) is worked, segment by
@@ -13,8 +16,8 @@ Read these before changing anything:
 - `compat/EXEMPTIONS.md`: the only allowed client-visible differences.
 - `compat/behavior/README.md`: our own scenario tests, and how to write one.
 - `port/BASELINE.md`: what pristine Postgres does here; the bar for "passes".
-- `port/HANDOFF.md`: where the port stands, how to set up a new machine, how
-  the work runs in waves, and what is next.
+- `port/HANDOFF.md`: history, how to set up a new machine, what goes wrong,
+  and the open items.
 
 ## Layout
 

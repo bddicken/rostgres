@@ -1,5 +1,12 @@
 # Handoff: where the port stands and how to continue
 
+**To continue the port, read `port/INSTRUCTIONS.md`**: it has the current
+state, the owner's standing instructions and the exact steps. This file
+keeps the history, the machine set-up ("Setting up another machine"), the
+list of things that go wrong and the open items. Its sections "How the work
+is done (waves)" and "Next" describe earlier stages of the work and are
+kept as history; where they differ from `INSTRUCTIONS.md`, that file wins.
+
 Written 2026-11-30, when work paused on the first development machine. Read
 this after `CLAUDE.md`; it replaces nothing in `PLAN.md`, `port/RULES.md` or
 `port/PROCESS.md`, it only says where things are and what was learned that
@@ -69,8 +76,7 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At commit
-  the commit that landed `pg_type.c`, `storage.c`, `pg_operator.c`,
-  `pg_proc.c`, `index.c` and `heap.c`: 302
+  the commit that landed `objectaddress.c`, `guc.c` and `relcache.c`: 309
   of 898 C files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -93,9 +99,9 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed 23 `catalog` files and `parser.c`
-  (`dd916c1ebf`, 296 files: the first with bison 3 and the second bindgen
-  run for `gram.h`; earlier milestones: the `dynahash.c` commit was the first
+  last on the commit that landed `aclchk.c` and `namespace.c`
+  (`27588783a4`, 306 files; earlier milestones: `dd916c1ebf`, 296 files,
+  was the first with bison 3 and the second bindgen run for `gram.h`; the `dynahash.c` commit was the first
   with the spinlock and CRC twins built by GCC; the `wparser_def.c` one
   the first with the glibc `isascii` twin; the first set the first with
   the `int128` alignment rule and the memory-debugging cfgs; one pushed
@@ -298,53 +304,9 @@ the files differently; the ledger follows the files. `PG_ENSURE_ERROR_CLEANUP` s
 
 ## In flight
 
-As of the commit that last touched this section. A chain is taken into the
-main checkout with `python3 port/tools/take.py <base tree> <last tree>` once
-its last part is back and every part is reviewed.
-
-| File | Base tree | Parts done (tree handed back) | Reviews |
-|---|---|---|---|
-
-Running at the commit that landed `aclchk.c`, `pg_shdepend.c`,
-`dependency.c` and `namespace.c` (the pipeline rolls, so this list is only
-right as of the commit that last touched it); every job below is
-`TEST: none` unless said. All eight jobs were stopped once by the
-sub-agents' weekly usage limit (02:10 on 2026-12-02) and resumed in their
-own threads after it reset, so their worktrees kept the partial work.
-Porters, from tree `8f9fa333d5e0`: five `statistics` files
-(`mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`,
-`attribute_stats.c`) and the other three (`mcv.c`, `extended_stats.c`,
-`extended_stats_funcs.c`), both with `TEST: side by side` for the
-serialise/deserialise functions only (on-disk formats); `partdesc.c` with
-`partprune.c`; `optimizer/geqo` (eight files) with five `optimizer/util`
-files (C010 to C012). From tree `7f1a054828c8`: `paramassign.c`,
-`inherit.c`, `appendinfo.c`, `tlist.c` (C013, C014); `var.c` with
-`predtest.c` (C015, C016). The `statistics`, `partitioning` and
-`optimizer` crates are created by these jobs, each directory by more than
-one porter the same way: unite the `crate.rs` module lists.
-In review: `relcache.c` (base tree `c8f36edf5826`, tree `ed3f48fb6fbc`;
-adds a `schemapg()` generator to `build.rs`); `partbounds.c` (base
-`8f9fa333d5e0`, tree `5d8132587e25`).
-Reviewed and waiting for the next batch: `objectaddress.c` (base
-`c8f36edf5826`, tree `bebe607423fc`; at the merge drop its duplicate
-`SearchSysCacheCopy1` and add `catalog/pg_user_mapping.h` to `wrapper.h`);
-`guc.c` (base `ab55366f7027`, tree `b947bda29868`; at the merge bind the
-enum name to a local before `do_serialize!` and add the sentence about
-macros with code before the formatting call to `port/RULES.md` section 4).
-Next in line: `plancat.c`, `relnode.c`, `pathnode.c`, `clauses.c` (C017
-to C020), then `optimizer/prep`, `path`, `plan`; see
-`python3 port/tools/queue.py`.
-`elog.c` waits: it defines variadic C functions (`errmsg` and
-its siblings) that C code calls, which stable Rust cannot define; it
-needs a decision (a C shim for those entry points, or leaving the file C
-until the callers are Rust). The five node-support files (`copyfuncs.c`,
-`equalfuncs.c`, `outfuncs.c`, `readfuncs.c`, `queryjumblefuncs.c`) wait
-for `gen_node_support.pl` to emit Rust: a job of its own, not started.
-
-The trees are unreferenced git objects in the second machine's repository;
-`git gc --prune=now` would delete them. The porters' test harnesses are under
-a scratch directory that does not survive the session; each report says how
-its harness was built.
+The list of jobs in flight, with their tree ids and where their reports
+are, is in `port/INSTRUCTIONS.md`, section 3, and is updated at every
+commit.
 
 ## Open items
 
@@ -459,6 +421,15 @@ its harness was built.
   inlines for constant lengths: same value, and only this machine's branch
   (`USE_ARMV8_CRC32C`) has been compiled.
 
+- **A padding byte in the hardcoded catalog descriptors.**
+  `FormData_pg_attribute` has one padding byte (offset 93). `relcache.rs`
+  builds its `Desc_pg_*` arrays from constants generated by `build.rs`;
+  `formrdesc` copies the byte into the relation descriptor and
+  `write_relcache_init_file` writes it to `pg_internal.init`. In C a
+  static initialiser's padding is zero; Rust does not promise that, though
+  the compiler emits zeros today (the reviewer checked how). The byte
+  cannot reach a client or a data page: nothing compares or stores these
+  structs whole. Not fixed.
 - **`%llu` and translated messages.** RULES.md section 7 writes the C's
   `PRIu64`/`PRId64` in message formats as `%llu`/`%lld`. gettext looks a
   message up by its format text, and on Linux the C's text has `%lu`, so in

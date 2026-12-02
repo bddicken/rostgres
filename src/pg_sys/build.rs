@@ -59,14 +59,16 @@ const BLOCKLIST: &[&str] = &[
     // c.h / postgres_ext.h
     "InvalidOid",
     "InvalidSubTransactionId",
+    "TopSubTransactionId",
     "PG_UINT32_MAX",
     "PG_UINT64_MAX",
     "SIZE_T_ALIGN_MASK",
     // common/hashfn_unstable.h
     // common/relpath.h
     "InvalidRelFileNumber",
-    // catalog/pg_attribute.h
+    // catalog/pg_attribute.h, catalog/pg_class.h: offsetof() + sizeof()
     "ATTRIBUTE_FIXED_PART_SIZE",
+    "CLASS_TUPLE_SIZE",
     // catalog/system_fk_info.h: a static array, which bindgen would declare
     // as an extern static that no object file defines.  The table is
     // generated from the header instead; see sys_fk_relationships() below.
@@ -1167,6 +1169,18 @@ fn main() {
         syscache_info(&text).unwrap_or_else(|e| panic!("{}: {e}", syscache_info_h.display()));
     fs::write(out_dir.join("syscache_info.rs"), table).unwrap();
 
+    // catalog/schemapg.h is generated at build time by genbki.pl.  It holds
+    // the Schema_pg_xxx macros, initializers of FormData_pg_attribute arrays
+    // that relcache.c uses for its hardcoded tuple descriptors; bindgen does
+    // not bind macros that expand to initializers.  Generate from it one
+    // const array per macro, so that no attribute is copied by hand.
+    let schemapg_h = build_include.join("catalog/schemapg.h");
+    println!("cargo:rerun-if-changed={}", schemapg_h.display());
+    let text =
+        fs::read_to_string(&schemapg_h).unwrap_or_else(|e| panic!("{}: {e}", schemapg_h.display()));
+    let table = schemapg(&text).unwrap_or_else(|e| panic!("{}: {e}", schemapg_h.display()));
+    fs::write(out_dir.join("schemapg.rs"), table).unwrap();
+
     // utils/wait_event_funcs_data.c is generated at build time by
     // src/backend/utils/activity/generate-wait_event_types.pl, and is
     // #included by wait_event_funcs.c inside the initializer of a static
@@ -1818,6 +1832,142 @@ fn syscache_info(header: &str) -> Result<String, String> {
         n = designators.len(),
         designators = designators.join(",\n            "),
     ))
+}
+
+/// The Rust twins of the `Schema_pg_xxx` macros of catalog/schemapg.h:
+///
+/// ```text
+/// #define Schema_pg_proc \
+/// { 1255, {"oid"}, 26, 4, 1, -1, 0, true, 'i', 'p', '\0', true, false, false, '\0', '\0', false, true, 0, 0 }, \
+/// { 1255, {"proname"}, 19, NAMEDATALEN, 2, -1, 0, false, 'c', 'p', '\0', true, false, false, '\0', '\0', false, true, 0, 950 }, \
+/// ...
+/// ```
+///
+/// Each element initializes, in order, the twenty fields of
+/// FormData_pg_attribute's fixed part, attrelid to attcollation; attname is
+/// a brace-enclosed string literal.  Each macro becomes
+/// `pub const Schema_pg_xxx: [FormData_pg_attribute; N]`.  A number is
+/// written as it stands; an identifier (NAMEDATALEN) is the bindings'
+/// constant converted to the field's type, as the C's initializer converts
+/// it; a character literal is 'x' or '\0'.  Anything of another form is an
+/// error, so that a change in the header's format cannot silently drop or
+/// alter an attribute.
+fn schemapg(header: &str) -> Result<String, String> {
+    /* The fields of FormData_pg_attribute's fixed part, in order, and their
+     * kinds: 'n' a number or constant of that type, 'b' bool, 'c' char,
+     * 's' the name. */
+    const FIELDS: [(&str, &str, char); 20] = [
+        ("attrelid", "Oid", 'n'),
+        ("attname", "", 's'),
+        ("atttypid", "Oid", 'n'),
+        ("attlen", "int16", 'n'),
+        ("attnum", "int16", 'n'),
+        ("atttypmod", "int32", 'n'),
+        ("attndims", "int16", 'n'),
+        ("attbyval", "", 'b'),
+        ("attalign", "", 'c'),
+        ("attstorage", "", 'c'),
+        ("attcompression", "", 'c'),
+        ("attnotnull", "", 'b'),
+        ("atthasdef", "", 'b'),
+        ("atthasmissing", "", 'b'),
+        ("attidentity", "", 'c'),
+        ("attgenerated", "", 'c'),
+        ("attisdropped", "", 'b'),
+        ("attislocal", "", 'b'),
+        ("attinhcount", "int16", 'n'),
+        ("attcollation", "Oid", 'n'),
+    ];
+    let is_ident = |s: &str| {
+        !s.is_empty()
+            && !s.starts_with(|c: char| c.is_ascii_digit())
+            && s.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+    };
+    let mut out = String::new();
+    /* The initializers are positional in the C: a reorder of two fields of
+     * pg_attribute.h must fail the build, not map values to wrong fields. */
+    out.push_str("const _: () = {\n    use core::mem::offset_of;\n");
+    for w in FIELDS.windows(2) {
+        out.push_str(&format!(
+            "    assert!(offset_of!(FormData_pg_attribute, {}) < offset_of!(FormData_pg_attribute, {}));\n",
+            w[0].0, w[1].0
+        ));
+    }
+    out.push_str("};\n\n");
+    let mut nmacros = 0;
+    let mut lines = header.lines();
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.strip_prefix("#define Schema_pg_") else {
+            continue;
+        };
+        let name = rest
+            .strip_suffix(" \\")
+            .ok_or_else(|| format!("unexpected line: {line}"))?;
+        if !is_ident(name) {
+            return Err(format!("unexpected line: {line}"));
+        }
+        let mut elems = String::new();
+        let mut n = 0;
+        loop {
+            let line = lines
+                .next()
+                .ok_or_else(|| format!("Schema_pg_{name} has no last element"))?;
+            let bad = || format!("unexpected line in Schema_pg_{name}: {line}");
+            /* "{ ... }, \" for all but the last element, "{ ... }" for it */
+            let (elem, last) = match line.strip_suffix(" }, \\") {
+                Some(e) => (e, false),
+                None => (line.strip_suffix(" }").ok_or_else(bad)?, true),
+            };
+            let elem = elem.strip_prefix("{ ").ok_or_else(bad)?;
+            /* the name, {"xxx"}, is the second field */
+            let (first, r) = elem.split_once(", {\"").ok_or_else(bad)?;
+            let (attname, r) = r.split_once("\"}, ").ok_or_else(bad)?;
+            if !attname
+                .chars()
+                .all(|c| c == '_' || c.is_ascii_alphanumeric())
+            {
+                return Err(bad());
+            }
+            let mut values: Vec<&str> = vec![first, attname];
+            values.extend(r.split(", "));
+            if values.len() != FIELDS.len() {
+                return Err(bad());
+            }
+            elems.push_str("    FormData_pg_attribute {\n");
+            for ((field, ty, kind), v) in FIELDS.iter().zip(values) {
+                let init = match kind {
+                    's' => format!("schemapg_name(c\"{v}\")"),
+                    'b' if v == "true" || v == "false" => v.to_string(),
+                    'c' if v == "'\\0'" => "0 as ::core::ffi::c_char".to_string(),
+                    'c' if v.len() == 3
+                        && v.starts_with('\'')
+                        && v.ends_with('\'')
+                        && v.as_bytes()[1].is_ascii_alphanumeric() =>
+                    {
+                        format!("b{v} as ::core::ffi::c_char")
+                    }
+                    'n' if v.parse::<i64>().is_ok() => format!("{v} as {ty}"),
+                    'n' if is_ident(v) => format!("crate::{v} as {ty}"),
+                    _ => return Err(bad()),
+                };
+                elems.push_str(&format!("        {field}: {init},\n"));
+            }
+            elems.push_str("    },\n");
+            n += 1;
+            if last {
+                break;
+            }
+        }
+        out.push_str(&format!(
+            "/// `#define Schema_pg_{name}`, generated from catalog/schemapg.h by build.rs.\n\
+             pub const Schema_pg_{name}: [FormData_pg_attribute; {n}] = [\n{elems}];\n\n"
+        ));
+        nmacros += 1;
+    }
+    if nmacros == 0 {
+        return Err("no Schema_pg_xxx macros; has the header's format changed?".into());
+    }
+    Ok(out)
 }
 
 /// The Rust twin of the initializer elements in utils/wait_event_funcs_data.c:

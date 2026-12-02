@@ -19,8 +19,13 @@ extern void ascii_safe_strlcpy(char *dest, const char *src, size_t destsiz);
 /*
  * utils/misc/guc_internal.h: a header of the backend directory, not of
  * src/include, so not on bindgen's include path.  utils/misc/guc_funcs.c
- * uses these two of its three prototypes.
+ * and utils/misc/guc.c use its three prototypes.
  */
 extern int	guc_name_compare(const char *namea, const char *nameb);
 extern ConfigVariable *ProcessConfigFileInternal(GucContext context,
 												 bool applySettings, int elevel);
+extern void record_config_file_error(const char *errmsg,
+									 const char *config_file,
+									 int lineno,
+									 ConfigVariable **head_p,
+									 ConfigVariable **tail_p);

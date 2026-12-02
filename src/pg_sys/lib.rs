@@ -111,6 +111,7 @@ mod include {
         pub mod pg_class;
         pub mod pg_trigger;
         pub mod pg_type;
+        pub mod schemapg;
         pub mod syscache_info;
         pub mod system_fk_info;
     }
@@ -327,6 +328,7 @@ pub use include::catalog::pg_attribute::*;
 pub use include::catalog::pg_class::*;
 pub use include::catalog::pg_trigger::*;
 pub use include::catalog::pg_type::*;
+pub use include::catalog::schemapg::*;
 pub use include::catalog::system_fk_info::*;
 pub use include::commands::event_trigger::*;
 pub use include::commands::trigger::*;

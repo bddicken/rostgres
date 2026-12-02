@@ -5,6 +5,7 @@
 #![no_std]
 
 pub mod conffiles;
+pub mod guc;
 pub mod guc_funcs;
 pub mod help_config;
 pub mod injection_point;

@@ -22,6 +22,9 @@ pub fn PointerIsAligned<type_, P>(pointer: *const P) -> bool {
     (pointer as usize) % core::mem::size_of::<type_>() == 0
 }
 
+/// `#define TopSubTransactionId ((SubTransactionId) 1)`
+pub const TopSubTransactionId: SubTransactionId = 1;
+
 /// `#define OidIsValid(objectId)  ((bool) ((objectId) != InvalidOid))`
 #[inline(always)]
 pub fn OidIsValid(objectId: Oid) -> bool {

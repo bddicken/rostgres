@@ -8,6 +8,15 @@ use core::ffi::*;
 
 use crate::*;
 
+/// Size of fixed part of pg_class tuples, not counting var-length fields
+///
+/// ```c
+/// #define CLASS_TUPLE_SIZE \
+///      (offsetof(FormData_pg_class,relminmxid) + sizeof(TransactionId))
+/// ```
+pub const CLASS_TUPLE_SIZE: usize =
+    core::mem::offset_of!(FormData_pg_class, relminmxid) + core::mem::size_of::<TransactionId>();
+
 /// Relation kinds that have physical storage. These relations normally have
 /// relfilenode set to non-zero, but it can also be zero if the relation is
 /// mapped.

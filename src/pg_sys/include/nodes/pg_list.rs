@@ -900,6 +900,97 @@ pub unsafe fn for_each_cell_setup(lst: *const List, initcell: *const ListCell) -
     r
 }
 
+/// for_both_cell -
+///    a convenience macro which loops through two lists starting from the
+///    specified cells of each. This macro loops through both lists at the same
+///    time, stopping when either list runs out of elements.  Depending on the
+///    requirements of the call site, it may also be wise to assert that the
+///    lengths of the two lists are equal, and initcell1 and initcell2 are at
+///    the same position in the respective lists.
+///
+/// The caveats for foreach() apply equally here.
+///
+/// ```c
+/// #define for_both_cell(cell1, list1, initcell1, cell2, list2, initcell2) \
+///     for (ForBothCellState cell1##__state = \
+///              for_both_cell_setup(list1, initcell1, list2, initcell2); \
+///          multi_for_advance_cell(cell1, cell1##__state, l1, i1), \
+///          multi_for_advance_cell(cell2, cell1##__state, l2, i2), \
+///          (cell1 != NULL && cell2 != NULL); \
+///          cell1##__state.i1++, cell1##__state.i2++)
+/// ```
+///
+/// As for forboth!: the body is the last argument, the step is done at the
+/// top of every iteration but the first, and both cells are assigned before
+/// the test, so after the loop each is NULL or not separately.
+#[macro_export]
+macro_rules! for_both_cell {
+    ($cell1:ident, $list1:expr, $initcell1:expr, $cell2:ident, $list2:expr, $initcell2:expr, $body:block) => {{
+        let mut __state: $crate::ForBothCellState =
+            $crate::for_both_cell_setup($list1, $initcell1, $list2, $initcell2);
+        let mut __first: bool = true;
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                __state.i1 += 1;
+                __state.i2 += 1;
+            }
+            __first = false;
+            $cell1 = if !__state.l1.is_null() && __state.i1 < (*__state.l1).length {
+                (*__state.l1).elements.offset(__state.i1 as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            $cell2 = if !__state.l2.is_null() && __state.i2 < (*__state.l2).length {
+                (*__state.l2).elements.offset(__state.i2 as isize)
+            } else {
+                ::core::ptr::null_mut()
+            };
+            if !(!$cell1.is_null() && !$cell2.is_null()) {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// ```c
+/// static inline ForBothCellState
+/// for_both_cell_setup(const List *list1, const ListCell *initcell1,
+///                     const List *list2, const ListCell *initcell2)
+/// {
+///     ForBothCellState r = {list1, list2,
+///         initcell1 ? list_cell_number(list1, initcell1) : list_length(list1),
+///     initcell2 ? list_cell_number(list2, initcell2) : list_length(list2)};
+///
+///     return r;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn for_both_cell_setup(
+    list1: *const List,
+    initcell1: *const ListCell,
+    list2: *const List,
+    initcell2: *const ListCell,
+) -> ForBothCellState {
+    let r: ForBothCellState = ForBothCellState {
+        l1: list1,
+        l2: list2,
+        i1: if !initcell1.is_null() {
+            list_cell_number(list1, initcell1)
+        } else {
+            list_length(list1)
+        },
+        i2: if !initcell2.is_null() {
+            list_cell_number(list2, initcell2)
+        } else {
+            list_length(list2)
+        },
+    };
+
+    r
+}
+
 /// foreach_delete_current -
 ///    delete the current list element from the List associated with a
 ///    surrounding foreach() or foreach_*() loop, returning the new List

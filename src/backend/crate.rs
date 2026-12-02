@@ -14,9 +14,13 @@
 extern crate be_catalog;
 extern crate be_lib;
 extern crate be_nodes;
+extern crate be_optimizer_geqo;
+extern crate be_optimizer_util;
 extern crate be_parser;
+extern crate be_partitioning;
 extern crate be_regex;
 extern crate be_rewrite;
+extern crate be_statistics;
 extern crate be_tsearch;
 extern crate be_utils_activity;
 extern crate be_utils_adt;

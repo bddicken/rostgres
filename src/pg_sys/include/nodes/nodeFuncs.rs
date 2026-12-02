@@ -50,6 +50,56 @@ pub unsafe fn is_andclause<T>(clause: *const T) -> bool {
         && (*(clause as *const BoolExpr)).boolop == AND_EXPR
 }
 
+/// Is clause an OR clause?
+///
+/// ```c
+/// static inline bool
+/// is_orclause(const void *clause)
+/// {
+///     return (clause != NULL &&
+///             IsA(clause, BoolExpr) &&
+///             ((const BoolExpr *) clause)->boolop == OR_EXPR);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn is_orclause<T>(clause: *const T) -> bool {
+    !clause.is_null()
+        && IsA(clause as *const c_void, T_BoolExpr)
+        && (*(clause as *const BoolExpr)).boolop == OR_EXPR
+}
+
+/// Is clause a NOT clause?
+///
+/// ```c
+/// static inline bool
+/// is_notclause(const void *clause)
+/// {
+///     return (clause != NULL &&
+///             IsA(clause, BoolExpr) &&
+///             ((const BoolExpr *) clause)->boolop == NOT_EXPR);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn is_notclause<T>(clause: *const T) -> bool {
+    !clause.is_null()
+        && IsA(clause as *const c_void, T_BoolExpr)
+        && (*(clause as *const BoolExpr)).boolop == NOT_EXPR
+}
+
+/// Extract argument from a clause known to be a NOT clause
+///
+/// ```c
+/// static inline Expr *
+/// get_notclausearg(const void *notclause)
+/// {
+///     return (Expr *) linitial(((const BoolExpr *) notclause)->args);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn get_notclausearg<T>(notclause: *const T) -> *mut Expr {
+    *linitial((*(notclause as *const BoolExpr)).args) as *mut Expr
+}
+
 /// Extract left arg of a binary opclause, or only arg of a unary opclause
 ///
 /// ```c

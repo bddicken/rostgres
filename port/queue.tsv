@@ -168,22 +168,22 @@ B074	B	src/backend/catalog	1	4530	1	done	heap.c
 B075	B	src/backend/catalog	1	5004	1	done	aclchk.c
 B076	B	src/backend/catalog	1	5180	1	done	namespace.c
 B077	B	src/backend/catalog	1	6312	1	done	objectaddress.c
-C001	C	src/backend/statistics	3	1798	0	todo	relation_stats.c mvdistinct.c stat_utils.c
-C002	C	src/backend/statistics	1	829	0	todo	attribute_stats.c
-C003	C	src/backend/statistics	1	1799	0	todo	dependencies.c
-C004	C	src/backend/statistics	1	1866	0	todo	extended_stats_funcs.c
-C005	C	src/backend/statistics	1	2334	0	todo	mcv.c
-C006	C	src/backend/statistics	1	2627	0	todo	extended_stats.c
-C007	C	src/backend/partitioning	1	508	0	todo	partdesc.c
-C008	C	src/backend/partitioning	1	3854	0	todo	partprune.c
-C009	C	src/backend/partitioning	1	4983	0	todo	partbounds.c
-C010	C	src/backend/optimizer/geqo	5	568	0	todo	geqo_random.c geqo_copy.c geqo_recombination.c geqo_selection.c geqo_pool.c
-C011	C	src/backend/optimizer/geqo	3	1210	0	todo	geqo_eval.c geqo_main.c geqo_erx.c
-C012	C	src/backend/optimizer/util	5	1998	0	todo	joininfo.c extendplan.c orclauses.c placeholder.c restrictinfo.c
-C013	C	src/backend/optimizer/util	2	1718	0	todo	paramassign.c inherit.c
-C014	C	src/backend/optimizer/util	2	2452	0	todo	appendinfo.c tlist.c
-C015	C	src/backend/optimizer/util	1	1537	0	todo	var.c
-C016	C	src/backend/optimizer/util	1	2364	0	todo	predtest.c
+C001	C	src/backend/statistics	3	1798	3	done	relation_stats.c mvdistinct.c stat_utils.c
+C002	C	src/backend/statistics	1	829	1	done	attribute_stats.c
+C003	C	src/backend/statistics	1	1799	1	done	dependencies.c
+C004	C	src/backend/statistics	1	1866	1	done	extended_stats_funcs.c
+C005	C	src/backend/statistics	1	2334	1	done	mcv.c
+C006	C	src/backend/statistics	1	2627	1	done	extended_stats.c
+C007	C	src/backend/partitioning	1	508	1	done	partdesc.c
+C008	C	src/backend/partitioning	1	3854	1	done	partprune.c
+C009	C	src/backend/partitioning	1	4983	1	done	partbounds.c
+C010	C	src/backend/optimizer/geqo	5	568	5	done	geqo_random.c geqo_copy.c geqo_recombination.c geqo_selection.c geqo_pool.c
+C011	C	src/backend/optimizer/geqo	3	1210	3	done	geqo_eval.c geqo_main.c geqo_erx.c
+C012	C	src/backend/optimizer/util	5	1998	5	done	joininfo.c extendplan.c orclauses.c placeholder.c restrictinfo.c
+C013	C	src/backend/optimizer/util	2	1718	2	done	paramassign.c inherit.c
+C014	C	src/backend/optimizer/util	2	2452	2	done	appendinfo.c tlist.c
+C015	C	src/backend/optimizer/util	1	1537	1	done	var.c
+C016	C	src/backend/optimizer/util	1	2364	1	done	predtest.c
 C017	C	src/backend/optimizer/util	1	2917	0	todo	plancat.c
 C018	C	src/backend/optimizer/util	1	3379	0	todo	relnode.c
 C019	C	src/backend/optimizer/util	1	4558	0	todo	pathnode.c

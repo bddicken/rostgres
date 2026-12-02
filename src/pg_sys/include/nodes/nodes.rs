@@ -136,3 +136,29 @@ pub fn DO_AGGSPLIT_COMBINE(as_: AggSplit) -> bool {
 pub fn DO_AGGSPLIT_SKIPFINAL(as_: AggSplit) -> bool {
     (as_ & AGGSPLITOP_SKIPFINAL as AggSplit) != 0
 }
+
+/// OUTER joins are those for which pushed-down quals must behave differently
+/// from the join's own quals.  This is in fact everything except INNER and
+/// SEMI joins.
+///
+/// ```c
+/// #define IS_OUTER_JOIN(jointype) \
+///     (((1 << (jointype)) & \
+///       ((1 << JOIN_LEFT) | \
+///        (1 << JOIN_FULL) | \
+///        (1 << JOIN_RIGHT) | \
+///        (1 << JOIN_ANTI) | \
+///        (1 << JOIN_RIGHT_ANTI))) != 0)
+/// ```
+///
+/// The shifts are of the int constant 1, so computed in int, as in C.
+#[inline(always)]
+pub fn IS_OUTER_JOIN(jointype: JoinType) -> bool {
+    ((1 as core::ffi::c_int) << jointype)
+        & ((1 << JOIN_LEFT)
+            | (1 << JOIN_FULL)
+            | (1 << JOIN_RIGHT)
+            | (1 << JOIN_ANTI)
+            | (1 << JOIN_RIGHT_ANTI))
+        != 0
+}

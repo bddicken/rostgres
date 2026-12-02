@@ -12,9 +12,13 @@ members = [
     "src/backend/catalog",
     "src/backend/lib",
     "src/backend/nodes",
+    "src/backend/optimizer/geqo",
+    "src/backend/optimizer/util",
     "src/backend/parser",
+    "src/backend/partitioning",
     "src/backend/regex",
     "src/backend/rewrite",
+    "src/backend/statistics",
     "src/backend/tsearch",
     "src/backend/utils/activity",
     "src/backend/utils/adt",
@@ -49,8 +53,12 @@ be_utils_mb = { path = "src/backend/utils/mb" }
 be_utils_sort = { path = "src/backend/utils/sort" }
 be_catalog = { path = "src/backend/catalog" }
 be_nodes = { path = "src/backend/nodes" }
+be_optimizer_geqo = { path = "src/backend/optimizer/geqo" }
+be_optimizer_util = { path = "src/backend/optimizer/util" }
 be_parser = { path = "src/backend/parser" }
+be_partitioning = { path = "src/backend/partitioning" }
 be_rewrite = { path = "src/backend/rewrite" }
+be_statistics = { path = "src/backend/statistics" }
 be_utils_activity = { path = "src/backend/utils/activity" }
 be_utils_cache = { path = "src/backend/utils/cache" }
 be_utils_error = { path = "src/backend/utils/error" }
@@ -82,6 +90,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(DEBUG_BOUNDED_SORT)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',
+    'cfg(GEQO_DEBUG)',
     'cfg(HASH_STATISTICS)',
     'cfg(ILIST_DEBUG)',
     'cfg(NOT_USED)',

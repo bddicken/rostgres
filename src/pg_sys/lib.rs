@@ -106,9 +106,11 @@ mod include {
         pub mod namespace;
         pub mod objectaccess;
         pub mod objectaddress;
+        pub mod partition;
         pub mod pg_aggregate;
         pub mod pg_attribute;
         pub mod pg_class;
+        pub mod pg_opfamily;
         pub mod pg_trigger;
         pub mod pg_type;
         pub mod schemapg;
@@ -177,9 +179,18 @@ mod include {
         pub mod tidbitmap;
         pub mod value;
     }
+    pub mod optimizer {
+        pub mod extendplan;
+        pub mod geqo;
+        pub mod geqo_gene;
+    }
     pub mod parser {
         pub mod parse_type;
         pub mod parsetree;
+    }
+    pub mod partitioning {
+        pub mod partbounds;
+        pub mod partprune;
     }
     pub mod portability {
         pub mod instr_time;
@@ -323,9 +334,11 @@ pub use include::catalog::index::*;
 pub use include::catalog::namespace::*;
 pub use include::catalog::objectaccess::*;
 pub use include::catalog::objectaddress::*;
+pub use include::catalog::partition::*;
 pub use include::catalog::pg_aggregate::*;
 pub use include::catalog::pg_attribute::*;
 pub use include::catalog::pg_class::*;
+pub use include::catalog::pg_opfamily::*;
 pub use include::catalog::pg_trigger::*;
 pub use include::catalog::pg_type::*;
 pub use include::catalog::schemapg::*;
@@ -374,8 +387,13 @@ pub use include::nodes::primnodes::*;
 pub use include::nodes::queryjumble::*;
 pub use include::nodes::tidbitmap::*;
 pub use include::nodes::value::*;
+pub use include::optimizer::extendplan::*;
+pub use include::optimizer::geqo::*;
+pub use include::optimizer::geqo_gene::*;
 pub use include::parser::parse_type::*;
 pub use include::parser::parsetree::*;
+pub use include::partitioning::partbounds::*;
+pub use include::partitioning::partprune::*;
 pub use include::pg_config_manual::*;
 pub use include::pgstat::*;
 pub use include::port::atomics::*;

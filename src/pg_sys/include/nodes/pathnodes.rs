@@ -41,3 +41,89 @@ pub unsafe fn planner_rt_fetch(rti: Index, root: *mut PlannerInfo) -> *mut Range
 pub unsafe fn IS_SIMPLE_REL(rel: *const RelOptInfo) -> bool {
     (*rel).reloptkind == RELOPT_BASEREL || (*rel).reloptkind == RELOPT_OTHER_MEMBER_REL
 }
+
+/// Is given relation partitioned?
+///
+/// It's not enough to test whether rel->part_scheme is set, because it might
+/// be that the basic partitioning properties of the input relations matched
+/// but the partition bounds did not.  Also, if we are able to prove a rel
+/// dummy (empty), we should henceforth treat it as unpartitioned.
+///
+/// ```c
+/// #define IS_PARTITIONED_REL(rel) \
+///     ((rel)->part_scheme && (rel)->boundinfo && (rel)->nparts > 0 && \
+///      (rel)->part_rels && !IS_DUMMY_REL(rel))
+/// ```
+#[inline(always)]
+pub unsafe fn IS_PARTITIONED_REL(rel: *mut RelOptInfo) -> bool {
+    !(*rel).part_scheme.is_null()
+        && !(*rel).boundinfo.is_null()
+        && (*rel).nparts > 0
+        && !(*rel).part_rels.is_null()
+        && !IS_DUMMY_REL(rel)
+}
+
+/// ```c
+/// #define IS_DUMMY_REL(r) is_dummy_rel(r)
+/// ```
+#[inline(always)]
+pub unsafe fn IS_DUMMY_REL(r: *mut RelOptInfo) -> bool {
+    is_dummy_rel(r)
+}
+
+/// Is the given relation a grouped relation?
+///
+/// ```c
+/// #define IS_GROUPED_REL(rel) \
+///     ((rel)->agg_info != NULL)
+/// ```
+#[inline(always)]
+pub unsafe fn IS_GROUPED_REL(rel: *const RelOptInfo) -> bool {
+    !(*rel).agg_info.is_null()
+}
+
+/// Test whether a RestrictInfo is "pushed down" to a given outer join, that
+/// is, whether it should be treated as a filter clause rather than a join
+/// clause at that outer join.
+///
+/// ```c
+/// #define RINFO_IS_PUSHED_DOWN(rinfo, joinrelids) \
+///     ((rinfo)->is_pushed_down || \
+///      !bms_is_subset((rinfo)->required_relids, joinrelids))
+/// ```
+#[inline(always)]
+pub unsafe fn RINFO_IS_PUSHED_DOWN(rinfo: *const RestrictInfo, joinrelids: Relids) -> bool {
+    (*rinfo).is_pushed_down || !bms_is_subset((*rinfo).required_relids, joinrelids)
+}
+
+/// Is the given relation an "other" relation?
+///
+/// ```c
+/// #define IS_OTHER_REL(rel) \
+///     ((rel)->reloptkind == RELOPT_OTHER_MEMBER_REL || \
+///      (rel)->reloptkind == RELOPT_OTHER_JOINREL || \
+///      (rel)->reloptkind == RELOPT_OTHER_UPPER_REL)
+/// ```
+#[inline(always)]
+pub unsafe fn IS_OTHER_REL(rel: *const RelOptInfo) -> bool {
+    (*rel).reloptkind == RELOPT_OTHER_MEMBER_REL
+        || (*rel).reloptkind == RELOPT_OTHER_JOINREL
+        || (*rel).reloptkind == RELOPT_OTHER_UPPER_REL
+}
+
+/// Convenience macro to get a sort/group refno from a PathTarget
+///
+/// ```c
+/// #define get_pathtarget_sortgroupref(target, colno) \
+///     ((target)->sortgrouprefs ? (target)->sortgrouprefs[colno] : (Index) 0)
+/// ```
+///
+/// The twin takes colno as an int, the type every caller indexes with.
+#[inline(always)]
+pub unsafe fn get_pathtarget_sortgroupref(target: *const PathTarget, colno: c_int) -> Index {
+    if !(*target).sortgrouprefs.is_null() {
+        *(*target).sortgrouprefs.offset(colno as isize)
+    } else {
+        0 as Index
+    }
+}

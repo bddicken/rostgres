@@ -93,30 +93,39 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-commit that added this file landed `objectaddress.c`, `guc.c` and
-`relcache.c`: **309 of 898 C files** are Rust. Phase A is done except the
-loadable encoding-conversion modules (A069 to A073); phase B is done except
-`elog.c` and the node-support files (section 8); phase C (planner and
-executor, 126 files, 213,595 lines) has just started. After C come D
-(commands, connections, postmaster: 97 files, 165,725 lines), E (storage,
-access methods, WAL, replication: 257 files, 289,662 lines), F and G.
+last commit landed 30 files (`partitioning`, `statistics`, `optimizer/geqo`
+and eleven files of `optimizer/util`): **339 of 898 C files** are Rust.
+Phase A is done except the loadable encoding-conversion modules (A069 to
+A073); phase B is done except `elog.c` and the node-support files
+(section 8); phase C (planner and executor, 126 files, 213,595 lines) is
+under way: 30 of its files are landed. After C come D (commands,
+connections, postmaster: 97 files, 165,725 lines), E (storage, access
+methods, WAL, replication: 257 files, 289,662 lines), F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
 `utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
-(the scanner and grammar stay generated C until phase F), `catalog`.
+(the scanner and grammar stay generated C until phase F), `catalog`,
+`partitioning`, `statistics`, `optimizer/geqo` (its seven files whose whole
+content is compiled out stay C and stay in `meson.build`: `geqo_cx.c`,
+`geqo_misc.c`, `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`,
+`geqo_px.c`; "not-built" in the ledger).
 
-**Test results on that commit.** The gate passed: 378 upstream test suites
-OK, 0 failed, 18 skipped; the wire-level replay of the regression suite
-identical to the oracle over 586 recordings and 309,177 protocol messages;
-the behavior suite (our own scenario tests, each sent to the oracle and to
-this tree) 156 tests and 152,642 steps identical.
+**Test results on that commit.** Every check of the gate passed: 378
+upstream test suites OK, 0 failed, 18 skipped; the wire-level replay of the
+regression suite identical to the oracle over 586 recordings and 309,177
+protocol messages; the behavior suite (our own scenario tests, each sent to
+the oracle and to this tree) 156 tests and 152,642 steps identical. The
+gate script itself stopped once at the behavior suite, on `soak/seed_2`,
+which is unstable (section 6); the suite was rerun in full and was
+identical, and the remaining steps (upstream suites, ledger) were run by
+hand.
 
 **Linux.** The Linux check (`port/docker/test.sh`, section 5 step 10) last
-ran on the commit before this one (`27588783a4`, 306 files): 372 OK, 20
-skipped, and the six failures pristine 19.0 has in that container. The
-commit that added this file changed `src/pg_sys/build.rs` (a generator for
-`catalog/schemapg.h`), so run the check on it or on the next commit.
+ran on `72ab71b1b4` (309 files, the commit with the `build.rs` generator
+for `catalog/schemapg.h`): 372 OK, 20 skipped, and the six failures
+pristine 19.0 has in that container. Run it again on this commit or the
+next (new crates, new `wrapper.h` headers).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -126,53 +135,57 @@ usage limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 **In flight when this was written.** Every job below was told to write its
 final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
 (inside `.git`, so it is never committed), with `TREE:` and `BASE:` on the
-first two lines. A new session collects from there (section 5, step 1). The
-thread ids let you read or resume a job with the T3 tools; all of them start
-`thread:delegated-task:command%3Amcp%3A`, shortened to `…` here, and the
-reports directory has the full ids in `threads.txt`.
+first two lines. A new session collects from there (section 5, step 1).
+The reports directory has the thread ids in `threads.txt`, with a running
+log of what was started and what each review said. Every job below has the
+base tree `3383cd378ebbd10bf0cc41dca5d217f58fcb3fd2` (the tree of commit
+`72ab71b1b4`), except clauses part 2.
 
-| Job | Files | Base tree | State | Report file |
+| Job | Files | State | Port tree | Report files |
 |---|---|---|---|---|
-| partbounds | `partitioning/partbounds.c` | `8f9fa333d5e0` | ported (tree `5d8132587e25`) and reviewed: take as is; waits for the next batch | `partbounds-review.md` |
-| part1 | `partitioning/partdesc.c`, `partprune.c` | `8f9fa333d5e0` | ported (tree `3b082fa449d8`) and reviewed: take as is; waits for the next batch | `part1.md`, `part1-review.md` |
-| opt1 | `optimizer/geqo` (8 files); `optimizer/util/joininfo.c`, `extendplan.c`, `orclauses.c`, `placeholder.c`, `restrictinfo.c` | `8f9fa333d5e0` | ported (tree `c1e655afc914`) and reviewed: take with one fix (the `GEQO_DEBUG` code goes under `#[cfg(GEQO_DEBUG)]`; exact text in section 2 of the review file); waits for the next batch | `opt1.md`, `opt1-review.md` |
-| opt2 | `optimizer/util/paramassign.c`, `inherit.c`, `appendinfo.c`, `tlist.c` | `7f1a054828c8` | ported (tree `9fad966c8947`) and reviewed: take as is; waits for the next batch | `opt2.md`, `opt2-review.md` |
-| opt3 | `optimizer/util/var.c`, `predtest.c` | `7f1a054828c8` | porter running | `opt3.md` |
-| stats1 | `statistics/mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`, `attribute_stats.c` | `8f9fa333d5e0` | porter running; side-by-side test for the ndistinct and dependencies serialise/deserialise functions | `stats1.md` |
-| stats2 | `statistics/mcv.c`, `extended_stats.c`, `extended_stats_funcs.c` | `8f9fa333d5e0` | porter running; side-by-side test for the MCV serialise/deserialise functions | `stats2.md` |
-
-Full tree ids: `8f9fa333d5e0db5c2a25f07efa9d9957660601f3`,
-`7f1a054828c8c11abf14f52f95bc275799d48c08` (bases);
-`5d8132587e25e56b23bf8c2e55b9abe416aa0243` (partbounds),
-`3b082fa449d8d7c5e7f3383d37166c8ba9e3e479` (part1),
-`c1e655afc914d45cbda5e94448ff8ac31db871af` (opt1),
-`9fad966c894723b736adf7bfeeb6e95490b75edb` (opt2).
+| plancat | `optimizer/util/plancat.c` | ported and reviewed: take as is; waits for the next batch | `96ef0ac5e8f405369c37c6a23ab352db99470a8c` | `plancat.md`, `plancat-review.md` |
+| relnode | `optimizer/util/relnode.c` | ported and reviewed: take as is; waits for the next batch | `e9cec1258011059539a981c56a008ad5c0aae5e9` | `relnode.md`, `relnode-review.md` |
+| pathnode | `optimizer/util/pathnode.c` | ported; reviewer running | `c751f9ad404593a4096b3bdfb4193cb47ac51edd` | `pathnode.md`, `pathnode-review.md` |
+| clauses1 | `optimizer/util/clauses.c`, part 1 of 2 (through `estimate_expression_value`) | ported and reviewed: take as is; does not land alone | `c2178a9efda3512d8f56c9f8291e88da81e06c2e` | `clauses1.md`, `clauses1-review.md` |
+| clauses2 | `clauses.c`, part 2 of 2 (from `eval_const_expressions_mutator`) | porter running, from part 1's tree; needs a reviewer, then `take.py 3383cd37... <its tree>` | | `clauses2.md` |
+| prep1 | `optimizer/prep/preptlist.c`, `prepqual.c`, `prepagg.c`, `prepunion.c` | ported; reviewer running | `d675ee0802b8cd081d6a8670c4ad11b041487b26` | `prep1.md`, `prep1-review.md` |
+| prepjt | `optimizer/prep/prepjointree.c` | porter running | | `prepjt.md` |
+| path1 | `optimizer/path/tidpath.c`, `clausesel.c`, `joinrels.c` | ported; reviewer running | `5cf8d5a314d62d785c1332c4a91e10b187e3ae85` | `path1.md`, `path1-review.md` |
+| path2 | `optimizer/path/pathkeys.c`, `joinpath.c` | porter running | | `path2.md` |
+| equiv | `optimizer/path/equivclass.c` | porter running | | `equiv.md` |
+| indxpath | `optimizer/path/indxpath.c` | porter running | | `indxpath.md` |
 
 Merge notes already known for these:
 
-- The crates `be_partitioning`, `be_statistics`, `be_optimizer_geqo` and
-  `be_optimizer_util` do not exist in `main` yet. Each is created by more
-  than one of these jobs in the same way; at the merge the copies differ
-  only in the `pub mod` lines of `crate.rs` (`postmerge.py` unites them),
-  and the root `Cargo.toml`, `src/backend/Cargo.toml`,
-  `src/backend/crate.rs` and `Cargo.lock` conflict (keep both sides' lines
-  once; for `Cargo.lock` keep either side and let cargo rewrite it).
-- partbounds: drop its `table_scan_getnextslot` twin (main has it) and its
-  duplicate `#include "partitioning/partdesc.h"` line in `wrapper.h`.
-- Several of these add the same twins (`is_orclause`, `IS_DUMMY_REL`,
-  `IS_PARTITIONED_REL`, `partition_bound_accepts_nulls`,
-  `partition_bound_has_default`, a `partitioning/partbounds.rs` twin file,
-  an `optimizer` module in `src/pg_sys/lib.rs`): keep one copy of each.
-- `optimizer/geqo/meson.build` also lists seven files whose whole content
-  is compiled out (`geqo_cx.c`, `geqo_misc.c`, `geqo_mutation.c`,
-  `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`; "not-built" in the
-  ledger). They stay in the build as they are.
+- The crates `be_optimizer_prep` and `be_optimizer_path` do not exist in
+  `main` yet; each is created by more than one of these jobs in the same
+  way (`postmerge.py` unites the `pub mod` lines). `be_optimizer_util`
+  exists: the jobs that "create" it again add registration lines that are
+  already there. After each take, drop repeated crate lines in the root
+  `Cargo.toml`, `src/backend/Cargo.toml` and `src/backend/crate.rs`
+  (a clean three-way apply appends them a second time), and for
+  `Cargo.lock` keep main's side and let cargo rewrite it.
+- These jobs copied twins from the trees of the last batch, which are now
+  in `main` (`is_orclause`, `is_notclause`, `get_notclausearg`,
+  `IS_DUMMY_REL`, `IS_PARTITIONED_REL`, `IS_GROUPED_REL`, `IS_OTHER_REL`,
+  `RINFO_IS_PUSHED_DOWN`, `IS_OUTER_JOIN`): where a twin file conflicts and
+  main has everything, `keepours.py`; `dedupfn.py` drops equal second
+  copies. New twins to keep one copy of: `PATH_REQ_OUTER` (relnode and
+  pathnode both add it), `REL_HAS_ALL_PART_PROPS`, `IS_DUMMY_APPEND`
+  (path1), `RelationGetParallelWorkers`, `table_relation_estimate_size`
+  (plancat), `DO_AGGSPLIT_SERIALIZE`, `DO_AGGSPLIT_DESERIALIZE` and a new
+  twin file `include/optimizer/tlist.rs` (prep1; `lib.rs` already has a
+  `pub mod optimizer` block, so add `pub mod tlist;` to it).
+- plancat: drop its duplicate `#include "statistics/statistics.h"`.
+- path1 adds `'cfg(SELECTIVITY_DEBUG)'` to the root `Cargo.toml`.
 
-**Next in the queue** after those: `optimizer/util` C017 `plancat.c`
-(2,917 lines), C018 `relnode.c` (3,379), C019 `pathnode.c` (4,558), C020
-`clauses.c` (6,819: split in two parts); then `optimizer/prep` (C021 to
-C023), `optimizer/path` (C024 to C031), `optimizer/plan` (C032 to C038),
-`executor` (C039 to C070).
+**Next in the queue** after those: `optimizer/path` C030 `allpaths.c`
+(5,160 lines), C031 `costsize.c` (6,774: two parts); `optimizer/plan` C032
+`planmain.c` and `planagg.c` with C033 `analyzejoins.c` (3,077 together),
+C034 `subselect.c` (3,466), C035 `setrefs.c` (3,901), C036 `initsplan.c`
+(4,101), C037 `createplan.c` (7,392: two parts), C038 `planner.c` (9,312:
+three parts); then `executor` (C039 to C070) and `pl/plpgsql` (C071 to
+C074).
 
 ## 4. Roles, briefs and tests
 
@@ -443,6 +456,17 @@ port of that batch. Record the commit and the result in
   `port/tools/shm-clean.sh` (the gate runs it first); `ipcs -m` shows them.
 - **The Linux container has no `rustfmt`**: generated bindings are one
   line there, so nothing in `build.rs` may depend on their formatting.
+- **`soak/seed_2` of the behavior suite is unstable.** About one run in
+  three or four it reports table hashes that differ at the tenth state
+  snapshot: one server has used one more transaction id than the other,
+  and the probe hashes `xmin`. The oracle against itself
+  (`compat/run-behavior.sh --self soak/seed_2`) differs the same way, so
+  it is the test (seen 2026-12-02 with eight sub-agents loading the
+  machine; the statement that takes the extra id was not found). When the
+  gate stops there: rerun the test alone a few times and with `--self`;
+  if `--self` shows the same difference, rerun the suite and run the
+  gate's remaining steps (upstream suites, `ledger.py`). Any other
+  difference is a port's.
 - **Old worktrees.** `~/.t3/worktrees/oxigres/` holds one checkout per
   past porter (over 150). They are disposable except those of jobs still
   in flight; `git worktree prune` after deleting directories.

@@ -24,7 +24,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_optimizer_geqo"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_optimizer_util"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_parser"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_partitioning"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -39,6 +60,13 @@ dependencies = [
 
 [[package]]
 name = "be_rewrite"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_statistics"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -153,9 +181,13 @@ dependencies = [
  "be_catalog",
  "be_lib",
  "be_nodes",
+ "be_optimizer_geqo",
+ "be_optimizer_util",
  "be_parser",
+ "be_partitioning",
  "be_regex",
  "be_rewrite",
+ "be_statistics",
  "be_tsearch",
  "be_utils_activity",
  "be_utils_adt",

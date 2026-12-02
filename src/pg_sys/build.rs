@@ -56,6 +56,8 @@ const BLOCKLIST: &[&str] = &[
     // locals (tsvector_op.rs), which a glob import would make a compile
     // error; no ported code needs the global itself.
     "numattr",
+    // catalog/partition.h: UINT64CONST.
+    "HASH_PARTITION_SEED",
     // c.h / postgres_ext.h
     "InvalidOid",
     "InvalidSubTransactionId",

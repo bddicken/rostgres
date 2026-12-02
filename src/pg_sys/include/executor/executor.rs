@@ -161,6 +161,15 @@ pub unsafe fn GetPerTupleExprContext(estate: *mut EState) -> *mut ExprContext {
     }
 }
 
+/// ```c
+/// #define GetPerTupleMemoryContext(estate) \
+///     (GetPerTupleExprContext(estate)->ecxt_per_tuple_memory)
+/// ```
+#[inline(always)]
+pub unsafe fn GetPerTupleMemoryContext(estate: *mut EState) -> MemoryContext {
+    (*GetPerTupleExprContext(estate)).ecxt_per_tuple_memory
+}
+
 /// Reset an EState's per-output-tuple exprcontext, if one's been created
 ///
 /// ```c

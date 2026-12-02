@@ -110,6 +110,39 @@ pub unsafe fn table_beginscan_strat(
     )
 }
 
+/// Start a scan of `rel`. Returned tuples pass a visibility test of
+/// `snapshot`, and if nkeys != 0, the results are filtered by those scan keys.
+///
+/// flags is a bitmask of ScanOptions. No SO_INTERNAL_FLAGS are permitted.
+///
+/// ```c
+/// static inline TableScanDesc
+/// table_beginscan(Relation rel, Snapshot snapshot,
+///                 int nkeys, ScanKeyData *key, uint32 flags)
+/// {
+///     uint32      internal_flags = SO_TYPE_SEQSCAN |
+///         SO_ALLOW_STRAT | SO_ALLOW_SYNC | SO_ALLOW_PAGEMODE;
+///
+///     return table_beginscan_common(rel, snapshot, nkeys, key, NULL,
+///                                   internal_flags, flags);
+/// }
+/// ```
+///
+/// The OR of enumerators is an int, converted to uint32 by the assignment.
+#[inline(always)]
+pub unsafe fn table_beginscan(
+    rel: Relation,
+    snapshot: Snapshot,
+    nkeys: c_int,
+    key: *mut ScanKeyData,
+    flags: uint32,
+) -> TableScanDesc {
+    let internal_flags: uint32 =
+        (SO_TYPE_SEQSCAN | SO_ALLOW_STRAT | SO_ALLOW_SYNC | SO_ALLOW_PAGEMODE) as uint32;
+
+    table_beginscan_common(rel, snapshot, nkeys, key, null_mut(), internal_flags, flags)
+}
+
 /// table_beginscan_tid is an alternative entry point for setting up a
 /// TableScanDesc for a Tid scan. As with bitmap scans, it's worth using
 /// the same data structure although the behavior is rather different.

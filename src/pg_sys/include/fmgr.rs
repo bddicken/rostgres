@@ -59,6 +59,12 @@ pub unsafe fn PG_GETARG_INT32(fcinfo: FunctionCallInfo, n: usize) -> int32 {
     DatumGetInt32(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_UINT32(n) DatumGetUInt32(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_UINT32(fcinfo: FunctionCallInfo, n: usize) -> uint32 {
+    DatumGetUInt32(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_UINT16(n) DatumGetUInt16(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_UINT16(fcinfo: FunctionCallInfo, n: usize) -> uint16 {
@@ -198,6 +204,12 @@ pub unsafe fn PG_GETARG_BYTEA_P_COPY(fcinfo: FunctionCallInfo, n: usize) -> *mut
 #[inline(always)]
 pub unsafe fn DatumGetByteaP(X: Datum) -> *mut bytea {
     PG_DETOAST_DATUM(X) as *mut bytea
+}
+
+/// `#define PG_GETARG_BYTEA_P(n) DatumGetByteaP(PG_GETARG_DATUM(n))`
+#[inline(always)]
+pub unsafe fn PG_GETARG_BYTEA_P(fcinfo: FunctionCallInfo, n: usize) -> *mut bytea {
+    DatumGetByteaP(PG_GETARG_DATUM(fcinfo, n))
 }
 
 /// `#define DatumGetByteaPP(X) ((bytea *) PG_DETOAST_DATUM_PACKED(X))`

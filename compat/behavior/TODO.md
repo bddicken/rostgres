@@ -160,6 +160,48 @@ Every area of the server counts the same: the port will replace all of it.
 - [x] P2. Pipelining.
 - [x] P3. Password and SCRAM authentication, `pg_hba.conf` rules.
 
+## Round 3 (2026-12-01): psql and what else clients send
+
+The standard psql, the reference installation's, run against both servers
+(`--@ psql` ... `--@ end psql`).
+
+- [x] Q1. Runner: the `--@ psql` block.
+- [x] Q2. `psql/describe` (relations), `psql/describe_objects` (everything
+  else) and `psql/describe_system` (what initdb leaves): every describe
+  command (`\d` and its family, `\sf`, `\sv`, `\l`, `\z`) with its
+  modifiers and patterns. Left out: GiST, the whole of `\dfS` and `\dOS`
+  (megabytes; patterns instead), `\l+`, `\db+`.
+- [x] Q3. The other commands that use the server in their own way:
+  `psql/copy`, `execution`, `extended` (`\bind`, `\parse`, pipelines),
+  `variables`, `errors`, `session` (`\c`, `\encoding`, notifications),
+  `files`, `large_objects`, `output`.
+- [ ] Q11. psql pads aligned columns before the runner masks paths. The two
+  clusters of a test have paths of equal length, so `@RUN@` is safe; the
+  two install prefixes do not, so a test whose aligned psql output showed
+  one would differ for that alone. None does today.
+
+Ideas listed the same day, not started:
+
+- [ ] Q4. The schema-reading queries of other clients, captured once and
+  replayed: JDBC metadata calls, Rails, Django, SQLAlchemy, Prisma.
+- [ ] Q5. The other client programs against both servers: `pg_dump` in
+  custom, directory and tar formats with filters, `pg_restore --list`,
+  `pg_dumpall`, `vacuumdb`, `reindexdb`, `pg_amcheck`, `pg_checksums`,
+  `pg_controldata`.
+- [ ] Q6. A seeded protocol fuzzer: malformed, truncated and out-of-order
+  messages, a client that vanishes mid-`COPY`, the function-call message.
+- [ ] Q7. The server outside SQL: configuration reload, bad values in
+  `postgresql.conf`, single-user mode, `postgres -C`, the server log.
+- [ ] Q8. Query identifiers: `compute_query_id`, `pg_stat_statements`,
+  `EXPLAIN VERBOSE`.
+- [ ] Q9. Errors and limits, generated: syntax errors with their positions,
+  1,600 columns, 63-byte names, index key size, stack depth.
+- [ ] Q10. Features no scenario test uses (by a search for the keywords):
+  `CREATE ACCESS METHOD`, `CREATE TRANSFORM`, `COPY ... ON_ERROR`,
+  `NULLS NOT DISTINCT`, `DISCARD`, `pg_buffercache`, `pg_prewarm`,
+  `uuid-ossp`, procedural languages other than PL/pgSQL. Thin:
+  `CREATE STATISTICS`, `SECURITY LABEL`.
+
 ## Found in pristine PostgreSQL 19.0
 
 Not differences between the two servers: both do the same. Candidates for
@@ -192,6 +234,15 @@ reports upstream, and things the port has to reproduce until then.
   nothing removes either; the step that copies init forks over main forks
   then finds the main fork in its way. The test cannot be in the suite as it
   is, because the reference server itself fails.
+- psql's `\flush` always counts as failed: `common.c` has
+  `success = PQflush(pset.db)`, and `PQflush` returns 0 when everything was
+  sent. Under `ON_ERROR_STOP` psql ends with status 3 and prints nothing.
+  Read in the source; `psql/extended` uses `\flush` with `ON_ERROR_STOP`
+  off. A client matter: the port keeps psql in C for now.
+- pg_dump writes a language created with `HANDLER plpgsql_call_handler` as
+  a bare `CREATE LANGUAGE name`, which does not load ("extension ... is
+  not available"). Reported by the author of `psql/describe_objects`, which
+  avoids it; not looked into.
 - `DROP EXTENSION ... CASCADE` fails in a session that has not yet opened a
   dependent GiST index whose operator class takes options (pg_trgm, ltree,
   intarray): 22023 "operator class gist_trgm_ops has no options", or XX000

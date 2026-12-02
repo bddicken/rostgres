@@ -103,8 +103,9 @@ A test is a `.sql` file under `tests/`, in a directory named for its area.
 Statements end with a semicolon and are split the way psql splits them
 (quotes, dollar quotes, comments, parentheses and `BEGIN ATOMIC` bodies are
 understood). Each statement is one step. psql's backslash commands are not
-available; the one exception is that the data of `COPY ... FROM STDIN`
-follows the statement and ends with `\.`.
+available there; the data of `COPY ... FROM STDIN` follows the statement and
+ends with `\.`. What psql itself should run goes in a `--@ psql` block (see
+"psql").
 
 A test starts in an empty database `postgres` as superuser `postgres`. Lines
 starting with `--@` are directives:
@@ -135,6 +136,7 @@ starting with `--@` are directives:
 | `--@ fetch PORTAL [N]` | A step of its own: Execute the named portal, at most N rows of it (all if N is left out), Sync. |
 | `--@ pipeline` ... `--@ end pipeline` | The statements and `--@ execute`, `--@ close`, `--@ fetch` steps in between are sent back to back by the extended protocol, with one Sync at the end, and only then is the answer read. One step. |
 | `--@ sync` | Inside a pipeline: a Sync here, and the pipeline goes on. |
+| `--@ psql [OPTION...]` ... `--@ end psql` | The lines in between are given to psql as they are. One step: everything psql prints is compared. See "psql". |
 | `--@ hba LINE` | A line for the top of this test's `pg_hba.conf`, e.g. `local all alice scram-sha-256`. The cluster listens only on a Unix socket, so the lines are `local` ones. |
 
 The directives for one statement (`error`, `unordered`, `bind`, `extended`,
@@ -288,6 +290,70 @@ results in binary under `binary`. Parameters of an `--@ execute` go in
 binary when the session prepared the statement with `--@ prepare` (the
 runner then knows their types); parameters inside a pipeline always go as
 text.
+
+### psql
+
+The runner's own client does not know psql's backslash commands. A test that
+wants them hands a block to the real psql:
+
+```sql
+--@ psql
+\d+ orders
+\df+ order_total
+SELECT count(*) FROM orders \gset
+\echo :count
+--@ end psql
+```
+
+The same psql, the reference installation's, is run against each server, so
+a difference in what it prints is the server's doing: `\d` and its family
+are catalog queries, some of them large, and `\copy`, `\gdesc`, `\bind`,
+`\lo_import` and others each use the protocol in their own way. The block
+is one step. What is compared is every line psql prints, standard output
+and standard error in the order they were written, and how psql ended.
+
+- psql reads the block from its standard input, as `psql < file` would. It
+  is started with `--no-psqlrc`, `ON_ERROR_STOP=1`, `LC_ALL=C`, and connects
+  as the current session would (its user, database and password), but in a
+  **connection of its own**: it does not see the session's temporary tables,
+  open transaction or settings, and it is gone when the block ends.
+  Its working directory is `@RUN@`, and a `\c` that names no host finds
+  this cluster.
+- Words after `--@ psql` are more command-line options, split at blanks
+  (there is no quoting, so a value cannot hold a blank):
+  `--@ psql --csv`, `--@ psql --tuples-only --no-align`,
+  `--@ psql --echo-hidden`.
+- Because of `ON_ERROR_STOP`, psql stops at the first command that fails,
+  SQL or backslash, and ends with an error. A block where that is meant is
+  marked `--@ error` before `--@ psql`; an unmarked block whose psql ends
+  with an error on the reference server makes the test `INVALID`. A block
+  that goes on past errors says so itself with `\set ON_ERROR_STOP off`;
+  the errors are then compared like any other output, and nothing checks
+  that they were meant.
+- `@RUN@` is the cluster directory, as everywhere, in the block and in the
+  options.
+- No other directive can be inside the block.
+- A `\copy ... from stdin` is followed by its data and a `\.` line even
+  when the command is meant to fail: psql skips input up to the next `\.`
+  either way, and would swallow the rest of the block.
+- In a quoted `\echo` argument psql reads a backslash as an escape; a label
+  that names a command is written `'\\gset'`.
+- Keep a block to one subject, so that a difference points at little: one
+  family of describe commands, not all of them.
+
+Two things are masked in what psql prints, as they are left out of the wire
+comparison: the file and line of a `LOCATION:` line (verbose errors; the
+routine name is compared), and the process ID in the report of a
+notification.
+
+What must stay out, because it differs between two runs of one server:
+`\conninfo` (a process ID), `\timing`, `\watch` (it prints the time),
+`\l+` and `\db+` (the size of a database's directory), `\di+` of a GiST
+index (see `compat/EXEMPTIONS.md`), and anything that asks for input
+(`\prompt`, `\password`, `\e`).
+
+The settings variants apply, since they are the server's. `--protocol` does
+not: psql chooses its own messages.
 
 ### Passwords
 

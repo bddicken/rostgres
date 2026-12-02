@@ -114,20 +114,30 @@ const _: () = assert!(
     (SIZEOF_DSA_POINTER == 4 && DSA_OFFSET_WIDTH == 27)
         || (SIZEOF_DSA_POINTER == 8 && DSA_OFFSET_WIDTH == 40)
 );
-const _: () = {
+const fn dsa_pointer_format_is(want: &[u8]) -> bool {
     let fmt = DSA_POINTER_FORMAT.to_bytes();
-    let want: &[u8] = if SIZEOF_DSA_POINTER == 4 {
-        b"%08x"
-    } else {
-        b"%016llx"
-    };
-    assert!(fmt.len() == want.len());
+    if fmt.len() != want.len() {
+        return false;
+    }
     let mut i = 0;
     while i < fmt.len() {
-        assert!(fmt[i] == want[i]);
+        if fmt[i] != want[i] {
+            return false;
+        }
         i += 1;
     }
-};
+    true
+}
+/*
+ * DSA_POINTER_FORMAT is "%08x" or "%016" PRIx64, and PRIx64 is "llx" on
+ * macOS and "lx" in glibc.  dsa_dump() writes "%016llx" with a u64 argument
+ * on both (RULES.md, section 5); the bytes printed are the same.
+ */
+const _: () = assert!(if SIZEOF_DSA_POINTER == 4 {
+    dsa_pointer_format_is(b"%08x")
+} else {
+    dsa_pointer_format_is(b"%016llx") || dsa_pointer_format_is(b"%016lx")
+});
 
 /*
  * How many segments to create before we double the segment size.  If this is

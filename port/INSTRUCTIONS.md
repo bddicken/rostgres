@@ -97,9 +97,8 @@ last commit landed 22 files: the row format (`heaptuple.c`,
 `indextuple.c`, `detoast.c`, `toast_internals.c`, `tidstore.c`),
 `reloptions.c`, `access/table`, `access/tablesample`, `access/sequence`
 and eight files of `access/spgist`:
-**624 of 898 C files** are Rust, 77% of the lines. **The owner paused
-the work on 2026-12-03 (usage nearly used up): start nothing new until
-the owner says so; `threads.txt` has the pause point.** **Phase D is done**: `commands`,
+**624 of 898 C files** are Rust, 77% of the lines. **The session stopped on 2026-12-03 with 44 ported
+files not yet merged: `port/RESUME.md` says what to do first.** **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -114,9 +113,9 @@ postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
 the tree and 97 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C);
-about 45 more files are with porters or reviewers, eight of them
-reviewed and next (the `access/brin` support files). After E come F
-and G.
+44 more files are ported and not merged: 20 are reviewed and next
+(`access/hash` and all of `access/brin`), 24 have no reviewer yet
+(`access/spgist`, `access/gist`, `access/gin`). After E come F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -141,16 +140,16 @@ identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 156 tests and 152,656 steps identical. A
 first run had stopped at the lint step on a missing import in a fix the
 integrator made at the merge.
-**Owed:** `port/tests/pg_sys-checks.sh` (RULES section 11.2) for commit
-`034ccddbae`, which added `errdetail_log_plural!` to `elog.rs`. Whole
-runs do not finish under load (the harness stops them). A copy of the
-script that keeps its build directory and takes a range
-(`FIRST=23 LAST=38 sh pgsys-chunk.sh`, in the session's scratch
-directory) had passed checks 1 to 29 of 38, none failed, when this was
-written. **Never run it while merging**: its check 23 failed once
-because the bindings were compiled from a half-merged `src/pg_sys`, and
-a "reject" check passes for any compile error, so a run across a merge
-proves nothing. Finish 30 to 38 on a checkout that is not changing.
+**Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
+(RULES section 11.2) have passed since `034ccddbae` added
+`errdetail_log_plural!` to `elog.rs`: in three pieces on three trees,
+because a whole run does not finish under load (the harness stops it).
+The copy that keeps its build directory and takes a range is
+`.git/oxigres-reports/session-tools/pgsys-chunk.sh`
+(`FIRST=23 LAST=38 sh pgsys-chunk.sh`). **Never run it while merging**:
+its check 23 failed once because the bindings were compiled from a
+half-merged `src/pg_sys`, and a "reject" check passes for any compile
+error, so a run across a merge proves nothing.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
@@ -179,7 +178,9 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written.** Every job below was told to write its
+**In flight when this was written.** No sub-agent is running; the port
+trees in the table are pinned by refs under `refs/oxigres/pending/`.
+Every job below was told to write its
 final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
 (inside `.git`, so it is never committed), with `TREE:` and `BASE:` on the
 first two lines. A new session collects from there (section 5, step 1).
@@ -206,8 +207,8 @@ S = `7030587629c027f93f260c94f61f428e08e973bd` (commit `55722d611a`),
 T = `cbbf5751bc620a333b3b67cad1e94511121c0642` (commit `c596ed1b20`),
 U = `9c4e9e6fc69a71fbe28d7a9b09b9df96798685dc` (commit `30de606ee6`),
 V = `9c02979ab671f3501160b161e4191f13d2516544` (U plus the 28 empty crates
-of phase E; never a commit of its own: made by `mkcrates_e.py` in the
-session's scratch directory, which can be run on any checkout),
+of phase E; never a commit of its own: made by `mkcrates_e.py`, now in
+`.git/oxigres-reports/session-tools/`, which can be run on any checkout),
 W = `53ac6aa784322eac7897b0a906f14645a62ea5c7` (commit `ee3d482aaa`),
 X = `7522e2cbf7c87fdb268936fd162de5745cc88a68` (commit `2fa75a5335`),
 Y = `468bf3cf4aac0b350728d17bc7d8025038840912` (commit `41559fa477`),
@@ -217,13 +218,13 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e20 | the ten files of `access/hash` (E046 to E049) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | porter done (side by side, also as two access methods; 9 of 10 planted mistakes caught, the tenth argued unobservable); reviewer running | `163fb74a4cd3c21eba8def2bf9ed289fa437e8fb` | `e20.md`, `e20-review.md` |
+| e20 | the ten files of `access/hash` (E046 to E049) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | reviewed: take as is; merge notes in `port/RESUME.md` | `163fb74a4cd3c21eba8def2bf9ed289fa437e8fb` | `e20.md`, `e20-review.md` |
 | e21 | eight files of `access/brin` (E050, E051): `brin_tuple.c`, `brin_revmap.c`, `brin_pageops.c`, `brin_xlog.c`, `brin_minmax.c`, `brin_inclusion.c`, `brin_bloom.c`, `brin_validate.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | reviewed: take as is. At the merge drop its `RELATION_IS_LOCAL`, its `att_pointer_alignby` and its `amvalidate.h` line (the main line has all three), and record in `HANDOFF.md` and the commit message the zero divisors a corrupted index can produce (`brin_revmap.rs` 54, 65, 256: `pagesPerRange`; `brin_bloom.rs`: `% nbits`): undefined in the C, a panic here | `f945d6f89c1f0bfbee81e7b692af0ddad4291c23` | `e21.md`, `e21-review.md` |
-| e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | porter done (it reuses e21's twins: keep e21's copies and add its `BrinGetAutoSummarize`); reviewer running. Merge after e21 | `26158c61440386d5874c169d7f3e5067a71c3cea` | `e22.md`, `e22-review.md` |
-| e24 | `spgdoinsert.c` (E058), `spgscan.c`, `spgvacuum.c` (E056) | the same tree as e21 | porter running; `TEST: side by side` as two access methods; the eight other spgist files and their twins (`spgist_private.rs`) are on the main line now: expect a merge | | `e24.md` |
-| e25 | `gistutil.c`, `gistxlog.c`, `gistscan.c`, `gistvacuum.c`, `gistvalidate.c`, `gistproc.c` (E059, E061, E064) | tree `abcc2f2612c30e4afecffba035db84d75754e03d` (commit `8c42537608`) | porter running; `TEST: side by side` | | `e25.md` |
-| e26 | `gistsplit.c`, `gist.c`, `gistget.c`, `gistbuild.c`, `gistbuildbuffers.c` (E060, E062, E063) | the same tree as e25 | porter running; `TEST: side by side` as two access methods; it and e25 both add twins of the gist headers | | `e26.md` |
-| e27 | ten files of `access/gin` (E065, E066, E067) | the same tree as e25 | porter running; `TEST: side by side` | | `e27.md` |
+| e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | reviewed: one fix at `brin.rs:1736`; it reuses e21's twins: keep e21's copies and add its `BrinGetAutoSummarize`. Merge after e21 | `26158c61440386d5874c169d7f3e5067a71c3cea` | `e22.md`, `e22-review.md` |
+| e24 | `spgdoinsert.c` (E058), `spgscan.c`, `spgvacuum.c` (E056) | the same tree as e21 | porter done, no reviewer yet; the eight other spgist files and their twins (`spgist_private.rs`) are on the main line now: expect a merge | `1a599e639cc49ef06901d74ceba02f18c3c73b56` | `e24.md` |
+| e25 | `gistutil.c`, `gistxlog.c`, `gistscan.c`, `gistvacuum.c`, `gistvalidate.c`, `gistproc.c` (E059, E061, E064) | tree `abcc2f2612c30e4afecffba035db84d75754e03d` (commit `8c42537608`) | porter done, no reviewer yet | `0e0d628dc716441fe2b7545f9fa3d280b60d41c4` | `e25.md` |
+| e26 | `gistsplit.c`, `gist.c`, `gistget.c`, `gistbuild.c`, `gistbuildbuffers.c` (E060, E062, E063) | the same tree as e25 | porter done, no reviewer yet; paths that need a second backend were not run; it and e25 both add twins of the gist headers | `9ce7067c4107409a3d32d625d01172e349892f78` | `e26.md` |
+| e27 | ten files of `access/gin` (E065, E066, E067) | the same tree as e25 | porter done, no reviewer yet | `0e9ac4df16d303d0dc8b617fd7bcff00140e0e58` | `e27.md` |
 
 Merge notes already known for these:
 

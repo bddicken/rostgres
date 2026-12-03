@@ -265,7 +265,7 @@ unsafe fn _mdfd_open_flags() -> c_int {
          * PG_O_DIRECT is O_DIRECT, or 0x80000000 (an unsigned int in C) where
          * fd.c simulates it with F_NOCACHE (macOS).  `flags |= PG_O_DIRECT`
          * converts the result back to int, which keeps the bits; so does the
-         * cast of bindgen's value.
+         * cast of the twin's value (storage/fd.rs).
          */
         flags |= PG_O_DIRECT as c_int;
     }

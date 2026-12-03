@@ -345,6 +345,12 @@ const BLOCKLIST: &[&str] = &[
 const SYSTEM_ALLOWLIST: &[&str] = &[
     // <stdio.h>
     "fread",
+    // <lz4.h> (access/common/toast_compression.c, under USE_LZ4)
+    "LZ4_compressBound",
+    "LZ4_compress_default",
+    "LZ4_decompress_safe",
+    "LZ4_decompress_safe_partial",
+    "LZ4_versionNumber",
     // utils/time/snapmgr.c
     "fwrite",
     "fileno",
@@ -1289,6 +1295,9 @@ const CONFIG_CFGS: &[&str] = &[
     // utils/pg_locale.h (the icu member of pg_locale_struct), the ICU
     // headers in system_headers.h, and utils/adt/pg_locale_icu.c
     "USE_ICU",
+    // access/common/toast_compression.c: the lz4 functions, and <lz4.h> in
+    // system_headers.h
+    "USE_LZ4",
     // utils/adt/pg_locale_libc.c: its own mbstowcs_l() and wcstombs_l()
     // where the C library has none
     "HAVE_MBSTOWCS_L",
@@ -1904,11 +1913,13 @@ fn main() {
     // The same for libxml2 (the `libxml` variable), whose headers
     // system_headers.h includes under USE_LIBXML.  On macOS the libxml2 of
     // the SDK has no compiler arguments: its headers are found through
-    // -isysroot.
+    // -isysroot.  And for lz4 (the `lz4` variable), whose <lz4.h>
+    // system_headers.h includes under USE_LZ4.
     for (symbol, var) in [
         ("USE_OPENSSL", "ssl"),
         ("ENABLE_GSS", "gssapi"),
         ("USE_LIBXML", "libxml"),
+        ("USE_LZ4", "lz4"),
         ("USE_PAM", "pam"),
         ("USE_LDAP", "ldap"),
     ] {

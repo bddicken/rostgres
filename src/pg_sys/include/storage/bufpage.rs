@@ -400,3 +400,33 @@ pub unsafe fn PageClearHasFreeLinePointers(page: Page) {
     (*(page as PageHeader)).pd_flags =
         ((*(page as PageHeader)).pd_flags as c_int & !PD_HAS_FREE_LINES) as uint16;
 }
+
+/// ```c
+/// static inline void
+/// PageClearFull(Page page)
+/// {
+///     ((PageHeader) page)->pd_flags &= ~PD_PAGE_FULL;
+/// }
+/// ```
+///
+/// Computed in int and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageClearFull(page: Page) {
+    (*(page as PageHeader)).pd_flags =
+        ((*(page as PageHeader)).pd_flags as c_int & !PD_PAGE_FULL) as uint16;
+}
+
+/// ```c
+/// static inline void
+/// PageClearAllVisible(Page page)
+/// {
+///     ((PageHeader) page)->pd_flags &= ~PD_ALL_VISIBLE;
+/// }
+/// ```
+///
+/// Computed in int and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageClearAllVisible(page: Page) {
+    (*(page as PageHeader)).pd_flags =
+        ((*(page as PageHeader)).pd_flags as c_int & !PD_ALL_VISIBLE) as uint16;
+}

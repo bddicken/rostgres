@@ -136,6 +136,7 @@ mod include {
         pub mod int;
         pub mod int128;
         pub mod kwlookup;
+        pub mod pg_lzcompress;
         pub mod pg_prng;
         pub mod relpath;
     }
@@ -415,6 +416,7 @@ pub use include::common::hashfn_unstable::*;
 pub use include::common::int::*;
 pub use include::common::int128::*;
 pub use include::common::kwlookup::*;
+pub use include::common::pg_lzcompress::*;
 pub use include::common::pg_prng::*;
 pub use include::common::relpath::*;
 pub use include::datatype::timestamp::*;

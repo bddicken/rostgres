@@ -368,3 +368,11 @@ extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
 #ifdef HAVE_POLL_H
 #include <poll.h>
 #endif
+
+/*
+ * access/common/toast_compression.c: <lz4.h>, under the same #ifdef.  The
+ * include directories are Meson's for the lz4 dependency.
+ */
+#ifdef USE_LZ4
+#include <lz4.h>
+#endif

@@ -45,6 +45,63 @@ pub unsafe fn pq_writeint64(buf: *mut StringInfoData, i: uint64) {
     (*buf).len = ((*buf).len as usize).wrapping_add(size_of::<uint64>()) as c_int;
 }
 
+/// Append a null-terminated text string (with conversion) to a buffer with
+/// preallocated space.
+///
+/// NB: The pre-allocated space needs to be sufficient for the string after
+/// converting to client encoding.
+///
+/// NB: passed text string must be null-terminated, and so is the data
+/// sent to the frontend.
+///
+/// ```c
+/// static inline void
+/// pq_writestring(StringInfoData *pg_restrict buf, const char *pg_restrict str)
+/// {
+///     int         slen = strlen(str);
+///     char       *p;
+///
+///     p = pg_server_to_client(str, slen);
+///     if (p != str)               /* actual conversion has been done? */
+///         slen = strlen(p);
+///
+///     Assert(buf->len + slen + 1 <= buf->maxlen);
+///
+///     memcpy(buf->data + buf->len, p, slen + 1);
+///     buf->len += slen + 1;
+///
+///     if (p != str)
+///         pfree(p);
+/// }
+/// ```
+///
+/// strlen()'s size_t is converted to the int slen; slen + 1 is an int,
+/// converted to size_t for memcpy.
+#[inline(always)]
+pub unsafe fn pq_writestring(buf: *mut StringInfoData, str: *const c_char) {
+    let mut slen: c_int = crate::libc::strlen(str) as c_int;
+    let p: *mut c_char;
+
+    p = pg_server_to_client(str, slen);
+    if !core::ptr::eq(p as *const c_char, str) {
+        /* actual conversion has been done? */
+        slen = crate::libc::strlen(p) as c_int;
+    }
+
+    Assert!((*buf).len.wrapping_add(slen).wrapping_add(1) <= (*buf).maxlen);
+
+    crate::libc::memcpy(
+        (*buf).data.offset((*buf).len as isize) as *mut c_void,
+        p as *const c_void,
+        slen.wrapping_add(1) as usize,
+    );
+    (*buf).len = (*buf).len.wrapping_add(slen.wrapping_add(1));
+
+    if !core::ptr::eq(p as *const c_char, str) {
+        pfree(p as *mut c_void);
+    }
+}
+
 /// append a binary [u]int8 to a StringInfo buffer
 #[inline(always)]
 pub unsafe fn pq_sendint8(buf: StringInfo, i: uint8) {

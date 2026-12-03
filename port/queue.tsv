@@ -337,10 +337,10 @@ E032	E	src/backend/access/rmgrdesc	5	297	0	todo	tblspcdesc.c clogdesc.c smgrdesc
 E033	E	src/backend/access/rmgrdesc	5	537	0	todo	dbasedesc.c mxactdesc.c brindesc.c gistdesc.c standbydesc.c
 E034	E	src/backend/access/rmgrdesc	5	1192	0	todo	spgdesc.c hashdesc.c gindesc.c nbtdesc.c xlogdesc.c
 E035	E	src/backend/access/rmgrdesc	2	992	0	todo	heapdesc.c xactdesc.c
-E036	E	src/backend/access/common	5	815	0	todo	scankey.c bufmask.c printsimple.c session.c relation.c
-E037	E	src/backend/access/common	5	1793	0	todo	tupconvert.c syncscan.c attmap.c toast_compression.c printtup.c
+E036	E	src/backend/access/common	5	815	5	done	scankey.c bufmask.c printsimple.c session.c relation.c
+E037	E	src/backend/access/common	5	1793	5	done	tupconvert.c syncscan.c attmap.c toast_compression.c printtup.c
 E038	E	src/backend/access/common	4	2453	0	todo	indextuple.c tidstore.c toast_internals.c detoast.c
-E039	E	src/backend/access/common	1	1464	0	todo	tupdesc.c
+E039	E	src/backend/access/common	1	1464	1	done	tupdesc.c
 E040	E	src/backend/access/common	1	2292	0	todo	heaptuple.c
 E041	E	src/backend/access/common	1	2392	0	todo	reloptions.c
 E042	E	src/backend/access/tablesample	3	525	0	todo	tablesample.c bernoulli.c system.c

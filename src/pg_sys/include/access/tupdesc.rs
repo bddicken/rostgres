@@ -107,3 +107,19 @@ pub unsafe fn PinTupleDesc(tupdesc: TupleDesc) {
         IncrTupleDescRefCount(tupdesc);
     }
 }
+
+/// ```c
+/// #define TupleDescSize(src) \
+///     (offsetof(struct TupleDescData, compact_attrs) + \
+///      (src)->natts * sizeof(CompactAttribute) + \
+///      (src)->natts * sizeof(FormData_pg_attribute))
+/// ```
+///
+/// natts is an int, converted to size_t for each multiplication; the sum is
+/// a size_t.
+#[inline(always)]
+pub unsafe fn TupleDescSize(src: TupleDesc) -> Size {
+    offset_of!(TupleDescData, compact_attrs)
+        .wrapping_add(((*src).natts as usize).wrapping_mul(size_of::<CompactAttribute>()))
+        .wrapping_add(((*src).natts as usize).wrapping_mul(size_of::<FormData_pg_attribute>()))
+}

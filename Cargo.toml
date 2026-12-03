@@ -206,6 +206,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(SPI_EXECUTOR_STATS)',
     'cfg(TEST_SUMMARIZE_SERIAL)',
     'cfg(TRACE_SORT)',
+    'cfg(TRACE_SYNCSCAN)',
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',
     'cfg(USE_VALGRIND)',

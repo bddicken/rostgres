@@ -3,6 +3,19 @@
 use crate::*;
 
 /// ```c
+/// #define shm_toc_initialize_estimator(e) \
+///     ((e)->space_for_chunks = 0, (e)->number_of_keys = 0)
+/// ```
+///
+/// The value is that of the C comma expression: the second assignment's.
+#[inline(always)]
+pub unsafe fn shm_toc_initialize_estimator(e: *mut shm_toc_estimator) -> Size {
+    (*e).space_for_chunks = 0;
+    (*e).number_of_keys = 0;
+    (*e).number_of_keys
+}
+
+/// ```c
 /// #define shm_toc_estimate_chunk(e, sz) \
 ///     ((e)->space_for_chunks = add_size((e)->space_for_chunks, BUFFERALIGN(sz)))
 /// ```

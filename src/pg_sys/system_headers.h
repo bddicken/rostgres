@@ -259,3 +259,54 @@ PG_MANUAL_CFG(LDAP_NO_ATTRS)
 PG_MANUAL_CFG(LDAPS_PORT)
 #endif
 #endif							/* USE_LDAP */
+
+/*
+ * libpq/be-secure-openssl.c: the OpenSSL headers it includes, under the
+ * same #ifdef and in the same order (common/openssl.h, which wrapper.h
+ * includes, brings <openssl/ssl.h>).  Bindgen emits only the items
+ * build.rs names in OPENSSL_ALLOWLIST; the include directories are
+ * Meson's for the ssl dependency.
+ *
+ * The OpenSSL symbols the C tests with #ifdef, and those that make the
+ * headers declare something or not (the twins in include/openssl/ follow
+ * them), are reported as cfgs of the same name (MANUAL_CFGS in build.rs;
+ * PG_MANUAL_CFG is defined by manual_cfgs.h, which wrapper.h includes
+ * first).
+ */
+#ifdef USE_OPENSSL
+#include <openssl/bn.h>
+#include <openssl/conf.h>
+#include <openssl/dh.h>
+#include <openssl/ec.h>
+#include <openssl/x509v3.h>
+#ifdef SSL_OP_NO_RENEGOTIATION
+PG_MANUAL_CFG(SSL_OP_NO_RENEGOTIATION)
+#endif
+#ifdef SSL_OP_NO_CLIENT_RENEGOTIATION
+PG_MANUAL_CFG(SSL_OP_NO_CLIENT_RENEGOTIATION)
+#endif
+#ifdef SSL_R_VERSION_TOO_HIGH
+PG_MANUAL_CFG(SSL_R_VERSION_TOO_HIGH)
+#endif
+#ifdef SSL_R_VERSION_TOO_LOW
+PG_MANUAL_CFG(SSL_R_VERSION_TOO_LOW)
+#endif
+#ifdef ERR_SYSTEM_ERROR
+PG_MANUAL_CFG(ERR_SYSTEM_ERROR)
+#endif
+#ifdef TLS1_1_VERSION
+PG_MANUAL_CFG(TLS1_1_VERSION)
+#endif
+#ifdef TLS1_2_VERSION
+PG_MANUAL_CFG(TLS1_2_VERSION)
+#endif
+#ifdef TLS1_3_VERSION
+PG_MANUAL_CFG(TLS1_3_VERSION)
+#endif
+#ifdef OPENSSL_NO_DEPRECATED_3_0
+PG_MANUAL_CFG(OPENSSL_NO_DEPRECATED_3_0)
+#endif
+#ifdef OPENSSL_NO_FILENAMES
+PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
+#endif
+#endif							/* USE_OPENSSL */

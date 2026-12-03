@@ -46,6 +46,95 @@ use core::sync::atomic::{AtomicU64, fence};
 
 use crate::*;
 
+/*
+ * The flag's _impl functions.  On x86 and x86-64 they are arch-x86.h's,
+ * where pg_atomic_flag holds a `volatile char`: test-and-set is a
+ * `lock xchgb` of 1 (a full barrier, as a SeqCst swap is), and clear is a
+ * compiler barrier followed by a plain store of 0.  Elsewhere they are
+ * generic-gcc.h's, where the flag holds a `volatile int` when
+ * HAVE_GCC__SYNC_INT32_TAS is defined (as it is on arm64 with gcc and
+ * clang): test-and-set is `__sync_lock_test_and_set(&ptr->value, 1) == 0`,
+ * an acquire swap, and clear is `__sync_lock_release(&ptr->value)`, a
+ * release store of 0.  The unlocked test is generic-gcc.h's
+ * `ptr->value == 0` on both, and init is clear.  A platform whose flag
+ * holds a char without arch-x86.h does not compile.
+ */
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline(always)]
+unsafe fn pg_atomic_test_set_flag_impl(ptr: *mut pg_atomic_flag) -> bool {
+    core::sync::atomic::AtomicI8::from_ptr(&raw mut (*ptr).value).swap(1, Ordering::SeqCst) == 0
+}
+
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+#[inline(always)]
+unsafe fn pg_atomic_test_set_flag_impl(ptr: *mut pg_atomic_flag) -> bool {
+    /* NB: only an acquire barrier, not a full one */
+    /* some platform only support a 1 here */
+    core::sync::atomic::AtomicI32::from_ptr(&raw mut (*ptr).value).swap(1, Ordering::Acquire) == 0
+}
+
+#[inline(always)]
+unsafe fn pg_atomic_unlocked_test_flag_impl(ptr: *mut pg_atomic_flag) -> bool {
+    core::ptr::read_volatile(&raw const (*ptr).value) == 0
+}
+
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[inline(always)]
+unsafe fn pg_atomic_clear_flag_impl(ptr: *mut pg_atomic_flag) {
+    /*
+     * On a TSO architecture like x86 it's sufficient to use a compiler
+     * barrier to achieve release semantics.
+     */
+    core::sync::atomic::compiler_fence(Ordering::SeqCst);
+    core::ptr::write_volatile(&raw mut (*ptr).value, 0);
+}
+
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+#[inline(always)]
+unsafe fn pg_atomic_clear_flag_impl(ptr: *mut pg_atomic_flag) {
+    core::sync::atomic::AtomicI32::from_ptr(&raw mut (*ptr).value).store(0, Ordering::Release);
+}
+
+/// pg_atomic_init_flag - initialize atomic flag.
+///
+/// No barrier semantics.
+///
+/// `pg_atomic_init_flag_impl` is generic-gcc.h's
+/// `pg_atomic_clear_flag_impl(ptr)`.
+#[inline(always)]
+pub unsafe fn pg_atomic_init_flag(ptr: *mut pg_atomic_flag) {
+    pg_atomic_clear_flag_impl(ptr);
+}
+
+/// pg_atomic_test_set_flag - TAS()
+///
+/// Returns true if the flag has successfully been set, false otherwise.
+///
+/// Acquire (including read barrier) semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_test_set_flag(ptr: *mut pg_atomic_flag) -> bool {
+    pg_atomic_test_set_flag_impl(ptr)
+}
+
+/// pg_atomic_unlocked_test_flag - Check if the lock is free
+///
+/// Returns true if the flag currently is not set, false otherwise.
+///
+/// No barrier semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_unlocked_test_flag(ptr: *mut pg_atomic_flag) -> bool {
+    pg_atomic_unlocked_test_flag_impl(ptr)
+}
+
+/// pg_atomic_clear_flag - release lock set by TAS()
+///
+/// Release (including write barrier) semantics.
+#[inline(always)]
+pub unsafe fn pg_atomic_clear_flag(ptr: *mut pg_atomic_flag) {
+    pg_atomic_clear_flag_impl(ptr);
+}
+
 /// pg_atomic_init_u32 - initialize atomic variable
 ///
 /// Has to be done before any concurrent usage..
@@ -120,6 +209,42 @@ compile_error!(
 #[inline(always)]
 pub fn pg_compiler_barrier() {
     unsafe { core::arch::asm!("", options(nostack, preserves_flags)) }
+}
+
+/// pg_memory_barrier - prevent the CPU from reordering memory access
+///
+/// A memory barrier must act as a compiler barrier, and in addition must
+/// guarantee that all loads and stores issued prior to the barrier are
+/// completed before any loads or stores issued after the barrier.  Unless
+/// loads and stores are totally ordered (which is not the case on most
+/// architectures) this requires issuing some sort of memory fencing
+/// instruction.
+///
+/// `#define pg_memory_barrier() pg_memory_barrier_impl()`
+///
+/// x86-64 (arch-x86.h):
+/// `#define pg_memory_barrier_impl() __asm__ __volatile__ ("lock; addl $0,0(%%rsp)" : : : "memory", "cc")`,
+/// and on i386 the same with `%%esp`.  The asm block below has neither
+/// `nomem` nor `preserves_flags`, which are the C's memory and cc clobbers.
+///
+/// elsewhere (generic-gcc.h, with HAVE_GCC__ATOMIC_INT32_CAS, which every
+/// supported compiler has):
+/// `#define pg_memory_barrier_impl() __atomic_thread_fence(__ATOMIC_SEQ_CST)`,
+/// which `fence(Ordering::SeqCst)` is (both are LLVM's `fence seq_cst`).
+#[inline(always)]
+pub fn pg_memory_barrier() {
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        core::arch::asm!("lock; addl $0,0(%rsp)", options(att_syntax))
+    }
+    #[cfg(target_arch = "x86")]
+    unsafe {
+        core::arch::asm!("lock; addl $0,0(%esp)", options(att_syntax))
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        fence(Ordering::SeqCst);
+    }
 }
 
 /// pg_read_barrier - prevent the CPU from reordering memory access

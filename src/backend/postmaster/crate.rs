@@ -4,8 +4,11 @@
 
 #![no_std]
 
+pub mod autovacuum;
 pub mod auxprocess;
+pub mod bgworker;
 pub mod bgwriter;
+pub mod checkpointer;
 pub mod fork_process;
 pub mod interrupt;
 pub mod launch_backend;
@@ -14,4 +17,5 @@ pub mod pmchild;
 pub mod postmaster;
 pub mod startup;
 pub mod syslogger;
+pub mod walsummarizer;
 pub mod walwriter;

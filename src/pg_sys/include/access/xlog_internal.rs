@@ -80,7 +80,8 @@ pub unsafe fn IsTLHistoryFileName(fname: *const c_char) -> bool {
 /// }
 /// ```
 ///
-/// XLOGDIR is "pg_wal", written out in the format (checked below).
+/// XLOGDIR is "pg_wal", written out in the format (checked by the assertion
+/// after StatusFilePath()).
 #[inline(always)]
 pub unsafe fn StatusFilePath(path: *mut c_char, xlog: *const c_char, suffix: *const c_char) {
     crate::snprintf!(
@@ -94,3 +95,65 @@ pub unsafe fn StatusFilePath(path: *mut c_char, xlog: *const c_char, suffix: *co
 
 /* the XLOGDIR pasted into StatusFilePath()'s format */
 const _: () = assert!(matches!(XLOGDIR.to_bytes(), b"pg_wal"));
+
+/// ```c
+/// #define XLogSegNoOffsetToRecPtr(segno, offset, wal_segsz_bytes, dest) \
+///     (dest) = (segno) * (wal_segsz_bytes) + (offset)
+/// ```
+///
+/// The macro assigns to its last argument, which the twin takes as a
+/// pointer.  XLogSegNo is a uint64, so the int segment size is converted to
+/// it, and so is the offset; the product and the sum wrap in uint64, as the
+/// C's unsigned arithmetic does.  Every caller passes an int offset.
+#[inline(always)]
+pub unsafe fn XLogSegNoOffsetToRecPtr(
+    segno: XLogSegNo,
+    offset: c_int,
+    wal_segsz_bytes: c_int,
+    dest: *mut XLogRecPtr,
+) {
+    *dest = segno
+        .wrapping_mul(wal_segsz_bytes as uint64)
+        .wrapping_add(offset as uint64);
+}
+
+/// ```c
+/// #define XLogSegmentOffset(xlogptr, wal_segsz_bytes) \
+///     ((xlogptr) & ((wal_segsz_bytes) - 1))
+/// ```
+///
+/// `wal_segsz_bytes - 1` is computed in int, then converted to uint64 for
+/// the `&` with the XLogRecPtr; the result is a uint64.
+#[inline(always)]
+pub fn XLogSegmentOffset(xlogptr: XLogRecPtr, wal_segsz_bytes: c_int) -> uint64 {
+    xlogptr & (wal_segsz_bytes.wrapping_sub(1) as uint64)
+}
+
+/// ```c
+/// static inline void
+/// XLogFilePath(char *path, TimeLineID tli, XLogSegNo logSegNo, int wal_segsz_bytes)
+/// {
+///     snprintf(path, MAXPGPATH, XLOGDIR "/%08X%08X%08X", tli,
+///              (uint32) (logSegNo / XLogSegmentsPerXLogId(wal_segsz_bytes)),
+///              (uint32) (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)));
+/// }
+/// ```
+///
+/// XLOGDIR is "pg_wal", written out in the format (checked by the assertion
+/// after StatusFilePath()).
+#[inline(always)]
+pub unsafe fn XLogFilePath(
+    path: *mut c_char,
+    tli: TimeLineID,
+    logSegNo: XLogSegNo,
+    wal_segsz_bytes: c_int,
+) {
+    crate::snprintf!(
+        path,
+        MAXPGPATH as usize,
+        "pg_wal/%08X%08X%08X",
+        tli,
+        (logSegNo / XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32,
+        (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32
+    );
+}

@@ -80,3 +80,28 @@ pub const UNIXSOCK_PATH_BUFLEN: usize = {
     let un: sockaddr_un = unsafe { core::mem::zeroed() };
     core::mem::size_of_val(&un.sun_path)
 };
+
+/// ```c
+/// #define PG_ALPN_PROTOCOL "postgresql"
+/// #define PG_ALPN_PROTOCOL_VECTOR { 10, 'p','o','s','t','g','r','e','s','q','l' }
+/// ```
+///
+/// "The #define can be used to initialize a char[] vector to use directly
+/// in the API."  Bindgen evaluates the braced list as a comma expression
+/// (BLOCKLIST in build.rs); the twin is the array it initializes in
+/// libpq/be-secure-openssl.c (`static const unsigned char alpn_protos[]`):
+/// the length byte, then the name, checked below against PG_ALPN_PROTOCOL.
+pub const PG_ALPN_PROTOCOL_VECTOR: [c_uchar; 11] = [
+    10, b'p', b'o', b's', b't', b'g', b'r', b'e', b's', b'q', b'l',
+];
+
+const _: () = {
+    let name = PG_ALPN_PROTOCOL.to_bytes();
+    assert!(PG_ALPN_PROTOCOL_VECTOR[0] as usize == name.len());
+    assert!(PG_ALPN_PROTOCOL_VECTOR.len() == 1 + name.len());
+    let mut i = 0;
+    while i < name.len() {
+        assert!(PG_ALPN_PROTOCOL_VECTOR[1 + i] == name[i]);
+        i += 1;
+    }
+};

@@ -10,6 +10,12 @@ pub unsafe fn XLogRecGetInfo(decoder: *mut XLogReaderState) -> uint8 {
     (*(*decoder).record).header.xl_info
 }
 
+/// `#define XLogRecGetRmid(decoder) ((decoder)->record->header.xl_rmid)`
+#[inline(always)]
+pub unsafe fn XLogRecGetRmid(decoder: *mut XLogReaderState) -> RmgrId {
+    (*(*decoder).record).header.xl_rmid
+}
+
 /// `#define XLogRecGetData(decoder) ((decoder)->record->main_data)`
 #[inline(always)]
 pub unsafe fn XLogRecGetData(decoder: *mut XLogReaderState) -> *mut c_char {
@@ -28,4 +34,30 @@ pub unsafe fn XLogRecHasAnyBlockRefs(decoder: *mut XLogReaderState) -> bool {
 #[inline(always)]
 pub unsafe fn XLogRecGetDataLen(decoder: *mut XLogReaderState) -> uint32 {
     (*(*decoder).record).main_data_len
+}
+
+/// `#define XLogRecMaxBlockId(decoder) ((decoder)->record->max_block_id)`
+#[inline(always)]
+pub unsafe fn XLogRecMaxBlockId(decoder: *mut XLogReaderState) -> c_int {
+    (*(*decoder).record).max_block_id
+}
+
+/// ```c
+/// #define XL_ROUTINE(...) &(XLogReaderRoutine){__VA_ARGS__}
+/// ```
+///
+/// Used as `XL_ROUTINE!(page_read: p, segment_open: o, segment_close: c)`,
+/// with the field names the C's designated initializers give; a field not
+/// named is zero (`None`), as in the compound literal.  The result is a
+/// pointer to a temporary that lives until the end of the enclosing
+/// statement, which is as long as the callers use it (XLogReaderAllocate
+/// copies the struct).
+#[macro_export]
+macro_rules! XL_ROUTINE {
+    ($($field:ident : $value:expr),+ $(,)?) => {
+        &mut $crate::XLogReaderRoutine {
+            $($field: $value,)+
+            ..unsafe { ::core::mem::zeroed::<$crate::XLogReaderRoutine>() }
+        } as *mut $crate::XLogReaderRoutine
+    };
 }

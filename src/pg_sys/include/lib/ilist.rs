@@ -296,6 +296,22 @@ pub unsafe fn dlist_head_element_off(head: *mut dlist_head, off: usize) -> *mut 
     ((*head).head.next as *mut c_char).wrapping_sub(off) as *mut c_void
 }
 
+/// internal support function to get address of tail element's struct
+///
+/// ```c
+/// static inline void *
+/// dlist_tail_element_off(dlist_head *head, size_t off)
+/// {
+///     Assert(!dlist_is_empty(head));
+///     return (char *) head->head.prev - off;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_tail_element_off(head: *mut dlist_head, off: usize) -> *mut c_void {
+    Assert!(!dlist_is_empty(head));
+    ((*head).head.prev as *mut c_char).wrapping_sub(off) as *mut c_void
+}
+
 /// Return the first node in the list (there must be one).
 ///
 /// ```c
@@ -370,6 +386,29 @@ macro_rules! dlist_head_element {
     ($type:ty, $membername:ident, $lhead:expr) => {{
         let __element: *mut $type =
             $crate::dlist_head_element_off($lhead, ::core::mem::offset_of!($type, $membername))
+                as *mut $type;
+        let _: *mut $crate::dlist_node = &raw mut (*__element).$membername;
+        __element
+    }};
+}
+
+/// Return the address of the last element in the list.
+///
+/// The list must not be empty.
+///
+/// ```c
+/// #define dlist_tail_element(type, membername, lhead) \
+///     (StaticAssertVariableIsOfTypeMacro(((type *) NULL)->membername, dlist_node), \
+///      ((type *) dlist_tail_element_off(lhead, offsetof(type, membername))))
+/// ```
+///
+/// The static assertion becomes a typed binding of the field's address in
+/// the result.
+#[macro_export]
+macro_rules! dlist_tail_element {
+    ($type:ty, $membername:ident, $lhead:expr) => {{
+        let __element: *mut $type =
+            $crate::dlist_tail_element_off($lhead, ::core::mem::offset_of!($type, $membername))
                 as *mut $type;
         let _: *mut $crate::dlist_node = &raw mut (*__element).$membername;
         __element
@@ -461,6 +500,52 @@ macro_rules! dlist_foreach_modify {
             if !__first {
                 $iter.cur = $iter.next;
                 $iter.next = (*$iter.cur).next;
+            }
+            __first = false;
+            if $iter.cur == $iter.end {
+                break;
+            }
+            $body
+        }
+    }};
+}
+
+/// Iterate backwards through the list pointed at by 'lhead' storing the state
+/// in 'iter'.
+///
+/// Access the current element with iter.cur.
+///
+/// It is *not* allowed to manipulate the list during iteration.
+///
+/// ```c
+/// #define dlist_reverse_foreach(iter, lhead) \
+///     for (StaticAssertVariableIsOfTypeMacro(iter, dlist_iter), \
+///          StaticAssertVariableIsOfTypeMacro(lhead, dlist_head *), \
+///          (iter).end = &(lhead)->head, \
+///          (iter).cur = (iter).end->prev ? (iter).end->prev : (iter).end; \
+///          (iter).cur != (iter).end; \
+///          (iter).cur = (iter).cur->prev)
+/// ```
+///
+/// As dlist_foreach!, the twin takes the loop body as its last argument and
+/// does the step at the top of every iteration but the first, so that a
+/// `continue` in the body still runs it.  `iter` names a `dlist_iter`
+/// variable of the caller's.
+#[macro_export]
+macro_rules! dlist_reverse_foreach {
+    ($iter:ident, $lhead:expr, $body:block) => {{
+        let __lhead: *mut $crate::dlist_head = $lhead;
+        let mut __first: bool = true;
+        $iter.end = &raw mut (*__lhead).head;
+        $iter.cur = if !(*$iter.end).prev.is_null() {
+            (*$iter.end).prev
+        } else {
+            $iter.end
+        };
+        #[allow(unused_assignments)]
+        loop {
+            if !__first {
+                $iter.cur = (*$iter.cur).prev;
             }
             __first = false;
             if $iter.cur == $iter.end {

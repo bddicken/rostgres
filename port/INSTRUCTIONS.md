@@ -93,26 +93,28 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `postgres.c`, the backend's main loop: **520 of 898 C
-files** are Rust. All of `tcop` is Rust; of `commands` only `tablecmds.c`
-is still C (parts 1 to 6 of seven are reviewed, the last is being
-ported). Phase A is done except the
+last commit landed five files: `bgworker.c`, `checkpointer.c`,
+`walsummarizer.c`, `autovacuum.c` (all of `postmaster` is now Rust) and
+`be-secure-openssl.c`: **525 of 898 C files** are Rust. Of phase D two
+files are still C, both ported and reviewed and next to merge:
+`tablecmds.c` (the whole file at once, never run) and `hba.c`. Phase A is done except the
 loadable encoding-conversion modules (A069 to A073); phase B is done except
 `elog.c` and the node-support files (section 8); phase C (planner and
 executor, 126 files, 213,595 lines) is done except the five files of
 `pl/plpgsql` (C071 to C074), which are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
-postmaster: 97 files, 165,725 lines) is under way: 90 of its files are
+postmaster: 97 files, 165,725 lines) is under way: 95 of its files are
 landed, and every other one is in work. Phase E has its 28 crates in the
-tree and five jobs running. After D come E (storage, access methods, WAL,
+tree; two of its jobs are reviewed and wait to be merged, six more are
+in work. After D come E (storage, access methods, WAL,
 replication: 257 files, 289,662 lines), F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
 `utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
 (the scanner and grammar stay generated C until phase F), `catalog`,
-`partitioning`, `statistics`, `tcop`, `optimizer/prep`, `optimizer/util`,
+`partitioning`, `statistics`, `tcop`, `postmaster`, `optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
 compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
@@ -121,27 +123,28 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 
 **Test results on that commit.** 378 upstream test suites OK, 0 failed, 18
 skipped; the wire-level replay of the regression suite identical to the
-oracle over 586 recordings and 309,177 protocol messages (the stack-depth
-test of section 6 among them: it passes with `postgres.rs`); the behavior
+oracle over 586 recordings and 309,177 protocol messages; the behavior
 suite (our own scenario tests, each sent to the oracle and to this tree)
-156 tests and 152,642 steps identical on its second run. On the first run
-`soak/seed_2` differed; the oracle against itself differs the same way
-(section 6), so the suite was run again and the gate's remaining steps
-after it.
+156 tests and 152,642 steps identical on its second run (the first was
+invalid: the oracle did not answer one step of `volume/large_data` within
+the runner's 120 seconds, on a machine with a load average of 35 to 50;
+section 6). The upstream SSL suite, which the gate does not run, was run
+once on this commit's build (`PG_TEST_EXTRA=ssl meson test -C build
+--suite setup --suite ssl`): four tests OK with 272, 28, 21 and 132
+subtests, the counts of pristine 19.0.
 
-**Linux.** The Linux check on the commit before this one (`2fa75a5335`,
-519 files, the first with `postmaster.rs`) gave the expected result: 372
+**Linux.** The Linux check on the commit before this one (`41559fa477`,
+520 files, the first with `postgres.rs`) gave the expected result: 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container.
 This commit was started in the Linux check right after the push (log:
 `linux-<commit>.log` in the session's scratch directory; if no result is
 recorded in `threads.txt`, run it again). New in this commit for Linux:
-`postgres.rs`, whose `ShowUsage` reads `struct rusage` through accessors
-in `libc.rs` because glibc keeps the counters in anonymous unions (the
-porter compiled the accessors against the Linux bindings in the image;
-this is their first full build there). The check builds and tests; it
-does not run clippy, so Linux-only code is never linted. `instr_time.rs`
-and `simd.rs` have x86-64-only code that has never been compiled anywhere
-(the container is arm64).
+the OpenSSL bindings (the container has OpenSSL 3.5, as macOS) and
+`be-secure-openssl.rs`, and four `postmaster` files. The check builds and
+tests; it does not run clippy, so Linux-only code is never linted, and it
+does not run the SSL suite. `instr_time.rs` and `simd.rs` have
+x86-64-only code that has never been compiled anywhere (the container is
+arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -180,22 +183,23 @@ V = `9c02979ab671f3501160b161e4191f13d2516544` (U plus the 28 empty crates
 of phase E; never a commit of its own: made by `mkcrates_e.py` in the
 session's scratch directory, which can be run on any checkout),
 W = `53ac6aa784322eac7897b0a906f14645a62ea5c7` (commit `ee3d482aaa`),
-X = `7522e2cbf7c87fdb268936fd162de5745cc88a68` (commit `2fa75a5335`).
+X = `7522e2cbf7c87fdb268936fd162de5745cc88a68` (commit `2fa75a5335`),
+Y = `468bf3cf4aac0b350728d17bc7d8025038840912` (commit `41559fa477`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| tc1 to tc7 | `tablecmds.c` (D036) in seven parts. By C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | parts 1 to 6 reviewed: take as is. Part 6's tree is `4da405c40b3085c808c4a7ff174c7c466f669493`. Part 7 (tc7, the last) porter running from it: it replaces the last 12 stubs, removes every `PORT IN PROGRESS` marker and writes the ledger note. The whole file comes in with `take1.sh <P> <tc7's tree>` once part 7 is reviewed; then `const-audit.py` must be clean (part 1 adds `SizeOfHeapTruncate`). Nothing of the file has ever run: if the gate fails, send the failure to the tc7 porter's thread | | `tc1.md` to `tc7.md`, `tc1-review.md` to `tc6-review.md` |
-| libpq4 | `hba.c` (D048) | R | porter done (side by side: tokenizer, both line parsers, `load_hba` with `hba_getauthmethod`, the ident maps: no differences; 9 of 10 planted mistakes caught, the tenth argued unobservable); reviewer running | `305071e8148675940a562060347e335a55d51b7c` | `libpq4.md`, `libpq4-review.md` |
-| ssl1 | `be-secure-openssl.c` (D046) | T | reviewed: take with merge fixes (`ssl1-review.md` section 7: drop its `recv`/`send`/`EAGAIN`/`EWOULDBLOCK` allowlist block; land by hand, `land.py` cannot: delete the `if ssl.found()` block of `src/backend/libpq/meson.build`, `git rm` the C file, add the module to `crate.rs` under `cfg(USE_OPENSSL)`; add the recommended `compile_error!` guards to `openssl/opensslv.rs`). After the merge run `PG_TEST_EXTRA=ssl meson test -C build --suite setup --suite ssl` once: the gate does not run it (expected subtests 272, 28, 21, 132). Builds against OpenSSL 3.x only | `eb8fa464c26939dae26258434543042b70379a89` | `ssl1.md`, `ssl1-review.md` |
-| pm4 | `bgworker.c`, `checkpointer.c`, `walsummarizer.c` (D054, D055, D057) | T plus the twin files | reviewed: take as is, with one change the integrator makes at the merge: in `WalSummarizerMain` delete the three assignments at the top of the rest closure that reset `switch_lsn`, `num_descendant_tlis` and `descendant_tlis`, and the two "(Port: …)" comments about them, so that the Rust keeps the last value stored (RULES.md section 7, "Locals", rule 6); record the difference from the macOS oracle in the ledger note and HANDOFF.md (section 8 has it for the owner). Merge notes: `pm4-review.md` section 7 (drop its `GetProcessingMode` and `SetProcessingMode`, its allowlist hunk and its four twin files; add four `wrapper.h` lines) | `80921210ea5d64264f3e191e1b922aafa55d9aef` | `pm4.md`, `pm4-review.md` |
-| pm5 | `autovacuum.c` (D058) | T plus the twin files | reviewed: take as is. Merge notes: `pm5-review.md` section 6 (drop its `SIGFPE`, `GetProcessingMode`, `SetProcessingMode` and four twin files). Compile once with `RUSTFLAGS="--cfg USE_VALGRIND" cargo check -p be_postmaster` | `eb86ca2c7e3b1ee318440a4f0a64ac09425d5eb0` | `pm5.md`, `pm5-review.md` |
-| e1 | phase E: `checksum.c`, `itemptr.c`, `bufpage.c` (E002), `indexfsm.c`, `fsmpage.c`, `freespace.c` (E003) | V | porter running; `TEST: side by side` for the page functions, the checksum and the FSM page tree (the on-disk format) | | `e1.md` |
-| e2 | `sysv_sema.c`, `sysv_shmem.c` (E001), `bulk_write.c`, `smgr.c` (E007), `sync.c` (E009) | V | porter running; `TEST: side by side` for `sync.c` and `bulk_write.c`. `sysv_sema.rs` is under `cfg(USE_SYSV_SEMAPHORES)`: Linux uses `posix_sema.c`, which stays C | | `e2.md` |
+| tc1 to tc7 | `tablecmds.c` (D036) in seven parts | P | all seven parts reviewed: take as is. The file is whole in part 7's tree. **Next to merge**, with `hba.c`: `take1.sh 4d643f4b559fe120a4f7d54a1eded5c592d56dca <tree>`, unions in `build.rs`, `lib.rs`, `access/tableam.rs` and `commands/crate.rs` (`tc7-review.md` section 5), `land.py`; then `const-audit.py` must be clean (`SizeOfHeapTruncate`). Nothing of the file has ever run: if the gate fails, send the failure to the tc7 porter's thread; `tc7-review.md` section 6 has the tests that reach each area and the paths no suite reaches (they go into the commit message) | `bae755a988ed14f0e6f1dce495105ccf37421929` | `tc1.md` to `tc7.md`, `tc1-review.md` to `tc7-review.md` |
+| libpq4 | `hba.c` (D048) | R | reviewed: take with merge fixes (`libpq4-review.md` section 5). `hba.rs` unchanged; in `pg_sys` keep the main line's files and add only: nine allowlist names, `LDAP_API_FEATURE_X_OPENLDAP` as a `PG_MANUAL_CFG` inside the main line's `USE_LDAP` block of `system_headers.h` (**not** the tree's `<ldap.h>` include in `manual_cfgs.h`: it would hide from the Linux build the LDAP functions `auth.rs` uses), the `isblank` declaration in `libc.rs`; reword the ledger note on the tenth planted mistake as the review says | `305071e8148675940a562060347e335a55d51b7c` | `libpq4.md`, `libpq4-review.md` |
+| e1 | `checksum.c`, `itemptr.c`, `bufpage.c` (E002), `indexfsm.c`, `fsmpage.c`, `freespace.c` (E003) | V | porter done (side by side: checksum, `itemptr`, whole pages after every `bufpage` operation, FSM pages, the FSM address arithmetic); reviewer running. Open: an x86-64 build would not compile (the AVX2 branch of `checksum.rs` calls `x86_feature_available`, which has no twin): the reviewer was asked for the exact missing text; send it to the porter before merging | `2210d743e31ecd7246b78b00180048c61861c83a` | `e1.md`, `e1-review.md` |
+| e2 | `sysv_sema.c`, `sysv_shmem.c` (E001), `bulk_write.c`, `smgr.c` (E007), `sync.c` (E009) | V | reviewed: all five take as is; merge notes `e2-review.md` section 6 (drop its `AmCheckpointerProcess`; keep both sides' blocks in `manual_cfgs.h` and `system_headers.h` and count `#if`/`#endif`). Land `sysv_sema.c` and `sysv_shmem.c` by hand (`src/backend/port/meson.build`: delete the two `if cdata.has(...)` blocks). **Run the Linux check on the merged tree before committing** (`git -C .claude/worktrees/linux-check read-tree -u --reset <tree>`): the Linux-only lines of `sysv_shmem.rs` have never been compiled | `c2b89457e31f53708ccbad87ddcf04041255cabe` | `e2.md`, `e2-review.md` |
 | e3 | `inv_api.c` (E004), `sharedfileset.c`, `fileset.c`, `copydir.c`, `reinit.c`, `buffile.c` (E005) | V | porter running; `TEST: side by side` for large-object rows, `buffile.c` and the file-name logic of `reinit.c` | | `e3.md` |
 | e4 | `fd.c` (E006) | X | porter running; `TEST: side by side` for the virtual file descriptor cache, the temporary-file accounting and `looks_like_temp_rel_name` with the start-up walkers; told to compile the Linux configuration in the docker image | | `e4.md` |
-| e5 | `aio.c`, `aio_callback.c`, `aio_funcs.c`, `aio_init.c`, `aio_io.c`, `aio_target.c`, `method_sync.c`, `method_worker.c` (E010 to E012) | X | porter running; `TEST: none`. `method_io_uring.c` is built on no machine we have and stays C. `IoWorkerMain` uses the `sigsetjmp()` twin | | `e5.md` |
+| e5 | `aio.c`, `aio_callback.c`, `aio_funcs.c`, `aio_init.c`, `aio_io.c`, `aio_target.c`, `method_sync.c`, `method_worker.c` (E010 to E012) | X | porter done (`TEST: none`); reviewer running. `method_io_uring.c` is built on no machine we have and stays C. Its `pg_preadv`/`pg_pwritev` twins may meet e4's | `a754365ccba6ad3b10c6613975ca2525bf878747` | `e5.md`, `e5-review.md` |
+| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | porter running; `TEST: side by side` for both (`md.c` with a small `RELSEG_SIZE` in the test module only) | | `e6.md` |
+| e7 | `buf_init.c`, `buf_table.c`, `freelist.c`, `localbuf.c` (E014), `sinval.c`, `shmem_hash.c`, `ipci.c`, `shm_toc.c`, `signalfuncs.c` (E016) | Y | porter running; `TEST: side by side` for `shm_toc.c` and the clock sweep and strategy rings of `freelist.c` | | `e7.md` |
+| b1 to b3 | `bufmgr.c` (E015) in three parts. By C line: 1 = 1 to 3085, 2 = 3086 to 5926 (`BufferIsLockedByMe` through `UnlockBuffers`), 3 = 5927 to the end (`BufferLockAcquire` onward) | Y | part 1 porter done (17 stubs; new twin file `storage/buf_internals.rs`, which e7 may add too: unite them at the merge); its reviewer is running and writes notes for the next porters. Part 2 starts from part 1's tree once it is reviewed. Comes in with `take1.sh <Y> <b3's tree>` | part 1: `07f2990bfb8c155f77b75c77c2629be84bfebce0` | `b1.md`, `b1-review.md` |
 | flake1 | not a port: make `soak/seed_2` of the behavior suite stable (section 6) | X | running in a worktree; changes only `compat/` | | `flake1.md` |
 
 Merge notes already known for these:
@@ -216,11 +220,11 @@ Merge notes already known for these:
 - cmd8, cmd9 and later jobs were told that other trees hold
   `table_tuple_insert` and the page twins; `main` has them now.
 
-**Next in the queue** after those: part 7 of `tablecmds.c`; then phase D
-is done. Phase E (`python3 port/tools/queue.py` lists its 126
-segments) goes on from E008: `storage/smgr/md.c` with
-`storage/aio/read_stream.c` (E013), `storage/buffer` (`bufmgr.c`, 9,013 lines, in parts),
-`storage/ipc`, `storage/lmgr`, then `access/*`, `backup`, `replication`.
+**Next in the queue** after those: phase D is then done. Phase E
+(`python3 port/tools/queue.py` lists its 126
+segments) goes on from E017: the rest of `storage/ipc` (E017 to E024;
+`procarray.c`, 5,329 lines, is a job of its own), `storage/lmgr` (E025
+to E030), then `access/*`, `backup`, `replication`.
 Its 28 crates are in the tree from this commit on: a new phase E porter
 starts from this commit's tree or a later one. Skip the
 loadable modules of `replication` (`libpqwalreceiver/libpqwalreceiver.c`,
@@ -510,6 +514,14 @@ port of that batch. Record the commit and the result in
   `port/tools/shm-clean.sh` (the gate runs it first); `ipcs -m` shows them.
 - **The Linux container has no `rustfmt`**: generated bindings are one
   line there, so nothing in `build.rs` may depend on their formatting.
+- **The behavior suite reports a test INVALID: "no answer within 120
+  seconds".** With eight sub-agents building test harnesses the load
+  average reaches 35 to 50, the suite takes three times as long, and a
+  heavy step of `volume/large_data` can run past the runner's limit: in
+  the oracle as easily as in this tree (2026-12-02: "server a stopped",
+  and a is the oracle). It is not a difference. Rerun with
+  `compat/run-behavior.sh --step-timeout 600`, then run the gate's
+  remaining steps by hand (upstream suites, `ledger.py`).
 - **`soak/seed_2` of the behavior suite is unstable.** About one run in
   three or four on a loaded machine it reports table hashes that differ
   from the tenth state snapshot on (step 3076). The oracle against itself
@@ -667,9 +679,28 @@ Do not act on these unasked; remind the owner of them in status reports.
   which the build cannot yet produce from Rust. Needs a build rule.
   **C071 to C074** (`src/pl/plpgsql`, five files, 14,594 lines) wait for
   the same thing: `plpgsql` is a loadable module too.
-- **Two exemptions asked for and not decided**: the depth at which the
-  stack-depth check fires, and the sign of a NaN result
-  (`port/HANDOFF.md`, "Open items").
+- **Three exemptions asked for and not decided**: the depth at which the
+  stack-depth check fires, the sign of a NaN result, and what the WAL
+  summarizer carries over an error (`port/HANDOFF.md`, "Open items").
+  The third is a choice between two builds of 19.0: after an error in
+  its main loop the C's `WalSummarizerMain` reads three locals that are
+  not `volatile`, so their value is the compiler's choice. Built by
+  clang (the macOS oracle) it starts again from their initial values;
+  built by GCC it keeps the last values stored. The Rust keeps the last
+  values, as RULES.md section 7 rules. A user can see the difference
+  only on a timeline that has become historic: the clang build logs one
+  DEBUG1 message again and leaks a small array. Reversing the choice is
+  three assignments (`pm4-review.md` section 3).
+- **OpenSSL 3.x only.** `be-secure-openssl.rs` and its bindings refuse to
+  compile against OpenSSL 1.1.1, LibreSSL or OpenSSL 4, which 19.0's C
+  supports; both our builds have 3.5. Supporting another version means
+  checking the twins in `src/pg_sys/include/openssl/` against its
+  headers.
+- **The bindings are generated without `_GNU_SOURCE`** on Linux, where
+  the C build defines it: a few libc functions then bind to another
+  glibc symbol than the C calls (`sscanf` against `__isoc23_sscanf`).
+  No effect is known for the calls made so far (`e2-review.md` section
+  1); whether to pass `-D_GNU_SOURCE` to bindgen is a build decision.
 - **`%llu` in translated messages**: RULES section 7 writes the C's
   `PRIu64` as `%llu`; on Linux with translations enabled the message id
   would not match the catalog and the message would stay in English. Not

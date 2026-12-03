@@ -4,10 +4,6 @@ backend_sources += files(
   'hba.c',
 )
 
-if ssl.found()
-  backend_sources += files('be-secure-openssl.c')
-endif
-
 if gssapi.found()
   backend_sources += files(
     'be-secure-gssapi.c',

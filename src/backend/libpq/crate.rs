@@ -19,6 +19,9 @@ pub mod be_fsstubs;
 pub mod be_secure;
 #[path = "be-secure-common.rs"]
 pub mod be_secure_common;
+#[cfg(USE_OPENSSL)]
+#[path = "be-secure-openssl.rs"]
+pub mod be_secure_openssl;
 pub mod crypt;
 pub mod ifaddr;
 pub mod pqcomm;

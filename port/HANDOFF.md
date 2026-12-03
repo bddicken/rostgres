@@ -76,7 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `postgres.c` (2026-12-02): 520 of 898 C
+  the commit that landed `bgworker.c`, `checkpointer.c`,
+  `walsummarizer.c`, `autovacuum.c` and `be-secure-openssl.c`
+  (2026-12-02): 525 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -533,6 +535,37 @@ commit.
   of a string the same mis-step swallows the next byte, so a backslash or
   delimiter after such a character is not escaped. `copyto.rs` does the
   same reads and writes, as 19.0 does; a comment there says so.
+
+- NEEDS THE OWNER'S DECISION: what the WAL summarizer carries over an
+  error. `WalSummarizerMain` (walsummarizer.c) writes `switch_lsn`,
+  `num_descendant_tlis` and `descendant_tlis` in its loop and reads them
+  again after an error has longjmp'ed back to its `sigsetjmp()`; they are
+  not `volatile`, so C does not define their value there. The oracle
+  (19.0 built by Apple clang at -O2, arm64) stores their initial values
+  again on every path out of `sigsetjmp()` (0x1002c2d48 to 0x1002c2d90 in
+  its `WalSummarizerMain`), so after an error it has no switch point: on
+  a timeline that has become historic it reads the timeline history
+  again, logs the DEBUG1 message "switch point from TLI %u to TLI %u is
+  at %X/%08X" again and leaks the old array (a few bytes per error). A
+  compiler that keeps such locals in memory, as GCC does for anything
+  live across a `setjmp`, carries the last values stored (this was not
+  checked on a GCC binary). `walsummarizer.rs` keeps the last values
+  stored, as port/RULES.md section 7 ("Locals", rule 6) rules, and so
+  differs from the oracle in exactly that message and that leak. No test
+  reaches it. The porter had first written the oracle's behaviour (three
+  assignments at the top of the code after the block); the integrator
+  removed them at the merge, following RULES. Asked for: an entry in
+  compat/EXEMPTIONS.md, or the instruction to follow the macOS binary
+  instead (`pm4-review.md` section 3 has the disassembly).
+
+- OpenSSL: `be-secure-openssl.rs` and the twins in
+  `src/pg_sys/include/openssl/` are written for the OpenSSL 3 headers
+  (3.5.9 on both build platforms) and refuse to compile against 1.1.1,
+  LibreSSL or 4.x (`opensslv.rs`). The OpenSSL constants whose C type
+  bindgen loses (`SSL_OP_*`, the `ERR_SYSTEM_*` masks) are converted where
+  they are used, not through typed twins, and `const-audit.py` does not
+  read the OpenSSL headers: the next file that uses them must convert
+  them too or add the twins (`ssl1-review.md` sections 3 and 4).
 
 - NEEDS THE OWNER'S DECISION: the depth at which a stack-depth check fires.
   A ported recursive function has frames of a different size from the C's,

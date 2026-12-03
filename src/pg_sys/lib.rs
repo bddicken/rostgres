@@ -171,6 +171,9 @@ mod include {
         /* src/include/libpq/libpq.h */
         #[allow(clippy::module_inception)]
         pub mod libpq;
+        /* src/include/libpq/libpq-be.h: so far only its USE_SSL part */
+        #[cfg(USE_SSL)]
+        pub mod libpq_be;
         pub mod pqcomm;
         pub mod pqformat;
     }
@@ -201,6 +204,16 @@ mod include {
         pub mod queryjumble;
         pub mod tidbitmap;
         pub mod value;
+    }
+    /* OpenSSL's headers (<openssl/...>), in a build with OpenSSL */
+    #[cfg(USE_OPENSSL)]
+    pub mod openssl {
+        pub mod bio;
+        pub mod crypto;
+        pub mod err;
+        pub mod evp;
+        pub mod opensslv;
+        pub mod ssl;
     }
     pub mod optimizer {
         pub mod extendplan;
@@ -411,6 +424,8 @@ pub use include::lib::qunique::*;
 pub use include::lib::simplehash::*;
 pub use include::lib::stringinfo::*;
 pub use include::libpq::libpq::*;
+#[cfg(USE_SSL)]
+pub use include::libpq::libpq_be::*;
 pub use include::libpq::pqcomm::*;
 pub use include::libpq::pqformat::*;
 #[cfg(USE_LIBXML)]
@@ -435,6 +450,14 @@ pub use include::nodes::primnodes::*;
 pub use include::nodes::queryjumble::*;
 pub use include::nodes::tidbitmap::*;
 pub use include::nodes::value::*;
+#[cfg(USE_OPENSSL)]
+pub use include::openssl::bio::*;
+#[cfg(USE_OPENSSL)]
+pub use include::openssl::err::*;
+#[cfg(USE_OPENSSL)]
+pub use include::openssl::evp::*;
+#[cfg(USE_OPENSSL)]
+pub use include::openssl::ssl::*;
 pub use include::optimizer::extendplan::*;
 pub use include::optimizer::geqo::*;
 pub use include::optimizer::geqo_gene::*;

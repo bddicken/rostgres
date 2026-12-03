@@ -287,7 +287,7 @@ D042	D	src/backend/libpq	4	1927	4	done	be-secure.c be-secure-common.c ifaddr.c p
 D043	D	src/backend/libpq	2	2040	2	done	be-fsstubs.c auth-oauth.c
 D044	D	src/backend/libpq	1	1503	1	done	auth-scram.c
 D045	D	src/backend/libpq	1	2088	1	done	pqcomm.c
-D046	D	src/backend/libpq	1	2564	0	todo	be-secure-openssl.c
+D046	D	src/backend/libpq	1	2564	1	done	be-secure-openssl.c
 D047	D	src/backend/libpq	1	2812	1	done	auth.c
 D048	D	src/backend/libpq	1	2951	0	todo	hba.c
 D049	D	src/backend/archive	1	143	1	done	shell_archive.c
@@ -295,11 +295,11 @@ D050	D	src/backend/bootstrap	1	1196	1	done	bootstrap.c
 D051	D	src/backend/postmaster	5	924	5	done	interrupt.c auxprocess.c fork_process.c walwriter.c pmchild.c
 D052	D	src/backend/postmaster	3	1683	3	done	bgwriter.c startup.c pgarch.c
 D053	D	src/backend/postmaster	1	1045	1	done	launch_backend.c
-D054	D	src/backend/postmaster	1	1466	0	todo	bgworker.c
-D055	D	src/backend/postmaster	1	1550	0	todo	checkpointer.c
+D054	D	src/backend/postmaster	1	1466	1	done	bgworker.c
+D055	D	src/backend/postmaster	1	1550	1	done	checkpointer.c
 D056	D	src/backend/postmaster	1	1618	1	done	syslogger.c
-D057	D	src/backend/postmaster	1	1906	0	todo	walsummarizer.c
-D058	D	src/backend/postmaster	1	3807	0	todo	autovacuum.c
+D057	D	src/backend/postmaster	1	1906	1	done	walsummarizer.c
+D058	D	src/backend/postmaster	1	3807	1	done	autovacuum.c
 D059	D	src/backend/postmaster	1	4750	1	done	postmaster.c
 D060	D	src/backend/main	1	516	1	done	main.c
 E001	E	src/backend/port	2	1523	0	todo	sysv_sema.c sysv_shmem.c

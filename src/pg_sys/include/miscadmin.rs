@@ -233,3 +233,23 @@ pub unsafe fn END_CRIT_SECTION() {
 pub fn IsExternalConnectionBackend(backend_type: crate::BackendType) -> bool {
     backend_type == crate::B_BACKEND || backend_type == crate::B_WAL_SENDER
 }
+
+/// `#define IsInitProcessingMode() (Mode == InitProcessing)`
+///
+/// Mode is a plain global: every evaluation reads it.
+#[inline(always)]
+pub unsafe fn IsInitProcessingMode() -> bool {
+    core::ptr::read(&raw const crate::Mode) == crate::InitProcessing
+}
+
+/// `#define AmCheckpointerProcess() (MyBackendType == B_CHECKPOINTER)`
+#[inline(always)]
+pub unsafe fn AmCheckpointerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_CHECKPOINTER
+}
+
+/// `#define AmWalSummarizerProcess() (MyBackendType == B_WAL_SUMMARIZER)`
+#[inline(always)]
+pub unsafe fn AmWalSummarizerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_WAL_SUMMARIZER
+}

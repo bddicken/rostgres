@@ -243,6 +243,10 @@ const BLOCKLIST: &[&str] = &[
     "ALLOCSET_DEFAULT_SIZES",
     "ALLOCSET_SMALL_SIZES",
     "ALLOCSET_START_SMALL_SIZES",
+    // libpq/pqcomm.h: a braced initializer list, which bindgen evaluates
+    // as a comma expression (its last element, 'l').  The twin, an array,
+    // is in include/libpq/pqcomm.rs.
+    "PG_ALPN_PROTOCOL_VECTOR",
     // utils/typcache.h: ((uint64) 1)
     "INVALID_TUPLEDESC_IDENTIFIER",
     // utils/varbit.h
@@ -795,6 +799,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "DNSServiceErrorType",
     "kDNSServiceErr_NoError",
     "sd_notify",
+    // libpq/be-secure-openssl.c: <errno.h>, ECONNRESET (54 on macOS, 104
+    // in glibc)
+    "ECONNRESET",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -892,6 +899,20 @@ const MANUAL_CFGS: &[&str] = &[
     "SIGTTIN",
     "SIGTTOU",
     "SIGXFSZ",
+    // The OpenSSL headers' (system_headers.h, under USE_OPENSSL).
+    // libpq/be-secure-openssl.c tests the first eight with #ifdef; the
+    // last two decide what the headers declare, and the twins in
+    // include/openssl/ follow them.
+    "SSL_OP_NO_RENEGOTIATION",
+    "SSL_OP_NO_CLIENT_RENEGOTIATION",
+    "SSL_R_VERSION_TOO_HIGH",
+    "SSL_R_VERSION_TOO_LOW",
+    "ERR_SYSTEM_ERROR",
+    "TLS1_1_VERSION",
+    "TLS1_2_VERSION",
+    "TLS1_3_VERSION",
+    "OPENSSL_NO_DEPRECATED_3_0",
+    "OPENSSL_NO_FILENAMES",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -970,6 +991,12 @@ const CONFIG_CFGS: &[&str] = &[
     // #ifdefs)
     "USE_SYSTEMD",
     "HAVE_PTHREAD_IS_THREADED_NP",
+    // libpq/be-secure-openssl.c: built only with OpenSSL (the module of
+    // be_libpq is under the same cfg); session tickets and the server
+    // certificate's signature algorithm
+    "USE_OPENSSL",
+    "HAVE_SSL_CTX_SET_NUM_TICKETS",
+    "HAVE_X509_GET_SIGNATURE_INFO",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -1210,6 +1237,239 @@ const LIBXML_CFGS: &[&str] = &[
 /// LIBXML_CFGS symbols the libxml2 headers define.
 const LIBXML_CFG_PREFIX: &str = "pg_libxml_cfg__";
 
+/// The items of the OpenSSL headers (common/openssl.h in wrapper.h, and
+/// system_headers.h, under USE_OPENSSL) that libpq/be-secure-openssl.c
+/// uses: functions, the types it declares variables of, and macro
+/// constants.  The types that the functions use (SSL, X509, BIO and the
+/// rest, the callback typedefs) come with them.  The function-like macros
+/// it uses have twins in include/openssl/, which call the functions and
+/// use the constants listed here.  Each name is an anchored pattern.
+const OPENSSL_ALLOWLIST: &[&str] = &[
+    // openssl/asn1.h
+    "ASN1_INTEGER_to_BN",
+    "ASN1_STRING_print_ex",
+    "ASN1_STRFLGS_ESC_MSB",
+    "ASN1_STRFLGS_RFC2253",
+    "ASN1_STRFLGS_UTF8_CONVERT",
+    // openssl/bio.h (BIO_get_mem_ptr, BIO_get_mem_data, BIO_set_close,
+    // BIO_clear_retry_flags, BIO_set_retry_read and BIO_set_retry_write
+    // are twins)
+    "BIO_clear_flags",
+    "BIO_ctrl",
+    "BIO_free",
+    "BIO_get_data",
+    "BIO_get_new_index",
+    "BIO_meth_free",
+    "BIO_meth_new",
+    "BIO_meth_set_ctrl",
+    "BIO_meth_set_read",
+    "BIO_meth_set_write",
+    "BIO_new",
+    "BIO_new_mem_buf",
+    "BIO_printf",
+    "BIO_s_mem",
+    "BIO_set_data",
+    "BIO_set_flags",
+    "BIO_set_init",
+    "BIO_write",
+    "BIO_CLOSE",
+    "BIO_C_GET_BUF_MEM_PTR",
+    "BIO_CTRL_EOF",
+    "BIO_CTRL_FLUSH",
+    "BIO_CTRL_INFO",
+    "BIO_CTRL_SET_CLOSE",
+    "BIO_FLAGS_READ",
+    "BIO_FLAGS_RWS",
+    "BIO_FLAGS_SHOULD_RETRY",
+    "BIO_FLAGS_WRITE",
+    "BIO_TYPE_SOURCE_SINK",
+    // openssl/bn.h
+    "BN_bn2dec",
+    "BN_free",
+    // openssl/buffer.h: the BIO_get_mem_ptr() result's fields are read
+    "BUF_MEM",
+    // openssl/crypto.h (OPENSSL_free is a twin)
+    "CRYPTO_free",
+    // openssl/dh.h
+    "DH_check",
+    "DH_free",
+    "DH_CHECK_P_NOT_PRIME",
+    "DH_CHECK_P_NOT_SAFE_PRIME",
+    "DH_NOT_SUITABLE_GENERATOR",
+    // openssl/err.h (ERR_GET_REASON and ERR_SYSTEM_ERROR are twins)
+    "ERR_clear_error",
+    "ERR_get_error",
+    "ERR_reason_error_string",
+    "ERR_REASON_MASK",
+    "ERR_SYSTEM_FLAG",
+    "ERR_SYSTEM_MASK",
+    // openssl/evp.h (EVP_get_digestbynid is a twin)
+    "EVP_get_digestbyname",
+    "EVP_sha256",
+    "EVP_MAX_MD_SIZE",
+    // openssl/obj_mac.h
+    "NID_commonName",
+    "NID_md5",
+    "NID_sha1",
+    "NID_undef",
+    // openssl/objects.h
+    "OBJ_find_sigid_algs",
+    "OBJ_nid2ln",
+    "OBJ_nid2sn",
+    "OBJ_obj2nid",
+    // openssl/opensslv.h: include/openssl/mod.rs checks the twins were
+    // written for this major version
+    "OPENSSL_VERSION_MAJOR",
+    // openssl/pem.h
+    "PEM_read_DHparams",
+    "PEM_read_bio_DHparams",
+    // openssl/prov_ssl.h
+    "TLS1_VERSION",
+    "TLS1_1_VERSION",
+    "TLS1_2_VERSION",
+    "TLS1_3_VERSION",
+    // openssl/ssl.h (SSLv23_method, SSL_CTX_set_mode,
+    // SSL_CTX_set_min_proto_version, SSL_CTX_set_max_proto_version,
+    // SSL_CTX_set_session_cache_mode, SSL_CTX_set_tmp_dh,
+    // SSL_CTX_get0_chain_certs, SSL_CTX_set1_groups_list,
+    // SSL_get_peer_certificate, SSL_get_cipher and SSL_get_cipher_bits
+    // are twins)
+    "SSL_accept",
+    "SSL_check_private_key",
+    "SSL_CIPHER_get_bits",
+    "SSL_CIPHER_get_name",
+    "SSL_client_hello_get0_ext",
+    "SSL_CTX_check_private_key",
+    "SSL_CTX_ctrl",
+    "SSL_CTX_free",
+    "SSL_CTX_get0_certificate",
+    "SSL_CTX_get0_privatekey",
+    "SSL_CTX_get_cert_store",
+    "SSL_CTX_get_client_CA_list",
+    "SSL_CTX_load_verify_locations",
+    "SSL_CTX_new",
+    "SSL_CTX_set1_cert_store",
+    "SSL_CTX_set_alpn_select_cb",
+    "SSL_CTX_set_cipher_list",
+    "SSL_CTX_set_ciphersuites",
+    "SSL_CTX_set_client_CA_list",
+    "SSL_CTX_set_client_hello_cb",
+    "SSL_CTX_set_default_passwd_cb",
+    "SSL_CTX_set_default_passwd_cb_userdata",
+    "SSL_CTX_set_info_callback",
+    "SSL_CTX_set_num_tickets",
+    "SSL_CTX_set_options",
+    "SSL_CTX_up_ref",
+    "SSL_CTX_use_PrivateKey_file",
+    "SSL_CTX_use_certificate_chain_file",
+    "SSL_dup_CA_list",
+    "SSL_free",
+    "SSL_get0_alpn_selected",
+    "SSL_get1_peer_certificate",
+    "SSL_get_certificate",
+    "SSL_get_current_cipher",
+    "SSL_get_error",
+    "SSL_get_ex_data",
+    "SSL_get_ex_data_X509_STORE_CTX_idx",
+    "SSL_get_SSL_CTX",
+    "SSL_get_version",
+    "SSL_load_client_CA_file",
+    "SSL_new",
+    "SSL_read",
+    "SSL_select_next_proto",
+    "SSL_set_bio",
+    "SSL_set_client_CA_list",
+    "SSL_set_ex_data",
+    "SSL_set_verify",
+    "SSL_shutdown",
+    "SSL_state_string_long",
+    "SSL_use_cert_and_key",
+    "SSL_write",
+    "TLS_method",
+    "OPENSSL_NPN_NEGOTIATED",
+    "SSL_AD_DECODE_ERROR",
+    "SSL_AD_INTERNAL_ERROR",
+    "SSL_AD_MISSING_EXTENSION",
+    "SSL_AD_UNRECOGNIZED_NAME",
+    "SSL_CB_ACCEPT_EXIT",
+    "SSL_CB_ACCEPT_LOOP",
+    "SSL_CB_CONNECT_EXIT",
+    "SSL_CB_CONNECT_LOOP",
+    "SSL_CB_HANDSHAKE_DONE",
+    "SSL_CB_HANDSHAKE_START",
+    "SSL_CB_READ_ALERT",
+    "SSL_CB_WRITE_ALERT",
+    "SSL_CLIENT_HELLO_ERROR",
+    "SSL_CLIENT_HELLO_SUCCESS",
+    "SSL_CTRL_GET_CHAIN_CERTS",
+    "SSL_CTRL_MODE",
+    "SSL_CTRL_SET_GROUPS_LIST",
+    "SSL_CTRL_SET_MAX_PROTO_VERSION",
+    "SSL_CTRL_SET_MIN_PROTO_VERSION",
+    "SSL_CTRL_SET_SESS_CACHE_MODE",
+    "SSL_CTRL_SET_TMP_DH",
+    "SSL_ERROR_NONE",
+    "SSL_ERROR_SSL",
+    "SSL_ERROR_SYSCALL",
+    "SSL_ERROR_WANT_READ",
+    "SSL_ERROR_WANT_WRITE",
+    "SSL_ERROR_ZERO_RETURN",
+    "SSL_FILETYPE_PEM",
+    "SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER",
+    "SSL_OP_CIPHER_SERVER_PREFERENCE",
+    "SSL_OP_NO_CLIENT_RENEGOTIATION",
+    "SSL_OP_NO_COMPRESSION",
+    "SSL_OP_NO_RENEGOTIATION",
+    "SSL_OP_NO_TICKET",
+    "SSL_OP_SINGLE_DH_USE",
+    "SSL_SESS_CACHE_OFF",
+    "SSL_TLSEXT_ERR_ALERT_FATAL",
+    "SSL_TLSEXT_ERR_NOACK",
+    "SSL_TLSEXT_ERR_OK",
+    "SSL_VERIFY_CLIENT_ONCE",
+    "SSL_VERIFY_PEER",
+    // openssl/sslerr.h
+    "SSL_R_BAD_PROTOCOL_VERSION_NUMBER",
+    "SSL_R_NO_PROTOCOLS_AVAILABLE",
+    "SSL_R_TLSV1_ALERT_PROTOCOL_VERSION",
+    "SSL_R_UNKNOWN_PROTOCOL",
+    "SSL_R_UNKNOWN_SSL_VERSION",
+    "SSL_R_UNSUPPORTED_PROTOCOL",
+    "SSL_R_UNSUPPORTED_SSL_VERSION",
+    "SSL_R_VERSION_TOO_HIGH",
+    "SSL_R_VERSION_TOO_LOW",
+    "SSL_R_WRONG_SSL_VERSION",
+    "SSL_R_WRONG_VERSION_NUMBER",
+    // openssl/tls1.h
+    "TLSEXT_NAMETYPE_host_name",
+    "TLSEXT_TYPE_server_name",
+    // openssl/x509.h
+    "X509_digest",
+    "X509_free",
+    "X509_get_issuer_name",
+    "X509_get_serialNumber",
+    "X509_get_signature_info",
+    "X509_get_signature_nid",
+    "X509_get_subject_name",
+    "X509_NAME_ENTRY_get_data",
+    "X509_NAME_ENTRY_get_object",
+    "X509_NAME_entry_count",
+    "X509_NAME_get_entry",
+    "X509_NAME_get_text_by_NID",
+    "X509_NAME_print_ex",
+    "XN_FLAG_RFC2253",
+    // openssl/x509_vfy.h
+    "X509_STORE_CTX_get_current_cert",
+    "X509_STORE_CTX_get_error",
+    "X509_STORE_CTX_get_error_depth",
+    "X509_STORE_CTX_get_ex_data",
+    "X509_STORE_load_locations",
+    "X509_STORE_set_flags",
+    "X509_V_FLAG_CRL_CHECK",
+    "X509_V_FLAG_CRL_CHECK_ALL",
+    "X509_verify_cert_error_string",
+];
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -1353,6 +1613,9 @@ fn main() {
         cmd.args(["--allowlist-item", item]);
     }
     cmd.args(["--allowlist-type", &format!("{LIBXML_CFG_PREFIX}.*")]);
+    for item in OPENSSL_ALLOWLIST {
+        cmd.args(["--allowlist-item", item]);
+    }
     cmd.args(["--allowlist-type", &format!("{MANUAL_CFG_PREFIX}.*")]);
     for item in BLOCKLIST {
         cmd.args(["--blocklist-item", item]);

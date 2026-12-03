@@ -3,7 +3,112 @@
 version = 4
 
 [[package]]
+name = "be_access_brin"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_common"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_gin"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_gist"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_hash"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_heap"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_index"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_nbtree"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_rmgrdesc"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_sequence"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_spgist"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_table"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_tablesample"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_access_transam"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_archive"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_backup"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -122,6 +227,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_port"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_postmaster"
 version = "19.0.0"
 dependencies = [
@@ -136,6 +248,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_replication"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_replication_logical"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_rewrite"
 version = "19.0.0"
 dependencies = [
@@ -144,6 +270,76 @@ dependencies = [
 
 [[package]]
 name = "be_statistics"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_aio"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_buffer"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_file"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_freespace"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_ipc"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_large_object"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_lmgr"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_page"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_smgr"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_storage_sync"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -262,7 +458,22 @@ version = "19.0.0"
 name = "oxigres_backend"
 version = "19.0.0"
 dependencies = [
+ "be_access_brin",
+ "be_access_common",
+ "be_access_gin",
+ "be_access_gist",
+ "be_access_hash",
+ "be_access_heap",
+ "be_access_index",
+ "be_access_nbtree",
+ "be_access_rmgrdesc",
+ "be_access_sequence",
+ "be_access_spgist",
+ "be_access_table",
+ "be_access_tablesample",
+ "be_access_transam",
  "be_archive",
+ "be_backup",
  "be_bootstrap",
  "be_catalog",
  "be_commands",
@@ -279,10 +490,23 @@ dependencies = [
  "be_optimizer_util",
  "be_parser",
  "be_partitioning",
+ "be_port",
  "be_postmaster",
  "be_regex",
+ "be_replication",
+ "be_replication_logical",
  "be_rewrite",
  "be_statistics",
+ "be_storage_aio",
+ "be_storage_buffer",
+ "be_storage_file",
+ "be_storage_freespace",
+ "be_storage_ipc",
+ "be_storage_large_object",
+ "be_storage_lmgr",
+ "be_storage_page",
+ "be_storage_smgr",
+ "be_storage_sync",
  "be_tcop",
  "be_tsearch",
  "be_utils_activity",

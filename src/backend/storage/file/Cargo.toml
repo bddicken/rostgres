@@ -1,0 +1,18 @@
+[package]
+name = "be_storage_file"
+description = "src/backend/storage/file: file access: virtual file descriptors, temporary files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# pg_config.h's symbols as cfgs
+build = "../../../pg_sys/config_cfgs.rs"
+
+[lib]
+path = "crate.rs"
+
+[dependencies]
+pg_sys.workspace = true
+
+[lints]
+workspace = true

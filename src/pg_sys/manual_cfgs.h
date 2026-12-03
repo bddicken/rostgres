@@ -159,4 +159,19 @@ PG_MANUAL_CFG(_SIZEOF_ADDR_IFREQ)
 #endif
 #endif
 
+/*
+ * postmaster/postmaster.c ignores SIGTTIN, SIGTTOU and SIGXFSZ under #ifdef:
+ * <signal.h> (from c.h) defines them everywhere but on Windows.
+ */
+#include <signal.h>
+#ifdef SIGTTIN
+PG_MANUAL_CFG(SIGTTIN)
+#endif
+#ifdef SIGTTOU
+PG_MANUAL_CFG(SIGTTOU)
+#endif
+#ifdef SIGXFSZ
+PG_MANUAL_CFG(SIGXFSZ)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

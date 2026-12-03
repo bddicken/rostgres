@@ -93,22 +93,20 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed twelve files: eight of `postmaster` (`interrupt.c`,
-`auxprocess.c`, `fork_process.c`, `walwriter.c`, `pmchild.c`, `bgwriter.c`,
-`startup.c`, `pgarch.c`) and four of `libpq` (`auth.c`, `auth-scram.c`,
-`auth-oauth.c`, `be-fsstubs.c`), with the twin for a direct `sigsetjmp()`
-block (RULES.md section 7 has its rule): **518 of 898 C files** are Rust.
-Of `commands` only `tablecmds.c` is still C (being ported in seven parts);
-of `tcop` only `postgres.c`. Phase A is done except the
+last commit landed `postmaster.c` and added the 28 empty crates of phase
+E: **519 of 898 C files** are Rust. Of `commands` only `tablecmds.c` is
+still C (being ported in seven parts); of `tcop` only `postgres.c` (ported
+and reviewed; it is the next batch, alone, because of the stack-depth
+test: section 6). Phase A is done except the
 loadable encoding-conversion modules (A069 to A073); phase B is done except
 `elog.c` and the node-support files (section 8); phase C (planner and
 executor, 126 files, 213,595 lines) is done except the five files of
 `pl/plpgsql` (C071 to C074), which are skipped: PL/pgSQL is a loadable
 module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
-postmaster: 97 files, 165,725 lines) is under way: 88 of its files are
-landed, and every other one is in work. Phase E has its 28 crates (not
-yet in a commit: see below) and its first job running. After D come E (storage, access methods, WAL, replication: 257
+postmaster: 97 files, 165,725 lines) is under way: 89 of its files are
+landed, and every other one is in work. Phase E has its 28 crates in the
+tree and three jobs running. After D come E (storage, access methods, WAL, replication: 257
 files, 289,662 lines), F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -128,20 +126,18 @@ regression suite identical to the oracle over 586 recordings and 309,177
 protocol messages; the behavior suite (our own scenario tests, each sent to
 the oracle and to this tree) 156 tests and 152,642 steps identical.
 
-**Linux.** The commit before this one, `30de606ee6` (506 files), **does not
-build on Linux**: glibc declares `IPPROTO_TCP` and `IPPROTO_IPV6` both as
-enumerators and as macros, so the bindings defined each twice, and
-`explicit_bzero` was missing from the glibc bindings. With the two fixes
-applied to it the Linux check gave the expected result (372 OK, 20 skipped,
-the six failures pristine 19.0 has in that container); this commit carries
-both fixes and was started in the Linux check right after the push (log:
-`linux-<commit>.log` in the session's scratch directory; if no result is
-recorded in `threads.txt`, run it again). New in this commit for Linux:
-`auth.rs` (the container has no PAM or LDAP headers, so those branches are
-off there and compile only on macOS) and the eight `postmaster` files. The
-check builds and tests; it does not run clippy, so Linux-only code is never
-linted. `instr_time.rs` and `simd.rs` have x86-64-only code that has never
-been compiled anywhere (the container is arm64).
+**Linux.** The Linux check on the commit before this one (`ee3d482aaa`,
+518 files) gave the expected result: 372 OK, 20 skipped, the six failures
+pristine 19.0 has in that container. (`30de606ee6`, 506 files, does not
+build on Linux; `ee3d482aaa` fixed it.) This commit was started in the
+Linux check right after the push (log: `linux-<commit>.log` in the
+session's scratch directory; if no result is recorded in `threads.txt`,
+run it again). New in this commit for Linux: `postmaster.rs` (the
+container builds without systemd, so the `USE_SYSTEMD` branch compiles
+nowhere). The check builds and tests; it does not run clippy, so
+Linux-only code is never linted. `instr_time.rs` and `simd.rs` have
+x86-64-only code that has never been compiled anywhere (the container is
+arm64).
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -178,20 +174,22 @@ T = `cbbf5751bc620a333b3b67cad1e94511121c0642` (commit `c596ed1b20`),
 U = `9c4e9e6fc69a71fbe28d7a9b09b9df96798685dc` (commit `30de606ee6`),
 V = `9c02979ab671f3501160b161e4191f13d2516544` (U plus the 28 empty crates
 of phase E; never a commit of its own: made by `mkcrates_e.py` in the
-session's scratch directory, which can be run on any checkout).
+session's scratch directory, which can be run on any checkout),
+W = `53ac6aa784322eac7897b0a906f14645a62ea5c7` (commit `ee3d482aaa`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| tc1 to tc7 | `tablecmds.c` (D036) in seven parts. By C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | parts 1 to 4 reviewed: take as is; part 4's tree is `a6514d251ded43ee2c877ef782de2f6eab82ca12`. Part 5 (tc5) porter running from it. The reviews' notes for later porters: `tc1-review.md` section 6, `tc2-review.md` and `tc3-review.md` section 7, `tc4-review.md` section 8. Each later part starts from the previous part's tree once that part is reviewed. Comes in with `take.py <P> <tc7's tree>`; then `const-audit.py` must be clean (part 1 adds `SizeOfHeapTruncate`) | | `tc1.md` to `tc5.md`, `tc1-review.md` to `tc4-review.md` |
+| tc1 to tc7 | `tablecmds.c` (D036) in seven parts. By C line: 1 = 1 to 4461, 2 = 4462 to 7794, 3 = 7795 to 10728, 4 = 10729 to 14392, 5 = 14393 to 17376, 6 = 17377 to 20584, 7 = 20585 to the end | P | parts 1 to 5 reviewed: take as is. Part 6's tree is `4da405c40b3085c808c4a7ff174c7c466f669493` (12 stubs left, all part 7's; it adds the twin `table_relation_copy_data`); its reviewer is running. Part 7 starts from that tree once part 6 is reviewed: it replaces the 12 stubs, removes every `PORT IN PROGRESS` and `dead_code` marker and writes the ledger note. The reviews' notes for later porters: `tc1-review.md` section 6, `tc2-review.md` and `tc3-review.md` section 7, `tc4-review.md` and `tc5-review.md` section 8. Comes in with `take.py <P> <tc7's tree>`; then `const-audit.py` must be clean (part 1 adds `SizeOfHeapTruncate`) | | `tc1.md` to `tc6.md`, `tc1-review.md` to `tc6-review.md` |
 | libpq4 | `hba.c` (D048) | R | porter running; `TEST: side by side` for the tokenizer, `parse_hba_line`, `check_hba` and the ident maps | | `libpq4.md` |
 | ssl1 | `be-secure-openssl.c` (D046) | T | porter running. Brings the OpenSSL headers into bindgen, with twins for the function-like macros; told to run `PG_TEST_EXTRA=ssl meson test --suite ssl` in a build of its own worktree | | `ssl1.md` |
-| pm3 | `postmaster.c` (D059) | T | reviewer running. Frames on the backend start-up path: `PostmasterMain` 1232 bytes in C, 1248 in Rust; `ServerLoop` 2912 and 2912 | `bf8edd20e9f0725179816c434863c165021875d9` | `pm3.md`, `pm3-review.md` |
-| pm4 | `bgworker.c`, `checkpointer.c`, `walsummarizer.c` (D054, D055, D057) | T plus the twin files | porter running; `TEST: side by side` for `CompactCheckpointerRequestQueue`, `IsCheckpointOnSchedule`, `SanityCheckBackgroundWorker`. `walsummarizer.c` has locals carried across passes that are not `volatile` in C: the porter must make the Rust do what the oracle binary does (RULES.md section 7) | | `pm4.md` |
+| pm4 | `bgworker.c`, `checkpointer.c`, `walsummarizer.c` (D054, D055, D057) | T plus the twin files | porter done, reviewer running. Side by side: `CompactCheckpointerRequestQueue`, `IsCheckpointOnSchedule`, `SanityCheckBackgroundWorker`, `RegisterBackgroundWorker`. At the merge its four twin files give way to the checkout's, and several twins it copied are in the checkout already. **For the owner:** `WalSummarizerMain` carries three locals across its error recovery that are not `volatile` in C; the Rust does what the macOS oracle (clang) does, which starts again from their initial values; a 19.0 built with GCC would keep the last stored values (the reviewer was asked to check this and say what a user could see) | `80921210ea5d64264f3e191e1b922aafa55d9aef` | `pm4.md`, `pm4-review.md` |
 | pm5 | `autovacuum.c` (D058) | T plus the twin files | porter running; `TEST: side by side` for `relation_needs_vacanalyze` | | `pm5.md` |
-| pg1, pg2 | `postgres.c` (D040) in two parts | Q | part 1 reviewed: take as is, tree `9b3ca7d51cc0aceffb1493aa303bc2a17e6304ee`. Part 2 (pg2, the last: `quickdie` to the end with `PostgresMain`) porter running from that tree plus the twin files; it adds two tests of the twin (nested `PG_TRY` re-throw; a negative test of the locals rule) and reports frames. Comes in with `take.py <Q> <pg2's tree>`; its copies of the four twin files must give way to the checkout's. **Expect the stack-depth test to need attention** (section 6) | | `pg1.md`, `pg1-review.md`, `pg2.md` |
+| pg1, pg2 | `postgres.c` (D040) in two parts | W | both parts reviewed; the porter applied the review's fixes (accessors for `struct rusage`, whose counters sit in anonymous unions in glibc; a `sigaddset` twin) and rebased onto W: `take1.sh <W> <tree>` and `land.py`, as a batch of its own. Frames from `PostgresMain` to `exec_simple_query`: 960 bytes in C, 832 in Rust (section 6 has how); `ShowUsage` and the accessors get their first real Linux compile in the check after it | `448b4618e6a4e855f17ccf4d2f546851863282cc` | `pg1.md`, `pg1-review.md`, `pg2.md`, `pg2-review.md`, `pg2b.md` |
 | e1 | phase E: `checksum.c`, `itemptr.c`, `bufpage.c` (E002), `indexfsm.c`, `fsmpage.c`, `freespace.c` (E003) | V | porter running; `TEST: side by side` for the page functions, the checksum and the FSM page tree (the on-disk format) | | `e1.md` |
+| e2 | `sysv_sema.c`, `sysv_shmem.c` (E001), `bulk_write.c`, `smgr.c` (E007), `sync.c` (E009) | V | porter running; `TEST: side by side` for `sync.c` and `bulk_write.c`. `sysv_sema.rs` is under `cfg(USE_SYSV_SEMAPHORES)`: Linux uses `posix_sema.c`, which stays C | | `e2.md` |
+| e3 | `inv_api.c` (E004), `sharedfileset.c`, `fileset.c`, `copydir.c`, `reinit.c`, `buffile.c` (E005) | V | porter running; `TEST: side by side` for large-object rows, `buffile.c` and the file-name logic of `reinit.c` | | `e3.md` |
 
 Merge notes already known for these:
 
@@ -211,15 +209,13 @@ Merge notes already known for these:
 - cmd8, cmd9 and later jobs were told that other trees hold
   `table_tuple_insert` and the page twins; `main` has them now.
 
-**Next in the queue** after those: parts 6 and 7 of `tablecmds.c`; then
-phase D is done. Phase E (`python3 port/tools/queue.py` lists its 126
-segments) goes on from E001: `port` (`sysv_sema.c`, `sysv_shmem.c`),
-`storage/large_object`, `storage/file`, `storage/smgr`, `storage/sync`,
-`storage/aio`, `storage/buffer`, `storage/ipc`, `storage/lmgr`, then
-`access/*`, `backup`, `replication`. Its 28 crates exist in tree V only:
-bring them into the main checkout with the first phase E batch
-(`take1.sh <U> <V>`, or run `mkcrates_e.py` on the checkout between
-gates), and give every phase E porter a base tree that has them. Skip the
+**Next in the queue** after those: part 7 of `tablecmds.c`; then phase D
+is done. Phase E (`python3 port/tools/queue.py` lists its 126
+segments) goes on from E006: `storage/file/fd.c`, `storage/smgr/md.c`,
+`storage/aio`, `storage/buffer` (`bufmgr.c`, 9,013 lines, in parts),
+`storage/ipc`, `storage/lmgr`, then `access/*`, `backup`, `replication`.
+Its 28 crates are in the tree from this commit on: a new phase E porter
+starts from this commit's tree or a later one. Skip the
 loadable modules of `replication` (`libpqwalreceiver/libpqwalreceiver.c`,
 E112; `pgoutput/pgoutput.c`, E122; `pgrepack/pgrepack.c` in E108): the
 build cannot make a loadable module from Rust yet (section 8).
@@ -558,6 +554,14 @@ port of that batch. Record the commit and the result in
   functions); then measure every frame from `main` down and take back
   bytes where the Rust has more than the C, or the owner decides the
   exemption.
+  Found while porting that part: LLVM also inlines an exported function
+  of another module of the same crate into its caller, through the
+  `pg_sys` extern declaration (`EndCommand` and three others of `dest.rs`
+  into `exec_simple_query`, 112 bytes of frame), where the C compiler,
+  with one file per translation unit, cannot. `#[inline(never)]` on the
+  callee restores the C's shape. So "which functions have a symbol and a
+  call" has to be compared with the oracle for callees in sibling files
+  too, not only for private functions.
 - **Keeping both sides of a conflict in a C header loses a line.** Git
   leaves lines common to both sides (a trailing `#endif`, a blank line)
   outside the conflict markers, once; "ours then theirs" then has one

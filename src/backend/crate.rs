@@ -11,7 +11,22 @@
 
 #![no_std]
 
+extern crate be_access_brin;
+extern crate be_access_common;
+extern crate be_access_gin;
+extern crate be_access_gist;
+extern crate be_access_hash;
+extern crate be_access_heap;
+extern crate be_access_index;
+extern crate be_access_nbtree;
+extern crate be_access_rmgrdesc;
+extern crate be_access_sequence;
+extern crate be_access_spgist;
+extern crate be_access_table;
+extern crate be_access_tablesample;
+extern crate be_access_transam;
 extern crate be_archive;
+extern crate be_backup;
 extern crate be_bootstrap;
 extern crate be_catalog;
 extern crate be_commands;
@@ -28,10 +43,23 @@ extern crate be_optimizer_prep;
 extern crate be_optimizer_util;
 extern crate be_parser;
 extern crate be_partitioning;
+extern crate be_port;
 extern crate be_postmaster;
 extern crate be_regex;
+extern crate be_replication;
+extern crate be_replication_logical;
 extern crate be_rewrite;
 extern crate be_statistics;
+extern crate be_storage_aio;
+extern crate be_storage_buffer;
+extern crate be_storage_file;
+extern crate be_storage_freespace;
+extern crate be_storage_ipc;
+extern crate be_storage_large_object;
+extern crate be_storage_lmgr;
+extern crate be_storage_page;
+extern crate be_storage_smgr;
+extern crate be_storage_sync;
 extern crate be_tcop;
 extern crate be_tsearch;
 extern crate be_utils_activity;

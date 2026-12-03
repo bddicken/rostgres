@@ -300,7 +300,7 @@ D055	D	src/backend/postmaster	1	1550	0	todo	checkpointer.c
 D056	D	src/backend/postmaster	1	1618	1	done	syslogger.c
 D057	D	src/backend/postmaster	1	1906	0	todo	walsummarizer.c
 D058	D	src/backend/postmaster	1	3807	0	todo	autovacuum.c
-D059	D	src/backend/postmaster	1	4750	0	todo	postmaster.c
+D059	D	src/backend/postmaster	1	4750	1	done	postmaster.c
 D060	D	src/backend/main	1	516	1	done	main.c
 E001	E	src/backend/port	2	1523	0	todo	sysv_sema.c sysv_shmem.c
 E002	E	src/backend/storage/page	3	1713	0	todo	checksum.c itemptr.c bufpage.c

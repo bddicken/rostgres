@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed eight files of `postmaster` and `auth.c`,
-  `auth-scram.c`, `auth-oauth.c`, `be-fsstubs.c` (2026-12-02): 518 of 898 C
+  the commit that landed `postmaster.c` and added the empty crates of
+  phase E (2026-12-02): 519 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files

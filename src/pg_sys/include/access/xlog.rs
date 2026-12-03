@@ -55,3 +55,20 @@ pub unsafe fn XLogArchivingActive() -> bool {
 pub unsafe fn XLogStandbyInfoActive() -> bool {
     wal_level >= WAL_LEVEL_REPLICA as core::ffi::c_int
 }
+
+/// Is WAL archiving enabled always (even during recovery)?
+///
+/// ```c
+/// #define XLogArchivingAlways() \
+///     (AssertMacro(XLogArchiveMode == ARCHIVE_MODE_OFF || wal_level >= WAL_LEVEL_REPLICA), XLogArchiveMode == ARCHIVE_MODE_ALWAYS)
+/// ```
+///
+/// As in XLogArchivingActive, the enumerators are compared as ints.
+#[inline(always)]
+pub unsafe fn XLogArchivingAlways() -> bool {
+    crate::Assert!(
+        XLogArchiveMode == ARCHIVE_MODE_OFF as core::ffi::c_int
+            || wal_level >= WAL_LEVEL_REPLICA as core::ffi::c_int
+    );
+    XLogArchiveMode == ARCHIVE_MODE_ALWAYS as core::ffi::c_int
+}

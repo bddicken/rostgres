@@ -11,6 +11,7 @@ pub mod interrupt;
 pub mod launch_backend;
 pub mod pgarch;
 pub mod pmchild;
+pub mod postmaster;
 pub mod startup;
 pub mod syslogger;
 pub mod walwriter;

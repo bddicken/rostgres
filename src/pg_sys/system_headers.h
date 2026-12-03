@@ -74,6 +74,24 @@
 #include <stdlib.h>
 
 /*
+ * postmaster/postmaster.c: waitpid() and WNOHANG (<sys/wait.h>), send()
+ * (<sys/socket.h>), and under the same #ifdefs as the C,
+ * pthread_is_threaded_np() (<pthread.h>), the Bonjour functions
+ * (<dns_sd.h>) and sd_notify() (<systemd/sd-daemon.h>)
+ */
+#include <sys/socket.h>
+#include <sys/wait.h>
+#ifdef HAVE_PTHREAD_IS_THREADED_NP
+#include <pthread.h>
+#endif
+#ifdef USE_BONJOUR
+#include <dns_sd.h>
+#endif
+#ifdef USE_SYSTEMD
+#include <systemd/sd-daemon.h>
+#endif
+
+/*
  * utils/adt/pg_locale_icu.c: the ICU headers it includes, under the same
  * #ifdef.  Bindgen emits only the items build.rs names in ICU_FUNCTIONS and
  * ICU_ALLOWLIST; the include directories are Meson's for the ICU dependency.

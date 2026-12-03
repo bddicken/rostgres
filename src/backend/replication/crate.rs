@@ -1,0 +1,5 @@
+//! src/backend/replication: physical replication: WAL sender and receiver, slots, synchronous replication.
+//!
+//! One module per ported C file, with the same base name.
+
+#![no_std]

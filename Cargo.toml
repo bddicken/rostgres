@@ -9,7 +9,22 @@ resolver = "3"
 members = [
     "compat",
     "src/backend",
+    "src/backend/access/brin",
+    "src/backend/access/common",
+    "src/backend/access/gin",
+    "src/backend/access/gist",
+    "src/backend/access/hash",
+    "src/backend/access/heap",
+    "src/backend/access/index",
+    "src/backend/access/nbtree",
+    "src/backend/access/rmgrdesc",
+    "src/backend/access/sequence",
+    "src/backend/access/spgist",
+    "src/backend/access/table",
+    "src/backend/access/tablesample",
+    "src/backend/access/transam",
     "src/backend/archive",
+    "src/backend/backup",
     "src/backend/bootstrap",
     "src/backend/catalog",
     "src/backend/commands",
@@ -26,10 +41,23 @@ members = [
     "src/backend/optimizer/util",
     "src/backend/parser",
     "src/backend/partitioning",
+    "src/backend/port",
     "src/backend/postmaster",
     "src/backend/regex",
+    "src/backend/replication",
+    "src/backend/replication/logical",
     "src/backend/rewrite",
     "src/backend/statistics",
+    "src/backend/storage/aio",
+    "src/backend/storage/buffer",
+    "src/backend/storage/file",
+    "src/backend/storage/freespace",
+    "src/backend/storage/ipc",
+    "src/backend/storage/large_object",
+    "src/backend/storage/lmgr",
+    "src/backend/storage/page",
+    "src/backend/storage/smgr",
+    "src/backend/storage/sync",
     "src/backend/tcop",
     "src/backend/tsearch",
     "src/backend/utils/activity",
@@ -92,6 +120,34 @@ be_libpq = { path = "src/backend/libpq" }
 be_main = { path = "src/backend/main" }
 be_postmaster = { path = "src/backend/postmaster" }
 be_tcop = { path = "src/backend/tcop" }
+be_access_brin = { path = "src/backend/access/brin" }
+be_access_common = { path = "src/backend/access/common" }
+be_access_gin = { path = "src/backend/access/gin" }
+be_access_gist = { path = "src/backend/access/gist" }
+be_access_hash = { path = "src/backend/access/hash" }
+be_access_heap = { path = "src/backend/access/heap" }
+be_access_index = { path = "src/backend/access/index" }
+be_access_nbtree = { path = "src/backend/access/nbtree" }
+be_access_rmgrdesc = { path = "src/backend/access/rmgrdesc" }
+be_access_sequence = { path = "src/backend/access/sequence" }
+be_access_spgist = { path = "src/backend/access/spgist" }
+be_access_table = { path = "src/backend/access/table" }
+be_access_tablesample = { path = "src/backend/access/tablesample" }
+be_access_transam = { path = "src/backend/access/transam" }
+be_backup = { path = "src/backend/backup" }
+be_port = { path = "src/backend/port" }
+be_replication = { path = "src/backend/replication" }
+be_replication_logical = { path = "src/backend/replication/logical" }
+be_storage_aio = { path = "src/backend/storage/aio" }
+be_storage_buffer = { path = "src/backend/storage/buffer" }
+be_storage_file = { path = "src/backend/storage/file" }
+be_storage_freespace = { path = "src/backend/storage/freespace" }
+be_storage_ipc = { path = "src/backend/storage/ipc" }
+be_storage_large_object = { path = "src/backend/storage/large_object" }
+be_storage_lmgr = { path = "src/backend/storage/lmgr" }
+be_storage_page = { path = "src/backend/storage/page" }
+be_storage_smgr = { path = "src/backend/storage/smgr" }
+be_storage_sync = { path = "src/backend/storage/sync" }
 
 [workspace.lints.rust]
 # The port is C-shaped: nearly every statement in a ported function is an

@@ -758,6 +758,38 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "GSS_S_CONTINUE_NEEDED",
     // libpq/auth.c: <bsd_auth.h> (system_headers.h, under USE_BSD_AUTH)
     "auth_userokay",
+    // postmaster/postmaster.c.  <stdio.h>: puts().  <stdlib.h>: srandom().
+    // <sys/wait.h> (system_headers.h): waitpid() and WNOHANG (1 on both).
+    // <sys/socket.h>: send() and AF_UNSPEC (0 on both).  <fcntl.h>:
+    // F_SETFL (4 on both) and O_NONBLOCK (0x4 on macOS, 04000 in glibc).
+    // <signal.h>: SIGKILL and SIGABRT (9 and 6 on both), SIGTTIN, SIGTTOU
+    // and SIGXFSZ (21, 22 and 25 on both; manual_cfgs.h says whether they
+    // exist).  <sys/stat.h>: S_IRGRP and S_IROTH (int constants; `(S_IRUSR
+    // >> 3)` and `(S_IRGRP >> 3)` in glibc).  <pthread.h>
+    // (system_headers.h, under HAVE_PTHREAD_IS_THREADED_NP, macOS only):
+    // pthread_is_threaded_np().  <dns_sd.h> (system_headers.h, under
+    // USE_BONJOUR): DNSServiceRegister(), DNSServiceRefSockFD(), the
+    // DNSServiceRef and DNSServiceErrorType types and the enum constant
+    // kDNSServiceErr_NoError.  <systemd/sd-daemon.h> (system_headers.h,
+    // under USE_SYSTEMD): sd_notify().
+    "puts",
+    "srandom",
+    "waitpid",
+    "WNOHANG",
+    "AF_UNSPEC",
+    "F_SETFL",
+    "O_NONBLOCK",
+    "SIGKILL",
+    "SIGTTIN",
+    "SIGTTOU",
+    "SIGXFSZ",
+    "pthread_is_threaded_np",
+    "DNSServiceRegister",
+    "DNSServiceRefSockFD",
+    "DNSServiceRef",
+    "DNSServiceErrorType",
+    "kDNSServiceErr_NoError",
+    "sd_notify",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -849,6 +881,12 @@ const MANUAL_CFGS: &[&str] = &[
     "LDAP_OPT_DIAGNOSTIC_MESSAGE",
     "LDAP_NO_ATTRS",
     "LDAPS_PORT",
+    // From the system headers (manual_cfgs.h): the signals that
+    // postmaster/postmaster.c ignores under #ifdef (Windows has none of
+    // them).
+    "SIGTTIN",
+    "SIGTTOU",
+    "SIGXFSZ",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -922,6 +960,11 @@ const CONFIG_CFGS: &[&str] = &[
     "USE_BSD_AUTH",
     "USE_LDAP",
     "HAVE_LDAP_INITIALIZE",
+    // postmaster/postmaster.c: sd_notify() and pthread_is_threaded_np(),
+    // under these (system_headers.h includes their headers under the same
+    // #ifdefs)
+    "USE_SYSTEMD",
+    "HAVE_PTHREAD_IS_THREADED_NP",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

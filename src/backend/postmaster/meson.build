@@ -4,6 +4,5 @@ backend_sources += files(
   'autovacuum.c',
   'bgworker.c',
   'checkpointer.c',
-  'postmaster.c',
   'walsummarizer.c',
 )

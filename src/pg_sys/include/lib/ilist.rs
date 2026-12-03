@@ -60,6 +60,23 @@ pub unsafe fn dlist_init(head: *mut dlist_head) {
     (*head).head.next = (*head).head.prev;
 }
 
+/// Initialize a doubly linked list element.
+///
+/// This is only needed when dlist_node_is_detached() may be needed.
+///
+/// ```c
+/// static inline void
+/// dlist_node_init(dlist_node *node)
+/// {
+///     node->next = node->prev = NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_node_init(node: *mut dlist_node) {
+    (*node).prev = core::ptr::null_mut();
+    (*node).next = (*node).prev;
+}
+
 /// Is the list empty?
 ///
 /// An empty list has either its first 'next' pointer set to NULL, or to itself.
@@ -144,6 +161,26 @@ pub unsafe fn dlist_push_tail(head: *mut dlist_head, node: *mut dlist_node) {
     dlist_check(head);
 }
 
+/// Insert a node before another *in the same list*
+///
+/// ```c
+/// static inline void
+/// dlist_insert_before(dlist_node *before, dlist_node *node)
+/// {
+///     node->prev = before->prev;
+///     node->next = before;
+///     before->prev = node;
+///     node->prev->next = node;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_insert_before(before: *mut dlist_node, node: *mut dlist_node) {
+    (*node).prev = (*before).prev;
+    (*node).next = before;
+    (*before).prev = node;
+    (*(*node).prev).next = node;
+}
+
 /// Delete 'node' from its list (it must be in one).
 ///
 /// ```c
@@ -158,6 +195,27 @@ pub unsafe fn dlist_push_tail(head: *mut dlist_head, node: *mut dlist_node) {
 pub unsafe fn dlist_delete(node: *mut dlist_node) {
     (*(*node).prev).next = (*node).next;
     (*(*node).next).prev = (*node).prev;
+}
+
+/// Like dlist_delete(), but also sets next/prev to NULL to signal not being in
+/// a list.
+///
+/// ```c
+/// static inline void
+/// dlist_delete_thoroughly(dlist_node *node)
+/// {
+///     node->prev->next = node->next;
+///     node->next->prev = node->prev;
+///     node->next = NULL;
+///     node->prev = NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_delete_thoroughly(node: *mut dlist_node) {
+    (*(*node).prev).next = (*node).next;
+    (*(*node).next).prev = (*node).prev;
+    (*node).next = core::ptr::null_mut();
+    (*node).prev = core::ptr::null_mut();
 }
 
 /// Same as dlist_delete, but performs checks in ILIST_DEBUG builds to ensure
@@ -175,6 +233,23 @@ pub unsafe fn dlist_delete(node: *mut dlist_node) {
 pub unsafe fn dlist_delete_from(head: *mut dlist_head, node: *mut dlist_node) {
     dlist_member_check(head, node);
     dlist_delete(node);
+}
+
+/// Like dlist_delete_from, but also sets next/prev to NULL to signal not
+/// being in a list.
+///
+/// ```c
+/// static inline void
+/// dlist_delete_from_thoroughly(dlist_head *head, dlist_node *node)
+/// {
+///     dlist_member_check(head, node);
+///     dlist_delete_thoroughly(node);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_delete_from_thoroughly(head: *mut dlist_head, node: *mut dlist_node) {
+    dlist_member_check(head, node);
+    dlist_delete_thoroughly(node);
 }
 
 /// Remove and return the first node from a list (there must be one).
@@ -324,6 +399,31 @@ pub unsafe fn dlist_tail_element_off(head: *mut dlist_head, off: usize) -> *mut 
 #[inline(always)]
 pub unsafe fn dlist_head_node(head: *mut dlist_head) -> *mut dlist_node {
     dlist_head_element_off(head, 0) as *mut dlist_node
+}
+
+/// Check if node is detached. A node is only detached if it either has been
+/// initialized with dlist_init_node(), or deleted with
+/// dlist_delete_thoroughly() / dlist_delete_from_thoroughly() /
+/// dclist_delete_from_thoroughly().
+///
+/// ```c
+/// static inline bool
+/// dlist_node_is_detached(const dlist_node *node)
+/// {
+///     Assert((node->next == NULL && node->prev == NULL) ||
+///            (node->next != NULL && node->prev != NULL));
+///
+///     return node->next == NULL;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_node_is_detached(node: *const dlist_node) -> bool {
+    Assert!(
+        ((*node).next.is_null() && (*node).prev.is_null())
+            || (!(*node).next.is_null() && !(*node).prev.is_null())
+    );
+
+    (*node).next.is_null()
 }
 
 /// Return the next node in the list (there must be one).
@@ -656,6 +756,39 @@ pub unsafe fn dclist_push_tail(head: *mut dclist_head, node: *mut dlist_node) {
     Assert!((*head).count > 0); /* count overflow check */
 }
 
+/// dclist_insert_before
+///     Insert 'node' into 'head' before the 'before' node.
+///
+/// Caution: 'before' must be a member of 'head'.
+///
+/// ```c
+/// static inline void
+/// dclist_insert_before(dclist_head *head, dlist_node *before, dlist_node *node)
+/// {
+///     dlist_member_check(&head->dlist, before);
+///     Assert(head->count > 0);    /* must be at least 1 already */
+///
+///     dlist_insert_before(before, node);
+///     head->count++;
+///
+///     Assert(head->count > 0);    /* count overflow check */
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_insert_before(
+    head: *mut dclist_head,
+    before: *mut dlist_node,
+    node: *mut dlist_node,
+) {
+    dlist_member_check(&raw mut (*head).dlist, before);
+    Assert!((*head).count > 0); /* must be at least 1 already */
+
+    dlist_insert_before(before, node);
+    (*head).count = (*head).count.wrapping_add(1);
+
+    Assert!((*head).count > 0); /* count overflow check */
+}
+
 /// dclist_delete_from
 ///     Deletes 'node' from 'head'.
 ///
@@ -676,6 +809,30 @@ pub unsafe fn dclist_delete_from(head: *mut dclist_head, node: *mut dlist_node) 
     Assert!((*head).count > 0);
 
     dlist_delete_from(&raw mut (*head).dlist, node);
+    (*head).count = (*head).count.wrapping_sub(1);
+}
+
+/// dclist_delete_from_thoroughly
+///     Deletes 'node' from 'head' and also sets next/prev to NULL to signal
+///     not being in a list.
+///
+/// Caution: 'node' must be a member of 'head'.
+///
+/// ```c
+/// static inline void
+/// dclist_delete_from_thoroughly(dclist_head *head, dlist_node *node)
+/// {
+///     Assert(head->count > 0);
+///
+///     dlist_delete_from_thoroughly(&head->dlist, node);
+///     head->count--;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_delete_from_thoroughly(head: *mut dclist_head, node: *mut dlist_node) {
+    Assert!((*head).count > 0);
+
+    dlist_delete_from_thoroughly(&raw mut (*head).dlist, node);
     (*head).count = (*head).count.wrapping_sub(1);
 }
 

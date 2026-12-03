@@ -7,6 +7,12 @@
 # REINDEX (VERBOSE); pg_regress_stats.2.be:456 is a count of relation
 # extensions (sum(extends) of the backend's I/O statistics: 5 against 6),
 # and pg_regress_stats.2.fe:128 is the query psql builds from it.
+# Added by hand on 2026-12-03, seen once in a gate run and gone in the next
+# two runs of the same two builds: pg_regress_stats.3.be:72 and :88 are
+# sum(reads) of pg_stat_io in the vacuum context, before and after (59 and
+# 64 against 58 and 63), and pg_regress_stats.3.fe:25 is the query psql
+# builds from them.  "compat calibrate" rewrites this file without these
+# comment blocks: keep them when recalibrating.
 pg_regress_create_index.1.be:2450
 pg_regress_stats.1.be:671
 pg_regress_stats.1.be:707
@@ -64,10 +70,13 @@ pg_regress_stats.2.fe:148
 pg_regress_stats.2.fe:160
 pg_regress_stats.3.be:24
 pg_regress_stats.3.be:46
+pg_regress_stats.3.be:72
+pg_regress_stats.3.be:88
 pg_regress_stats.3.be:124
 pg_regress_stats.3.be:128
 pg_regress_stats.3.be:144
 pg_regress_stats.3.fe:11
+pg_regress_stats.3.fe:25
 pg_regress_stats.3.fe:38
 pg_regress_stats.3.fe:40
 pg_regress_stats.3.fe:43

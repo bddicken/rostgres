@@ -171,10 +171,26 @@ pub unsafe fn AmBackgroundWorkerProcess() -> bool {
     core::ptr::read(&raw const crate::MyBackendType) == crate::B_BG_WORKER
 }
 
+/// `#define AmWalSenderProcess() (MyBackendType == B_WAL_SENDER)`
+#[inline(always)]
+pub unsafe fn AmWalSenderProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_WAL_SENDER
+}
+
 /// `#define AmLogicalSlotSyncWorkerProcess() (MyBackendType == B_SLOTSYNC_WORKER)`
 #[inline(always)]
 pub unsafe fn AmLogicalSlotSyncWorkerProcess() -> bool {
     core::ptr::read(&raw const crate::MyBackendType) == crate::B_SLOTSYNC_WORKER
+}
+
+/// ```c
+/// #define AmSpecialWorkerProcess() \
+///     (AmAutoVacuumLauncherProcess() || \
+///      AmLogicalSlotSyncWorkerProcess())
+/// ```
+#[inline(always)]
+pub unsafe fn AmSpecialWorkerProcess() -> bool {
+    AmAutoVacuumLauncherProcess() || AmLogicalSlotSyncWorkerProcess()
 }
 
 /// `#define AmCheckpointerProcess() (MyBackendType == B_CHECKPOINTER)`

@@ -261,3 +261,73 @@ macro_rules! proclist_foreach_modify {
         }
     }};
 }
+
+/// Insert a process at the beginning of a list.
+///
+/// ```c
+/// static inline void
+/// proclist_push_head_offset(proclist_head *list, int procno, size_t node_offset)
+/// {
+///     proclist_node *node = proclist_node_get(procno, node_offset);
+///
+///     Assert(node->next == 0 && node->prev == 0);
+///
+///     if (list->head == INVALID_PROC_NUMBER)
+///     {
+///         Assert(list->tail == INVALID_PROC_NUMBER);
+///         node->next = node->prev = INVALID_PROC_NUMBER;
+///         list->head = list->tail = procno;
+///     }
+///     else
+///     {
+///         Assert(list->tail != INVALID_PROC_NUMBER);
+///         Assert(list->head != procno);
+///         Assert(list->tail != procno);
+///         node->next = list->head;
+///         proclist_node_get(node->next, node_offset)->prev = procno;
+///         node->prev = INVALID_PROC_NUMBER;
+///         list->head = procno;
+///     }
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn proclist_push_head_offset(
+    list: *mut proclist_head,
+    procno: c_int,
+    node_offset: usize,
+) {
+    let node: *mut proclist_node = proclist_node_get(procno, node_offset);
+
+    Assert!((*node).next == 0 && (*node).prev == 0);
+
+    if (*list).head == INVALID_PROC_NUMBER {
+        Assert!((*list).tail == INVALID_PROC_NUMBER);
+        (*node).prev = INVALID_PROC_NUMBER;
+        (*node).next = (*node).prev;
+        (*list).tail = procno;
+        (*list).head = (*list).tail;
+    } else {
+        Assert!((*list).tail != INVALID_PROC_NUMBER);
+        Assert!((*list).head != procno);
+        Assert!((*list).tail != procno);
+        (*node).next = (*list).head;
+        (*proclist_node_get((*node).next, node_offset)).prev = procno;
+        (*node).prev = INVALID_PROC_NUMBER;
+        (*list).head = procno;
+    }
+}
+
+/// ```c
+/// #define proclist_push_head(list, procno, link_member) \
+///     proclist_push_head_offset((list), (procno), offsetof(PGPROC, link_member))
+/// ```
+#[macro_export]
+macro_rules! proclist_push_head {
+    ($list:expr, $procno:expr, $link_member:ident) => {
+        $crate::proclist_push_head_offset(
+            $list,
+            $procno,
+            ::core::mem::offset_of!($crate::PGPROC, $link_member),
+        )
+    };
+}

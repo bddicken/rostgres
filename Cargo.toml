@@ -182,6 +182,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(ILIST_DEBUG)',
     'cfg(LBDEBUG)',
     'cfg(LINUX_PROFILE)',
+    'cfg(LWLOCK_STATS)',
     'cfg(NOT_USED)',
     'cfg(NUMERIC_DEBUG)',
     'cfg(OPTIMIZER_DEBUG)',

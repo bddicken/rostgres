@@ -265,6 +265,14 @@ macro_rules! errdetail_plural {
     };
 }
 
+/// `errdetail_log_plural!("singular", "plural", n as c_ulong, args...)`
+#[macro_export]
+macro_rules! errdetail_log_plural {
+    ($($args:tt)+) => {
+        $crate::__pg_printf_plural!(($crate::errdetail_log_plural) $($args)+)
+    };
+}
+
 /// `errhint_plural!("singular", "plural", n as c_ulong, args...)`
 #[macro_export]
 macro_rules! errhint_plural {

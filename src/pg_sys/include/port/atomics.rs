@@ -589,6 +589,23 @@ pub unsafe fn pg_atomic_unlocked_write_u64(ptr: *mut pg_atomic_uint64, val: uint
     core::ptr::write_volatile(&raw mut (*ptr).value, val);
 }
 
+/// pg_atomic_exchange_u64
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_exchange_u64_impl` is generic-gcc.h's
+/// `__atomic_exchange_n(&ptr->value, newval, __ATOMIC_SEQ_CST)` wherever
+/// HAVE_GCC__ATOMIC_INT64_CAS is defined (no architecture header defines
+/// its own), a `swap` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_exchange_u64(ptr: *mut pg_atomic_uint64, newval: uint64) -> uint64 {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+
+    /* pg_atomic_exchange_u64_impl(ptr, newval) */
+    AtomicU64::from_ptr(&raw mut (*ptr).value).swap(newval, Ordering::SeqCst)
+}
+
 /// pg_atomic_compare_exchange_u64
 ///
 /// Full barrier semantics.

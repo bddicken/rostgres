@@ -5,8 +5,6 @@ backend_sources += files(
   'deadlock.c',
   'lmgr.c',
   'lock.c',
-  'lwlock.c',
   'predicate.c',
-  'proc.c',
   's_lock.c',
 )

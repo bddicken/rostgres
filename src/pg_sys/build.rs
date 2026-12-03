@@ -1094,6 +1094,12 @@ const MANUAL_CFGS: &[&str] = &[
     // adds it to pg_config_manual.h).  It adds a field to FreePageManager,
     // so the bindings must follow it like the C does.
     "FPM_EXTRA_ASSERTS",
+    // pg_config_manual.h's developer symbol, commented out there.  It adds
+    // fields to struct LWLock (storage/lwlock.h) and declares Trace_lwlocks,
+    // Debug_deadlocks, DumpAllLocks() and others (storage/lwlock.h,
+    // storage/lock.h), so the bindings must follow it like the C does
+    // (storage/lmgr/lwlock.c, proc.c).
+    "LOCK_DEBUG",
     // utils/init/postinit.c.  USE_SSL follows from USE_OPENSSL; HAVE_SETSID
     // comes from port.h, everywhere but Windows.
     "USE_SSL",

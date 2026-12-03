@@ -163,6 +163,7 @@ non_upper_case_globals = "allow"
 # without the config_cfgs.rs build script, would otherwise compile code out
 # with only a warning.
 unexpected_cfgs = { level = "deny", check-cfg = [
+    'cfg(BGW_DEBUG)',
     'cfg(CACHEDEBUG)',
     'cfg(CASHDEBUG)',
     'cfg(CATCACHE_FORCE_RELEASE)',

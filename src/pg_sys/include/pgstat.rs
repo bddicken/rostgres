@@ -59,6 +59,40 @@ pub unsafe fn pgstat_should_count_relation(rel: Relation) -> bool {
 }
 
 /// ```c
+/// #define pgstat_count_buffer_read(rel)                               \
+///     do {                                                            \
+///         if (pgstat_should_count_relation(rel))                      \
+///             (rel)->pgstat_info->counts.blocks_fetched++;            \
+///     } while (0)
+/// ```
+///
+/// The counter is a PgStat_Counter (int64); the increment wraps (-fwrapv).
+#[inline(always)]
+pub unsafe fn pgstat_count_buffer_read(rel: Relation) {
+    if pgstat_should_count_relation(rel) {
+        (*(*rel).pgstat_info).counts.blocks_fetched =
+            (*(*rel).pgstat_info).counts.blocks_fetched.wrapping_add(1);
+    }
+}
+
+/// ```c
+/// #define pgstat_count_buffer_hit(rel)                                \
+///     do {                                                            \
+///         if (pgstat_should_count_relation(rel))                      \
+///             (rel)->pgstat_info->counts.blocks_hit++;                \
+///     } while (0)
+/// ```
+///
+/// The counter is a PgStat_Counter (int64); the increment wraps (-fwrapv).
+#[inline(always)]
+pub unsafe fn pgstat_count_buffer_hit(rel: Relation) {
+    if pgstat_should_count_relation(rel) {
+        (*(*rel).pgstat_info).counts.blocks_hit =
+            (*(*rel).pgstat_info).counts.blocks_hit.wrapping_add(1);
+    }
+}
+
+/// ```c
 /// #define pgstat_count_conn_active_time(n) \
 ///     (pgStatActiveTime += (n))
 /// ```

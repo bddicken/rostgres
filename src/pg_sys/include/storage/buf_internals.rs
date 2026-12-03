@@ -410,6 +410,105 @@ pub unsafe fn BufferDescriptorGetIOCV(bdesc: *const BufferDesc) -> *mut Conditio
     &raw mut (*BufferIOCVArray.offset((*bdesc).buf_id as isize)).cv
 }
 
+/// Unlock the buffer header.
+///
+/// This can only be used if the caller did not modify BufferDesc.state. To
+/// set/unset flag bits or change the refcount use UnlockBufHdrExt().
+///
+/// ```c
+/// static inline void
+/// UnlockBufHdr(BufferDesc *desc)
+/// {
+///     Assert(pg_atomic_read_u64(&desc->state) & BM_LOCKED);
+///
+///     pg_atomic_fetch_sub_u64(&desc->state, BM_LOCKED);
+/// }
+/// ```
+///
+/// BM_LOCKED (a uint64) is converted to the parameter's int64.
+#[inline(always)]
+pub unsafe fn UnlockBufHdr(desc: *mut BufferDesc) {
+    Assert!((pg_atomic_read_u64(&raw mut (*desc).state) & BM_LOCKED) != 0);
+
+    pg_atomic_fetch_sub_u64(&raw mut (*desc).state, BM_LOCKED as int64);
+}
+
+/// Unlock the buffer header, while atomically unsetting the ones in
+/// unset_bits, adding the flags in set_bits, and changing the refcount by
+/// refcount_change. If a flag is both cleared and added, it will end up being
+/// set.
+///
+/// Note that this approach would not trivially work for usagecount, since we
+/// need to cap the usagecount at BM_MAX_USAGE_COUNT.
+///
+/// ```c
+/// static inline uint64
+/// UnlockBufHdrExt(BufferDesc *desc, uint64 old_buf_state,
+///                 uint64 set_bits, uint64 unset_bits,
+///                 int refcount_change)
+/// {
+///     for (;;)
+///     {
+///         uint64      buf_state = old_buf_state;
+///
+///         Assert(buf_state & BM_LOCKED);
+///
+///         /*
+///          * Set bits after clearing bits, so that a cleared and re-added flag
+///          * survives.
+///          */
+///         buf_state &= ~unset_bits;
+///         buf_state |= set_bits;
+///         buf_state &= ~BM_LOCKED;
+///
+///         if (refcount_change != 0)
+///             buf_state += BUF_REFCOUNT_ONE * refcount_change;
+///
+///         if (pg_atomic_compare_exchange_u64(&desc->state, &old_buf_state,
+///                                            buf_state))
+///         {
+///             return old_buf_state;
+///         }
+///     }
+/// }
+/// ```
+///
+/// `BUF_REFCOUNT_ONE * refcount_change` is an int, converted (sign-extended)
+/// to uint64 for the addition, which wraps as the C's unsigned addition
+/// does.
+#[inline(always)]
+pub unsafe fn UnlockBufHdrExt(
+    desc: *mut BufferDesc,
+    mut old_buf_state: uint64,
+    set_bits: uint64,
+    unset_bits: uint64,
+    refcount_change: c_int,
+) -> uint64 {
+    loop {
+        let mut buf_state: uint64 = old_buf_state;
+
+        Assert!((buf_state & BM_LOCKED) != 0);
+
+        /*
+         * Set bits after clearing bits, so that a cleared and re-added flag
+         * survives.
+         */
+        buf_state &= !unset_bits;
+        buf_state |= set_bits;
+        buf_state &= !BM_LOCKED;
+
+        if refcount_change != 0 {
+            buf_state =
+                buf_state.wrapping_add(BUF_REFCOUNT_ONE.wrapping_mul(refcount_change) as uint64);
+        }
+
+        if pg_atomic_compare_exchange_u64(&raw mut (*desc).state, &raw mut old_buf_state, buf_state)
+        {
+            return old_buf_state;
+        }
+    }
+}
+
 /* Convenience wrappers over ResourceOwnerRemember/Forget */
 
 /// ```c
@@ -441,5 +540,37 @@ pub unsafe fn ResourceOwnerForgetBuffer(owner: ResourceOwner, buffer: Buffer) {
         owner,
         Int32GetDatum(buffer),
         &raw const buffer_resowner_desc,
+    );
+}
+
+/// ```c
+/// static inline void
+/// ResourceOwnerRememberBufferIO(ResourceOwner owner, Buffer buffer)
+/// {
+///     ResourceOwnerRemember(owner, Int32GetDatum(buffer), &buffer_io_resowner_desc);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ResourceOwnerRememberBufferIO(owner: ResourceOwner, buffer: Buffer) {
+    ResourceOwnerRemember(
+        owner,
+        Int32GetDatum(buffer),
+        &raw const buffer_io_resowner_desc,
+    );
+}
+
+/// ```c
+/// static inline void
+/// ResourceOwnerForgetBufferIO(ResourceOwner owner, Buffer buffer)
+/// {
+///     ResourceOwnerForget(owner, Int32GetDatum(buffer), &buffer_io_resowner_desc);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ResourceOwnerForgetBufferIO(owner: ResourceOwner, buffer: Buffer) {
+    ResourceOwnerForget(
+        owner,
+        Int32GetDatum(buffer),
+        &raw const buffer_io_resowner_desc,
     );
 }

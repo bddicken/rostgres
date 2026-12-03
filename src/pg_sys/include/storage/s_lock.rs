@@ -13,8 +13,9 @@
 //! assembly of its own (PowerPC, S/390, MIPS, ...), and a twin must be
 //! written for it from the header.
 //!
-//! Only what the ported files use is here: TAS(), S_LOCK(), S_UNLOCK() and
-//! S_INIT_LOCK().  TAS_SPIN() and SPIN_DELAY() are used only by s_lock.c.
+//! Only what the ported files use is here: TAS(), S_LOCK(), S_UNLOCK(),
+//! S_INIT_LOCK(), init_spin_delay() and init_local_spin_delay().
+//! TAS_SPIN() and SPIN_DELAY() are used only by s_lock.c.
 
 use core::ffi::*;
 #[cfg(any(target_arch = "arm", target_arch = "aarch64"))]
@@ -150,4 +151,55 @@ pub unsafe fn S_UNLOCK(lock: *mut slock_t) {
 #[inline(always)]
 pub unsafe fn S_INIT_LOCK(lock: *mut slock_t) {
     S_UNLOCK(lock);
+}
+
+/// Support for spin delay which is useful in various places where
+/// spinlock-like procedures take place.
+///
+/// ```c
+/// static inline void
+/// init_spin_delay(SpinDelayStatus *status,
+///                 const char *file, int line, const char *func)
+/// {
+///     status->spins = 0;
+///     status->delays = 0;
+///     status->cur_delay = 0;
+///     status->file = file;
+///     status->line = line;
+///     status->func = func;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn init_spin_delay(
+    status: *mut SpinDelayStatus,
+    file: *const c_char,
+    line: c_int,
+    func: *const c_char,
+) {
+    (*status).spins = 0;
+    (*status).delays = 0;
+    (*status).cur_delay = 0;
+    (*status).file = file;
+    (*status).line = line;
+    (*status).func = func;
+}
+
+/// ```c
+/// #define init_local_spin_delay(status) init_spin_delay(status, __FILE__, __LINE__, __func__)
+/// ```
+///
+/// `__FILE__` and `__LINE__` are the caller's, as `ereport!` takes them
+/// (the Rust file's name and line), and `__func__` is the caller's
+/// `pg_func!` name.  perform_spin_delay() prints them only in the "stuck
+/// spinlock detected" PANIC.
+#[macro_export]
+macro_rules! init_local_spin_delay {
+    ($status:expr) => {
+        $crate::init_spin_delay(
+            $status,
+            $crate::__pg_file!(),
+            ::core::line!() as ::core::ffi::c_int,
+            __PG_FUNC__,
+        )
+    };
 }

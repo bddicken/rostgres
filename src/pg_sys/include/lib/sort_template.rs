@@ -79,8 +79,11 @@
 //! with ST_CHECK_FOR_INTERRUPTS and ST_SCOPE static, have been tested side
 //! by side with the C (tuplesort.c's qsort_tuple and qsort_ssup), plus
 //! ST_ELEMENT_TYPE_VOID with ST_COMPARE_RUNTIME_POINTER,
-//! ST_COMPARATOR_TYPE_NAME and ST_COMPARE_ARG_TYPE (qsort_arg).  The first
-//! port that uses another combination tests it.
+//! ST_COMPARATOR_TYPE_NAME and ST_COMPARE_ARG_TYPE (qsort_arg), plus
+//! ST_ELEMENT_TYPE with a two-argument ST_COMPARE and no ST_COMPARE_ARG_TYPE
+//! or ST_CHECK_FOR_INTERRUPTS (bufmgr.c's sort_checkpoint_bufferids, which
+//! also covers sort_pending_writebacks).  The first port that uses another
+//! combination tests it.
 //!
 //! The helper functions ST_MED3, ST_SWAP and ST_SWAPN of the C are local
 //! functions inside the generated one (`med3`, `swap`, `swapn`), with the

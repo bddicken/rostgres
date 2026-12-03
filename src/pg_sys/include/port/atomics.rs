@@ -638,6 +638,50 @@ pub unsafe fn pg_atomic_fetch_add_u64(ptr: *mut pg_atomic_uint64, add_: int64) -
     AtomicU64::from_ptr(&raw mut (*ptr).value).fetch_add(add_ as uint64, Ordering::SeqCst)
 }
 
+/// pg_atomic_fetch_sub_u64
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_fetch_sub_u64_impl` is generic-gcc.h's
+/// `__sync_fetch_and_sub(&ptr->value, sub_)` (arch-x86.h has none),
+/// `fetch_sub` with `SeqCst`; `sub_` is converted to uint64 as the builtin
+/// converts it to the type of `ptr->value`.
+#[inline(always)]
+pub unsafe fn pg_atomic_fetch_sub_u64(ptr: *mut pg_atomic_uint64, sub_: int64) -> uint64 {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    Assert!(sub_ != PG_INT64_MIN);
+    AtomicU64::from_ptr(&raw mut (*ptr).value).fetch_sub(sub_ as uint64, Ordering::SeqCst)
+}
+
+/// pg_atomic_fetch_and_u64
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_fetch_and_u64_impl` is generic-gcc.h's
+/// `__sync_fetch_and_and(&ptr->value, and_)` (arch-x86.h has none),
+/// `fetch_and` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_fetch_and_u64(ptr: *mut pg_atomic_uint64, and_: uint64) -> uint64 {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    AtomicU64::from_ptr(&raw mut (*ptr).value).fetch_and(and_, Ordering::SeqCst)
+}
+
+/// pg_atomic_fetch_or_u64
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_fetch_or_u64_impl` is generic-gcc.h's
+/// `__sync_fetch_and_or(&ptr->value, or_)` (arch-x86.h has none),
+/// `fetch_or` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_fetch_or_u64(ptr: *mut pg_atomic_uint64, or_: uint64) -> uint64 {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    AtomicU64::from_ptr(&raw mut (*ptr).value).fetch_or(or_, Ordering::SeqCst)
+}
+
 /// pg_atomic_sub_fetch_u64
 ///
 /// Returns the value of ptr after the arithmetic operation.

@@ -716,6 +716,26 @@ pub unsafe fn table_tuple_lock(
     )
 }
 
+/// Return the current size of `rel` in bytes. If `forkNumber` is
+/// InvalidForkNumber, return the relation's overall size, otherwise the size
+/// for the indicated fork.
+///
+/// Note that the overall size might not be the equivalent of the sum of sizes
+/// for the individual forks for some AMs, e.g. because the AMs storage does
+/// not neatly map onto the builtin types of forks.
+///
+/// ```c
+/// static inline uint64
+/// table_relation_size(Relation rel, ForkNumber forkNumber)
+/// {
+///     return rel->rd_tableam->relation_size(rel, forkNumber);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_size(rel: Relation, forkNumber: ForkNumber) -> uint64 {
+    (*(*rel).rd_tableam).relation_size.unwrap_unchecked()(rel, forkNumber)
+}
+
 /// table_relation_needs_toast_table - does this relation need a toast table?
 ///
 /// ```c

@@ -6,5 +6,6 @@
 
 pub mod buf_init;
 pub mod buf_table;
+pub mod bufmgr;
 pub mod freelist;
 pub mod localbuf;

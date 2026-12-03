@@ -316,7 +316,7 @@ E011	E	src/backend/storage/aio	2	1364	2	done	aio_callback.c method_worker.c
 E012	E	src/backend/storage/aio	1	1358	1	done	aio.c
 E013	E	src/backend/storage/aio	1	1492	0	todo	read_stream.c
 E014	E	src/backend/storage/buffer	4	2118	4	done	buf_init.c buf_table.c freelist.c localbuf.c
-E015	E	src/backend/storage/buffer	1	9013	0	todo	bufmgr.c
+E015	E	src/backend/storage/buffer	1	9013	1	done	bufmgr.c
 E016	E	src/backend/storage/ipc	5	1227	5	done	sinval.c shmem_hash.c ipci.c shm_toc.c signalfuncs.c
 E017	E	src/backend/storage/ipc	5	2091	0	todo	barrier.c latch.c pmsignal.c ipc.c dsm_registry.c
 E018	E	src/backend/storage/ipc	2	1515	0	todo	sinvaladt.c procsignal.c

@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `storage/file/fd.c` (2026-12-02): 556 of
-  898 C
+  the commit that landed `storage/buffer/bufmgr.c` (2026-12-02):
+  557 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -534,6 +534,20 @@ commit.
   of a string the same mis-step swallows the next byte, so a backslash or
   delimiter after such a character is not escaped. `copyto.rs` does the
   same reads and writes, as 19.0 does; a comment there says so.
+
+- NEEDS THE OWNER'S DECISION: the file name and line in the text of the
+  PANIC "stuck spinlock detected at %s, %s:%d". `LockBufHdr()` and
+  `WaitBufHdrUnlocked()` (bufmgr.c) set up their spin delay with
+  `init_local_spin_delay()`, which records `__FILE__`, `__LINE__` and
+  `__func__` of the C; if the buffer header spinlock stays stuck (about a
+  thousand delays, minutes), `s_lock_stuck()` puts them in the message
+  text, which the client sees. The Rust twin `init_local_spin_delay!`
+  records the Rust file and line, as `ereport!` does for the error
+  fields F and L, which compat/EXEMPTIONS.md already exempts; the
+  function name is the C's. No test can reach it. `lwlock.c` and
+  `s_lock.c`, being ported, will add more such sites. Asked for: one row
+  in compat/EXEMPTIONS.md (`b3-review.md` section 1 has a wording), or
+  the instruction to hard-code the C's file names and line numbers.
 
 - NEEDS THE OWNER'S DECISION: what the WAL summarizer carries over an
   error. `WalSummarizerMain` (walsummarizer.c) writes `switch_lsn`,

@@ -363,6 +363,18 @@ pub unsafe fn RelationNeedsWAL(relation: Relation) -> bool {
                 && (*relation).rd_firstRelfilelocatorSubid == InvalidSubTransactionId))
 }
 
+/// RelationUsesLocalBuffers
+///      True if relation's pages are stored in local buffers.
+///
+/// ```c
+/// #define RelationUsesLocalBuffers(relation) \
+///     ((relation)->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationUsesLocalBuffers(relation: Relation) -> bool {
+    (*(*relation).rd_rel).relpersistence == RELPERSISTENCE_TEMP as c_char
+}
+
 /// RELATION_IS_OTHER_TEMP
 ///      Test for a temporary relation that belongs to some other session.
 ///

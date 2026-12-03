@@ -93,8 +93,9 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `storage/file/fd.c`, the virtual file descriptor
-layer: **556 of 898 C files** are Rust, 71% of the lines. **Phase D is done**: `commands`,
+last commit landed `storage/buffer/bufmgr.c`, the shared buffer manager
+(9,013 lines, ported in three parts and run for the first time in this
+commit's gate): **557 of 898 C files** are Rust, 71% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -107,8 +108,8 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 29 files landed; `bufmgr.c` is next (alone), then 16
-reviewed files, and about 10 more files are with porters. After E come F
+the tree and 30 files landed; 16 reviewed files are next, and about 12
+more files are with porters. After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -117,6 +118,7 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 (the scanner and grammar stay generated C until phase F), `catalog`,
 `partitioning`, `statistics`, `tcop`, `postmaster`, `commands`, `main`,
 `bootstrap`, `storage/page`, `storage/freespace`, `storage/sync`,
+`storage/buffer`,
 `optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
@@ -132,21 +134,21 @@ messages; the behavior suite 156 tests and 152,642 steps identical.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because `fd.rs` holds Linux-only code
-(`sync_file_range`, `syncfs`, `posix_fallocate`, `posix_fadvise`,
-`O_DIRECT`): the expected result, 372 OK, 20 skipped, the six failures
-pristine 19.0 has in that container. That run also covers the commit
-before it (`05dd49299a`). Do the same for every batch that adds
-Linux-only code or code that only Linux runs (`bufmgr.c`'s writeback
-coalescing is such code). The check builds and tests; it does not run
-clippy, so Linux-only code is never linted, and it does not run the SSL
-suite. `instr_time.rs` and `simd.rs` have x86-64-only code that has never
-been compiled anywhere (the container is arm64); the AVX2 branch of
-`checksum.rs` was type-checked for x86-64 once, by a cross `cargo check`.
-**The Linux image has liburing**: `method_io_uring.c` is built there (the
-ledger's "not-built" is the macOS view), and it stays C. Sub-agents use
-the same image to compile Linux-only code of their ports, some of them
-against the Linux check's own build volume, read-only.
+read-tree -u --reset <tree>`), because parts of `bufmgr.rs` run only on
+Linux (the writeback coalescing: the `*_flush_after` settings default to
+0 on macOS): the expected result, 372 OK, 20 skipped, the six failures
+pristine 19.0 has in that container. Do the same for every batch that
+adds Linux-only code or code that only Linux runs (the next batch has
+`copydir.rs`'s `copy_file_range` and `dsm_impl.rs`'s `posix_fallocate`).
+The check builds and tests; it does not run clippy, so Linux-only code is
+never linted, and it does not run the SSL suite. `instr_time.rs` and
+`simd.rs` have x86-64-only code that has never been compiled anywhere
+(the container is arm64); the AVX2 branch of `checksum.rs` was
+type-checked for x86-64 once, by a cross `cargo check`. **The Linux image
+has liburing**: `method_io_uring.c` is built there (the ledger's
+"not-built" is the macOS view), and it stays C. Sub-agents use the same
+image to compile Linux-only code of their ports, some of them against the
+Linux check's own build volume, read-only.
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -193,15 +195,16 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| b1 to b3 | `bufmgr.c` (E015) in three parts | Z-next | all three parts reviewed, no behavioural difference found; the chain is rebased onto the tree of `05dd49299a` (`bufmgr.rs` byte-identical to the reviewed one). **Next to merge, alone**: `take1.sh 6fa60617eaea472dc64a88a8fd8c1ac84ba0be1d <tree>`, `land.py`, the gate, and the Linux check before the commit. Nothing of the file has ever run: if the gate fails, send the failure to the part 3 porter's thread. The paths no suite reaches (`b3-review.md` section 8, and the ledger note) go into the commit message. The stuck-spinlock PANIC text is an exemption for the owner to decide (section 8) | `0e78d270b19bcf8a9e142646b18acf61a86a9d0d` | `b1.md` to `b3.md`, `b3b.md`, `b1-review.md` to `b3-review.md` |
 | e3 | `inv_api.c` (E004), `sharedfileset.c`, `fileset.c`, `copydir.c`, `reinit.c`, `buffile.c` (E005) | V | reviewed: all six take; the integrator applies one fix at the merge (`VARDATA(&raw mut workbuf.hdr)` at two lines of `inv_api.rs`); merge notes `e3-review.md` section 6 (keep the main line's `FileRead`, `FileWrite` and `ereport_startup_progress!`, drop this tree's copies; keep its `system_headers.h` block for `copy_file_range`). Linux check before the commit (`copydir.rs`) | `117a9fd00ff03701a7c164f092373b4f7855ce36` | `e3.md`, `e3-review.md` |
-| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes. **Open:** two of the porter's `md` runs ended with a corrupt block header in `TopMemoryContext`; the porter is running the decisive test (`e6b.md`). Do not merge `md.rs` before that report; then ask for a rebase onto the main line (which now has `fd.c`'s typed `PG_O_DIRECT`, needed by `md.rs` on Linux) | `b0b645ae43a5579d830e6c2dadfa7224e8b41ec3` | `e6.md`, `e6-review.md`, `e6b.md` |
+| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes (one applied; the other is on the main line now with `fd.c`). **Open, and blocking both files:** three of the porter's `md` runs ended with a corrupt block header in `TopMemoryContext` (always seed 51, the harness's buffer arenas inside `TopMemoryContext`, both sides running; no comparison difference; Guard Malloc silent). The second round (`e6b.md`) did not name the write. Third round running (`e6c.md`): buffer ranges checked per operation, every read's iovecs logged against the arena bounds (a write made by the kernel does not fault on a guard page), canaries around the arenas. Merge neither file before the write is named or the port is ruled out; then ask for a rebase onto the main line | `16b400eeeaa8701e1864e358e21ed034df844182` | `e6.md`, `e6-review.md`, `e6b.md`, `e6c.md` |
 | e8 | `barrier.c`, `latch.c`, `pmsignal.c`, `ipc.c`, `dsm_registry.c` (E017), `sinvaladt.c`, `procsignal.c` (E018) | Z | reviewed: all seven take as is; merge notes `e8-review.md` section 6 (drop its duplicate `mkdir` allowlist line). After the gate compile once with `RUSTFLAGS="--cfg PROFILE_PID_DIR" cargo check -p be_storage_ipc` | `8ab1b7f7d1172d01a94965368f08eaceb0ac1573` | `e8.md`, `e8-review.md` |
 | e9 | `dsm_impl.c`, `dsm.c` (E019), `shm_mq.c` (E020) | tree `3ad0768dae8d7bbc173c4e8eabee1e02cb5e42e7` (commit `c822dc09a4`) | reviewed: all three take as is; merge notes `e9-review.md` section 7 (drop its `ftruncate`, `posix_fallocate` and `HAVE_POSIX_FALLOCATE`; its System V bindings are on the main line already). e3, e8 and e9 make one batch of 16 files, with the Linux check before the commit | `863d7a97415701389cbd157095e72bd50d7120ce` | `e9.md`, `e9-review.md` |
 | e10 | `shmem.c` (E021), `waiteventset.c` (E023) | tree `81a85e782ac66dc62f05fabe0a94a656ff05fe50` (commit `6d0ad271a9`) | porter running; `TEST: none`, no servers; must compile the Linux (epoll, signalfd) half in the image | | `e10.md` |
 | e11 | `procarray.c` (E024) | the same tree as e10 | porter running; `TEST: side by side` for the `KnownAssignedXids` functions and the pure xid functions, in single-user backends (two at most) | | `e11.md` |
 | e12 | `s_lock.c`, `condition_variable.c`, `deadlock.c` (E025), `lmgr.c` (E026) | tree `6fa60617eaea472dc64a88a8fd8c1ac84ba0be1d` (commit `05dd49299a`) | porter running; `TEST: side by side` for the deadlock search on fake lock graphs | | `e12.md` |
-| flake1 | not a port: make `soak/seed_2` of the behavior suite stable (section 6) | X | running in a worktree; changes only `compat/`; told to keep at most six test servers running | | `flake1.md` |
+| e13 | `lwlock.c` (E027), `proc.c` (E028) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | porter running; `TEST: none`, no servers: the review is the check | | `e13.md` |
+| e14 | `lock.c` (E029) | the same tree as e13 | porter running; `TEST: side by side` for the hash codes, conflict tables, fast-path bits, `LockCheckConflicts`, `GrantLock`/`UnGrantLock` on private structures | | `e14.md` |
+| flake1 | not a port: `soak/seed_2` made stable | X | done: cause found (section 6) and fixed in the generator; changes only `compat/`. Merge with the next batch (`take1.sh 7522e2cbf7c87fdb268936fd162de5745cc88a68 <tree>`), never while a gate runs: the gate reads those files | `d8bc1eca057321ff26fecbbf2a026fc38ef17047` | `flake1.md` |
 
 Merge notes already known for these:
 
@@ -548,22 +551,23 @@ port of that batch. Record the commit and the result in
   and a is the oracle). It is not a difference. Rerun with
   `compat/run-behavior.sh --step-timeout 600`, then run the gate's
   remaining steps by hand (upstream suites, `ledger.py`).
-- **`soak/seed_2` of the behavior suite is unstable.** About one run in
-  three or four on a loaded machine it reports table hashes that differ
-  from the tenth state snapshot on (step 3076). The oracle against itself
-  (`compat/run-behavior.sh --self soak/seed_2`) differs the same way, so
-  it is the test. What differs (found 2026-12-02): not the transaction-id
-  counter, as first thought, but the horizon of the database-wide `VACUUM`
-  at line 6710 of the test, which is 2002 in one run and 2001 in the
-  other; `relfrozenxid` of two empty partitions shows it directly, and
-  with the lower horizon fewer rows are frozen, which the probe sees
-  because it hashes `xmin`. What holds the horizon back is not known; a
-  sub-agent has the job of finding it and making the test stable
-  (`flake1`, section 3). Until its fix is in: when the gate stops there,
-  rerun the test alone and with `--self`; if `--self` shows the same
-  difference (same step, `relfrozenxid` 2001 against 2002), rerun the
-  suite and run the gate's remaining steps by hand (upstream suites,
-  `ledger.py`). Any other difference is a port's.
+- **`soak/seed_2` of the behavior suite was unstable** (about one run in
+  30 under load; fixed in the generator, the fix merges with the batch
+  after `bufmgr.c`). The cause, found by a sub-agent (`flake1.md` in the
+  reports directory): where the rows of the system catalogs lie on disk
+  is not the same in two runs (a catalog page is pruned by whichever
+  backend reads it next, and after a parallel query the leader's cache,
+  and so what it reads next, depends on how the work was shared). A
+  `VACUUM` without a table name also vacuums the catalogs; when it can
+  truncate one in one run and not in the other, the truncating run uses
+  one more transaction id (the lock taken to truncate is WAL-logged for
+  standbys, and that needs one), and every later `xmin` and
+  `relfrozenxid` is shifted. The rule is in `compat/behavior/README.md`:
+  name the tables you vacuum, analyze, reindex or cluster. Three tests
+  still run a database-wide `ANALYZE` (`shop/reporting`, `stories/ledger`,
+  `foreign/foreign_data`); none has failed. If the old signature shows
+  again before the fix is in (step 3076, `relfrozenxid` 2001 against
+  2002): rerun the suite and run the gate's remaining steps by hand.
 - **A recursion that reaches `max_stack_depth` at another depth than
   19.0.** The replay compares the whole error, context lines and all, of
   `select infinite_recurse()`, and the number of context lines is the
@@ -708,7 +712,7 @@ Do not act on these unasked; remind the owner of them in status reports.
 - **Four exemptions asked for and not decided**: the depth at which the
   stack-depth check fires, the sign of a NaN result, what the WAL
   summarizer carries over an error (`port/HANDOFF.md`, "Open items"), and
-  (from `bufmgr.c`, once it lands) the file name and line in the text of
+  (from `bufmgr.c`) the file name and line in the text of
   the PANIC "stuck spinlock detected at %s, %s:%d": the Rust twin
   `init_local_spin_delay!` records the Rust file and line where the C
   records `bufmgr.c`'s; the function name is the C's. No test can reach

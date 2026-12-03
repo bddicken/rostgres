@@ -108,6 +108,19 @@ pub unsafe fn relpathbackend(
     )
 }
 
+/// First argument is a RelFileLocator
+///
+/// ```c
+/// #define relpathperm(rlocator, forknum) \
+///     relpathbackend(rlocator, INVALID_PROC_NUMBER, forknum)
+/// ```
+///
+/// The twin takes the RelFileLocator by value, as relpathbackend's does.
+#[inline(always)]
+pub unsafe fn relpathperm(rlocator: RelFileLocator, forknum: ForkNumber) -> RelPathStr {
+    relpathbackend(rlocator, INVALID_PROC_NUMBER, forknum)
+}
+
 /// First argument is a RelFileLocatorBackend
 ///
 /// ```c

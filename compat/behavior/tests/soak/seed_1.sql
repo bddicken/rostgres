@@ -903,7 +903,7 @@ CREATE TABLE t7 (
     c46 bytea,
     c47 bigint CONSTRAINT k11 REFERENCES t5 ON DELETE CASCADE
 );
-VACUUM;
+VACUUM soak_marks, t1, t2, t3, t4, t5, t6, t7;
 MERGE INTO t7 t USING (VALUES (1, CAST('P1Y7M3DT6H27M' AS interval), CAST('{"bravo","quartz","lima","back\\slash"}' AS text[]), CAST('{"pear",NULL,"lima","a"}' AS text[]), CAST('\x44dae6d1961c447ef8' AS bytea), CAST((SELECT min(id) FROM t5 WHERE id >= 37) AS bigint)), (2, CAST('00:00:00.000001' AS interval), CAST('{"{q}","alpha","a","a"}' AS text[]), CAST('{"日本","日本"}' AS text[]), CAST('\xdbe49d75378c67f3' AS bytea), CAST((SELECT min(id) FROM t5 WHERE id >= 70) AS bigint)), (3, CAST('28 years 14:21:45' AS interval), CAST('{"lima"}' AS text[]), CAST('{"echo"}' AS text[]), CAST('\x2fe2a5836a4da31ed8f96925' AS bytea), CAST((SELECT min(id) FROM t5 WHERE id >= 70) AS bigint))) AS s(id, c42, c43, c45, c46, c47) ON t.id = s.id WHEN MATCHED AND t.c42 IS NULL THEN DELETE WHEN MATCHED THEN UPDATE SET c45 = s.c45, c46 = s.c46, c47 = s.c47, c43 = s.c43, c42 = s.c42 WHEN NOT MATCHED THEN INSERT (id, c42, c43, c45, c46, c47) VALUES (s.id, s.c42, s.c43, s.c45, s.c46, s.c47);
 UPDATE t2 SET c10 = '4 p5o5uFDZnhb.漢BDC2Ze', c9 = 'happy' WHERE id BETWEEN 1961 AND 2001;
 VACUUM (PARALLEL 2) t1;
@@ -2886,7 +2886,7 @@ SELECT id, c24, left(c21, 16), c25 FROM t4 WHERE id BETWEEN 4092 AND 4160 ORDER 
 SAVEPOINT sp1;
 UPDATE t5 SET c29 = (SELECT count(*) FROM t1 s WHERE s.id < t5.id) WHERE id BETWEEN 751 AND 763;
 COMMIT;
-VACUUM;
+VACUUM soak_marks, t1, t12, t3, t4, t5, t6, t7, t8, mv1, mv2, mv3;
 SELECT lastval();
 SELECT id FROM t1 a WHERE EXISTS (SELECT 1 FROM t3 b WHERE b.c17 = a.id) ORDER BY id LIMIT 12;
 COPY t5 (id, c27, c28, c29, c54) FROM STDIN;
@@ -5777,7 +5777,21 @@ INSERT INTO t17 (id, c42, c53, c84, c46, c47, c72) VALUES (1264, '1 day -02:00:0
     (1266, '1 years 18:02:57', '{"echo"}', '{"say \"hi\"","delta","zulu","alpha"}', '\xac4ac3bd8b', 257, '[2013-10-17,2014-06-26]'),
     (1267, '13 years', '{"ü","quartz",NULL,"{q}"}', '{""}', '\xef', 287113, '(,2006-12-02]');
 INSERT INTO t3 AS t3 (id, c15, c17, c58, c91) VALUES (3805, false, (SELECT min(id) FROM t1 WHERE id >= 4294), '{}', '453699.25'), (3805, false, (SELECT min(id) FROM t1 WHERE id >= 4294), '{}', '453699.25') ON CONFLICT ON CONSTRAINT t3_pkey DO UPDATE SET c58 = EXCLUDED.c58 WHERE t3.c58 IS DISTINCT FROM EXCLUDED.c58 RETURNING id, (xmax = 0) AS inserted;
-REINDEX SCHEMA CONCURRENTLY public;
+REINDEX TABLE CONCURRENTLY soak_marks;
+REINDEX TABLE CONCURRENTLY t1;
+REINDEX TABLE CONCURRENTLY t3;
+REINDEX TABLE CONCURRENTLY t4;
+REINDEX TABLE CONCURRENTLY t13;
+REINDEX TABLE CONCURRENTLY t6;
+REINDEX TABLE CONCURRENTLY t19;
+REINDEX TABLE CONCURRENTLY t16;
+REINDEX TABLE CONCURRENTLY mv5;
+REINDEX TABLE CONCURRENTLY t17;
+REINDEX TABLE CONCURRENTLY mv6;
+REINDEX TABLE CONCURRENTLY mv7;
+REINDEX TABLE CONCURRENTLY t18;
+REINDEX TABLE CONCURRENTLY t20;
+REINDEX TABLE CONCURRENTLY t21;
 INSERT INTO t3 (id, c15, c16, c17, c58, c91) SELECT 3805 + row_number() OVER (ORDER BY s.id), coalesce(s.c69, false), '{27,-23,-84,947}', (SELECT min(id) FROM t1 WHERE id >= 153), '{"lima","b c"}' FROM t19 s WHERE s.id BETWEEN 1879 AND 1930;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
@@ -8218,7 +8232,7 @@ INSERT INTO t23 (id, c1, c3, c4, c6) VALUES (8861, '\x47904cd1e8942d40fe97', 'ע
     (8862, '\x518e', NULL, 690, '371370.99'),
     (8864, decode(repeat(md5('s1v1116'), 221), 'hex'), '$$dollar$$', 179, '-Infinity');
 (SELECT c26 FROM t4) EXCEPT (SELECT c75 FROM t17) ORDER BY 1 NULLS FIRST LIMIT 16;
-VACUUM;
+VACUUM soak_marks, t23, t3, t4, t13, t6, t22, t16, mv5, t17, mv6, mv7, t24, t20, t21, mv8, mv10;
 INSERT INTO t16 AS t16 (id, c47) VALUES (4636, 1), (4637, 0), (4638, 577) ON CONFLICT (id) DO NOTHING;
 CREATE MATERIALIZED VIEW mv12 AS SELECT extract(year FROM c110) > 2000 AS g, count(*) AS n, min(c68) AS a, sum(id) AS s FROM t22 GROUP BY 1;
 WITH m AS (UPDATE t6 SET c36 = NULL, c115 = NULL WHERE c37 > 576 AND id % 5 = 1 RETURNING t6.id, t6.c33, t6.c37) SELECT * FROM m ORDER BY id LIMIT 14;

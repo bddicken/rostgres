@@ -187,6 +187,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(OPTIMIZER_DEBUG)',
     'cfg(PAIRINGHEAP_DEBUG)',
     'cfg(PGAIO_WORKER_SHOW_PS_INFO)',
+    'cfg(PROFILE_PID_DIR)',
     'cfg(RANDOMIZE_ALLOCATED_MEMORY)',
     'cfg(REALLOCATE_BITMAPSETS)',
     'cfg(REG_DEBUG)',

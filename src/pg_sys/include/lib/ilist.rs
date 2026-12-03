@@ -830,6 +830,32 @@ pub unsafe fn slist_push_head(head: *mut slist_head, node: *mut slist_node) {
     slist_check(head);
 }
 
+/// Remove and return the first node from a list (there must be one).
+///
+/// ```c
+/// static inline slist_node *
+/// slist_pop_head_node(slist_head *head)
+/// {
+///     slist_node *node;
+///
+///     Assert(!slist_is_empty(head));
+///     node = head->head.next;
+///     head->head.next = node->next;
+///     slist_check(head);
+///     return node;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn slist_pop_head_node(head: *mut slist_head) -> *mut slist_node {
+    let node: *mut slist_node;
+
+    Assert!(!slist_is_empty(head));
+    node = (*head).head.next;
+    (*head).head.next = (*node).next;
+    slist_check(head);
+    node
+}
+
 /// Initialize a singly linked list.
 /// Previous state will be thrown away without any cleanup.
 ///

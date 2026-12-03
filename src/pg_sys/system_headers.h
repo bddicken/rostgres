@@ -328,3 +328,24 @@ PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 #include <sys/shm.h>
 #include <unistd.h>
 #endif
+
+/*
+ * storage/file/copydir.c: copyfile() and COPYFILE_CLONE_FORCE from
+ * <copyfile.h> (macOS), which the C includes under the same #ifdef.
+ */
+#ifdef HAVE_COPYFILE_H
+#include <copyfile.h>
+#endif
+
+/*
+ * storage/file/copydir.c: copy_file_range() from <unistd.h>, under
+ * HAVE_COPY_FILE_RANGE (Linux, FreeBSD).  glibc declares it only under
+ * _GNU_SOURCE, which Meson defines for the C on Linux (meson.build) but
+ * which bindgen is not given; the prototype is glibc's <unistd.h>, under
+ * glibc's own condition.  FreeBSD's <unistd.h> declares it unconditionally.
+ */
+#if defined(HAVE_COPY_FILE_RANGE) && defined(__GLIBC__) && !defined(__USE_GNU)
+extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
+							   int __outfd, __off64_t *__poutoff,
+							   size_t __length, unsigned int __flags);
+#endif

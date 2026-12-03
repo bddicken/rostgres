@@ -391,6 +391,15 @@ class Gen:
     def seqs(self):
         return [o for o in self.objs.values() if isinstance(o, Seq)]
 
+    def own_relations(self):
+        """Every table and materialized view the test made, in the order it
+        made them.  This stands in for VACUUM and REINDEX SCHEMA without a
+        name, which would also reach the system catalogs or walk pg_class in
+        the order its rows lie on disk; neither is the same twice (see
+        "Giving the same answers twice" in README.md)."""
+        return ['soak_marks'] + [o.name for o in self.objs.values()
+                                 if isinstance(o, Table) or (isinstance(o, View) and o.mat)]
+
     def graph(self):
         adj = {}
 
@@ -3015,7 +3024,11 @@ class Gen:
         elif k < 0.97:
             self.emit('REINDEX %sTABLE %s%s' % (opt, conc, t.name))
         else:
-            self.emit('REINDEX %sSCHEMA %spublic' % (opt, conc))
+            # What REINDEX SCHEMA public would do, one table at a time and
+            # in an order of our own: it takes the tables in the order of
+            # their rows in pg_class.
+            for name in self.own_relations():
+                self.emit('REINDEX %sTABLE %s%s' % (opt, conc, name))
         return True
 
     # -- views ----------------------------------------------------------------
@@ -3280,7 +3293,9 @@ class Gen:
         if ctx.in_txn:
             raise Skip()
         if self.chance(0.04):
-            self.emit('VACUUM')
+            # Everything the test made, but not the system catalogs, which a
+            # VACUUM without a name would also vacuum.
+            self.emit('VACUUM %s' % ', '.join(self.own_relations()))
             return True
         t = self.pick_table(ctx)
         self.lock(t)

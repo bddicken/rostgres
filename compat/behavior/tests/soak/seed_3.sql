@@ -2686,7 +2686,7 @@ INSERT INTO t10 (id, c35, c36, c61, c38) VALUES (1410, 'ok', false, '{"oscar","z
 SELECT id, c58, c63, left(c40, 16) FROM t4 WHERE c58 > 722 ORDER BY c58, id LIMIT 17;
 INSERT INTO t9 (id, c46, c47, c48, c49, c50, c57) VALUES (589, md5('s3v607')::uuid, '48715.85', '2088-09-06', '2034-12-23 08:02:00.847341+13', '7Crzek🙂kxX7ecco iuж84pi-yat', (SELECT min(id) FROM t8 WHERE id >= 1217)),
     (590, NULL, '894187.92', '-infinity', '2027-05-02 04:46:54.950285 Asia/Kolkata', 'z🙂nλ2F2pxéyZnFuov5漢', (SELECT min(id) FROM t8 WHERE id >= 1216)) RETURNING id, c53, c47;
-VACUUM;
+VACUUM soak_marks, t1, t2, t3, t4, t11, t6, t10, t8, t9, mv1, mv2, mv3;
 CREATE TABLE t4_p3 PARTITION OF t4 FOR VALUES FROM (2000) TO (3000);
 INSERT INTO t4 (id, c58, c14, c15, c40) SELECT 1986 + row_number() OVER (ORDER BY s.id), 2146884907, '328063.77', -30, '' FROM t8 s WHERE s.id BETWEEN 1147 AND 1218;
 INSERT INTO t1 (id, c59, c4) VALUES (1216, 'kiwi echo echo', '2044-08-23 05:59:51.214662'),
@@ -3911,7 +3911,7 @@ SELECT 2147483647 + id FROM t2 ORDER BY id DESC LIMIT 1;
 REINDEX (CONCURRENTLY) INDEX t6_pkey;
 DROP MATERIALIZED VIEW IF EXISTS mv2;
 SELECT floor(c58 / 1000) AS g, count(*), max(c77), max(c15), max(c58) FROM t4 GROUP BY 1 HAVING count(*) > 3 ORDER BY 1 NULLS FIRST LIMIT 24;
-VACUUM;
+VACUUM soak_marks, t2, t3, t4, t11, t6, t8, t9, mv1, mv3, t12, mv4, mv6;
 UPDATE t8 SET c70 = c70 + interval '1 hour 30 minutes', c42 = c42 || '{"u": 0}', c45 = NOT c45 WHERE id = 1240 RETURNING t8.id, left(t8.c43, 16), t8.c70;
 SELECT count(*), sum(hashtext(t::text)), min(id), max(id) FROM t8 t;
 SELECT md5(string_agg(t::text, '|' ORDER BY id)) FROM t8 t;

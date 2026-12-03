@@ -8412,7 +8412,7 @@ INSERT INTO t10 (id, c95) VALUES (5695, '2032-09-30 21:16:19.695839+13');
 UPDATE t24 SET c77 = 'not-a-uuid' WHERE id IN (SELECT id FROM t26 WHERE c104 IS NULL);
 INSERT INTO t13 (id, c49, c122, c51, c52, c123) SELECT g, jsonb_build_object('n', g, 'a', g % 8, 'tags', jsonb_build_array('x', g % 3)), (g * 97) % 1000, round(((g * 97) % 100000) / 7.0, 2), (SELECT min(id) FROM t24 WHERE id >= (g * 97) % 7936), left(md5(g::text), 5) FROM generate_series(2278, 2538) g;
 UPDATE t10 SET c95 = c95 + interval '1 hour 30 minutes' WHERE id BETWEEN 5533 AND 5574;
-VACUUM;
+VACUUM soak_marks, t24, t21, t10, t13, t26, t23, mv7, mv8, t25, mv11, mv12, mv13, t27, t28, t29;
 UPDATE t13 SET c123 = 'bravo' WHERE id = 2100;
 START TRANSACTION;
 UPDATE t13 SET c49 = '{"k": "😀"}', c51 = round(t13.c51 / 2, 2) FROM t10 s WHERE s.id = t13.id AND s.id BETWEEN 2395 AND 2443;

@@ -4,4 +4,9 @@
 
 #![no_std]
 
+pub mod buffile;
+pub mod copydir;
 pub mod fd;
+pub mod fileset;
+pub mod reinit;
+pub mod sharedfileset;

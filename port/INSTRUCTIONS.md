@@ -93,9 +93,10 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `storage/buffer/bufmgr.c`, the shared buffer manager
-(9,013 lines, ported in three parts and run for the first time in this
-commit's gate): **557 of 898 C files** are Rust, 71% of the lines. **Phase D is done**: `commands`,
+last commit landed 16 files of phase E (`inv_api.c`; `buffile.c`,
+`fileset.c`, `sharedfileset.c`, `copydir.c`, `reinit.c`; ten files of
+`storage/ipc`) and the fix of the unstable soak test: **573 of 898 C
+files** are Rust, 72% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -108,8 +109,8 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 30 files landed; 16 reviewed files are next, and about 12
-more files are with porters. After E come F
+the tree and 46 files landed; `shmem.c` and `waiteventset.c` are reviewed
+and next, and about 12 more files are with porters. After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -118,7 +119,7 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 (the scanner and grammar stay generated C until phase F), `catalog`,
 `partitioning`, `statistics`, `tcop`, `postmaster`, `commands`, `main`,
 `bootstrap`, `storage/page`, `storage/freespace`, `storage/sync`,
-`storage/buffer`,
+`storage/buffer`, `storage/file`, `storage/large_object`,
 `optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
@@ -130,25 +131,27 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 as `gate-loaded.sh`: section 6, "Too much load"): 378 upstream test
 suites OK, 0 failed, 18 skipped; the wire-level replay of the regression
 suite identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,642 steps identical.
+messages; the behavior suite 156 tests and 152,656 steps identical (the
+step count rose by 14 with the regenerated soak tests).
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because parts of `bufmgr.rs` run only on
-Linux (the writeback coalescing: the `*_flush_after` settings default to
-0 on macOS): the expected result, 372 OK, 20 skipped, the six failures
-pristine 19.0 has in that container. Do the same for every batch that
-adds Linux-only code or code that only Linux runs (the next batch has
-`copydir.rs`'s `copy_file_range` and `dsm_impl.rs`'s `posix_fallocate`).
-The check builds and tests; it does not run clippy, so Linux-only code is
-never linted, and it does not run the SSL suite. `instr_time.rs` and
-`simd.rs` have x86-64-only code that has never been compiled anywhere
-(the container is arm64); the AVX2 branch of `checksum.rs` was
-type-checked for x86-64 once, by a cross `cargo check`. **The Linux image
-has liburing**: `method_io_uring.c` is built there (the ledger's
-"not-built" is the macOS view), and it stays C. Sub-agents use the same
-image to compile Linux-only code of their ports, some of them against the
-Linux check's own build volume, read-only.
+read-tree -u --reset <tree>`), because it holds Linux-only code never
+run before (`copydir.rs`'s `copy_file_range`, `dsm_impl.rs`'s
+`posix_fallocate`, `pmsignal.rs`'s postmaster-death signal): the expected
+result, 372 OK, 20 skipped, the six failures pristine 19.0 has in that
+container. Do the same for every batch that adds Linux-only code or code
+that only Linux runs (the next batch has the epoll and signalfd half of
+`waiteventset.rs`, compiled there but never run). The check builds and
+tests; it does not run clippy, so Linux-only code is never linted, and it
+does not run the SSL suite. `instr_time.rs` and `simd.rs` have
+x86-64-only code that has never been compiled anywhere (the container is
+arm64); the AVX2 branch of `checksum.rs` was type-checked for x86-64
+once, by a cross `cargo check`. **The Linux image has liburing**:
+`method_io_uring.c` is built there (the ledger's "not-built" is the macOS
+view), and it stays C. Sub-agents use the same image to compile
+Linux-only code of their ports, some of them against the Linux check's
+own build volume, read-only.
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -195,16 +198,13 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e3 | `inv_api.c` (E004), `sharedfileset.c`, `fileset.c`, `copydir.c`, `reinit.c`, `buffile.c` (E005) | V | reviewed: all six take; the integrator applies one fix at the merge (`VARDATA(&raw mut workbuf.hdr)` at two lines of `inv_api.rs`); merge notes `e3-review.md` section 6 (keep the main line's `FileRead`, `FileWrite` and `ereport_startup_progress!`, drop this tree's copies; keep its `system_headers.h` block for `copy_file_range`). Linux check before the commit (`copydir.rs`) | `117a9fd00ff03701a7c164f092373b4f7855ce36` | `e3.md`, `e3-review.md` |
 | e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes (one applied; the other is on the main line now with `fd.c`). **Open, and blocking both files:** three of the porter's `md` runs ended with a corrupt block header in `TopMemoryContext` (always seed 51, the harness's buffer arenas inside `TopMemoryContext`, both sides running; no comparison difference; Guard Malloc silent). The second round (`e6b.md`) did not name the write. Third round running (`e6c.md`): buffer ranges checked per operation, every read's iovecs logged against the arena bounds (a write made by the kernel does not fault on a guard page), canaries around the arenas. Merge neither file before the write is named or the port is ruled out; then ask for a rebase onto the main line | `16b400eeeaa8701e1864e358e21ed034df844182` | `e6.md`, `e6-review.md`, `e6b.md`, `e6c.md` |
-| e8 | `barrier.c`, `latch.c`, `pmsignal.c`, `ipc.c`, `dsm_registry.c` (E017), `sinvaladt.c`, `procsignal.c` (E018) | Z | reviewed: all seven take as is; merge notes `e8-review.md` section 6 (drop its duplicate `mkdir` allowlist line). After the gate compile once with `RUSTFLAGS="--cfg PROFILE_PID_DIR" cargo check -p be_storage_ipc` | `8ab1b7f7d1172d01a94965368f08eaceb0ac1573` | `e8.md`, `e8-review.md` |
-| e9 | `dsm_impl.c`, `dsm.c` (E019), `shm_mq.c` (E020) | tree `3ad0768dae8d7bbc173c4e8eabee1e02cb5e42e7` (commit `c822dc09a4`) | reviewed: all three take as is; merge notes `e9-review.md` section 7 (drop its `ftruncate`, `posix_fallocate` and `HAVE_POSIX_FALLOCATE`; its System V bindings are on the main line already). e3, e8 and e9 make one batch of 16 files, with the Linux check before the commit | `863d7a97415701389cbd157095e72bd50d7120ce` | `e9.md`, `e9-review.md` |
-| e10 | `shmem.c` (E021), `waiteventset.c` (E023) | tree `81a85e782ac66dc62f05fabe0a94a656ff05fe50` (commit `6d0ad271a9`) | porter running; `TEST: none`, no servers; must compile the Linux (epoll, signalfd) half in the image | | `e10.md` |
+| e10 | `shmem.c` (E021), `waiteventset.c` (E023) | tree `81a85e782ac66dc62f05fabe0a94a656ff05fe50` (commit `6d0ad271a9`) | reviewed: `shmem.rs` take as is, `waiteventset.rs` take with one fix the integrator applies at the merge (the five `EPOLL*` event constants in `libc.rs` become `c_uint`, comment corrected); merge notes `e10-review.md` section 6 (drop its `_SC_PAGESIZE` and its `sysconf` allowlist entry). **Next to merge**, with the Linux check before the commit | `69768600e4d14b74b8cab9af0c69e3f5f411229d` | `e10.md`, `e10-review.md` |
 | e11 | `procarray.c` (E024) | the same tree as e10 | porter running; `TEST: side by side` for the `KnownAssignedXids` functions and the pure xid functions, in single-user backends (two at most) | | `e11.md` |
 | e12 | `s_lock.c`, `condition_variable.c`, `deadlock.c` (E025), `lmgr.c` (E026) | tree `6fa60617eaea472dc64a88a8fd8c1ac84ba0be1d` (commit `05dd49299a`) | porter running; `TEST: side by side` for the deadlock search on fake lock graphs | | `e12.md` |
 | e13 | `lwlock.c` (E027), `proc.c` (E028) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | porter running; `TEST: none`, no servers: the review is the check | | `e13.md` |
 | e14 | `lock.c` (E029) | the same tree as e13 | porter running; `TEST: side by side` for the hash codes, conflict tables, fast-path bits, `LockCheckConflicts`, `GrantLock`/`UnGrantLock` on private structures | | `e14.md` |
-| flake1 | not a port: `soak/seed_2` made stable | X | done: cause found (section 6) and fixed in the generator; changes only `compat/`. Merge with the next batch (`take1.sh 7522e2cbf7c87fdb268936fd162de5745cc88a68 <tree>`), never while a gate runs: the gate reads those files | `d8bc1eca057321ff26fecbbf2a026fc38ef17047` | `flake1.md` |
+| e15 | `predicate.c` (E030) | tree `f547ed13572d7578e0a02465f4297815850117a7` (commit `53124f14a7`) | porter running; `TEST: none`, no servers | | `e15.md` |
 
 Merge notes already known for these:
 
@@ -225,9 +225,11 @@ Merge notes already known for these:
   `table_tuple_insert` and the page twins; `main` has them now.
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
-lists its 126 segments) goes on with `standby.c` (E022), the rest of
-`storage/lmgr` (E027 to E030: `lwlock.c`, `proc.c`, `lock.c`,
-`predicate.c`), then `access/*` (E031 on), `backup`, `replication`.
+lists its 126 segments) goes on with `standby.c` (E022) and `access/*`
+from E036 (`access/common`) on, then `backup`, `replication`. **Skip
+E031 to E035** (`access/rmgrdesc`, 22 files) and, when they come up,
+`access/transam/xlogreader.c` and `xlogstats.c`: frontend programs
+compile those same C files (section 8).
 Its 28 crates are in the tree from this commit on: a new phase E porter
 starts from this commit's tree or a later one. Skip the
 loadable modules of `replication` (`libpqwalreceiver/libpqwalreceiver.c`,
@@ -552,22 +554,20 @@ port of that batch. Record the commit and the result in
   `compat/run-behavior.sh --step-timeout 600`, then run the gate's
   remaining steps by hand (upstream suites, `ledger.py`).
 - **`soak/seed_2` of the behavior suite was unstable** (about one run in
-  30 under load; fixed in the generator, the fix merges with the batch
-  after `bufmgr.c`). The cause, found by a sub-agent (`flake1.md` in the
-  reports directory): where the rows of the system catalogs lie on disk
-  is not the same in two runs (a catalog page is pruned by whichever
-  backend reads it next, and after a parallel query the leader's cache,
-  and so what it reads next, depends on how the work was shared). A
-  `VACUUM` without a table name also vacuums the catalogs; when it can
-  truncate one in one run and not in the other, the truncating run uses
-  one more transaction id (the lock taken to truncate is WAL-logged for
-  standbys, and that needs one), and every later `xmin` and
-  `relfrozenxid` is shifted. The rule is in `compat/behavior/README.md`:
-  name the tables you vacuum, analyze, reindex or cluster. Three tests
-  still run a database-wide `ANALYZE` (`shop/reporting`, `stories/ledger`,
-  `foreign/foreign_data`); none has failed. If the old signature shows
-  again before the fix is in (step 3076, `relfrozenxid` 2001 against
-  2002): rerun the suite and run the gate's remaining steps by hand.
+  30 under load) until the generator was fixed (2026-12-03). The cause,
+  found by a sub-agent (`flake1.md` in the reports directory): where the
+  rows of the system catalogs lie on disk is not the same in two runs (a
+  catalog page is pruned by whichever backend reads it next, and after a
+  parallel query the leader's cache, and so what it reads next, depends
+  on how the work was shared). A `VACUUM` without a table name also
+  vacuums the catalogs; when it can truncate one in one run and not in
+  the other, the truncating run uses one more transaction id (the lock
+  taken to truncate is WAL-logged for standbys, and that needs one), and
+  every later `xmin` and `relfrozenxid` is shifted. The rule is in
+  `compat/behavior/README.md`: name the tables you vacuum, analyze,
+  reindex or cluster. Three tests still run a database-wide `ANALYZE`
+  (`shop/reporting`, `stories/ledger`, `foreign/foreign_data`); none has
+  failed; naming their tables is a small job that is still to do.
 - **A recursion that reaches `max_stack_depth` at another depth than
   19.0.** The replay compares the whole error, context lines and all, of
   `select infinite_recurse()`, and the number of context lines is the
@@ -625,7 +625,10 @@ port of that batch. Record the commit and the result in
   with "unterminated conditional directive", and clippy with it, before
   the gate). After resolving a header that way, count `#if` against
   `#endif`. The same resolution of the allowlists in `build.rs` leaves
-  duplicate entries: harmless to bindgen, but keep one.
+  duplicate entries: harmless to bindgen, but keep one. In a Rust file
+  the lost line is the closing `}` of the function before the conflict
+  (2026-12-03, `atomics.rs`): `cargo fmt` stops with "unclosed
+  delimiter", so run it before staging.
 - **Linux fails to compile after a port that touches system headers.**
   It happened with the first socket code (2026-12-02): an allowlisted name
   that glibc declares both as an enumerator and as a macro of the same
@@ -743,6 +746,17 @@ Do not act on these unasked; remind the owner of them in status reports.
 - **Whether storage, access-method and WAL files (phase E) all get
   side-by-side tests.** The current rule tests on-disk formats that way
   and nothing else.
+- **Backend files that frontend programs also compile.** The 22 files of
+  `src/backend/access/rmgrdesc` (E031 to E035, 3,272 lines) are compiled
+  into `pg_waldump` as well (`rmgr_desc_sources` in their `meson.build`);
+  `access/transam/xlogreader.c` is compiled into `pg_waldump` and
+  `pg_rewind`, `xlogstats.c` into `pg_waldump`. Landing a port deletes
+  the C file, which those programs need. The choices: keep the C file
+  for the frontend and build the Rust for the backend (two versions of
+  one file to keep equal), build the Rust for the frontend programs too
+  (they have their own `palloc` and no `ereport`), or leave these files
+  C until the frontend programs are dealt with (phase G). Skipped until
+  decided.
 - x86-64 has never been built; there is no CI; mutation testing
   (`port/tools/mutate.py`) is deferred.
 

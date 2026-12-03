@@ -68,6 +68,26 @@ PG_MANUAL_CFG(USE_POSTMASTER_DEATH_SIGNAL)
 #endif
 
 /*
+ * storage/ipc/pmsignal.c, under USE_POSTMASTER_DEATH_SIGNAL: the signal it
+ * uses for postmaster death (#if defined(SIGINFO) / #elif defined(SIGPWR),
+ * from <signal.h>) and the call that requests it (#if
+ * defined(PR_SET_PDEATHSIG) / #elif defined(PROC_PDEATHSIG_CTL), from the
+ * <sys/prctl.h> and <sys/procctl.h> that storage/pmsignal.h includes).
+ */
+#ifdef SIGINFO
+PG_MANUAL_CFG(SIGINFO)
+#endif
+#ifdef SIGPWR
+PG_MANUAL_CFG(SIGPWR)
+#endif
+#ifdef PR_SET_PDEATHSIG
+PG_MANUAL_CFG(PR_SET_PDEATHSIG)
+#endif
+#ifdef PROC_PDEATHSIG_CTL
+PG_MANUAL_CFG(PROC_PDEATHSIG_CTL)
+#endif
+
+/*
  * libpq/pqcomm.c tests the socket options of the system headers it
  * includes, which differ by platform: TCP_KEEPIDLE (Linux, the BSDs),
  * TCP_KEEPALIVE_THRESHOLD (Solaris), TCP_KEEPALIVE with __darwin__ (macOS;
@@ -264,6 +284,37 @@ PG_MANUAL_CFG(F_NOCACHE)
  */
 #if defined(O_DIRECT) || (defined(__linux__) && defined(__GLIBC__) && defined(__O_DIRECT))
 PG_MANUAL_CFG(O_DIRECT)
+#endif
+
+/*
+ * storage/file/copydir.c: clone_file() tests COPYFILE_CLONE_FORCE (with
+ * HAVE_COPYFILE, a CONFIG_CFGS symbol), which <copyfile.h> defines; the C
+ * includes that header under HAVE_COPYFILE_H.  macOS only.
+ */
+#ifdef HAVE_COPYFILE_H
+#include <copyfile.h>
+#endif
+#ifdef COPYFILE_CLONE_FORCE
+PG_MANUAL_CFG(COPYFILE_CLONE_FORCE)
+#endif
+
+/*
+ * storage/dsm_impl.h chooses the implementations of dynamic shared memory
+ * from WIN32 and HAVE_SHM_OPEN (port.h); storage/ipc/dsm_impl.c compiles
+ * each under its symbol.
+ */
+#include "storage/dsm_impl.h"
+#ifdef USE_DSM_POSIX
+PG_MANUAL_CFG(USE_DSM_POSIX)
+#endif
+#ifdef USE_DSM_SYSV
+PG_MANUAL_CFG(USE_DSM_SYSV)
+#endif
+#ifdef USE_DSM_WINDOWS
+PG_MANUAL_CFG(USE_DSM_WINDOWS)
+#endif
+#ifdef USE_DSM_MMAP
+PG_MANUAL_CFG(USE_DSM_MMAP)
 #endif
 
 #endif							/* PG_SYS_MANUAL_CFGS_H */

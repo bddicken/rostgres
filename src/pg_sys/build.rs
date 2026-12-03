@@ -84,6 +84,8 @@ const BLOCKLIST: &[&str] = &[
     // common/hashfn_unstable.h
     // common/relpath.h
     "InvalidRelFileNumber",
+    // storage/large_object.h: ((int64) INT_MAX * LOBLKSIZE)
+    "MAX_LARGE_OBJECT_SIZE",
     // catalog/pg_attribute.h, catalog/pg_class.h: offsetof() + sizeof()
     "ATTRIBUTE_FIXED_PART_SIZE",
     "CLASS_TUPLE_SIZE",
@@ -976,6 +978,43 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "EBADF",
     "EISDIR",
     "RLIMIT_NOFILE",
+    // storage/file/copydir.c: copyfile() and COPYFILE_CLONE_FORCE from
+    // <copyfile.h> (macOS, HAVE_COPYFILE_H), copy_file_range() from
+    // <unistd.h> (Linux and FreeBSD, HAVE_COPY_FILE_RANGE; see
+    // system_headers.h for glibc).  Only the platform's own exist.
+    "copyfile",
+    "COPYFILE_CLONE_FORCE",
+    "copy_file_range",
+    // storage/ipc/ipc.c: atexit() from <stdlib.h> (c.h); its
+    // PROFILE_PID_DIR block also uses mkdir(), allowlisted for fd.c.
+    "atexit",
+    // storage/ipc/pmsignal.c, under USE_POSTMASTER_DEATH_SIGNAL (Linux,
+    // FreeBSD; never macOS): the signal it chooses (SIGINFO on FreeBSD,
+    // SIGPWR on Linux) and the call that requests it, prctl() with
+    // PR_SET_PDEATHSIG (<sys/prctl.h>, Linux) or procctl() with P_PID and
+    // PROC_PDEATHSIG_CTL (<sys/procctl.h>, FreeBSD); storage/pmsignal.h
+    // includes both headers where they exist.
+    "SIGINFO",
+    "SIGPWR",
+    "prctl",
+    "PR_SET_PDEATHSIG",
+    "procctl",
+    "P_PID",
+    "PROC_PDEATHSIG_CTL",
+    // storage/ipc/dsm_impl.c.  <sys/mman.h>: shm_open() (variadic in the
+    // macOS SDK, with a mode_t third parameter in glibc) and shm_unlink();
+    // MAP_NOSYNC (FreeBSD's; neither the macOS SDK nor glibc has one, and
+    // portability/mem.h defines it as 0 there).  <unistd.h>: ftruncate().
+    // <fcntl.h>: posix_fallocate() (glibc; the macOS SDK has none, and the
+    // C calls it only under HAVE_POSIX_FALLOCATE and __linux__).
+    // <sys/ipc.h>: IPC_PRIVATE (0 on macOS and in glibc, through a cast).
+    // <errno.h>: EFBIG (27 on both).
+    // (ftruncate and posix_fallocate are listed above, for fd.c)
+    "shm_open",
+    "shm_unlink",
+    "MAP_NOSYNC",
+    "IPC_PRIVATE",
+    "EFBIG",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1025,6 +1064,15 @@ const MANUAL_CFGS: &[&str] = &[
     // decides between the two definitions of PostmasterIsAlive()
     // (commands/vacuum.c).
     "USE_POSTMASTER_DEATH_SIGNAL",
+    // From the system headers storage/pmsignal.h includes (manual_cfgs.h):
+    // storage/ipc/pmsignal.c chooses its postmaster-death signal with
+    // `#if defined(SIGINFO)` / `#elif defined(SIGPWR)`, and the way to
+    // request it with `#if defined(PR_SET_PDEATHSIG)` (Linux) /
+    // `#elif defined(PROC_PDEATHSIG_CTL)` (FreeBSD).
+    "SIGINFO",
+    "SIGPWR",
+    "PR_SET_PDEATHSIG",
+    "PROC_PDEATHSIG_CTL",
     // From the system headers (manual_cfgs.h): the socket options that
     // libpq/pqcomm.c tests with #ifdef, and __darwin__ (port/darwin.h),
     // which it tests together with TCP_KEEPALIVE.
@@ -1052,6 +1100,9 @@ const MANUAL_CFGS: &[&str] = &[
     "SIGQUIT",
     "SIGTERM",
     "SIGALRM",
+    // storage/file/copydir.c: clone_file() tests it with HAVE_COPYFILE
+    // (<copyfile.h>, macOS; manual_cfgs.h)
+    "COPYFILE_CLONE_FORCE",
     // libpq/ifaddr.c: where there is neither WIN32 nor HAVE_GETIFADDRS, the
     // C includes <sys/ioctl.h> and <net/if.h> and tests these (manual_cfgs.h
     // does the same, under the same conditions, so on a platform with
@@ -1125,6 +1176,14 @@ const MANUAL_CFGS: &[&str] = &[
     "F_FULLFSYNC",
     "F_NOCACHE",
     "O_DIRECT",
+    // storage/dsm_impl.h derives them from WIN32 and HAVE_SHM_OPEN (port.h,
+    // everywhere but Windows): which implementations of dynamic shared
+    // memory storage/ipc/dsm_impl.c compiles, and its option table
+    // (manual_cfgs.h)
+    "USE_DSM_POSIX",
+    "USE_DSM_SYSV",
+    "USE_DSM_WINDOWS",
+    "USE_DSM_MMAP",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1227,6 +1286,10 @@ const CONFIG_CFGS: &[&str] = &[
     "HAVE_SYNC_FILE_RANGE",
     "HAVE_SYNCFS",
     "HAVE_POSIX_FALLOCATE",
+    // storage/file/copydir.c: clone_file() uses copyfile() (macOS) or
+    // copy_file_range() (Linux, FreeBSD), whichever configure found
+    "HAVE_COPYFILE",
+    "HAVE_COPY_FILE_RANGE",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

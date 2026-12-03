@@ -682,6 +682,23 @@ pub unsafe fn pg_atomic_fetch_or_u64(ptr: *mut pg_atomic_uint64, or_: uint64) ->
     AtomicU64::from_ptr(&raw mut (*ptr).value).fetch_or(or_, Ordering::SeqCst)
 }
 
+/// pg_atomic_add_fetch_u64
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_add_fetch_u64_impl` is generic.h's
+/// `pg_atomic_fetch_add_u64_impl(ptr, add_) + add_`, the fetch form being
+/// generic-gcc.h's `__sync_fetch_and_add(&ptr->value, add_)`; the addition
+/// to the old value is done in uint64.
+#[inline(always)]
+pub unsafe fn pg_atomic_add_fetch_u64(ptr: *mut pg_atomic_uint64, add_: int64) -> uint64 {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+    AtomicU64::from_ptr(&raw mut (*ptr).value)
+        .fetch_add(add_ as uint64, Ordering::SeqCst)
+        .wrapping_add(add_ as uint64)
+}
+
 /// pg_atomic_sub_fetch_u64
 ///
 /// Returns the value of ptr after the arithmetic operation.

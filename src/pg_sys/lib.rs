@@ -264,6 +264,7 @@ mod include {
         pub mod ipc;
         pub mod itemid;
         pub mod itemptr;
+        pub mod large_object;
         pub mod lock;
         pub mod locktag;
         pub mod lwlocknames;
@@ -510,6 +511,7 @@ pub use include::storage::fsm_internals::*;
 pub use include::storage::ipc::*;
 pub use include::storage::itemid::*;
 pub use include::storage::itemptr::*;
+pub use include::storage::large_object::*;
 pub use include::storage::lock::*;
 pub use include::storage::locktag::*;
 pub use include::storage::lwlocknames::*;

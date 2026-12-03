@@ -416,6 +416,19 @@ verifier: its mechanism, iteration count and lengths.
 - `ANALYZE` reads a random sample once a table has more than 30,000 rows, and
   plans follow the statistics. Keep analyzed tables below that.
 - Autovacuum is off. Run `VACUUM` and `ANALYZE` yourself where they matter.
+- Name the tables you vacuum, analyze, reindex or cluster. Where the rows of
+  the system catalogs lie on disk is not the same twice: a catalog page is
+  pruned by whichever backend reads it next, and what a backend reads
+  depends on what it has cached. After a parallel query the leader has
+  cached the row types and relations of only the part of the scan it did
+  itself, and an idle session that falls far behind on invalidations is made
+  to drop its whole cache. `VACUUM` or `ANALYZE` without a table name also
+  processes the catalogs, and a catalog that one server's `VACUUM` truncates
+  and the other's does not costs a transaction ID there (the lock it takes
+  to truncate is logged for standbys, and that needs one), so every later
+  transaction ID, `xmin` and `relfrozenxid` differs. `REINDEX SCHEMA`,
+  `REINDEX DATABASE`, `REINDEX SYSTEM` and `CLUSTER` without a table take the
+  tables in the order their rows lie in `pg_class`.
 - Rows land in a table in the order the query that feeds it produces them,
   and the state probe compares where every row is. `CREATE TABLE ... AS` and
   `INSERT ... SELECT` need an `ORDER BY` whenever the feeding plan could be

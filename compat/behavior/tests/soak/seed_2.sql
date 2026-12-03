@@ -4411,7 +4411,7 @@ VACUUM t2;
 ALTER TABLE t16 DROP CONSTRAINT IF EXISTS k22;
 SELECT id, c62, c80, left(c57, 16) FROM t14 WHERE c62 IN (54, 288, 10) ORDER BY c62, id LIMIT 20;
 DELETE FROM t5 USING t16 s WHERE s.id = t5.id AND 'b c' = ANY (s.c63);
-VACUUM;
+VACUUM soak_marks, t2, t8, t5, t7, t14, t16;
 UPDATE v11 SET c24 = '2017-02-28 06:50:51 America/New_York' WHERE id = 8439 RETURNING id, c24;
 SELECT id, length(c20), substr(c20, 1, 6), c22 FROM t5 WHERE c20 > '\x80' ORDER BY md5(c20::text), id LIMIT 10;
 CREATE TABLE t8_p10 PARTITION OF t8 FOR VALUES FROM (6000) TO (7000);
@@ -6254,7 +6254,7 @@ INSERT INTO t14 (id, c57, c58, c59, c61, c62, c80) VALUES (4748, 'oscar kiwi alp
 ALTER TABLE t18 DROP COLUMN c63 CASCADE;
 INSERT INTO t8 (id) VALUES (6512);
 SELECT c82 % 4 AS g, count(*), min(c88), min(c82) FROM t8 GROUP BY 1 HAVING count(*) > 3 ORDER BY 1 NULLS FIRST LIMIT 19;
-VACUUM;
+VACUUM soak_marks, t2, t8, t5, t7, t14, t18, mv4, mv5;
 UPDATE t8 SET c82 = (c82 % 1000) + 1 WHERE id = 5963;
 MERGE INTO t7 t USING (VALUES (5138, CAST('bravo338' AS text), CAST('{551,-3}' AS int[]), CAST(43 AS smallint), CAST('{"name": [], "a": true}' AS jsonb)), (5641, CAST('mango81' AS text), CAST('{15,290,NULL,603}' AS int[]), CAST(872 AS smallint), CAST('{"a": {"name": 40802}, "ü": "ü", "n": "a\"b", "nested": 82150}' AS jsonb))) AS s(id, c27, c28, c71, c92) ON t.id = s.id WHEN MATCHED THEN UPDATE SET c92 = s.c92, c71 = s.c71 WHEN NOT MATCHED THEN INSERT (id, c27, c28, c71, c92) VALUES (s.id, s.c27, s.c28, s.c71, s.c92) WHEN NOT MATCHED BY SOURCE AND t.id BETWEEN 4590 AND 4609 THEN DELETE;
 SELECT count(*), sum(hashtext(t::text)), min(id), max(id) FROM t5 t;
@@ -6707,7 +6707,7 @@ ALTER TABLE t2 ADD COLUMN c97 jsonb;
 WITH m AS (MERGE INTO t5 t USING (VALUES (10988, CAST('\x218ed55f' AS bytea), CAST('t' AS boolean), CAST('-infinity' AS timestamptz), CAST('pe11EEøDmAré93q.' AS text), CAST(md5('s2v314')::uuid AS uuid)), (11930, CAST('\x3858590b3e6df8e37b7273df' AS bytea), CAST(true AS boolean), CAST('2012-11-26 03:12:12.344693+02' AS timestamptz), CAST('back\slash' AS text), CAST('902282fe-ce4f-c64c-37ed-e78258a86672' AS uuid)), (11362, CAST('\x5c97e3faba31b8e5' AS bytea), CAST('0' AS boolean), CAST('2037-12-01 17:38:02+13' AS timestamptz), CAST(NULL AS text), CAST(md5('s2v316')::uuid AS uuid)), (14006, CAST('\x270b' AS bytea), CAST(false AS boolean), CAST('2008-03-05 05:07:31.926991 America/New_York' AS timestamptz), CAST('ZoZeA_é-漢cmYж9tdjZ4,146漢øZoéXxévaYo d 4o あøvD,krhpbdBpfyExt8BfZz9.li4éøa .cYf🙂tpj666czECmlmBλ,bあpBqv🙂p3🙂 9あ.rzfz漢iX vfmhé漢 4o1xkAp.vcD7qAhsZu5scmY4🙂iλé7l9n0frpy--qéeXBvrue8z7c,x_løc_🙂-8jewhzあff,7økfoあ1жnY32Fжzf🙂8Xλ7i1hhmanj l8cDxλ71zoøあd-t8EBж6jbvDu4Xv漢wX9,6jbpAtB9éob_d56,m1éあs19u4bxszi7q.4xnzBr16lrvwA5h16 q🙂v8s10é🙂gDuCkXw8漢λ漢ø3ø88Y1pjZ.λBA7n6ø-5C.-_2🙂жあ50p🙂yzu29rs1_ZtAEw2mdeév3yDgr6BFdxykd7kDあf4あrrtAhm漢758-X0io0D🙂ktcAmXpAeFλZA-AlXdX_ yλjdf🙂mjλ7syvéB6EA.cXf8iYc18Df4bméséagouYblwtoryrqkr9 7BxZλ6EpCaDeж9kfw r0.2øk-dF漢gEhgDaZ-y2z_z_qa9wD05n5ch8744e2-жhlébb漢c3juoEX2wZDZjZa6kjntoF34Y_Azwy4jøq9Eée🙂zあZz🙂λBλje5fy2ykz4あlzgB1jeCrpeyb85zwé-di5øgFtørr6AqgZt2t2htss-gyE.lD-7Cd33fjFFec ayy0m3yCépiY🙂tovc h🙂.pl_Zb-v9hXko8ko5hcbDλ5téke,DλmDlwmあo1nYcj2uZ🙂3 zk290ø漢éh2,ysYb漢a4of YC6nλj20xeløcafyλBYuaXyis3,YiжBf2あ🙂njf5gB5tE shj9mkあl5B1z8🙂voéXqZi2CDあkあ_ g920n_gwkFあ🙂F gvλ00jrz,Cf5F-ujg.z4E_Y1rあnfAλCs漢🙂mYnzøarcøDжClxあ n,Zapa5abFygEXs.u5gBあg_A9gi73eC8yx6dtejdipbaX-FmuhDああaYtphlsx🙂.0isdg🙂 un-_étvdd.lZあBg1bsжzpe_BあYλejxFfFжbrh3ilvoжXCbqpFEあuiC3ln71-жlC0ddmж Bあ90CE3,ж2éCgXba_gFA8uzj9oY6øm.rqa8あja8g7j3あhhEs1024F43🙂CX.f🙂a漢cgérqeyx1cpiλeYn漢1Y6g5qB4ucD漢l漢n._uwfv4cA7jzlCm🙂CtZsø_D漢あ-EY31vtE9jxCqqg9jtE 8r2AAYqzD1y_あCqkYあ.x 6kE0rhpzBxdhn4あ,8pi1f4B.C5bhec7u8g5hBe🙂øX5s Xあbpжu-blwhør🙂 D9,λ5si83qあégkEgλ0CA,øg05ZAk 6AB DwmvXx6Emあp2hFYbn🙂漢Egbkp-eCuvj4,i,kxytqAep3øX gvAX 6Bzf7oux2c1Ziabあxé0漢λλmk0あ5p1f7vsλ4漢d30Yfiλ1éqgλbsflktqyellFw0qé4zo62あay7oDλBYés-bmFXnwhAp2frébhあue0.-Bzжa6k3raalAAs8b sB漢k7Y8260kYn-8C8y5.漢6wEEzwxeあDruw漢4øqF4bloeλ7YEjxeg8a d_,YcrCs3c.あy.BwvtあséFX,ftg5漢漢BあBYYscw22Yagøtyx_5hxqw,FE8ppzжp4Fmqt,あqoZ0f5λw漢4,aλxm8ZжgrfжλjcYAurAue7crv漢rCnmi漢漢jEflxEb8 qFZtlpvλあn漢j🙂éEtpmvckn_x,Z7é-3hz5Cあbra7Dgaq l- vYé2imi6xkg-BYZ4ruøiCqb.,0tf_🙂kfDZF6cYzZλ_uao64nnxsywi_-Bw5漢ffж vXcus2hgty8j.79Caxegc0h_u🙂-8brvv,m1Yz-9kYh0,o漢78r0l.m3,Bgあa-AY2c4FBBXbg0 5Yf9жtlwvoy3v4あ07ifClCybc🙂p,Xmgéj8Zø_mrzB86i4Xmzøtl5n0lx qcg漢jY.øZn9ua9ig4🙂あ8hfvA.ZpxBbi.gYøu2,-j7Y Z4Y漢_uzw-Dorжnfλcr0B1D8kFé.wsEqkx9Xqb10jrjiYe7ああDa1F,fzcq7🙂8r8xYe98BXあvrλAt3irжhtwж漢v3Ze83Cø5漢ж9DjkzCqma,é88kø🙂wpBYZXkXr0.漢lああYtad-A9kmzあ48FikXDEz7Dv5BmE3mégep04BvjZb0fc1Xλ_w4entZs1tc6.i1sX78b1жøqc-jnz-Zlkλ6cukZ-donlqq2 DfcDk2on漢afks2mfDdE7EAλwDDf_j5mYimlCFk🙂C0fCc9XYBC16-漢_CYmoi ZFt.4жxbAjt_7pAuhfkø7d' AS text), CAST(md5('s2v317')::uuid AS uuid)), (14007, CAST('\x56ab0b0d1c95aa3c' AS bytea), CAST(false AS boolean), CAST('2030-01-24 18:41:45.800100 Asia/Kolkata' AS timestamptz), CAST('straße' AS text), CAST('a6bd30ea-010f-db87-98b9-e2a25ee0ba62' AS uuid)), (14008, CAST('\x614460e644233772cd' AS bytea), CAST(false AS boolean), CAST('2030-08-07 12:31:13 Asia/Kolkata' AS timestamptz), CAST('$$dollar$$' AS text), CAST('7e493830-f61a-2e3e-1838-3a413c5741a7' AS uuid))) AS s(id, c20, c22, c24, c83, c93) ON t.id = s.id WHEN MATCHED THEN UPDATE SET c24 = s.c24, c83 = s.c83, c20 = s.c20, c22 = s.c22 WHEN NOT MATCHED THEN INSERT (id, c20, c22, c24, c83, c93) VALUES (s.id, s.c20, s.c22, s.c24, s.c83, s.c93) RETURNING merge_action() AS action, t.id) SELECT * FROM m ORDER BY id;
 SELECT id FROM t14 a WHERE id NOT IN (SELECT b.id FROM t19 b WHERE b.c90 @> '{"a": 5}') ORDER BY id LIMIT 4;
 COMMIT;
-VACUUM;
+VACUUM soak_marks, t2, t8, t5, t7, t14, t19, mv4, mv5, mv6;
 UPDATE t7 SET c29 = round(c29 / 3, 4) WHERE id = 4860;
 INSERT INTO t14 (id, c57, c58, c59, c61, c62, c80) VALUES (4768, '6', '{}', '9tdl-sC6,', 56, 10, (SELECT min(id) FROM t7 WHERE id >= 5657)),
     (4769, '\N', '{{77},{47}}', 'echo alpha pear zulu pear', 489365, 1, (SELECT min(id) FROM t7 WHERE id >= 5609)),
@@ -7622,7 +7622,7 @@ WITH m AS (MERGE INTO t23 t USING (VALUES (5601, CAST('100%_off' AS varchar(60))
 --@ session s2
 SELECT g, n, a, s FROM mv6 ORDER BY 1 NULLS FIRST LIMIT 9;
 --@ session main
-VACUUM;
+VACUUM soak_marks, t2, t8, t5, t23, t14, t19, mv4, mv5, mv6, t24, t22;
 COPY t5 (id, c20, c22, c24, c83, c93) FROM STDIN;
 14358	\\xfcb13700834347280e	false	2013-04-15 21:33:09.544161 America/New_York	B_	b38f6e8e-1432-0b7e-746a-d79cd10c0a92
 14359	\\x7bc6a8	t	2029-01-27 11:28:18.840270+02	ccføECrdZg 🙂Fg	9FFAF863-C24E-E5D0-92E3-E390B7A13FBC

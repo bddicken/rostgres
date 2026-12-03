@@ -86,6 +86,17 @@ so far, beyond those in `../README.md`:
   a partitioned table or on the whole database: it samples each partition in
   proportion to its pages, and a dense partition beside sparse ones gets a
   random sample even when the total is small.
+- `VACUUM` and `REINDEX` always name their tables. The occasional vacuum of
+  everything is `VACUUM` of every table and materialized view the test made
+  (`own_relations`, in the order the test made them), and what would be
+  `REINDEX SCHEMA public` is a `REINDEX TABLE` of each of them. A `VACUUM`
+  without a name also vacuums the system catalogs, and `REINDEX SCHEMA` takes
+  the tables in the order their rows lie in `pg_class`; where catalog rows lie
+  is not the same twice (`../README.md`): a parallel read, for one, leaves
+  the leader with a cache that depends on how the work was shared, so the
+  statements after it read, and prune, other catalog pages. In `seed_2` one
+  side's `pg_type` ended up a page longer; that side's `VACUUM` truncated it,
+  and the transaction ID the truncation cost shifted every later one.
 - `--@ config max_parallel_maintenance_workers = 0`: parallel GIN and BRIN
   builds leave a `reltuples` that depends on how the workers split the table
   (and a parallel unique build could report a different duplicate).

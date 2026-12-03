@@ -93,9 +93,13 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed eleven files of `access/common` (`tupdesc.c`,
-`printtup.c`, `toast_compression.c` and eight smaller ones):
-**602 of 898 C files** are Rust, 76% of the lines. **Phase D is done**: `commands`,
+last commit landed 22 files: the row format (`heaptuple.c`,
+`indextuple.c`, `detoast.c`, `toast_internals.c`, `tidstore.c`),
+`reloptions.c`, `access/table`, `access/tablesample`, `access/sequence`
+and eight files of `access/spgist`:
+**624 of 898 C files** are Rust, 77% of the lines. **The owner paused
+the work on 2026-12-03 (usage nearly used up): start nothing new until
+the owner says so; `threads.txt` has the pause point.** **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -108,11 +112,10 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 75 files landed (all of `storage` except
+the tree and 97 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C);
-about 45 more files are with porters or reviewers, 14 of them reviewed
-and next (the five row-format files with the radix tree macro; `reloptions.c`
-with the table, sequence and tablesample files). After E come F
+about 45 more files are with porters or reviewers, eight of them
+reviewed and next (the `access/brin` support files). After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -123,6 +126,7 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `bootstrap`, `storage/page`, `storage/freespace`, `storage/sync`,
 `storage/buffer`, `storage/file`, `storage/large_object`,
 `storage/lmgr`, `storage/smgr`, `storage/ipc`, `access/index`,
+`access/common`, `access/table`, `access/tablesample`, `access/sequence`,
 `optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
@@ -131,23 +135,27 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 "not-built" in the ledger).
 
 **Test results on that commit.** The gate (run as `gate-loaded.sh`:
-section 6, "Too much load") passed on its first run: 378 upstream test
-suites OK, 0 failed, 18 skipped; the wire-level replay of the regression
-suite identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical.
+section 6, "Too much load") passed: 378 upstream test suites OK, 0
+failed, 18 skipped; the wire-level replay of the regression suite
+identical to the oracle over 586 recordings and 309,177 protocol
+messages; the behavior suite 156 tests and 152,656 steps identical. A
+first run had stopped at the lint step on a missing import in a fix the
+integrator made at the merge.
 **Owed:** `port/tests/pg_sys-checks.sh` (RULES section 11.2) for commit
-`034ccddbae`, which added `errdetail_log_plural!` to `elog.rs`. Two whole
-runs were stopped at the harness's time limits (each check costs two to
-eight minutes while eight agents compile). A copy of the script that
-keeps its build directory and takes a range (`FIRST=11 LAST=38 sh
-pgsys-chunk.sh`, in the session's scratch directory) was running when
-this was written: checks 1 to 20 of 38 passed, none failed. Its result
-belongs in the next commit message.
+`034ccddbae`, which added `errdetail_log_plural!` to `elog.rs`. Whole
+runs do not finish under load (the harness stops them). A copy of the
+script that keeps its build directory and takes a range
+(`FIRST=23 LAST=38 sh pgsys-chunk.sh`, in the session's scratch
+directory) had passed checks 1 to 29 of 38, none failed, when this was
+written. **Never run it while merging**: its check 23 failed once
+because the bindings were compiled from a half-merged `src/pg_sys`, and
+a "reject" check passes for any compile error, so a run across a merge
+proves nothing. Finish 30 to 38 on a checkout that is not changing.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because the bindings now read `lz4.h`
-with include directories taken from Meson: the expected result, 372
+read-tree -u --reset <tree>`), because the row format and the radix
+tree macro are under every table and VACUUM: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
 the same for every batch that adds Linux-only code or code that only
 Linux runs. **Start it in a command of its own**: started in the same
@@ -209,13 +217,13 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e17 | `heaptuple.c` (E040), `indextuple.c`, `tidstore.c`, `toast_internals.c`, `detoast.c` (E038), and the C template `lib/radixtree.h` as a macro in `src/pg_sys/include/lib/radixtree.rs` (for the configuration `tidstore.c` uses only) | tree `32c230e4fb57c3bbf03288ca7b18168c09f3f9c7` (commit `c7da76aab3`) | reviewed: take with three small fixes the integrator applies (`heaptuple.rs`: the parameter names `keysize` (twice) and `tupleDesc` back; `tidstore.rs`: the `full_offsets` offset assertion under `cfg(not(WORDS_BIGENDIAN))` with its big-endian twin; `radixtree.rs`: the comment at `RT_MAX_SHIFT`); merge notes in `e17-review.md` section 6 | `8738073eb06706c3d102a32740c1202d9ba9b811` | `e17.md`, `e17-review.md` |
-| e18 | `reloptions.c` (E041), the three `access/tablesample` files (E042), `access/sequence/sequence.c` (E043), the four `access/table` files (E044) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | reviewed: take with three fixes the integrator applies (`system.rs`: the double to `BlockNumber` conversion through a new `double_to_uint32_as_c` in `cconv.rs`; `tableam.rs`: comments at the two divisions saying why no core caller passes zero; `reloptions.rs`: the comment on the ternary option, which is wrong where the code is right); merge notes in `e18-review.md` section 5 | `bea079b09f7a64060030e4bcffb563d35fcf52f2` | `e18.md`, `e18-review.md` |
-| e20 | the ten files of `access/hash` (E046 to E049) | the same tree as e18 | porter running; `TEST: side by side` for the arithmetic and hash functions, and the whole access method as two index types with the index files and WAL compared | | `e20.md` |
-| e21 | eight files of `access/brin` (E050, E051): `brin_tuple.c`, `brin_revmap.c`, `brin_pageops.c`, `brin_xlog.c`, `brin_minmax.c`, `brin_inclusion.c`, `brin_bloom.c`, `brin_validate.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | porter running; `TEST: side by side` | | `e21.md` |
-| e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | porter running; `TEST: side by side`. It and e21 both add twins of the brin headers: expect a merge | | `e22.md` |
-| e23 | eight files of `access/spgist` (E054, E055, E057): `spgutils.c`, `spgxlog.c`, `spginsert.c`, `spgproc.c`, `spgvalidate.c`, `spgquadtreeproc.c`, `spgkdtreeproc.c`, `spgtextproc.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | porter done (side by side: tuple forms, pages, buffers, 32 million operator-class calls, 352,973 WAL records replayed; 8 of 8 planted mistakes caught); reviewer running | `fbb0c91c1716b54e4a61ace81d71ae4063edcdb5` | `e23.md`, `e23-review.md` |
-| e24 | `spgdoinsert.c` (E058), `spgscan.c`, `spgvacuum.c` (E056) | the same tree as e23 | porter running; `TEST: side by side` as two access methods; it and e23 both add twins of `spgist_private.h`: expect a merge | | `e24.md` |
+| e20 | the ten files of `access/hash` (E046 to E049) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | porter done (side by side, also as two access methods; 9 of 10 planted mistakes caught, the tenth argued unobservable); reviewer running | `163fb74a4cd3c21eba8def2bf9ed289fa437e8fb` | `e20.md`, `e20-review.md` |
+| e21 | eight files of `access/brin` (E050, E051): `brin_tuple.c`, `brin_revmap.c`, `brin_pageops.c`, `brin_xlog.c`, `brin_minmax.c`, `brin_inclusion.c`, `brin_bloom.c`, `brin_validate.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | reviewed: take as is. At the merge drop its `RELATION_IS_LOCAL`, its `att_pointer_alignby` and its `amvalidate.h` line (the main line has all three), and record in `HANDOFF.md` and the commit message the zero divisors a corrupted index can produce (`brin_revmap.rs` 54, 65, 256: `pagesPerRange`; `brin_bloom.rs`: `% nbits`): undefined in the C, a panic here | `f945d6f89c1f0bfbee81e7b692af0ddad4291c23` | `e21.md`, `e21-review.md` |
+| e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | porter done (it reuses e21's twins: keep e21's copies and add its `BrinGetAutoSummarize`); reviewer running. Merge after e21 | `26158c61440386d5874c169d7f3e5067a71c3cea` | `e22.md`, `e22-review.md` |
+| e24 | `spgdoinsert.c` (E058), `spgscan.c`, `spgvacuum.c` (E056) | the same tree as e21 | porter running; `TEST: side by side` as two access methods; the eight other spgist files and their twins (`spgist_private.rs`) are on the main line now: expect a merge | | `e24.md` |
+| e25 | `gistutil.c`, `gistxlog.c`, `gistscan.c`, `gistvacuum.c`, `gistvalidate.c`, `gistproc.c` (E059, E061, E064) | tree `abcc2f2612c30e4afecffba035db84d75754e03d` (commit `8c42537608`) | porter running; `TEST: side by side` | | `e25.md` |
+| e26 | `gistsplit.c`, `gist.c`, `gistget.c`, `gistbuild.c`, `gistbuildbuffers.c` (E060, E062, E063) | the same tree as e25 | porter running; `TEST: side by side` as two access methods; it and e25 both add twins of the gist headers | | `e26.md` |
+| e27 | ten files of `access/gin` (E065, E066, E067) | the same tree as e25 | porter running; `TEST: side by side` | | `e27.md` |
 
 Merge notes already known for these:
 
@@ -236,8 +244,10 @@ Merge notes already known for these:
   `table_tuple_insert` and the page twins; `main` has them now.
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
-lists its 126 segments) goes on with `access/gist` (E059 to E064), `gin`,
-`nbtree` and the rest of `access/*`, then `backup`, `replication`. **Skip
+lists its 126 segments) goes on with the rest of `access/gin` (E068 to
+E071: `ginvacuum.c`, `ginfast.c`, `gindatapage.c`; `ginget.c`,
+`gininsert.c`), `nbtree` (E072 to E079) and the rest of `access/*`, then
+`backup`, `replication`. **Skip
 E031 to E035** (`access/rmgrdesc`, 22 files) and, when they come up,
 `access/transam/xlogreader.c` and `xlogstats.c`: frontend programs
 compile those same C files (section 8).

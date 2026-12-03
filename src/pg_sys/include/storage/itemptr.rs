@@ -220,3 +220,40 @@ pub unsafe fn ItemPointerGetOffsetNumber(pointer: *const ItemPointerData) -> Off
     Assert!(ItemPointerIsValid(pointer));
     ItemPointerGetOffsetNumberNoCheck(pointer)
 }
+
+/// ItemPointerSetBlockNumber
+///      Sets a disk item pointer to the specified block.
+///
+/// ```c
+/// static inline void
+/// ItemPointerSetBlockNumber(ItemPointerData *pointer, BlockNumber blockNumber)
+/// {
+///     Assert(pointer);
+///     BlockIdSet(&pointer->ip_blkid, blockNumber);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ItemPointerSetBlockNumber(pointer: *mut ItemPointerData, blockNumber: BlockNumber) {
+    Assert!(!pointer.is_null());
+    BlockIdSet(&raw mut (*pointer).ip_blkid, blockNumber);
+}
+
+/// ItemPointerSetOffsetNumber
+///      Sets a disk item pointer to the specified offset.
+///
+/// ```c
+/// static inline void
+/// ItemPointerSetOffsetNumber(ItemPointerData *pointer, OffsetNumber offsetNumber)
+/// {
+///     Assert(pointer);
+///     pointer->ip_posid = offsetNumber;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn ItemPointerSetOffsetNumber(
+    pointer: *mut ItemPointerData,
+    offsetNumber: OffsetNumber,
+) {
+    Assert!(!pointer.is_null());
+    (*pointer).ip_posid = offsetNumber;
+}

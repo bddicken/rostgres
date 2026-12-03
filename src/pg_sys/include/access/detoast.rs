@@ -34,3 +34,10 @@ pub unsafe fn VARATT_EXTERNAL_GET_POINTER<P, T>(toast_pointer: *mut P, attr: *co
         size_of::<P>(),
     );
 }
+
+/// `#define TOAST_POINTER_SIZE (VARHDRSZ_EXTERNAL + sizeof(varatt_external))`
+///
+/// A size_t.
+pub const TOAST_POINTER_SIZE: Size = VARHDRSZ_EXTERNAL + size_of::<varatt_external>();
+
+const _: () = assert!(TOAST_POINTER_SIZE == 18);

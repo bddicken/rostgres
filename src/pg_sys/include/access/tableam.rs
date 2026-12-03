@@ -812,6 +812,66 @@ pub unsafe fn table_relation_toast_am(rel: Relation) -> Oid {
     (*(*rel).rd_tableam).relation_toast_am.unwrap_unchecked()(rel)
 }
 
+/// Fetches all or part of a TOAST value from a TOAST table.
+///
+/// ```c
+/// static inline void
+/// table_relation_fetch_toast_slice(Relation toastrel, Oid valueid,
+///                                  int32 attrsize, int32 sliceoffset,
+///                                  int32 slicelength, varlena *result)
+/// {
+///     if (attrsize < 0 || sliceoffset < 0 || slicelength < 0)
+///         elog(ERROR, "invalid toast slice: offset %d, length %d, value size %d",
+///              sliceoffset, slicelength, attrsize);
+///     if (slicelength > attrsize - sliceoffset)
+///         elog(ERROR, "slice length is too big");
+///
+///     toastrel->rd_tableam->relation_fetch_toast_slice(toastrel, valueid,
+///                                                      attrsize,
+///                                                      sliceoffset, slicelength,
+///                                                      result);
+/// }
+/// ```
+///
+/// `attrsize - sliceoffset` is int arithmetic, which wraps under -fwrapv.
+#[inline(always)]
+pub unsafe fn table_relation_fetch_toast_slice(
+    toastrel: Relation,
+    valueid: Oid,
+    attrsize: int32,
+    sliceoffset: int32,
+    slicelength: int32,
+    result: *mut varlena,
+) {
+    pg_func!(table_relation_fetch_toast_slice);
+
+    if attrsize < 0 || sliceoffset < 0 || slicelength < 0 {
+        /* elog(ERROR, ...); see typalign_to_alignby for the form */
+        crate::ereport!(
+            ERROR,
+            crate::__pg_printf!((crate::errmsg_internal) () "invalid toast slice: offset %d, length %d, value size %d",
+                                sliceoffset, slicelength, attrsize)
+        );
+    }
+    if slicelength > attrsize.wrapping_sub(sliceoffset) {
+        crate::ereport!(
+            ERROR,
+            crate::__pg_printf!((crate::errmsg_internal) () "slice length is too big")
+        );
+    }
+
+    (*(*toastrel).rd_tableam)
+        .relation_fetch_toast_slice
+        .unwrap_unchecked()(
+        toastrel,
+        valueid,
+        attrsize,
+        sliceoffset,
+        slicelength,
+        result,
+    );
+}
+
 /// Estimate the current size of the relation, as an AM specific workhorse for
 /// estimate_rel_size(). Look there for an explanation of the parameters.
 ///
@@ -1504,4 +1564,59 @@ pub unsafe fn table_scan_analyze_next_tuple(
     (*(*(*scan).rs_rd).rd_tableam)
         .scan_analyze_next_tuple
         .unwrap_unchecked()(scan, liverows, deadrows, slot)
+}
+
+/// table_index_build_scan - scan the table to find tuples to be indexed
+///
+/// ```c
+/// static inline double
+/// table_index_build_scan(Relation table_rel,
+///                        Relation index_rel,
+///                        IndexInfo *index_info,
+///                        bool allow_sync,
+///                        bool progress,
+///                        IndexBuildCallback callback,
+///                        void *callback_state,
+///                        TableScanDesc scan)
+/// {
+///     return table_rel->rd_tableam->index_build_range_scan(table_rel,
+///                                                          index_rel,
+///                                                          index_info,
+///                                                          allow_sync,
+///                                                          false,
+///                                                          progress,
+///                                                          0,
+///                                                          InvalidBlockNumber,
+///                                                          callback,
+///                                                          callback_state,
+///                                                          scan);
+/// }
+/// ```
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+pub unsafe fn table_index_build_scan(
+    table_rel: Relation,
+    index_rel: Relation,
+    index_info: *mut IndexInfo,
+    allow_sync: bool,
+    progress: bool,
+    callback: IndexBuildCallback,
+    callback_state: *mut c_void,
+    scan: TableScanDesc,
+) -> f64 {
+    (*(*table_rel).rd_tableam)
+        .index_build_range_scan
+        .unwrap_unchecked()(
+        table_rel,
+        index_rel,
+        index_info,
+        allow_sync,
+        false,
+        progress,
+        0,
+        InvalidBlockNumber,
+        callback,
+        callback_state,
+        scan,
+    )
 }

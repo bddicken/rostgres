@@ -29,6 +29,8 @@ const BLOCKLIST: &[&str] = &[
     // access/brin_page.h
     "REVMAP_CONTENT_SIZE",
     "REVMAP_PAGE_MAXITEMS",
+    // access/detoast.h
+    "TOAST_POINTER_SIZE",
     // access/gist.h
     "GISTMaxIndexTupleSize",
     "GISTMaxIndexKeySize",
@@ -36,6 +38,10 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfHeapTruncate",
     // access/heaptoast.h
     "TOAST_INDEX_TARGET",
+    "TOAST_TUPLE_THRESHOLD",
+    "TOAST_TUPLE_TARGET",
+    "TOAST_TUPLE_TARGET_MAIN",
+    "TOAST_MAX_CHUNK_SIZE",
     // access/htup.h
     "HEAPTUPLESIZE",
     // access/htup_details.h
@@ -52,6 +58,18 @@ const BLOCKLIST: &[&str] = &[
     "InvalidMultiXactId",
     // access/multixact_internal.h
     "MULTIXACT_MEMBERGROUP_SIZE",
+    // access/spgist_private.h
+    "SPGIST_MAGIC_NUMBER",
+    "SGITHDRSZ",
+    "SGNTHDRSZ",
+    "SGDTSIZE",
+    "SPGIST_PAGE_CAPACITY",
+    // access/spgxlog.h
+    "SizeOfSpgxlogMoveLeafs",
+    "SizeOfSpgxlogPickSplit",
+    "SizeOfSpgxlogVacuumLeaf",
+    "SizeOfSpgxlogVacuumRoot",
+    "SizeOfSpgxlogVacuumRedirect",
     // access/stratnum.h
     "InvalidStrategy",
     // access/transam.h

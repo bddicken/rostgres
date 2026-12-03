@@ -209,6 +209,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(TRACE_SYNCSCAN)',
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',
+    'cfg(USE_MEDIAN)',
     'cfg(USE_VALGRIND)',
     'cfg(VALGRIND_EXPENSIVE)',
     'cfg(WPARSER_TRACE)',

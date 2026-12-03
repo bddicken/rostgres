@@ -654,3 +654,127 @@ pub unsafe fn store_att_byval<P>(T: *mut P, newdatum: Datum, attlen: c_int) {
         }
     }
 }
+
+/// Similar to att_align_datum, but accepts a number of bytes, typically from
+/// CompactAttribute.attalignby to align the Datum by.
+///
+/// ```c
+/// #define att_datum_alignby(cur_offset, attalignby, attlen, attdatum) \
+///     ( \
+///     ((attlen) == -1 && VARATT_IS_SHORT(DatumGetPointer(attdatum))) ? \
+///     (uintptr_t) (cur_offset) : \
+///     TYPEALIGN(attalignby, cur_offset))
+/// ```
+///
+/// Both arms are uintptr_t, so cur_offset and attalignby are taken as one
+/// and the caller writes the conversions.  attlen is taken as an int:
+/// callers pass an int16, and the macro only compares it.
+#[inline(always)]
+pub unsafe fn att_datum_alignby(
+    cur_offset: usize,
+    attalignby: usize,
+    attlen: c_int,
+    attdatum: Datum,
+) -> usize {
+    if attlen == -1 && VARATT_IS_SHORT(DatumGetPointer(attdatum)) {
+        cur_offset
+    } else {
+        TYPEALIGN(attalignby, cur_offset)
+    }
+}
+
+/// Similar to att_align_pointer, but accepts a number of bytes, typically from
+/// CompactAttribute.attalignby to align the pointer by.
+///
+/// ```c
+/// #define att_pointer_alignby(cur_offset, attalignby, attlen, attptr) \
+///     ( \
+///     ((attlen) == -1 && VARATT_NOT_PAD_BYTE(attptr)) ? \
+///     (uintptr_t) (cur_offset) : \
+///     TYPEALIGN(attalignby, cur_offset))
+/// ```
+///
+/// As att_datum_alignby: the result is a uintptr_t, cur_offset and
+/// attalignby are taken as one and the caller writes the conversions.
+#[inline(always)]
+pub unsafe fn att_pointer_alignby<T>(
+    cur_offset: usize,
+    attalignby: usize,
+    attlen: c_int,
+    attptr: *const T,
+) -> usize {
+    if attlen == -1 && VARATT_NOT_PAD_BYTE(attptr) {
+        cur_offset
+    } else {
+        TYPEALIGN(attalignby, cur_offset)
+    }
+}
+
+/// att_addlength_datum_overflow sets *overflow true if that occurs
+/// in the addition or false otherwise.
+///
+/// ```c
+/// #define att_addlength_datum_overflow(cur_offset, attlen, attdatum, overflow) \
+///     att_addlength_pointer_overflow(cur_offset, attlen, DatumGetPointer(attdatum), overflow)
+/// ```
+#[inline(always)]
+pub unsafe fn att_addlength_datum_overflow(
+    cur_offset: Size,
+    attlen: int16,
+    attdatum: Datum,
+    overflow: *mut bool,
+) -> Size {
+    att_addlength_pointer_overflow(cur_offset, attlen, DatumGetPointer(attdatum), overflow)
+}
+
+/// att_addlength_pointer_overflow: as att_addlength_pointer, but set *overflow
+/// true if that occurs (false if not).  Not a full att_addlength_pointer
+/// replacement, because it only allows Size as its first param, not a pointer.
+///
+/// ```c
+/// static inline Size
+/// att_addlength_pointer_overflow(Size cur_offset, int16 attlen,
+///                                const void *attptr, bool *overflow)
+/// {
+///     Size        add;
+///
+///     if (attlen > 0)
+///         add = attlen;
+///     else if (attlen == -1)
+///         add = VARSIZE_ANY(attptr);
+///     else if (attlen == -2)
+///         add = strlen((const char *) attptr) + 1;
+///     else
+///         elog(ERROR, "invalid attlen %d", attlen);
+///
+///     *overflow = pg_add_size_overflow(cur_offset, add, &cur_offset);
+///     return cur_offset;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn att_addlength_pointer_overflow<T>(
+    mut cur_offset: Size,
+    attlen: int16,
+    attptr: *const T,
+    overflow: *mut bool,
+) -> Size {
+    crate::pg_func!(att_addlength_pointer_overflow);
+    let add: Size;
+
+    if attlen > 0 {
+        add = attlen as Size;
+    } else if attlen == -1 {
+        add = VARSIZE_ANY(attptr);
+    } else if attlen == -2 {
+        add = strlen(attptr as *const c_char).wrapping_add(1);
+    } else {
+        /* elog(ERROR, ...); see typalign_to_alignby for the form */
+        crate::ereport!(
+            ERROR,
+            crate::__pg_printf!((crate::errmsg_internal) () "invalid attlen %d", attlen as c_int)
+        );
+    }
+
+    *overflow = pg_add_size_overflow(cur_offset, add, &raw mut cur_offset);
+    cur_offset
+}

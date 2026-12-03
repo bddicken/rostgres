@@ -96,3 +96,33 @@ pub fn double_to_int64_as_c(d: f64) -> crate::int64 {
         compile_error!("double_to_int64_as_c: say what this CPU's conversion instruction does")
     }
 }
+
+/// `(uint32) d`, with the result the C compiler's code gives on this CPU when
+/// `d` is NaN or out of range.
+///
+/// * x86-64: without AVX-512 there is no unsigned conversion instruction,
+///   so compilers emit `cvttsd2si` with a 64-bit destination and keep the
+///   low 32 bits: a value inside the int64 range is reduced modulo 2^32
+///   (4294967296.0 gives 0, -1.0 gives 4294967295), and NaN or a value
+///   outside the int64 range gives the low half of the "integer
+///   indefinite" value, 0.
+/// * arm64 (`fcvtzu`): saturates to 0 or UINT32_MAX; NaN gives 0.
+#[inline(always)]
+pub fn double_to_uint32_as_c(d: f64) -> crate::uint32 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if d >= -9223372036854775808.0 && d < 9223372036854775808.0 {
+            (d as crate::int64) as crate::uint32
+        } else {
+            0
+        }
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        d as crate::uint32
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    {
+        compile_error!("double_to_uint32_as_c: say what this CPU's conversion instruction does")
+    }
+}

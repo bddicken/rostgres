@@ -157,3 +157,15 @@ pub unsafe fn index_getattr(
 pub const MaxIndexTuplesPerPage: c_int = (((BLCKSZ as usize) - SizeOfPageHeaderData)
     / (MAXALIGN(core::mem::size_of::<IndexTupleData>() + 1) + core::mem::size_of::<ItemIdData>()))
     as c_int;
+
+/// ```c
+/// static inline bool
+/// IndexTupleHasVarwidths(const IndexTupleData *itup)
+/// {
+///     return itup->t_info & INDEX_VAR_MASK;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn IndexTupleHasVarwidths(itup: *const IndexTupleData) -> bool {
+    ((*itup).t_info as c_int & INDEX_VAR_MASK) != 0
+}

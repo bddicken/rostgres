@@ -1,6 +1,6 @@
 /*-------------------------------------------------------------------------
  *
- * sequence.c
+ * sequence.rs
  *	  Generic routines for sequence-related code.
  *
  * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
@@ -8,7 +8,9 @@
  *
  *
  * IDENTIFICATION
- *	  src/backend/access/sequence/sequence.c
+ *	  src/backend/access/sequence/sequence.rs
+ *
+ * Ported from sequence.c.
  *
  *
  * NOTES
@@ -18,13 +20,12 @@
  *-------------------------------------------------------------------------
  */
 
-#include "postgres.h"
+use core::ffi::c_char;
 
-#include "access/relation.h"
-#include "access/sequence.h"
-#include "utils/rel.h"
+use pg_sys::*;
 
-static inline void validate_relation_as_sequence(Relation r);
+pg_check_decl!(sequence_open(_, _));
+pg_check_decl!(sequence_close(_, _));
 
 /* ----------------
  *		sequence_open - open a sequence relation by relation OID
@@ -33,16 +34,15 @@ static inline void validate_relation_as_sequence(Relation r);
  *		is a sequence.
  * ----------------
  */
-Relation
-sequence_open(Oid relationId, LOCKMODE lockmode)
-{
-	Relation	r;
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sequence_open(relationId: Oid, lockmode: LOCKMODE) -> Relation {
+    let r: Relation;
 
-	r = relation_open(relationId, lockmode);
+    r = relation_open(relationId, lockmode);
 
-	validate_relation_as_sequence(r);
+    validate_relation_as_sequence(r);
 
-	return r;
+    r
 }
 
 /* ----------------
@@ -54,10 +54,9 @@ sequence_open(Oid relationId, LOCKMODE lockmode)
  *		in that case, the lock is released automatically at xact end.
  * ----------------
  */
-void
-sequence_close(Relation relation, LOCKMODE lockmode)
-{
-	relation_close(relation, lockmode);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sequence_close(relation: Relation, lockmode: LOCKMODE) {
+    relation_close(relation, lockmode);
 }
 
 /* ----------------
@@ -66,12 +65,14 @@ sequence_close(Relation relation, LOCKMODE lockmode)
  *		Make sure relkind is a sequence.
  * ----------------
  */
-static inline void
-validate_relation_as_sequence(Relation r)
-{
-	if (r->rd_rel->relkind != RELKIND_SEQUENCE)
-		ereport(ERROR,
-				(errcode(ERRCODE_WRONG_OBJECT_TYPE),
-				 errmsg("\"%s\" is not a sequence",
-						RelationGetRelationName(r))));
+unsafe fn validate_relation_as_sequence(r: Relation) {
+    pg_func!(validate_relation_as_sequence);
+
+    if (*(*r).rd_rel).relkind != RELKIND_SEQUENCE as c_char {
+        ereport!(
+            ERROR,
+            errcode(ERRCODE_WRONG_OBJECT_TYPE),
+            errmsg!("\"%s\" is not a sequence", RelationGetRelationName(r))
+        );
+    }
 }

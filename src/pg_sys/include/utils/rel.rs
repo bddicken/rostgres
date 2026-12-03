@@ -173,6 +173,25 @@ pub unsafe fn RelationIsUsedAsCatalogTable(relation: Relation) -> bool {
     }
 }
 
+/// RelationGetFillFactor
+///      Returns the relation's fillfactor.  Note multiple eval of argument!
+///
+/// ```c
+/// #define RelationGetFillFactor(relation, defaultff) \
+///     ((relation)->rd_options ? \
+///      ((StdRdOptions *) (relation)->rd_options)->fillfactor : (defaultff))
+/// ```
+///
+/// fillfactor is an int; every caller passes an int default.
+#[inline(always)]
+pub unsafe fn RelationGetFillFactor(relation: Relation, defaultff: c_int) -> c_int {
+    if !(*relation).rd_options.is_null() {
+        (*((*relation).rd_options as *mut StdRdOptions)).fillfactor
+    } else {
+        defaultff
+    }
+}
+
 /// RelationGetParallelWorkers
 ///      Returns the relation's parallel_workers reloption setting.
 ///      Note multiple eval of argument!

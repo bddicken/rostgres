@@ -470,3 +470,32 @@ pub fn VARATT_EXTERNAL_IS_COMPRESSED(toast_pointer: varatt_external) -> bool {
     VARATT_EXTERNAL_GET_EXTSIZE(toast_pointer)
         < (toast_pointer.va_rawsize.wrapping_sub(VARHDRSZ)) as Size
 }
+
+/// Set size and compress method of an externally-stored varlena datum
+///
+/// ```c
+/// #define VARATT_EXTERNAL_SET_SIZE_AND_COMPRESS_METHOD(toast_pointer, len, cm) \
+///     do { \
+///         Assert((cm) == TOAST_PGLZ_COMPRESSION_ID || \
+///                (cm) == TOAST_LZ4_COMPRESSION_ID); \
+///         ((toast_pointer).va_extinfo = \
+///             (len) | ((uint32) (cm) << VARLENA_EXTSIZE_BITS)); \
+///     } while (0)
+/// ```
+///
+/// The macro names toast_pointer as an lvalue; the twin takes its address.
+/// The one caller (toast_save_datum) passes an int32 len and a uint32 cm;
+/// `len | uint32` is computed in uint32.  The Assert compares the uint32 cm
+/// with the enum constants (unsigned int).
+#[inline(always)]
+pub unsafe fn VARATT_EXTERNAL_SET_SIZE_AND_COMPRESS_METHOD(
+    toast_pointer: *mut varatt_external,
+    len: crate::int32,
+    cm: uint32,
+) {
+    crate::Assert!(
+        cm == crate::TOAST_PGLZ_COMPRESSION_ID as uint32
+            || cm == crate::TOAST_LZ4_COMPRESSION_ID as uint32
+    );
+    (*toast_pointer).va_extinfo = len as uint32 | (cm << crate::VARLENA_EXTSIZE_BITS);
+}

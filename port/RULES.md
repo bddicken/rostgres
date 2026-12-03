@@ -58,6 +58,12 @@ behaviour is defined, including the ones that look like accidents.
   `Option<unsafe extern "C" fn ...>` type itself. The two types must agree
   in ABI, number of parameters and result type, and differ only in what a
   pointer parameter points to. The reviewer checks each pair.
+  One exception, where the C itself passes a function with a different
+  number of parameters (the `USE_MEDIAN` code of `spgquadtreeproc.c` gives
+  `qsort()` comparators of three parameters): the port transmutes to the
+  type the callee takes, under a comment quoting the C's call, and does
+  not reshape the function. Allowed only in code that no supported build
+  compiles (a developer-only `cfg`).
 - Calling through a C function pointer (`Option<unsafe extern "C" fn>` in the
   bindings): `ptr.unwrap_unchecked()(args)`. The C does not test for NULL, so neither
   does the port; the cassert profile still traps on it.

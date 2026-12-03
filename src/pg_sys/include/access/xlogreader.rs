@@ -36,6 +36,24 @@ pub unsafe fn XLogRecGetDataLen(decoder: *mut XLogReaderState) -> uint32 {
     (*(*decoder).record).main_data_len
 }
 
+/// ```c
+/// #define XLogRecHasBlockRef(decoder, block_id)           \
+///     (((decoder)->record->max_block_id >= (block_id)) && \
+///      ((decoder)->record->blocks[block_id].in_use))
+/// ```
+///
+/// The callers pass a constant block_id, an int.  blocks[] is a flexible
+/// array member, reached through a raw pointer; the C does not read it
+/// unless max_block_id >= block_id.
+#[inline(always)]
+pub unsafe fn XLogRecHasBlockRef(decoder: *mut XLogReaderState, block_id: c_int) -> bool {
+    (*(*decoder).record).max_block_id >= block_id
+        && (*(&raw mut (*(*decoder).record).blocks)
+            .cast::<DecodedBkpBlock>()
+            .offset(block_id as isize))
+        .in_use
+}
+
 /// `#define XLogRecMaxBlockId(decoder) ((decoder)->record->max_block_id)`
 #[inline(always)]
 pub unsafe fn XLogRecMaxBlockId(decoder: *mut XLogReaderState) -> c_int {

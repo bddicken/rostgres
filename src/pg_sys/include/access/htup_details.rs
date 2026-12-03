@@ -636,3 +636,154 @@ pub unsafe fn HeapTupleHeaderSetMatch(tup: *mut MinimalTupleData) {
 pub unsafe fn HeapTupleHeaderClearMatch(tup: *mut MinimalTupleData) {
     (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int & !HEAP_TUPLE_HAS_MATCH) as uint16;
 }
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetDatum(HeapTupleHeaderData *tup)
+/// {
+///     tup->t_infomask |= HEAP_IS_DATUM;
+/// }
+/// ```
+///
+/// Computed in int (t_infomask is promoted); the assignment keeps the low
+/// 16 bits.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetDatum(tup: *mut HeapTupleHeaderData) {
+    (*tup).t_infomask = ((*tup).t_infomask as c_int | HEAP_IS_DATUM) as uint16;
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetDatumLength(HeapTupleHeaderData *tup, uint32 len)
+/// {
+///     SET_VARSIZE(tup, len);
+/// }
+/// ```
+///
+/// len is converted to the Size of SET_VARSIZE's parameter.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetDatumLength(tup: *mut HeapTupleHeaderData, len: uint32) {
+    SET_VARSIZE(tup, len as Size);
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetTypeId(HeapTupleHeaderData *tup, Oid datum_typeid)
+/// {
+///     tup->t_choice.t_datum.datum_typeid = datum_typeid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetTypeId(tup: *mut HeapTupleHeaderData, datum_typeid: Oid) {
+    (*tup).t_choice.t_datum.datum_typeid = datum_typeid;
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetTypMod(HeapTupleHeaderData *tup, int32 typmod)
+/// {
+///     tup->t_choice.t_datum.datum_typmod = typmod;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetTypMod(tup: *mut HeapTupleHeaderData, typmod: int32) {
+    (*tup).t_choice.t_datum.datum_typmod = typmod;
+}
+
+/// Is this really a datum tuple?  (See the header for the long comment.)
+///
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderReallyIsDatum(const HeapTupleHeaderData *tup)
+/// {
+///     return HeapTupleHeaderIsDatum(tup) && tup->t_choice.t_datum.datum_len_ != 0;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderReallyIsDatum(tup: *const HeapTupleHeaderData) -> bool {
+    HeapTupleHeaderIsDatum(tup) && (*tup).t_choice.t_datum.datum_len_ != 0
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetVersion(HeapTupleHeaderData *tup, XLogRecPtr version)
+/// {
+///     uint32      version_high = (uint32) (version >> 32);
+///     uint32      version_low = (uint32) (version);
+///
+///     Assert(HeapTupleHeaderIsDatum(tup));
+///
+///     /* set the version */
+///     tup->t_choice.t_datum.datum_typmod = version_low;
+///     ItemPointerSetBlockNumber(&tup->t_ctid, version_high);
+///
+///     /* mark as versioned */
+///     ItemPointerSetOffsetNumber(&tup->t_ctid, VersionedDatumOffsetNumber);
+/// }
+/// ```
+///
+/// version_low (uint32) is converted to the int32 datum_typmod, and
+/// VersionedDatumOffsetNumber (an int) to OffsetNumber.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetVersion(tup: *mut HeapTupleHeaderData, version: XLogRecPtr) {
+    let version_high: uint32 = (version >> 32) as uint32;
+    let version_low: uint32 = version as uint32;
+
+    crate::Assert!(HeapTupleHeaderIsDatum(tup));
+
+    /* set the version */
+    (*tup).t_choice.t_datum.datum_typmod = version_low as int32;
+    ItemPointerSetBlockNumber(&raw mut (*tup).t_ctid, version_high);
+
+    /* mark as versioned */
+    ItemPointerSetOffsetNumber(
+        &raw mut (*tup).t_ctid,
+        VersionedDatumOffsetNumber as OffsetNumber,
+    );
+}
+
+/// ```c
+/// static inline XLogRecPtr
+/// HeapTupleHeaderGetVersion(const HeapTupleHeaderData *tup)
+/// {
+///     XLogRecPtr  version;
+///     uint32      version_low;
+///     uint32      version_high;
+///
+///     Assert(HeapTupleHeaderIsVersionedDatum(tup));
+///
+///     version_low = tup->t_choice.t_datum.datum_typmod;
+///     version_high = ItemPointerGetBlockNumberNoCheck(&tup->t_ctid);
+///
+///     version = ((uint64) version_high) << 32 | version_low;
+///
+///     return version;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetVersion(tup: *const HeapTupleHeaderData) -> XLogRecPtr {
+    let version: XLogRecPtr;
+    let version_low: uint32;
+    let version_high: uint32;
+
+    crate::Assert!(HeapTupleHeaderIsVersionedDatum(tup));
+
+    version_low = (*tup).t_choice.t_datum.datum_typmod as uint32;
+    version_high = ItemPointerGetBlockNumberNoCheck(&raw const (*tup).t_ctid);
+
+    version = ((version_high as uint64) << 32) | version_low as uint64;
+
+    version
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleHasVarWidth(const HeapTupleData *tuple)
+/// {
+///     return (tuple->t_data->t_infomask & HEAP_HASVARWIDTH) != 0;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHasVarWidth(tuple: *const HeapTupleData) -> bool {
+    ((*(*tuple).t_data).t_infomask as c_int & HEAP_HASVARWIDTH) != 0
+}

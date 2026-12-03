@@ -49,6 +49,7 @@ pub mod sequence;
 pub mod sequence_xlog;
 pub mod statscmds;
 pub mod subscriptioncmds;
+pub mod tablecmds;
 pub mod tablespace;
 pub mod trigger;
 pub mod tsearchcmds;

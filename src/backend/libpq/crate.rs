@@ -23,6 +23,7 @@ pub mod be_secure_common;
 #[path = "be-secure-openssl.rs"]
 pub mod be_secure_openssl;
 pub mod crypt;
+pub mod hba;
 pub mod ifaddr;
 pub mod pqcomm;
 pub mod pqformat;

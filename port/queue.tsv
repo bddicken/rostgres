@@ -277,7 +277,7 @@ D032	D	src/backend/commands	1	4740	1	done	indexcmds.c
 D033	D	src/backend/commands	1	4798	1	done	typecmds.c
 D034	D	src/backend/commands	1	5324	1	done	explain.c
 D035	D	src/backend/commands	1	6771	1	done	trigger.c
-D036	D	src/backend/commands	1	23438	0	todo	tablecmds.c
+D036	D	src/backend/commands	1	23438	1	done	tablecmds.c
 D037	D	src/backend/tcop	4	2109	4	done	cmdtag.c dest.c fastpath.c backend_startup.c
 D038	D	src/backend/tcop	1	1792	1	done	pquery.c
 D039	D	src/backend/tcop	1	3805	1	done	utility.c
@@ -289,7 +289,7 @@ D044	D	src/backend/libpq	1	1503	1	done	auth-scram.c
 D045	D	src/backend/libpq	1	2088	1	done	pqcomm.c
 D046	D	src/backend/libpq	1	2564	1	done	be-secure-openssl.c
 D047	D	src/backend/libpq	1	2812	1	done	auth.c
-D048	D	src/backend/libpq	1	2951	0	todo	hba.c
+D048	D	src/backend/libpq	1	2951	1	done	hba.c
 D049	D	src/backend/archive	1	143	1	done	shell_archive.c
 D050	D	src/backend/bootstrap	1	1196	1	done	bootstrap.c
 D051	D	src/backend/postmaster	5	924	5	done	interrupt.c auxprocess.c fork_process.c walwriter.c pmchild.c

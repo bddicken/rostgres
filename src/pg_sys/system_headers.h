@@ -249,6 +249,10 @@ PG_MANUAL_CFG(_PAM_LEGACY_NONCONST)
 #else
 #include <winldap.h>
 #endif
+/* libpq/hba.c tests this one, which OpenLDAP's header defines, for ldapurl */
+#ifdef LDAP_API_FEATURE_X_OPENLDAP
+PG_MANUAL_CFG(LDAP_API_FEATURE_X_OPENLDAP)
+#endif
 #ifdef LDAP_OPT_DIAGNOSTIC_MESSAGE
 PG_MANUAL_CFG(LDAP_OPT_DIAGNOSTIC_MESSAGE)
 #endif

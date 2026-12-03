@@ -1407,6 +1407,9 @@ unsafe extern "C" {
 
     pub fn tolower(c: c_int) -> c_int;
 
+    /// `<ctype.h>`: libpq/hba.c (pg_isblank).
+    pub fn isblank(c: c_int) -> c_int;
+
     /* <math.h> */
     pub fn acos(x: c_double) -> c_double;
     pub fn acosh(x: c_double) -> c_double;

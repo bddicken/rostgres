@@ -81,6 +81,7 @@ mod include {
         pub mod detoast;
         pub mod gin;
         pub mod gist;
+        pub mod heapam_xlog;
         pub mod heaptoast;
         pub mod htup;
         pub mod htup_details;
@@ -358,6 +359,7 @@ pub use include::access::brin_page::*;
 pub use include::access::detoast::*;
 pub use include::access::gin::*;
 pub use include::access::gist::*;
+pub use include::access::heapam_xlog::*;
 pub use include::access::heaptoast::*;
 pub use include::access::htup::*;
 pub use include::access::htup_details::*;

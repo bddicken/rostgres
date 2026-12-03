@@ -851,6 +851,23 @@ pub unsafe fn table_relation_nontransactional_truncate(rel: Relation) {
         .unwrap_unchecked()(rel)
 }
 
+/// Copy data from `rel` into the new relfilelocator `newrlocator`. The new
+/// relfilelocator may not have storage associated before this function is
+/// called. This is only supposed to be used for low level operations like
+/// changing a relation's tablespace.
+///
+/// ```c
+/// static inline void
+/// table_relation_copy_data(Relation rel, const RelFileLocator *newrlocator)
+/// {
+///     rel->rd_tableam->relation_copy_data(rel, newrlocator);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_relation_copy_data(rel: Relation, newrlocator: *const RelFileLocator) {
+    (*(*rel).rd_tableam).relation_copy_data.unwrap_unchecked()(rel, newrlocator)
+}
+
 /// Perform VACUUM on the relation. The VACUUM can be triggered by a user or by
 /// autovacuum. The specific actions performed by the AM will depend heavily on
 /// the individual AM.

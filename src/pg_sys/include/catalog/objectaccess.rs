@@ -73,6 +73,22 @@ pub unsafe fn InvokeObjectDropHookArg(
 }
 
 /// ```c
+/// #define InvokeObjectTruncateHook(objectId)                          \
+///     do {                                                            \
+///         if (object_access_hook)                                     \
+///             RunObjectTruncateHook(objectId);                        \
+///     } while(0)
+/// ```
+///
+/// As for InvokeFunctionExecuteHook, the hook variable is read by value.
+#[inline(always)]
+pub unsafe fn InvokeObjectTruncateHook(objectId: Oid) {
+    if (&raw const object_access_hook).read().is_some() {
+        RunObjectTruncateHook(objectId);
+    }
+}
+
+/// ```c
 /// #define InvokeFunctionExecuteHook(objectId)     \
 ///     do {                                        \
 ///         if (object_access_hook)                 \

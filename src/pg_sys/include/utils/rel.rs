@@ -415,3 +415,29 @@ pub unsafe fn RelationIsAccessibleInLogicalDecoding(relation: Relation) -> bool 
         && RelationNeedsWAL(relation)
         && (IsCatalogRelation(relation) || RelationIsUsedAsCatalogTable(relation))
 }
+
+/// RelationIsLogicallyLogged
+///      True if we need to log enough information to extract the data from the
+///      WAL stream.
+///
+/// We don't log information for unlogged tables (since they don't WAL log
+/// anyway), for foreign tables (since they don't WAL log, either),
+/// and for system tables (their content is hard to make sense of, and
+/// it would complicate decoding slightly for little gain). Note that we *do*
+/// log information for user defined catalog tables since they presumably are
+/// interesting to the user...
+///
+/// ```c
+/// #define RelationIsLogicallyLogged(relation) \
+///     (XLogLogicalInfoActive() && \
+///      RelationNeedsWAL(relation) && \
+///      (relation)->rd_rel->relkind != RELKIND_FOREIGN_TABLE &&    \
+///      !IsCatalogRelation(relation))
+/// ```
+#[inline(always)]
+pub unsafe fn RelationIsLogicallyLogged(relation: Relation) -> bool {
+    XLogLogicalInfoActive()
+        && RelationNeedsWAL(relation)
+        && (*(*relation).rd_rel).relkind != RELKIND_FOREIGN_TABLE as c_char
+        && !IsCatalogRelation(relation)
+}

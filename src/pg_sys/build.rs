@@ -28,6 +28,8 @@ const BLOCKLIST: &[&str] = &[
     // access/gist.h
     "GISTMaxIndexTupleSize",
     "GISTMaxIndexKeySize",
+    // access/heapam_xlog.h
+    "SizeOfHeapTruncate",
     // access/heaptoast.h
     "TOAST_INDEX_TARGET",
     // access/htup.h
@@ -735,6 +737,21 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "ldap_initialize",
     "ldap_init",
     "ldap_err2string",
+    // libpq/hba.c.  <netdb.h>: getaddrinfo(), freeaddrinfo() and struct
+    // addrinfo (its members are used by name: their order differs between
+    // the platforms), NI_NAMEREQD (4 on macOS, 8 in glibc) and EAI_NONAME
+    // (8 on macOS, -2 in glibc).  <ldap.h>: ldap_url_parse(),
+    // ldap_free_urldesc(), LDAPURLDesc and LDAP_SCOPE_SUBTREE
+    // (`((ber_int_t) 0x0002)`; ber_int_t is int, as hba.c's ldapscope).
+    "getaddrinfo",
+    "freeaddrinfo",
+    "addrinfo",
+    "NI_NAMEREQD",
+    "EAI_NONAME",
+    "ldap_url_parse",
+    "ldap_free_urldesc",
+    "LDAPURLDesc",
+    "LDAP_SCOPE_SUBTREE",
     "ldap_set_option",
     "ldap_get_option",
     "ldap_unbind",
@@ -890,6 +907,8 @@ const MANUAL_CFGS: &[&str] = &[
     // The PAM and LDAP headers' (system_headers.h, under USE_PAM and
     // USE_LDAP): libpq/auth.c tests them with #ifdef and #ifndef.
     "_PAM_LEGACY_NONCONST",
+    // libpq/hba.c: <ldap.h>'s own symbol for OpenLDAP (system_headers.h)
+    "LDAP_API_FEATURE_X_OPENLDAP",
     "LDAP_OPT_DIAGNOSTIC_MESSAGE",
     "LDAP_NO_ATTRS",
     "LDAPS_PORT",

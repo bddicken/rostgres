@@ -270,3 +270,133 @@ pub unsafe fn PageXLogRecPtrGet(val: *const PageXLogRecPtr) -> XLogRecPtr {
 pub unsafe fn PageGetLSN(page: *const PageData) -> XLogRecPtr {
     PageXLogRecPtrGet(&raw const (*(page as *const PageHeaderData)).pd_lsn)
 }
+
+/// PageGetContents
+///      To be used in cases where the page does not contain line pointers.
+///
+/// Note: prior to 8.3 this was not guaranteed to yield a MAXALIGN'd result.
+/// Now it is.  Beware of old code that might think the offset to the contents
+/// is just SizeOfPageHeaderData rather than MAXALIGN(SizeOfPageHeaderData).
+///
+/// ```c
+/// static inline char *
+/// PageGetContents(Page page)
+/// {
+///     return (char *) page + MAXALIGN(SizeOfPageHeaderData);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn PageGetContents(page: Page) -> *mut c_char {
+    page.cast::<c_char>()
+        .wrapping_add(MAXALIGN(SizeOfPageHeaderData))
+}
+
+/// PageGetPageSize
+///      Returns the page size of a page.
+///
+/// this can only be called on a formatted page (unlike
+/// BufferGetPageSize, which can be called on an unformatted page).
+/// however, it can be called on a page that is not stored in a buffer.
+///
+/// ```c
+/// static inline Size
+/// PageGetPageSize(const PageData *page)
+/// {
+///     return (Size) (((const PageHeaderData *) page)->pd_pagesize_version & (uint16) 0xFF00);
+/// }
+/// ```
+///
+/// Both operands of the `&` are promoted to int; the int result is converted
+/// to Size.
+#[inline(always)]
+pub unsafe fn PageGetPageSize(page: *const PageData) -> Size {
+    ((*(page as *const PageHeaderData)).pd_pagesize_version as c_int & (0xFF00 as uint16) as c_int)
+        as Size
+}
+
+/// PageSetPageSizeAndVersion
+///      Sets the page size and page layout version number of a page.
+///
+/// We could support setting these two values separately, but there's
+/// no real need for it at the moment.
+///
+/// ```c
+/// static inline void
+/// PageSetPageSizeAndVersion(Page page, Size size, uint8 version)
+/// {
+///     Assert((size & 0xFF00) == size);
+///     Assert((version & 0x00FF) == version);
+///
+///     ((PageHeader) page)->pd_pagesize_version = size | version;
+/// }
+/// ```
+///
+/// `size | version` is computed in size_t and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageSetPageSizeAndVersion(page: Page, size: Size, version: uint8) {
+    Assert!((size & 0xFF00) == size);
+    Assert!((version as c_int & 0x00FF) == version as c_int);
+
+    (*(page as PageHeader)).pd_pagesize_version = (size | version as Size) as uint16;
+}
+
+/// PageGetSpecialSize
+///      Returns size of special space on a page.
+///
+/// ```c
+/// static inline uint16
+/// PageGetSpecialSize(const PageData *page)
+/// {
+///     return (PageGetPageSize(page) - ((const PageHeaderData *) page)->pd_special);
+/// }
+/// ```
+///
+/// pd_special is converted to Size for the subtraction, which wraps when it
+/// exceeds the page size; the result is truncated to uint16.
+#[inline(always)]
+pub unsafe fn PageGetSpecialSize(page: *const PageData) -> uint16 {
+    PageGetPageSize(page).wrapping_sub((*(page as *const PageHeaderData)).pd_special as Size)
+        as uint16
+}
+
+/// ```c
+/// static inline bool
+/// PageHasFreeLinePointers(const PageData *page)
+/// {
+///     return ((const PageHeaderData *) page)->pd_flags & PD_HAS_FREE_LINES;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn PageHasFreeLinePointers(page: *const PageData) -> bool {
+    ((*(page as *const PageHeaderData)).pd_flags as c_int & PD_HAS_FREE_LINES) != 0
+}
+
+/// ```c
+/// static inline void
+/// PageSetHasFreeLinePointers(Page page)
+/// {
+///     ((PageHeader) page)->pd_flags |= PD_HAS_FREE_LINES;
+/// }
+/// ```
+///
+/// Computed in int and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageSetHasFreeLinePointers(page: Page) {
+    (*(page as PageHeader)).pd_flags =
+        ((*(page as PageHeader)).pd_flags as c_int | PD_HAS_FREE_LINES) as uint16;
+}
+
+/// ```c
+/// static inline void
+/// PageClearHasFreeLinePointers(Page page)
+/// {
+///     ((PageHeader) page)->pd_flags &= ~PD_HAS_FREE_LINES;
+/// }
+/// ```
+///
+/// Computed in int and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageClearHasFreeLinePointers(page: Page) {
+    (*(page as PageHeader)).pd_flags =
+        ((*(page as PageHeader)).pd_flags as c_int & !PD_HAS_FREE_LINES) as uint16;
+}

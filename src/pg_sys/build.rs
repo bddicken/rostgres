@@ -41,6 +41,8 @@ const BLOCKLIST: &[&str] = &[
     "MINIMAL_TUPLE_OFFSET",
     "MINIMAL_TUPLE_DATA_OFFSET",
     "SizeofMinimalTupleHeader",
+    // access/itup.h
+    "MaxIndexTuplesPerPage",
     // access/multixact.h
     "FirstMultiXactId",
     "InvalidMultiXactId",
@@ -151,11 +153,16 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfPageHeaderData",
     // storage/dsm_impl.h
     "DSM_HANDLE_INVALID",
+    // storage/fsm_internals.h: offsetof, a size_t in C.
+    "NodesPerPage",
+    "LeafNodesPerPage",
+    "SlotsPerFSMPage",
     // storage/itemptr.h: InvalidBlockNumber, a BlockNumber in C.
     "MovedPartitionsBlockNumber",
     // storage/off.h
     "InvalidOffsetNumber",
     "FirstOffsetNumber",
+    "MaxOffsetNumber",
     // storage/procnumber.h
     "MAX_BACKENDS",
     // tsearch/dicts/regis.h: offsetof, a size_t in C.
@@ -819,6 +826,68 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // libpq/be-secure-openssl.c: <errno.h>, ECONNRESET (54 on macOS, 104
     // in glibc)
     "ECONNRESET",
+    // port/sysv_sema.c.  <sys/ipc.h> and <sys/sem.h> (system_headers.h):
+    // semget(), semop() and semctl() (variadic, with a union semun by
+    // value for its fourth argument), struct sembuf (whose members come in
+    // a different order on macOS and in glibc), union semun (declared by
+    // the macOS SDK, HAVE_UNION_SEMUN; glibc leaves it to the program,
+    // which declares it with a struct semid_ds pointer: libc.rs names
+    // that), key_t, the IPC_ flags (IPC_CREAT 001000 on macOS, 01000 in
+    // glibc; IPC_NOWAIT, IPC_RMID, IPC_STAT) and semctl()'s commands
+    // (GETPID 4 and GETVAL 5 on macOS, 11 and 12 in glibc; SETVAL 8 and
+    // 16).  <unistd.h>: getpid().  <errno.h>: EIDRM (90 on macOS, 43 in
+    // glibc), which the C tests with #ifdef (manual_cfgs.h).
+    "semget",
+    "semop",
+    "semctl",
+    "sembuf",
+    "semun",
+    "semid_ds",
+    "key_t",
+    "IPC_CREAT",
+    "IPC_EXCL",
+    "IPC_NOWAIT",
+    "IPC_RMID",
+    "IPC_STAT",
+    "GETPID",
+    "GETVAL",
+    "SETVAL",
+    "getpid",
+    "EIDRM",
+    // port/sysv_shmem.c.  <sys/shm.h>: shmget(), shmat(), shmdt(), shmctl()
+    // and struct shmid_ds (struct __shmid_ds_new on macOS, through a macro:
+    // libc.rs names it).  <sys/mman.h>: mmap(), munmap(), PROT_READ,
+    // PROT_WRITE, MAP_SHARED, MAP_ANONYMOUS (0x1000 on macOS, through
+    // MAP_ANON; 0x20 in glibc), MAP_HASSEMAPHORE (0x0200 on macOS; glibc has
+    // none, and portability/mem.h defines it as 0), and Linux's
+    // MAP_HUGETLB, MAP_HUGE_MASK and MAP_HUGE_SHIFT, which the C tests with
+    // #ifdef (manual_cfgs.h).  <errno.h>: ENOMEM.  <stdio.h>: sscanf()
+    // (GetHugePageSize(), Linux only).  <stdlib.h>: strtoul() (under
+    // EXEC_BACKEND).
+    "shmget",
+    "shmat",
+    "shmdt",
+    "shmctl",
+    "shmid_ds",
+    "mmap",
+    "munmap",
+    "PROT_READ",
+    "PROT_WRITE",
+    "MAP_SHARED",
+    "MAP_ANONYMOUS",
+    "MAP_HASSEMAPHORE",
+    "MAP_HUGETLB",
+    "MAP_HUGE_MASK",
+    "MAP_HUGE_SHIFT",
+    "ENOMEM",
+    "sscanf",
+    "strtoul",
+    // port/pg_iovec.h (storage/aio/aio_io.c, through pg_preadv() and
+    // pg_pwritev()): pread(), preadv() and pwritev() from <unistd.h> and
+    // <sys/uio.h>; pwrite() is above.
+    "pread",
+    "preadv",
+    "pwritev",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -932,6 +1001,20 @@ const MANUAL_CFGS: &[&str] = &[
     "TLS1_3_VERSION",
     "OPENSSL_NO_DEPRECATED_3_0",
     "OPENSSL_NO_FILENAMES",
+    // port/sysv_sema.c and port/sysv_shmem.c: from the system headers they
+    // include (manual_cfgs.h).  EIDRM (both files), EAGAIN and EWOULDBLOCK
+    // (PGSemaphoreTryLock()); MAP_HUGETLB, MAP_HUGE_MASK and MAP_HUGE_SHIFT
+    // (Linux's huge pages); HAVE_LINUX_EIDRM_BUG (port/linux.h, through
+    // pg_config_os.h); and the compilers' __linux__ and __CYGWIN__.
+    "EIDRM",
+    "EAGAIN",
+    "EWOULDBLOCK",
+    "MAP_HUGETLB",
+    "MAP_HUGE_MASK",
+    "MAP_HUGE_SHIFT",
+    "HAVE_LINUX_EIDRM_BUG",
+    "__linux__",
+    "__CYGWIN__",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -978,6 +1061,8 @@ const CONFIG_CFGS: &[&str] = &[
     "USE_ARMV8_CRC32C",
     "USE_LOONGARCH_CRC32C",
     "USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK",
+    // storage/page/checksum.c: the AVX2 variant of the page checksum
+    "USE_AVX2_WITH_RUNTIME_CHECK",
     "WORDS_BIGENDIAN",
     // c.h: HAVE_PG_INTEGER_CONSTANT_P follows from it (see port/pg_crc32c.rs)
     "HAVE__BUILTIN_CONSTANT_P",
@@ -1016,6 +1101,16 @@ const CONFIG_CFGS: &[&str] = &[
     "USE_OPENSSL",
     "HAVE_SSL_CTX_SET_NUM_TICKETS",
     "HAVE_X509_GET_SIGNATURE_INFO",
+    // src/backend/port: which semaphore and shared memory implementation is
+    // compiled (meson.build there; crate.rs selects the ports the same
+    // way), and port/sysv_sema.c's own union semun where the system has none
+    "USE_SYSV_SEMAPHORES",
+    "USE_SYSV_SHARED_MEMORY",
+    "HAVE_UNION_SEMUN",
+    // storage/aio.h: IOMETHOD_IO_URING_ENABLED, defined when USE_LIBURING is
+    // and EXEC_BACKEND (a MANUAL_CFGS symbol) is not; the IoMethod enum,
+    // pgaio_uring_ops and storage/aio/aio.c's tables follow it
+    "USE_LIBURING",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

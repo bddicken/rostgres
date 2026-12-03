@@ -577,6 +577,23 @@ pub unsafe fn dclist_init(head: *mut dclist_head) {
     (*head).count = 0;
 }
 
+/// dclist_is_empty
+///     Returns true if the list is empty, otherwise false.
+///
+/// ```c
+/// static inline bool
+/// dclist_is_empty(const dclist_head *head)
+/// {
+///     Assert(dlist_is_empty(&head->dlist) == (head->count == 0));
+///     return (head->count == 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_is_empty(head: *const dclist_head) -> bool {
+    Assert!(dlist_is_empty(&raw const (*head).dlist) == ((*head).count == 0));
+    (*head).count == 0
+}
+
 /// dclist_push_head
 ///     Insert a node at the beginning of the list.
 ///
@@ -708,6 +725,24 @@ pub unsafe fn dclist_count(head: *const dclist_head) -> uint32 {
     (*head).count
 }
 
+/// internal support function to get address of head element's struct
+///
+/// ```c
+/// static inline void *
+/// dclist_head_element_off(dclist_head *head, size_t off)
+/// {
+///     Assert(!dclist_is_empty(head));
+///
+///     return (char *) head->dlist.head.next - off;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_head_element_off(head: *mut dclist_head, off: usize) -> *mut c_void {
+    Assert!(!dclist_is_empty(head));
+
+    ((*head).dlist.head.next as *mut c_char).wrapping_sub(off) as *mut c_void
+}
+
 /// Return the containing struct of 'type' where 'membername' is the dlist_node
 /// pointed at by 'ptr'.
 ///
@@ -724,6 +759,29 @@ macro_rules! dclist_container {
     ($type:ty, $membername:ident, $ptr:expr) => {
         $crate::dlist_container!($type, $membername, $ptr)
     };
+}
+
+/// Return the address of the first element in the list.
+///
+/// The list must not be empty.
+///
+/// ```c
+/// #define dclist_head_element(type, membername, lhead)                         \
+///     (StaticAssertVariableIsOfTypeMacro(((type *) NULL)->membername, dlist_node),  \
+///      (type *) dclist_head_element_off(lhead, offsetof(type, membername)))
+/// ```
+///
+/// As dlist_head_element!, the static assertion becomes a typed binding of
+/// the field's address in the result.
+#[macro_export]
+macro_rules! dclist_head_element {
+    ($type:ty, $membername:ident, $lhead:expr) => {{
+        let __element: *mut $type =
+            $crate::dclist_head_element_off($lhead, ::core::mem::offset_of!($type, $membername))
+                as *mut $type;
+        let _: *mut $crate::dlist_node = &raw mut (*__element).$membername;
+        __element
+    }};
 }
 
 /// Iterators for dclists

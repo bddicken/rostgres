@@ -21,3 +21,14 @@ pub fn RelFileLocatorEquals(locator1: RelFileLocator, locator2: RelFileLocator) 
         && locator1.dbOid == locator2.dbOid
         && locator1.spcOid == locator2.spcOid
 }
+
+/// ```c
+/// #define RelFileLocatorBackendIsTemp(rlocator) \
+///     ((rlocator).backend != INVALID_PROC_NUMBER)
+/// ```
+///
+/// The macro only reads the field; the twin takes the locator by value.
+#[inline(always)]
+pub fn RelFileLocatorBackendIsTemp(rlocator: RelFileLocatorBackend) -> bool {
+    rlocator.backend != INVALID_PROC_NUMBER
+}

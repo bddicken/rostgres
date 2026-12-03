@@ -1,6 +1,6 @@
 /*-------------------------------------------------------------------------
  *
- * indexfsm.c
+ * indexfsm.rs
  *	  POSTGRES free space map for quickly finding free pages in relations
  *
  *
@@ -8,7 +8,7 @@
  * Portions Copyright (c) 1994, Regents of the University of California
  *
  * IDENTIFICATION
- *	  src/backend/storage/freespace/indexfsm.c
+ *	  src/backend/storage/freespace/indexfsm.rs
  *
  *
  * NOTES:
@@ -18,12 +18,17 @@
  *	pages are completely free or in-use. We use the same FSM implementation
  *	as for heaps, using 0 to denote used pages, and (BLCKSZ - 1) for unused.
  *
+ * Ported from indexfsm.c.
+ *
  *-------------------------------------------------------------------------
  */
-#include "postgres.h"
 
-#include "storage/freespace.h"
-#include "storage/indexfsm.h"
+use pg_sys::*;
+
+pg_check_decl!(GetFreeIndexPage(_));
+pg_check_decl!(RecordFreeIndexPage(_, _));
+pg_check_decl!(RecordUsedIndexPage(_, _));
+pg_check_decl!(IndexFreeSpaceMapVacuum(_));
 
 /*
  * Exported routines
@@ -34,41 +39,39 @@
  *
  * As a side effect, the page is marked as used in the FSM.
  */
-BlockNumber
-GetFreeIndexPage(Relation rel)
-{
-	BlockNumber blkno = GetPageWithFreeSpace(rel, BLCKSZ / 2);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn GetFreeIndexPage(rel: Relation) -> BlockNumber {
+    /* BLCKSZ / 2 is an int, converted to Size */
+    let blkno: BlockNumber = GetPageWithFreeSpace(rel, (BLCKSZ / 2) as Size);
 
-	if (blkno != InvalidBlockNumber)
-		RecordUsedIndexPage(rel, blkno);
+    if blkno != InvalidBlockNumber {
+        RecordUsedIndexPage(rel, blkno);
+    }
 
-	return blkno;
+    blkno
 }
 
 /*
  * RecordFreeIndexPage - mark a page as free in the FSM
  */
-void
-RecordFreeIndexPage(Relation rel, BlockNumber freeBlock)
-{
-	RecordPageWithFreeSpace(rel, freeBlock, BLCKSZ - 1);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn RecordFreeIndexPage(rel: Relation, freeBlock: BlockNumber) {
+    /* BLCKSZ - 1 is an int, converted to Size */
+    RecordPageWithFreeSpace(rel, freeBlock, (BLCKSZ - 1) as Size);
 }
-
 
 /*
  * RecordUsedIndexPage - mark a page as used in the FSM
  */
-void
-RecordUsedIndexPage(Relation rel, BlockNumber usedBlock)
-{
-	RecordPageWithFreeSpace(rel, usedBlock, 0);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn RecordUsedIndexPage(rel: Relation, usedBlock: BlockNumber) {
+    RecordPageWithFreeSpace(rel, usedBlock, 0);
 }
 
 /*
  * IndexFreeSpaceMapVacuum - scan and fix any inconsistencies in the FSM
  */
-void
-IndexFreeSpaceMapVacuum(Relation rel)
-{
-	FreeSpaceMapVacuum(rel);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn IndexFreeSpaceMapVacuum(rel: Relation) {
+    FreeSpaceMapVacuum(rel);
 }

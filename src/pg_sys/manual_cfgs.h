@@ -174,4 +174,48 @@ PG_MANUAL_CFG(SIGTTOU)
 PG_MANUAL_CFG(SIGXFSZ)
 #endif
 
+/*
+ * port/sysv_sema.c and port/sysv_shmem.c, with the system headers they
+ * include: EIDRM; EAGAIN and EWOULDBLOCK (PGSemaphoreTryLock()); Linux's
+ * huge-page mmap() flags; HAVE_LINUX_EIDRM_BUG, which port/linux.h defines
+ * (pg_config_os.h, from c.h); and the compilers' __linux__ and __CYGWIN__.
+ * <sys/mman.h> must come before portability/mem.h (wrapper.h), which
+ * defines MAP_ANONYMOUS and MAP_HASSEMAPHORE only where the system has none,
+ * as it does in sysv_shmem.c.
+ */
+#ifndef WIN32
+#include <errno.h>
+#include <sys/ipc.h>
+#include <sys/mman.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
+#endif
+#ifdef EIDRM
+PG_MANUAL_CFG(EIDRM)
+#endif
+#ifdef EAGAIN
+PG_MANUAL_CFG(EAGAIN)
+#endif
+#ifdef EWOULDBLOCK
+PG_MANUAL_CFG(EWOULDBLOCK)
+#endif
+#ifdef MAP_HUGETLB
+PG_MANUAL_CFG(MAP_HUGETLB)
+#endif
+#ifdef MAP_HUGE_MASK
+PG_MANUAL_CFG(MAP_HUGE_MASK)
+#endif
+#ifdef MAP_HUGE_SHIFT
+PG_MANUAL_CFG(MAP_HUGE_SHIFT)
+#endif
+#ifdef HAVE_LINUX_EIDRM_BUG
+PG_MANUAL_CFG(HAVE_LINUX_EIDRM_BUG)
+#endif
+#ifdef __linux__
+PG_MANUAL_CFG(__linux__)
+#endif
+#ifdef __CYGWIN__
+PG_MANUAL_CFG(__CYGWIN__)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

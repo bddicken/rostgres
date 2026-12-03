@@ -93,9 +93,10 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `tablecmds.c` (23,438 lines, ported in seven parts and
-run for the first time in this commit's gate) and `hba.c`: **527 of 898 C
-files** are Rust, 69% of the lines. **Phase D is done**: `commands`,
+last commit landed the first 19 files of phase E (the page layout and
+free space map, the System V semaphores and shared memory, `smgr.c`,
+`bulk_write.c`, `sync.c`, and eight files of `storage/aio`): **546 of 898
+C files** are Rust, 70% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -108,8 +109,8 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and no file landed yet: 19 files are reviewed and wait to be
-merged, and about 30 more are with porters or reviewers. After E come F
+the tree and 19 files landed: nine more are reviewed and wait to be
+merged, and about 25 are with porters or reviewers. After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -117,37 +118,39 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/init`, `utils/activity`, `regex`, `tsearch`, `rewrite`, `parser`
 (the scanner and grammar stay generated C until phase F), `catalog`,
 `partitioning`, `statistics`, `tcop`, `postmaster`, `commands`, `main`,
-`bootstrap`, `optimizer/prep`, `optimizer/util`,
+`bootstrap`, `storage/page`, `storage/freespace`, `storage/sync`,
+`optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
 compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
-**Test results on that commit.** The gate needed three partial reruns,
-none because of the two files (section 6 has each case): 378 upstream
-test suites OK, 0 failed, 18 skipped (on the second run; in the first, 16
-tests could not start a server because a sub-agent's test servers held
-half of the machine's 32 shared memory segments); the wire-level replay
-of the regression suite identical to the oracle over 586 recordings and
-309,177 protocol messages in two of three reruns (the gate's own run
-differed in one statistics counter, and one rerun in an elapsed time;
-neither recurred, and both positions are now in `compat/regress.volatile`,
-added by hand); the behavior suite 156 tests and 152,642 steps identical.
+**Test results on that commit.** The gate passed on its first run (with
+the behavior suite's step limit at 600 seconds and eight test processes
+instead of ten, for the load: a copy of `gate.sh` with those two changes
+is in the session's scratch directory as `gate-loaded.sh`): 378 upstream
+test suites OK, 0 failed, 18 skipped; the wire-level replay of the
+regression suite identical to the oracle over 586 recordings and 309,177
+protocol messages; the behavior suite 156 tests and 152,642 steps
+identical.
 
-**Linux.** The Linux check on the commit before this one (`b8eaf00ad3`,
-525 files, the first with the OpenSSL bindings) gave the expected result:
-372 OK, 20 skipped, the six failures pristine 19.0 has in that container.
-This commit was started in the Linux check right after the push (log:
-`linux-<commit>.log` in the session's scratch directory; if no result is
-recorded in `threads.txt`, run it again). New in this commit for Linux:
-`hba.rs` (the container has no LDAP headers, so the LDAP branches are off
-there) and `tablecmds.rs`. The check builds and tests; it does not run
-clippy, so Linux-only code is never linted, and it does not run the SSL
-suite. `instr_time.rs` and `simd.rs` have x86-64-only code that has never
-been compiled anywhere (the container is arm64). **The Linux image has
-liburing**: `method_io_uring.c` is built there (the ledger's "not-built"
-is the macOS view), and it stays C.
+**Linux.** This commit's tree was run through the Linux check **before**
+it was committed (the staged tree put into the Linux worktree with `git
+read-tree -u --reset <tree>`), because it holds Linux-only code that had
+never been compiled: the expected result, 372 OK, 20 skipped, the six
+failures pristine 19.0 has in that container. That run also covers the
+commit before it (`c822dc09a4`, `tablecmds.rs` and `hba.rs`), whose own
+check was stopped to free the worktree. Do the same for every batch that
+adds Linux-only code. The check builds and tests; it does not run clippy,
+so Linux-only code is never linted, and it does not run the SSL suite.
+`instr_time.rs` and `simd.rs` have x86-64-only code that has never been
+compiled anywhere (the container is arm64); the AVX2 branch of
+`checksum.rs` was type-checked for x86-64 once, by a cross `cargo check`.
+**The Linux image has liburing**: `method_io_uring.c` is built there (the
+ledger's "not-built" is the macOS view), and it stays C. Sub-agents use
+the same image to compile Linux-only code of their ports, some of them
+against the Linux check's own build volume, read-only.
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -194,15 +197,13 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e1 | `checksum.c`, `itemptr.c`, `bufpage.c` (E002), `indexfsm.c`, `fsmpage.c`, `freespace.c` (E003) | Z | reviewed, the review's fixes applied by the porter and the tree rebased: **ready to merge** (`take1.sh <Z> <tree>`). Land `checksum.c` by hand: delete the `checksum_backend_lib` block and its `backend_link_with +=` line from `src/backend/storage/page/meson.build`, `git rm` the file; `land.py` for the other five. The AVX2 branch of `checksum.rs` was type-checked for x86-64 once (`cargo check -Zbuild-std`, with a hand-edited `pg_config.h`), never built | `9dc0b5a0f0ba8439b2ab3bf506778fbe7d8e32d4` | `e1.md`, `e1-review.md`, `e1b.md` |
-| e2 | `sysv_sema.c`, `sysv_shmem.c` (E001), `bulk_write.c`, `smgr.c` (E007), `sync.c` (E009) | V | reviewed: all five take as is; **ready to merge**; merge notes `e2-review.md` section 6 (drop its `AmCheckpointerProcess`; keep both sides' blocks in `manual_cfgs.h` and `system_headers.h` and count `#if`/`#endif`). Land `sysv_sema.c` and `sysv_shmem.c` by hand (`src/backend/port/meson.build`: delete the two `if cdata.has(...)` blocks). **Run the Linux check on the merged tree before committing** (`git -C .claude/worktrees/linux-check read-tree -u --reset <tree>`): the Linux-only lines of `sysv_shmem.rs` have never been compiled | `c2b89457e31f53708ccbad87ddcf04041255cabe` | `e2.md`, `e2-review.md` |
-| e3 | `inv_api.c` (E004), `sharedfileset.c`, `fileset.c`, `copydir.c`, `reinit.c`, `buffile.c` (E005) | V | porter running; `TEST: side by side` for large-object rows, `buffile.c` and the file-name logic of `reinit.c` | | `e3.md` |
-| e4 | `fd.c` (E006) | X | porter running; `TEST: side by side` for the virtual file descriptor cache, the temporary-file accounting and `looks_like_temp_rel_name` with the start-up walkers; told to compile the Linux configuration in the docker image | | `e4.md` |
-| e5 | `aio.c`, `aio_callback.c`, `aio_funcs.c`, `aio_init.c`, `aio_io.c`, `aio_target.c`, `method_sync.c`, `method_worker.c` (E010 to E012) | X | reviewed: all eight take as is; **ready to merge**; merge notes `e5-review.md` section 6 (drop its `pg_memory_barrier`; keep both sides in the `build.rs` lists and `lib.rs`). `TEST: none`. Its `cfg(USE_LIBURING)` tables get their first compile in the Linux check: **run it before committing**. Its `pg_preadv`/`pg_pwritev` twins may meet e4's | `a754365ccba6ad3b10c6613975ca2525bf878747` | `e5.md`, `e5-review.md` |
-| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | porter running; `TEST: side by side` for both (`md.c` with a small `RELSEG_SIZE` in the test module only) | | `e6.md` |
-| e7 | `buf_init.c`, `buf_table.c`, `freelist.c`, `localbuf.c` (E014), `sinval.c`, `shmem_hash.c`, `ipci.c`, `shm_toc.c`, `signalfuncs.c` (E016) | Y | porter done (side by side: `shm_toc.c`, the clock sweep and strategy rings of `freelist.c`); reviewer running. It adds `storage/buf_internals.rs`, as the `bufmgr.c` chain does: the reviewer compares the two files item by item | `2c4f14e9581850403900d8fc634fd8dd7831c19d` | `e7.md`, `e7-review.md` |
+| e3 | `inv_api.c` (E004), `sharedfileset.c`, `fileset.c`, `copydir.c`, `reinit.c`, `buffile.c` (E005) | V | porter running (since batch 20; it is the slowest job: three side-by-side tests); `TEST: side by side` for large-object rows, `buffile.c` and the file-name logic of `reinit.c` | | `e3.md` |
+| e4 | `fd.c` (E006) | X | porter done (side by side: the virtual file descriptor cache, temporary-file accounting, `looks_like_temp_rel_name` and the start-up walkers; its Linux branches compiled in the image, not run); reviewer running. It writes four glibc names by hand in `libc.rs` because bindgen runs without `_GNU_SOURCE` (section 8) | `ad354bc2e401e0ef8451baa1c3ee5e3e26810278` | `e4.md`, `e4-review.md` |
+| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | porter done (side by side, both files, no differences). **Open:** two of its `md` runs ended with a corrupt block header in `TopMemoryContext`, not reproduced; the reviewer (running) was told to treat it as a possible memory-safety defect of `md.rs`. Do not merge `md.rs` before that is answered | `b0b645ae43a5579d830e6c2dadfa7224e8b41ec3` | `e6.md`, `e6-review.md` |
+| e7 | `buf_init.c`, `buf_table.c`, `freelist.c`, `localbuf.c` (E014), `sinval.c`, `shmem_hash.c`, `ipci.c`, `shm_toc.c`, `signalfuncs.c` (E016) | Y | reviewed: all nine take as is; **ready to merge**; merge notes `e7-review.md` sections 3 and 6 (drop its `smgrwrite` hunk; correct the `USE_PREFETCH` comment: `port/darwin.h` defines it on macOS too). Its `storage/buf_internals.rs` is the base for the union with the `bufmgr.c` chain's | `2c4f14e9581850403900d8fc634fd8dd7831c19d` | `e7.md`, `e7-review.md` |
 | e8 | `barrier.c`, `latch.c`, `pmsignal.c`, `ipc.c`, `dsm_registry.c` (E017), `sinvaladt.c`, `procsignal.c` (E018) | Z | porter running; `TEST: side by side` for the message ring of `sinvaladt.c` and the callback lists of `ipc.c` | | `e8.md` |
-| b1 to b3 | `bufmgr.c` (E015) in three parts. By C line: 1 = 1 to 3085, 2 = 3086 to 5926 (`BufferIsLockedByMe` through `UnlockBuffers`), 3 = 5927 to the end (`BufferLockAcquire` onward) | Y | part 1 reviewed: take as is (`b1-review.md` section 6 has the notes for the later porters). Part 2 porter running from part 1's tree. Part 3 starts from part 2's tree once it is reviewed. Comes in with `take1.sh <Y> <b3's tree>`; `storage/buf_internals.rs` then meets e7's | part 1: `07f2990bfb8c155f77b75c77c2629be84bfebce0` | `b1.md`, `b1-review.md`, `b2.md` |
+| e9 | `dsm_impl.c`, `dsm.c` (E019), `shm_mq.c` (E020) | tree `3ad0768dae8d7bbc173c4e8eabee1e02cb5e42e7` (commit `c822dc09a4`) | porter running; `TEST: side by side` for `shm_mq.c`; told to run at most four servers and to compile its Linux branches in the image | | `e9.md` |
+| b1 to b3 | `bufmgr.c` (E015) in three parts. By C line: 1 = 1 to 3085, 2 = 3086 to 5926 (`BufferIsLockedByMe` through `UnlockBuffers`), 3 = 5927 to the end (`BufferLockAcquire` onward) | Y | parts 1 and 2 reviewed: take as is. Part 3 (the last) porter running from part 2's tree `8c80dd2f8122cdceceeef93069ddd613abe5d515`; it finishes the file and writes the ledger note. When it is reviewed, ask its porter to rebase onto the main line (as was done for `postgres.c` and for e1), uniting `storage/buf_internals.rs` with e7's as `e7-review.md` section 3 says; then `take1.sh` and one batch of its own: nothing of the file has ever run | | `b1.md` to `b3.md`, `b1-review.md`, `b2-review.md` |
 | flake1 | not a port: make `soak/seed_2` of the behavior suite stable (section 6) | X | running in a worktree; changes only `compat/`; told to keep at most six test servers running | | `flake1.md` |
 
 Merge notes already known for these:

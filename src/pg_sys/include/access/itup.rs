@@ -130,3 +130,30 @@ pub unsafe fn index_getattr(
         nocache_index_getattr(tup, attnum, tupleDesc)
     }
 }
+
+/// MaxIndexTuplesPerPage is an upper bound on the number of tuples that can
+/// fit on one index page.  An index tuple must have either data or a null
+/// bitmap, so we can safely assume it's at least 1 byte bigger than a bare
+/// IndexTupleData struct.  We arrive at the divisor because each tuple
+/// must be maxaligned, and it must have an associated line pointer.
+///
+/// To be index-type-independent, this does not account for any special space
+/// on the page, and is thus conservative.
+///
+/// Note: in btree non-leaf pages, the first tuple has no key (it's implicitly
+/// minus infinity), thus breaking the "at least 1 byte bigger" assumption.
+/// On such a page, N tuples could take one MAXALIGN quantum less space than
+/// estimated here, seemingly allowing one more tuple than estimated here.
+/// But such a page always has at least MAXALIGN special space, so we're safe.
+///
+/// ```c
+/// #define MaxIndexTuplesPerPage \
+///     ((int) ((BLCKSZ - SizeOfPageHeaderData) / \
+///             (MAXALIGN(sizeof(IndexTupleData) + 1) + sizeof(ItemIdData))))
+/// ```
+///
+/// BLCKSZ (an int) is converted to size_t by the subtraction; the quotient
+/// is a size_t, cast to int.
+pub const MaxIndexTuplesPerPage: c_int = (((BLCKSZ as usize) - SizeOfPageHeaderData)
+    / (MAXALIGN(core::mem::size_of::<IndexTupleData>() + 1) + core::mem::size_of::<ItemIdData>()))
+    as c_int;

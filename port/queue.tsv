@@ -302,18 +302,18 @@ D057	D	src/backend/postmaster	1	1906	1	done	walsummarizer.c
 D058	D	src/backend/postmaster	1	3807	1	done	autovacuum.c
 D059	D	src/backend/postmaster	1	4750	1	done	postmaster.c
 D060	D	src/backend/main	1	516	1	done	main.c
-E001	E	src/backend/port	2	1523	0	todo	sysv_sema.c sysv_shmem.c
-E002	E	src/backend/storage/page	3	1713	0	todo	checksum.c itemptr.c bufpage.c
-E003	E	src/backend/storage/freespace	3	1402	0	todo	indexfsm.c fsmpage.c freespace.c
+E001	E	src/backend/port	2	1523	2	done	sysv_sema.c sysv_shmem.c
+E002	E	src/backend/storage/page	3	1713	3	done	checksum.c itemptr.c bufpage.c
+E003	E	src/backend/storage/freespace	3	1402	3	done	indexfsm.c fsmpage.c freespace.c
 E004	E	src/backend/storage/large_object	1	911	0	todo	inv_api.c
 E005	E	src/backend/storage/file	5	2082	0	todo	sharedfileset.c fileset.c copydir.c reinit.c buffile.c
 E006	E	src/backend/storage/file	1	4109	0	todo	fd.c
-E007	E	src/backend/storage/smgr	2	1477	0	todo	bulk_write.c smgr.c
+E007	E	src/backend/storage/smgr	2	1477	2	done	bulk_write.c smgr.c
 E008	E	src/backend/storage/smgr	1	2092	0	todo	md.c
-E009	E	src/backend/storage/sync	1	620	0	todo	sync.c
-E010	E	src/backend/storage/aio	5	889	0	todo	method_sync.c aio_target.c aio_funcs.c aio_io.c aio_init.c
-E011	E	src/backend/storage/aio	2	1364	0	todo	aio_callback.c method_worker.c
-E012	E	src/backend/storage/aio	1	1358	0	todo	aio.c
+E009	E	src/backend/storage/sync	1	620	1	done	sync.c
+E010	E	src/backend/storage/aio	5	889	5	done	method_sync.c aio_target.c aio_funcs.c aio_io.c aio_init.c
+E011	E	src/backend/storage/aio	2	1364	2	done	aio_callback.c method_worker.c
+E012	E	src/backend/storage/aio	1	1358	1	done	aio.c
 E013	E	src/backend/storage/aio	1	1492	0	todo	read_stream.c
 E014	E	src/backend/storage/buffer	4	2118	0	todo	buf_init.c buf_table.c freelist.c localbuf.c
 E015	E	src/backend/storage/buffer	1	9013	0	todo	bufmgr.c

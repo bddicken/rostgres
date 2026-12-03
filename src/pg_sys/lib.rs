@@ -250,11 +250,15 @@ mod include {
         pub mod worker_internal;
     }
     pub mod storage {
+        pub mod aio;
+        pub mod aio_internal;
         pub mod block;
         pub mod buf;
         pub mod bufmgr;
         pub mod bufpage;
         pub mod dsm_impl;
+        pub mod fd;
+        pub mod fsm_internals;
         pub mod ipc;
         pub mod itemid;
         pub mod itemptr;
@@ -474,7 +478,11 @@ pub use include::pgstat::*;
 pub use include::port::atomics::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
+// port/pg_cpu.h declares nothing outside x86 (see include/port/pg_cpu.rs)
+#[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
+pub use include::port::pg_cpu::*;
 pub use include::port::pg_crc32c::*;
+pub use include::port::pg_iovec::*;
 pub use include::port::pg_lfind::*;
 pub use include::port::simd::*;
 pub use include::port::*;
@@ -487,11 +495,14 @@ pub use include::regex::regguts::*;
 pub use include::replication::slot::*;
 pub use include::replication::walreceiver::*;
 pub use include::replication::worker_internal::*;
+pub use include::storage::aio_internal::*;
 pub use include::storage::block::*;
 pub use include::storage::buf::*;
 pub use include::storage::bufmgr::*;
 pub use include::storage::bufpage::*;
 pub use include::storage::dsm_impl::*;
+pub use include::storage::fd::*;
+pub use include::storage::fsm_internals::*;
 pub use include::storage::ipc::*;
 pub use include::storage::itemid::*;
 pub use include::storage::itemptr::*;

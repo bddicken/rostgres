@@ -72,3 +72,17 @@ pub unsafe fn XLogArchivingAlways() -> bool {
     );
     XLogArchiveMode == ARCHIVE_MODE_ALWAYS as core::ffi::c_int
 }
+
+/// Is a full-page image needed for hint bit updates?
+///
+/// Normally, we don't WAL-log hint bit updates, but if checksums are enabled,
+/// we have to protect them against torn page writes.  When you only set
+/// individual bits on a page, it's still consistent no matter what combination
+/// of the bits make it to disk, but the checksum wouldn't match.  Also WAL-log
+/// them if forced by wal_log_hints=on.
+///
+/// `#define XLogHintBitIsNeeded() (wal_log_hints || DataChecksumsEnabled())`
+#[inline(always)]
+pub unsafe fn XLogHintBitIsNeeded() -> bool {
+    wal_log_hints || DataChecksumsEnabled()
+}

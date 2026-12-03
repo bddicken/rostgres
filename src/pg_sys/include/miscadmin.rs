@@ -177,6 +177,12 @@ pub unsafe fn AmLogicalSlotSyncWorkerProcess() -> bool {
     core::ptr::read(&raw const crate::MyBackendType) == crate::B_SLOTSYNC_WORKER
 }
 
+/// `#define AmCheckpointerProcess() (MyBackendType == B_CHECKPOINTER)`
+#[inline(always)]
+pub unsafe fn AmCheckpointerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_CHECKPOINTER
+}
+
 /// `#define AmStartupProcess() (MyBackendType == B_STARTUP)`
 #[inline(always)]
 pub unsafe fn AmStartupProcess() -> bool {
@@ -240,12 +246,6 @@ pub fn IsExternalConnectionBackend(backend_type: crate::BackendType) -> bool {
 #[inline(always)]
 pub unsafe fn IsInitProcessingMode() -> bool {
     core::ptr::read(&raw const crate::Mode) == crate::InitProcessing
-}
-
-/// `#define AmCheckpointerProcess() (MyBackendType == B_CHECKPOINTER)`
-#[inline(always)]
-pub unsafe fn AmCheckpointerProcess() -> bool {
-    core::ptr::read(&raw const crate::MyBackendType) == crate::B_CHECKPOINTER
 }
 
 /// `#define AmWalSummarizerProcess() (MyBackendType == B_WAL_SUMMARIZER)`

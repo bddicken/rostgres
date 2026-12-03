@@ -314,3 +314,17 @@ PG_MANUAL_CFG(OPENSSL_NO_DEPRECATED_3_0)
 PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 #endif
 #endif							/* USE_OPENSSL */
+
+/*
+ * port/sysv_sema.c and port/sysv_shmem.c: semget() and the rest of System
+ * V IPC (<sys/ipc.h>, <sys/sem.h>, <sys/shm.h>), mmap() (<sys/mman.h>),
+ * getpid() (<unistd.h>).  Not on Windows, which has neither file.
+ * (manual_cfgs.h includes the same headers earlier.)
+ */
+#ifndef WIN32
+#include <sys/ipc.h>
+#include <sys/mman.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
+#include <unistd.h>
+#endif

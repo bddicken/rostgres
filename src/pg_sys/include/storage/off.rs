@@ -10,6 +10,30 @@ pub const InvalidOffsetNumber: OffsetNumber = 0;
 /// `#define FirstOffsetNumber ((OffsetNumber) 1)`
 pub const FirstOffsetNumber: OffsetNumber = 1;
 
+/// `#define MaxOffsetNumber ((OffsetNumber) (BLCKSZ / sizeof(ItemIdData)))`
+///
+/// The quotient is a size_t, cast to OffsetNumber.
+pub const MaxOffsetNumber: OffsetNumber =
+    ((BLCKSZ as usize) / core::mem::size_of::<ItemIdData>()) as OffsetNumber;
+
+/// OffsetNumberIsValid
+///      True iff the offset number is valid.
+///
+/// ```c
+/// #define OffsetNumberIsValid(offsetNumber) \
+///     ((bool) ((offsetNumber != InvalidOffsetNumber) && \
+///              (offsetNumber <= MaxOffsetNumber)))
+/// ```
+///
+/// The macro takes any integer type; every caller passes an OffsetNumber.
+/// Both sides of each comparison are promoted to int, which compares as
+/// the uint16 values do.
+#[inline(always)]
+pub const fn OffsetNumberIsValid(offsetNumber: OffsetNumber) -> bool {
+    (offsetNumber as c_int != InvalidOffsetNumber as c_int)
+        && (offsetNumber as c_int <= MaxOffsetNumber as c_int)
+}
+
 /// OffsetNumberNext
 ///      Increments the argument.  These macros look pointless
 ///      but they help us disambiguate the different manipulations on

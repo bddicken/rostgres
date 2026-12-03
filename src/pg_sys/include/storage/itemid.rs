@@ -90,3 +90,109 @@ pub unsafe fn ItemIdIsDead(itemId: *const ItemIdData) -> bool {
 pub unsafe fn ItemIdHasStorage(itemId: *const ItemIdData) -> bool {
     ItemIdData::lp_len_raw(itemId) as c_int != 0
 }
+
+/*
+ * The setters below assign to the bit-fields through bindgen's raw
+ * accessors, which keep the low bits of the value as the C assignment to an
+ * `unsigned` bit-field does (the value is converted modulo 2^15, or 2^2 for
+ * lp_flags).  The C macros take an expression of any integer type; the
+ * twins take `c_uint`, and a caller converts its value with `as c_uint`,
+ * which keeps the low 32 bits and so the same low 15.  The three fields share
+ * one 32-bit unit; each setter changes only its own bits, so the order of the
+ * assignments does not show in the result, and the twins keep the C's order
+ * anyway.
+ */
+
+/// ItemIdSetUnused
+///      Set the item identifier to be UNUSED, with no storage.
+///      Beware of multiple evaluations of itemId!
+///
+/// ```c
+/// #define ItemIdSetUnused(itemId) \
+/// ( \
+///     (itemId)->lp_flags = LP_UNUSED, \
+///     (itemId)->lp_off = 0, \
+///     (itemId)->lp_len = 0 \
+/// )
+/// ```
+#[inline(always)]
+pub unsafe fn ItemIdSetUnused(itemId: *mut ItemIdData) {
+    ItemIdData::set_lp_flags_raw(itemId, LP_UNUSED as c_uint);
+    ItemIdData::set_lp_off_raw(itemId, 0);
+    ItemIdData::set_lp_len_raw(itemId, 0);
+}
+
+/// ItemIdSetNormal
+///      Set the item identifier to be NORMAL, with the specified storage.
+///      Beware of multiple evaluations of itemId!
+///
+/// ```c
+/// #define ItemIdSetNormal(itemId, off, len) \
+/// ( \
+///     (itemId)->lp_flags = LP_NORMAL, \
+///     (itemId)->lp_off = (off), \
+///     (itemId)->lp_len = (len) \
+/// )
+/// ```
+#[inline(always)]
+pub unsafe fn ItemIdSetNormal(itemId: *mut ItemIdData, off: c_uint, len: c_uint) {
+    ItemIdData::set_lp_flags_raw(itemId, LP_NORMAL as c_uint);
+    ItemIdData::set_lp_off_raw(itemId, off);
+    ItemIdData::set_lp_len_raw(itemId, len);
+}
+
+/// ItemIdSetRedirect
+///      Set the item identifier to be REDIRECT, with the specified link.
+///      Beware of multiple evaluations of itemId!
+///
+/// ```c
+/// #define ItemIdSetRedirect(itemId, link) \
+/// ( \
+///     (itemId)->lp_flags = LP_REDIRECT, \
+///     (itemId)->lp_off = (link), \
+///     (itemId)->lp_len = 0 \
+/// )
+/// ```
+#[inline(always)]
+pub unsafe fn ItemIdSetRedirect(itemId: *mut ItemIdData, link: c_uint) {
+    ItemIdData::set_lp_flags_raw(itemId, LP_REDIRECT as c_uint);
+    ItemIdData::set_lp_off_raw(itemId, link);
+    ItemIdData::set_lp_len_raw(itemId, 0);
+}
+
+/// ItemIdSetDead
+///      Set the item identifier to be DEAD, with no storage.
+///      Beware of multiple evaluations of itemId!
+///
+/// ```c
+/// #define ItemIdSetDead(itemId) \
+/// ( \
+///     (itemId)->lp_flags = LP_DEAD, \
+///     (itemId)->lp_off = 0, \
+///     (itemId)->lp_len = 0 \
+/// )
+/// ```
+#[inline(always)]
+pub unsafe fn ItemIdSetDead(itemId: *mut ItemIdData) {
+    ItemIdData::set_lp_flags_raw(itemId, LP_DEAD as c_uint);
+    ItemIdData::set_lp_off_raw(itemId, 0);
+    ItemIdData::set_lp_len_raw(itemId, 0);
+}
+
+/// ItemIdMarkDead
+///      Set the item identifier to be DEAD, keeping its existing storage.
+///
+/// Note: in indexes, this is used as if it were a hint-bit mechanism;
+/// we trust that multiple processors can do this in parallel and get
+/// the same result.
+///
+/// ```c
+/// #define ItemIdMarkDead(itemId) \
+/// ( \
+///     (itemId)->lp_flags = LP_DEAD \
+/// )
+/// ```
+#[inline(always)]
+pub unsafe fn ItemIdMarkDead(itemId: *mut ItemIdData) {
+    ItemIdData::set_lp_flags_raw(itemId, LP_DEAD as c_uint);
+}

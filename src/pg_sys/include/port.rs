@@ -7,7 +7,9 @@
 pub mod atomics;
 pub mod pg_bitutils;
 pub mod pg_bswap;
+pub mod pg_cpu;
 pub mod pg_crc32c;
+pub mod pg_iovec;
 pub mod pg_lfind;
 pub mod simd;
 
@@ -180,6 +182,14 @@ pub fn PG_SIG_DFL() -> pqsigfunc {
 #[inline(always)]
 pub fn PG_SIG_IGN() -> pqsigfunc {
     unsafe { core::mem::transmute::<usize, pqsigfunc>(crate::libc::SIG_IGN) }
+}
+
+/// `#define pg_pread pread` (outside WIN32; win32_port.h declares a
+/// function of that name instead).
+#[cfg(not(windows))]
+#[inline(always)]
+pub unsafe fn pg_pread(fd: c_int, buf: *mut c_void, size: usize, offset: crate::off_t) -> isize {
+    crate::pread(fd, buf, size, offset)
 }
 
 /// `#define pg_pwrite pwrite` (outside WIN32; win32_port.h declares a

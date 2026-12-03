@@ -91,6 +91,31 @@ pub const SIG_DFL: usize = 0;
     windows
 ))]
 pub const SIG_IGN: usize = 1;
+/// `<sys/mman.h>`: what mmap() returns on failure, `((void *)-1)` in the
+/// macOS SDK, FreeBSD, glibc and musl (and portability/mem.h's fallback):
+/// a cast expression, which bindgen does not evaluate.
+#[cfg(not(windows))]
+pub const MAP_FAILED: *mut c_void = -1isize as *mut c_void;
+
+/// `<sys/shm.h>`: `struct shmid_ds`.  The macOS SDK spells it with a macro,
+/// `#define shmid_ds __shmid_ds_new`, wherever _DARWIN_C_SOURCE is in
+/// effect or _POSIX_C_SOURCE is not (every Postgres build), so the bindings
+/// have the struct under that name; glibc and FreeBSD declare
+/// `struct shmid_ds` itself.  port/sysv_shmem.c passes one to shmctl().
+#[cfg(target_vendor = "apple")]
+pub type shmid_ds = crate::__shmid_ds_new;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub type shmid_ds = crate::shmid_ds;
+
+/// `<sys/sem.h>`: `struct semid_ds`, spelled like struct shmid_ds above
+/// (`#define semid_ds __semid_ds_new` in the macOS SDK).  port/sysv_sema.c
+/// points to one from the union semun it declares where the system has
+/// none (glibc).
+#[cfg(target_vendor = "apple")]
+pub type semid_ds = crate::__semid_ds_new;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub type semid_ds = crate::semid_ds;
+
 /// `<float.h>`: the largest finite `double`.  Every platform Postgres
 /// supports has IEEE 754 binary64 doubles, where it is `c_double::MAX`.
 pub const DBL_MAX: c_double = c_double::MAX;

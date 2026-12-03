@@ -5,6 +5,9 @@ use crate::*;
 /// `#define InvalidBlockNumber ((BlockNumber) 0xFFFFFFFF)`
 pub const InvalidBlockNumber: BlockNumber = 0xFFFFFFFF;
 
+/// `#define MaxBlockNumber ((BlockNumber) 0xFFFFFFFE)`
+pub const MaxBlockNumber: BlockNumber = 0xFFFFFFFE;
+
 /// BlockIdSet
 ///      Sets a block identifier to the specified value.
 ///

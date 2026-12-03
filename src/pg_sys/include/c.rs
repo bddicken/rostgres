@@ -272,6 +272,15 @@ pub const fn BUFFERALIGN(LEN: usize) -> usize {
     TYPEALIGN(ALIGNOF_BUFFER as usize, LEN)
 }
 
+/// `#define BUFFERALIGN_DOWN(LEN) TYPEALIGN_DOWN(ALIGNOF_BUFFER, (LEN))`
+///
+/// As for TYPEALIGN_DOWN, the result is a uintptr_t and the caller writes
+/// the conversion of LEN to it.
+#[inline(always)]
+pub const fn BUFFERALIGN_DOWN(LEN: usize) -> usize {
+    TYPEALIGN_DOWN(ALIGNOF_BUFFER as usize, LEN)
+}
+
 /// `#define TYPEALIGN_DOWN(ALIGNVAL,LEN) (((uintptr_t) (LEN)) & ~((uintptr_t) ((ALIGNVAL) - 1)))`
 ///
 /// As for TYPEALIGN, both arguments are taken as uintptr_t and the caller

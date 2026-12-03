@@ -149,6 +149,24 @@ pub unsafe fn BufferGetPage(buffer: Buffer) -> Page {
 }
 
 /// ```c
+/// #define BMR_GET_SMGR(bmr) \
+///     (RelationIsValid((bmr).rel) ? RelationGetSmgr((bmr).rel) : (bmr).smgr)
+/// ```
+///
+/// The C macro evaluates `bmr` up to twice; callers pass a plain variable.
+#[inline(always)]
+pub unsafe fn BMR_GET_SMGR(bmr: BufferManagerRelation) -> SMgrRelation {
+    if RelationIsValid(bmr.rel) {
+        RelationGetSmgr(bmr.rel)
+    } else {
+        bmr.smgr
+    }
+}
+
+/// `#define P_NEW InvalidBlockNumber /* grow the file to get a new page */`
+pub const P_NEW: BlockNumber = InvalidBlockNumber;
+
+/// ```c
 /// #define BMR_REL(p_rel) \
 ///     ((BufferManagerRelation){.rel = p_rel})
 /// ```

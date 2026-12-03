@@ -530,6 +530,65 @@ pub unsafe fn pg_atomic_exchange_u32(ptr: *mut pg_atomic_uint32, newval: uint32)
     AtomicU32::from_ptr(&raw mut (*ptr).value).swap(newval, Ordering::SeqCst)
 }
 
+/// pg_atomic_compare_exchange_u32 - CAS operation
+///
+/// Atomically compare the current value of ptr with *expected and store newval
+/// iff ptr and *expected have the same value. The current value of *ptr will
+/// always be stored in *expected.
+///
+/// Return true if values have been exchanged, false otherwise.
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_compare_exchange_u32_impl` is generic-gcc.h's
+/// `__atomic_compare_exchange_n(&ptr->value, expected, newval, false,
+/// __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)` where HAVE_GCC__ATOMIC_INT32_CAS is
+/// defined, or arch-x86.h's `lock cmpxchgl`, a strong compare-exchange with
+/// `SeqCst`.  On failure the value found is stored in `*expected`; on
+/// success `*expected` already holds it (arch-x86.h stores it again, which
+/// changes nothing).
+#[inline(always)]
+pub unsafe fn pg_atomic_compare_exchange_u32(
+    ptr: *mut pg_atomic_uint32,
+    expected: *mut uint32,
+    newval: uint32,
+) -> bool {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+    /* AssertPointerAlignment(expected, 4) */
+    Assert!(TYPEALIGN(4, expected as usize) == expected as usize);
+
+    /* pg_atomic_compare_exchange_u32_impl(ptr, expected, newval) */
+    match AtomicU32::from_ptr(&raw mut (*ptr).value).compare_exchange(
+        *expected,
+        newval,
+        Ordering::SeqCst,
+        Ordering::SeqCst,
+    ) {
+        Ok(_) => true,
+        Err(current) => {
+            *expected = current;
+            false
+        }
+    }
+}
+
+/// pg_atomic_unlocked_write_u64
+///
+/// No barrier semantics.
+///
+/// `pg_atomic_unlocked_write_u64_impl` is generic.h's plain store
+/// `ptr->value = val` (no architecture header defines its own), a volatile
+/// write here.
+#[inline(always)]
+pub unsafe fn pg_atomic_unlocked_write_u64(ptr: *mut pg_atomic_uint64, val: uint64) {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+
+    /* pg_atomic_unlocked_write_u64_impl(ptr, val): ptr->value = val */
+    core::ptr::write_volatile(&raw mut (*ptr).value, val);
+}
+
 /// pg_atomic_compare_exchange_u64
 ///
 /// Full barrier semantics.

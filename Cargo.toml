@@ -178,6 +178,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(HASH_STATISTICS)',
     'cfg(HJDEBUG)',
     'cfg(ILIST_DEBUG)',
+    'cfg(LBDEBUG)',
     'cfg(LINUX_PROFILE)',
     'cfg(NOT_USED)',
     'cfg(NUMERIC_DEBUG)',

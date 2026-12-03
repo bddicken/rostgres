@@ -149,6 +149,30 @@ const BLOCKLIST: &[&str] = &[
     "REG_MAX_COMPILE_SPACE",
     // storage/block.h
     "InvalidBlockNumber",
+    "MaxBlockNumber",
+    // storage/buf_internals.h: UINT64CONST, uint64 in C.  See
+    // include/storage/buf_internals.rs.
+    "BUF_REFCOUNT_MASK",
+    "BUF_USAGECOUNT_MASK",
+    "BUF_USAGECOUNT_ONE",
+    "BUF_FLAG_MASK",
+    "BM_LOCK_VAL_SHARED",
+    "BM_LOCK_VAL_SHARE_EXCLUSIVE",
+    "BM_LOCK_VAL_EXCLUSIVE",
+    "BM_LOCK_MASK",
+    "BM_LOCKED",
+    "BM_DIRTY",
+    "BM_VALID",
+    "BM_TAG_VALID",
+    "BM_IO_IN_PROGRESS",
+    "BM_IO_ERROR",
+    "BM_PIN_COUNT_WAITER",
+    "BM_CHECKPOINT_NEEDED",
+    "BM_PERMANENT",
+    "BM_LOCK_HAS_WAITERS",
+    "BM_LOCK_WAKE_IN_PROGRESS",
+    // storage/bufmgr.h: InvalidBlockNumber, a BlockNumber in C.
+    "P_NEW",
     // storage/bufpage.h
     "SizeOfPageHeaderData",
     // storage/dsm_impl.h
@@ -973,6 +997,10 @@ const MANUAL_CFGS: &[&str] = &[
     // port/win32_port.h's (Windows, not Cygwin): libpq/libpq-be.h (Port's
     // gss member) and libpq/auth.c's SSPI authentication.
     "ENABLE_SSPI",
+    // pg_config_manual.h's, defined where USE_POSIX_FADVISE is, and
+    // port/darwin.h's on macOS: storage/buffer/localbuf.c's
+    // PrefetchLocalBuffer() and bufmgr.c's PrefetchSharedBuffer().
+    "USE_PREFETCH",
     // The PAM and LDAP headers' (system_headers.h, under USE_PAM and
     // USE_LDAP): libpq/auth.c tests them with #ifdef and #ifndef.
     "_PAM_LEGACY_NONCONST",

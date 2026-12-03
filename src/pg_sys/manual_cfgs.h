@@ -54,6 +54,9 @@ PG_MANUAL_CFG(HAVE_GETRLIMIT)
 #ifdef ENABLE_SSPI
 PG_MANUAL_CFG(ENABLE_SSPI)
 #endif
+#ifdef USE_PREFETCH
+PG_MANUAL_CFG(USE_PREFETCH)
+#endif
 
 /*
  * storage/pmsignal.h derives USE_POSTMASTER_DEATH_SIGNAL from the system

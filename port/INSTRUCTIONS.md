@@ -93,8 +93,9 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `lwlock.c` and `proc.c` of `storage/lmgr`:
-**577 of 898 C files** are Rust, 73% of the lines. **Phase D is done**: `commands`,
+last commit landed `procarray.c`, `predicate.c`, `s_lock.c`,
+`condition_variable.c`, `deadlock.c` and `lmgr.c`:
+**583 of 898 C files** are Rust, 74% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -107,9 +108,9 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 50 files landed; about 45 more files are with porters or
-reviewers, six of them reviewed and next (`procarray.c`, `predicate.c`,
-`s_lock.c`, `condition_variable.c`, `deadlock.c`, `lmgr.c`). After E come F
+the tree and 56 files landed; about 60 more files are with porters or
+reviewers, three of them reviewed and next (`lock.c`, `md.c`,
+`read_stream.c`). After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -127,22 +128,15 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 "not-built" in the ledger).
 
 **Test results on that commit.** The gate (run as `gate-loaded.sh`:
-section 6, "Too much load") passed on its second run: 378 upstream test
+section 6, "Too much load") passed on its first run: 378 upstream test
 suites OK, 0 failed, 18 skipped; the wire-level replay of the regression
 suite identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical. The
-first run stopped in the replay on one number, a cumulative I/O
-statistics counter (`sum(reads)` of `pg_stat_io` in the vacuum context:
-59 in the oracle, 58 in this tree); two more replays of the same two
-builds were identical, so its three positions were added to
-`compat/regress.volatile` by hand, with a comment there (section 6, "The
-replay differs in a counter or a time that is not on the list").
+messages; the behavior suite 156 tests and 152,656 steps identical.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because `lwlock.rs` and `proc.rs` are
-under everything (every process takes lightweight locks, and Linux waits
-on POSIX semaphores where macOS uses System V ones): the expected result, 372
+read-tree -u --reset <tree>`), because `procarray.rs` and the lock
+manager files are under everything: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
 the same for every batch that adds Linux-only code or code that only
 Linux runs. The check builds and tests; it does not run clippy, so
@@ -201,16 +195,16 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes (one applied; the other is on the main line now with `fd.c`). **Open, and blocking both files:** three of the porter's `md` runs ended with a corrupt block header in `TopMemoryContext` (always seed 51, the harness's buffer arenas inside `TopMemoryContext`, both sides running; no comparison difference; Guard Malloc silent). The second round (`e6b.md`) did not name the write. Third round running (`e6c.md`): buffer ranges checked per operation, every read's iovecs logged against the arena bounds (a write made by the kernel does not fault on a guard page), canaries around the arenas. Merge neither file before the write is named or the port is ruled out; then ask for a rebase onto the main line | `16b400eeeaa8701e1864e358e21ed034df844182` | `e6.md`, `e6-review.md`, `e6b.md`, `e6c.md` |
-| e11 | `procarray.c` (E024) | tree `81a85e782ac66dc62f05fabe0a94a656ff05fe50` (commit `6d0ad271a9`) | reviewed: take with one fix the integrator applies (in `GetSnapshotData`, restore the C's two `= InvalidTransactionId` initializers of `replication_slot_xmin` and `replication_slot_catalog_xmin` under `#[allow(unused_assignments)]`, and delete the comment that replaced them); keep the main line's `pg_atomic_compare_exchange_u32` | `e2dce9497b6bc879f04e78a1746613fba11e28a4` | `e11.md`, `e11-review.md` |
-| e12 | `s_lock.c`, `condition_variable.c`, `deadlock.c` (E025), `lmgr.c` (E026) | tree `6fa60617eaea472dc64a88a8fd8c1ac84ba0be1d` (commit `05dd49299a`) | reviewed: take with two fixes (`condition_variable.rs`: the local `proc_` back to `proc`; `deadlock.rs`: the "uninitialized in the C" marker on `clientbuf` and `logbuf`); merge notes in `e12-review.md` section 7 (do not take its `proclist_foreach_modify!`; one `dlist_node_is_detached`) | `02eb62c3bd44a6883fb6ff2c62cb87d91d27ea59` | `e12.md`, `e12-review.md` |
-| e14 | `lock.c` (E029) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | porter done (side by side on the pure pieces: hash codes, conflict tables, fast-path bits, `LockCheckConflicts`, `GrantLock`/`UnGrantLock`; 7 million cases, 10 of 10 planted mistakes caught); reviewer running. Run `port/tests/pg_sys-checks.sh` at the merge: it adds `errdetail_log_plural!`, which the main line has since this commit | `8cf912e145c2135afa23d58b084d3b2276e26149` | `e14.md`, `e14-review.md` |
-| e15 | `predicate.c` (E030) | tree `f547ed13572d7578e0a02465f4297815850117a7` (commit `53124f14a7`) | reviewed: take as is; merge notes in `e15-review.md` section 8 | `fccb3b918974ed55a8ceb2daac256a35173a51a5` | `e15.md`, `e15-review.md` |
+| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes (one applied; the other is on the main line now with `fd.c`). The memory corruption seen in three of the porter's runs is closed as a defect of the test harness: the pristine `md.c` alone reproduced it, and it needs a setting the harness leaked after an error (direct I/O left on) together with the harness's 4 KiB buffers inside malloc'd memory; with the harness fixed, 262,000 operations ran with no difference and no damage (`e6c.md`). Merge three-way: the tree is from an old base | `c9ff4ec1d15ffa85c36553b43166ad1c69f1e93f` | `e6.md`, `e6b.md`, `e6c.md`, `e6-review.md` |
+| e14 | `lock.c` (E029) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | reviewed: take; merge notes in `e14-review.md` section 7 (keep one copy of each twin, the main line's; drop its `cfg(LOCK_DEBUG)` line, keep `CHECK_DEADLOCK_RISK`). Run `port/tests/pg_sys-checks.sh` at the merge | `8cf912e145c2135afa23d58b084d3b2276e26149` | `e14.md`, `e14-review.md` |
 | e16 | eleven files of `access/common` (E036, E037, E039): `scankey.c`, `bufmask.c`, `printsimple.c`, `session.c`, `relation.c`, `tupconvert.c`, `syncscan.c`, `attmap.c`, `toast_compression.c`, `printtup.c`, `tupdesc.c` | tree `32c230e4fb57c3bbf03288ca7b18168c09f3f9c7` (commit `c7da76aab3`) | porter running; `TEST: side by side` for `tupdesc.c`, `toast_compression.c`, `bufmask.c`, `attmap.c` with `tupconvert.c`, and the messages `printtup.c` builds | | `e16.md` |
 | e17 | `heaptuple.c` (E040), `indextuple.c`, `tidstore.c`, `toast_internals.c`, `detoast.c` (E038) | the same tree as e16 | porter running; `TEST: side by side` for all five (the on-disk row format) | | `e17.md` |
 | e18 | `reloptions.c` (E041), the three `access/tablesample` files (E042), `access/sequence/sequence.c` (E043), the four `access/table` files (E044) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | porter running; `TEST: side by side` for `reloptions.c`, the parallel block allocator and the TOAST decisions | | `e18.md` |
-| e19 | `amapi.c`, `amvalidate.c`, `genam.c`, `indexam.c` (E045), `storage/ipc/standby.c` (E022) | the same tree as e18 | porter running; `TEST: none` | | `e19.md` |
+| e19 | `amapi.c`, `amvalidate.c`, `genam.c`, `indexam.c` (E045), `storage/ipc/standby.c` (E022) | the same tree as e18 | porter done (`TEST: none`); reviewer running | `4e51e2e9aaf8f9727680101413840dcd9ddb39e1` | `e19.md`, `e19-review.md` |
 | e20 | the ten files of `access/hash` (E046 to E049) | the same tree as e18 | porter running; `TEST: side by side` for the arithmetic and hash functions, and the whole access method as two index types with the index files and WAL compared | | `e20.md` |
+| e21 | eight files of `access/brin` (E050, E051): `brin_tuple.c`, `brin_revmap.c`, `brin_pageops.c`, `brin_xlog.c`, `brin_minmax.c`, `brin_inclusion.c`, `brin_bloom.c`, `brin_validate.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | porter running; `TEST: side by side` | | `e21.md` |
+| e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | porter running; `TEST: side by side`. It and e21 both add twins of the brin headers: expect a merge | | `e22.md` |
+| e23 | eight files of `access/spgist` (E054, E055, E057): `spgutils.c`, `spgxlog.c`, `spginsert.c`, `spgproc.c`, `spgvalidate.c`, `spgquadtreeproc.c`, `spgkdtreeproc.c`, `spgtextproc.c` | the same tree as e21 | porter running; `TEST: side by side` for the tuple forms, the operator classes and WAL replay | | `e23.md` |
 
 Merge notes already known for these:
 
@@ -231,9 +225,9 @@ Merge notes already known for these:
   `table_tuple_insert` and the page twins; `main` has them now.
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
-lists its 126 segments) goes on with `access/brin` (E050 to E053),
-`spgist`, `gist`, `gin` and the rest of `access/*`, then `backup`,
-`replication`. **Skip
+lists its 126 segments) goes on with the rest of `access/spgist`
+(`spgvacuum.c`, `spgscan.c`, E056; `spgdoinsert.c`, E058), `gist`, `gin`,
+`nbtree` and the rest of `access/*`, then `backup`, `replication`. **Skip
 E031 to E035** (`access/rmgrdesc`, 22 files) and, when they come up,
 `access/transam/xlogreader.c` and `xlogstats.c`: frontend programs
 compile those same C files (section 8).

@@ -111,3 +111,158 @@ pub unsafe fn SET_LOCKTAG_RELATION(locktag: *mut LOCKTAG, dboid: uint32, reloid:
     (*locktag).locktag_type = LOCKTAG_RELATION as uint8;
     (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
 }
+
+/// ```c
+/// #define SET_LOCKTAG_RELATION_EXTEND(locktag,dboid,reloid) \
+///     ((locktag).locktag_field1 = (dboid), \
+///      (locktag).locktag_field2 = (reloid), \
+///      (locktag).locktag_field3 = 0, \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_RELATION_EXTEND, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_RELATION_EXTEND (an enumerator) and DEFAULT_LOCKMETHOD (an int)
+/// are truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_RELATION_EXTEND(locktag: *mut LOCKTAG, dboid: uint32, reloid: uint32) {
+    (*locktag).locktag_field1 = dboid;
+    (*locktag).locktag_field2 = reloid;
+    (*locktag).locktag_field3 = 0;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_RELATION_EXTEND as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}
+
+/// ID info for frozen IDs is DB OID
+///
+/// ```c
+/// #define SET_LOCKTAG_DATABASE_FROZEN_IDS(locktag,dboid) \
+///     ((locktag).locktag_field1 = (dboid), \
+///      (locktag).locktag_field2 = 0, \
+///      (locktag).locktag_field3 = 0, \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_DATABASE_FROZEN_IDS, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_DATABASE_FROZEN_IDS (an enumerator) and DEFAULT_LOCKMETHOD (an
+/// int) are truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_DATABASE_FROZEN_IDS(locktag: *mut LOCKTAG, dboid: uint32) {
+    (*locktag).locktag_field1 = dboid;
+    (*locktag).locktag_field2 = 0;
+    (*locktag).locktag_field3 = 0;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_DATABASE_FROZEN_IDS as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}
+
+/// ID info for a page is RELATION info + BlockNumber
+///
+/// ```c
+/// #define SET_LOCKTAG_PAGE(locktag,dboid,reloid,blocknum) \
+///     ((locktag).locktag_field1 = (dboid), \
+///      (locktag).locktag_field2 = (reloid), \
+///      (locktag).locktag_field3 = (blocknum), \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_PAGE, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_PAGE (an enumerator) and DEFAULT_LOCKMETHOD (an int) are
+/// truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_PAGE(
+    locktag: *mut LOCKTAG,
+    dboid: uint32,
+    reloid: uint32,
+    blocknum: uint32,
+) {
+    (*locktag).locktag_field1 = dboid;
+    (*locktag).locktag_field2 = reloid;
+    (*locktag).locktag_field3 = blocknum;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_PAGE as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}
+
+/// ID info for a transaction is its TransactionId
+///
+/// ```c
+/// #define SET_LOCKTAG_TRANSACTION(locktag,xid) \
+///     ((locktag).locktag_field1 = (xid), \
+///      (locktag).locktag_field2 = 0, \
+///      (locktag).locktag_field3 = 0, \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_TRANSACTION, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_TRANSACTION (an enumerator) and DEFAULT_LOCKMETHOD (an int) are
+/// truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_TRANSACTION(locktag: *mut LOCKTAG, xid: uint32) {
+    (*locktag).locktag_field1 = xid;
+    (*locktag).locktag_field2 = 0;
+    (*locktag).locktag_field3 = 0;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_TRANSACTION as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}
+
+/// ID info for a speculative insert is TRANSACTION info +
+/// its speculative insert counter.
+///
+/// ```c
+/// #define SET_LOCKTAG_SPECULATIVE_INSERTION(locktag,xid,token) \
+///     ((locktag).locktag_field1 = (xid), \
+///      (locktag).locktag_field2 = (token),     \
+///      (locktag).locktag_field3 = 0, \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_SPECULATIVE_TOKEN, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_SPECULATIVE_TOKEN (an enumerator) and DEFAULT_LOCKMETHOD (an
+/// int) are truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_SPECULATIVE_INSERTION(locktag: *mut LOCKTAG, xid: uint32, token: uint32) {
+    (*locktag).locktag_field1 = xid;
+    (*locktag).locktag_field2 = token;
+    (*locktag).locktag_field3 = 0;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_SPECULATIVE_TOKEN as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}
+
+/// ID info for a remote transaction on a logical replication subscriber is:
+/// DB OID + SUBSCRIPTION OID + TRANSACTION ID + OBJID
+///
+/// ```c
+/// #define SET_LOCKTAG_APPLY_TRANSACTION(locktag,dboid,suboid,xid,objid) \
+///     ((locktag).locktag_field1 = (dboid), \
+///      (locktag).locktag_field2 = (suboid), \
+///      (locktag).locktag_field3 = (xid), \
+///      (locktag).locktag_field4 = (objid), \
+///      (locktag).locktag_type = LOCKTAG_APPLY_TRANSACTION, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// LOCKTAG_APPLY_TRANSACTION (an enumerator) and DEFAULT_LOCKMETHOD (an int)
+/// are truncated to the uint8 fields by the assignments; both fit.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_APPLY_TRANSACTION(
+    locktag: *mut LOCKTAG,
+    dboid: uint32,
+    suboid: uint32,
+    xid: uint32,
+    objid: uint16,
+) {
+    (*locktag).locktag_field1 = dboid;
+    (*locktag).locktag_field2 = suboid;
+    (*locktag).locktag_field3 = xid;
+    (*locktag).locktag_field4 = objid;
+    (*locktag).locktag_type = LOCKTAG_APPLY_TRANSACTION as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}

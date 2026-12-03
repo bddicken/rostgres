@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `lwlock.c` and `proc.c`
-  (2026-12-03): 577 of 898 C
+  the commit that landed `procarray.c`, `predicate.c` and four files
+  of `storage/lmgr` (2026-12-03): 583 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files

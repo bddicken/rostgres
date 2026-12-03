@@ -58,6 +58,7 @@ const BLOCKLIST: &[&str] = &[
     "InvalidTransactionId",
     "FrozenTransactionId",
     "FirstNormalTransactionId",
+    "MaxTransactionId",
     // access/tupmacs.h: 0x204081U, an unsigned int
     "SPREAD_BITS_MULTIPLIER_32",
     // access/xact.h
@@ -193,6 +194,15 @@ const BLOCKLIST: &[&str] = &[
     "InvalidOffsetNumber",
     "FirstOffsetNumber",
     "MaxOffsetNumber",
+    // storage/predicate_internals.h: casts to SerCommitSeqNo (a uint64)
+    // and MAXALIGN(sizeof(...)) casts to Size.  Typed twins in
+    // include/storage/predicate_internals.rs.
+    "InvalidSerCommitSeqNo",
+    "RecoverySerCommitSeqNo",
+    "FirstNormalSerCommitSeqNo",
+    "PredXactListDataSize",
+    "RWConflictDataSize",
+    "RWConflictPoolHeaderDataSize",
     // storage/procnumber.h
     "MAX_BACKENDS",
     // tsearch/dicts/regis.h: offsetof, a size_t in C.

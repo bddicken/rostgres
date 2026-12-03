@@ -169,6 +169,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(CATCACHE_FORCE_RELEASE)',
     'cfg(CATCACHE_STATS)',
     'cfg(DEBUG_BOUNDED_SORT)',
+    'cfg(DEBUG_DEADLOCK)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',
     'cfg(ENFORCE_REGRESSION_TEST_NAME_RESTRICTIONS)',
@@ -198,12 +199,14 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(SHOW_MEMORY_STATS)',
     'cfg(SLEEP_ON_ASSERT)',
     'cfg(SPI_EXECUTOR_STATS)',
+    'cfg(TEST_SUMMARIZE_SERIAL)',
     'cfg(TRACE_SORT)',
     'cfg(TRUST_STRXFRM)',
     'cfg(USE_LIBXMLCONTEXT)',
     'cfg(USE_VALGRIND)',
     'cfg(VALGRIND_EXPENSIVE)',
     'cfg(WPARSER_TRACE)',
+    'cfg(XIDCACHE_DEBUG)',
 ] }
 
 [workspace.lints.clippy]

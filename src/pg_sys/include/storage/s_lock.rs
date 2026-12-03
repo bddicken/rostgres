@@ -96,6 +96,106 @@ pub unsafe fn TAS(lock: *mut slock_t) -> c_int {
     tas(lock)
 }
 
+/// x86-64, and ARM64:
+///
+/// ```c
+/// #define TAS_SPIN(lock)    (*(lock) ? 1 : TAS(lock))
+/// ```
+///
+/// On x86-64, "it's a win to use a non-locking test before the xchg proper,
+/// but only when spinning"; on ARM64, "a win to use a non-locking test
+/// before the TAS proper".  `*(lock)` reads through the C's `volatile
+/// slock_t *`: a volatile load.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[inline(always)]
+pub unsafe fn TAS_SPIN(lock: *mut slock_t) -> c_int {
+    if core::ptr::read_volatile(lock) != 0 {
+        1
+    } else {
+        TAS(lock)
+    }
+}
+
+/// 32-bit ARM takes the default:
+///
+/// ```c
+/// #if !defined(TAS_SPIN)
+/// #define TAS_SPIN(lock)  TAS(lock)
+/// #endif   /* TAS_SPIN */
+/// ```
+#[cfg(target_arch = "arm")]
+#[inline(always)]
+pub unsafe fn TAS_SPIN(lock: *mut slock_t) -> c_int {
+    TAS(lock)
+}
+
+/// x86-64:
+///
+/// ```c
+/// #define SPIN_DELAY() spin_delay()
+///
+/// static inline void
+/// spin_delay(void)
+/// {
+///     /*
+///      * Adding a PAUSE in the spin delay loop is demonstrably a no-op on
+///      * Opteron, but it may be of some use on EM64T, so we keep it.
+///      */
+///     __asm__ __volatile__(
+///         " rep; nop          \n");
+/// }
+/// ```
+///
+/// `rep; nop` is the encoding of PAUSE.  The asm has no "memory" clobber,
+/// and `asm!` without `nomem` is at least as strong; `nostack` and
+/// `preserves_flags` hold for PAUSE.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub unsafe fn spin_delay() {
+    core::arch::asm!(" rep; nop", options(nostack, preserves_flags));
+}
+
+/// ARM64:
+///
+/// ```c
+/// #define SPIN_DELAY() spin_delay()
+///
+/// static inline void
+/// spin_delay(void)
+/// {
+///     /*
+///      * Using an ISB instruction to delay in spinlock loops appears beneficial
+///      * on high-core-count ARM64 processors.  It seems mostly a wash for smaller
+///      * gear, and ISB doesn't exist at all on pre-v7 ARM chips.
+///      */
+///     __asm__ __volatile__(
+///         " isb;              \n");
+/// }
+/// ```
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+pub unsafe fn spin_delay() {
+    core::arch::asm!(" isb;", options(nostack, preserves_flags));
+}
+
+/// x86-64 and ARM64: `#define SPIN_DELAY() spin_delay()`
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[inline(always)]
+pub unsafe fn SPIN_DELAY() {
+    spin_delay();
+}
+
+/// 32-bit ARM takes the default:
+///
+/// ```c
+/// #if !defined(SPIN_DELAY)
+/// #define SPIN_DELAY()    ((void) 0)
+/// #endif   /* SPIN_DELAY */
+/// ```
+#[cfg(target_arch = "arm")]
+#[inline(always)]
+pub unsafe fn SPIN_DELAY() {}
+
 /// ```c
 /// #define S_LOCK(lock) \
 ///     (TAS(lock) ? s_lock((lock), __FILE__, __LINE__, __func__) : 0)

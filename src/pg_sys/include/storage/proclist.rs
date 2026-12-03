@@ -331,3 +331,113 @@ macro_rules! proclist_push_head {
         )
     };
 }
+
+/// Check whether a process is currently in a specific list.
+///
+/// ```c
+/// static inline bool
+/// proclist_contains_offset(const proclist_head *list, int procno,
+///                          size_t node_offset)
+/// {
+///     const proclist_node *node = proclist_node_get(procno, node_offset);
+///
+///     /* If it's not in any list, it's definitely not in this one. */
+///     if (node->prev == 0 && node->next == 0)
+///         return false;
+///
+///     /*
+///      * It must, in fact, be in this list.  Ideally, in assert-enabled builds,
+///      * we'd verify that.  But since this function is typically used while
+///      * holding a spinlock, crawling the whole list is unacceptable.  However,
+///      * we can verify matters in O(1) time when the node is a list head or
+///      * tail, and that seems worth doing, since in practice that should often
+///      * be enough to catch mistakes.
+///      */
+///     Assert(node->prev != INVALID_PROC_NUMBER || list->head == procno);
+///     Assert(node->next != INVALID_PROC_NUMBER || list->tail == procno);
+///
+///     return true;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn proclist_contains_offset(
+    list: *const proclist_head,
+    procno: c_int,
+    node_offset: usize,
+) -> bool {
+    let node: *const proclist_node = proclist_node_get(procno, node_offset);
+
+    /* If it's not in any list, it's definitely not in this one. */
+    if (*node).prev == 0 && (*node).next == 0 {
+        return false;
+    }
+
+    /*
+     * It must, in fact, be in this list.  Ideally, in assert-enabled builds,
+     * we'd verify that.  But since this function is typically used while
+     * holding a spinlock, crawling the whole list is unacceptable.  However,
+     * we can verify matters in O(1) time when the node is a list head or
+     * tail, and that seems worth doing, since in practice that should often
+     * be enough to catch mistakes.
+     */
+    Assert!((*node).prev != INVALID_PROC_NUMBER || (*list).head == procno);
+    Assert!((*node).next != INVALID_PROC_NUMBER || (*list).tail == procno);
+
+    true
+}
+
+/// Remove and return the first process from a list (there must be one).
+///
+/// ```c
+/// static inline PGPROC *
+/// proclist_pop_head_node_offset(proclist_head *list, size_t node_offset)
+/// {
+///     PGPROC     *proc;
+///
+///     Assert(!proclist_is_empty(list));
+///     proc = GetPGProcByNumber(list->head);
+///     proclist_delete_offset(list, list->head, node_offset);
+///     return proc;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn proclist_pop_head_node_offset(
+    list: *mut proclist_head,
+    node_offset: usize,
+) -> *mut PGPROC {
+    let proc: *mut PGPROC;
+
+    Assert!(!proclist_is_empty(list));
+    proc = GetPGProcByNumber((*list).head);
+    proclist_delete_offset(list, (*list).head, node_offset);
+    proc
+}
+
+/// ```c
+/// #define proclist_pop_head_node(list, link_member) \
+///     proclist_pop_head_node_offset((list), offsetof(PGPROC, link_member))
+/// ```
+#[macro_export]
+macro_rules! proclist_pop_head_node {
+    ($list:expr, $link_member:ident) => {
+        $crate::proclist_pop_head_node_offset(
+            $list,
+            ::core::mem::offset_of!($crate::PGPROC, $link_member),
+        )
+    };
+}
+
+/// ```c
+/// #define proclist_contains(list, procno, link_member) \
+///     proclist_contains_offset((list), (procno), offsetof(PGPROC, link_member))
+/// ```
+#[macro_export]
+macro_rules! proclist_contains {
+    ($list:expr, $procno:expr, $link_member:ident) => {
+        $crate::proclist_contains_offset(
+            $list,
+            $procno,
+            ::core::mem::offset_of!($crate::PGPROC, $link_member),
+        )
+    };
+}

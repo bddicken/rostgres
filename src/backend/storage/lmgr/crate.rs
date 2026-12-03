@@ -4,5 +4,10 @@
 
 #![no_std]
 
+pub mod condition_variable;
+pub mod deadlock;
+pub mod lmgr;
 pub mod lwlock;
+pub mod predicate;
 pub mod proc;
+pub mod s_lock;

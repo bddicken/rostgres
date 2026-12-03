@@ -12,6 +12,7 @@ pub mod ipc;
 pub mod ipci;
 pub mod latch;
 pub mod pmsignal;
+pub mod procarray;
 pub mod procsignal;
 pub mod shm_mq;
 pub mod shm_toc;

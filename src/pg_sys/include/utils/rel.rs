@@ -453,3 +453,18 @@ pub unsafe fn RelationIsLogicallyLogged(relation: Relation) -> bool {
         && (*(*relation).rd_rel).relkind != RELKIND_FOREIGN_TABLE as c_char
         && !IsCatalogRelation(relation)
 }
+
+/// RELATION_IS_LOCAL
+///     If a rel is either temp or newly created in the current transaction,
+///     it can be assumed to be accessible only to the current backend.
+///     This is typically used to decide that we can skip acquiring locks.
+///
+/// ```c
+/// #define RELATION_IS_LOCAL(relation) \
+///     ((relation)->rd_islocaltemp || \
+///      (relation)->rd_createSubid != InvalidSubTransactionId)
+/// ```
+#[inline(always)]
+pub unsafe fn RELATION_IS_LOCAL(relation: Relation) -> bool {
+    (*relation).rd_islocaltemp || (*relation).rd_createSubid != InvalidSubTransactionId
+}

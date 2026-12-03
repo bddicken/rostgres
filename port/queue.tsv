@@ -325,13 +325,13 @@ E020	E	src/backend/storage/ipc	1	1330	1	done	shm_mq.c
 E021	E	src/backend/storage/ipc	1	1401	1	done	shmem.c
 E022	E	src/backend/storage/ipc	1	1528	0	todo	standby.c
 E023	E	src/backend/storage/ipc	1	2039	1	done	waiteventset.c
-E024	E	src/backend/storage/ipc	1	5329	0	todo	procarray.c
-E025	E	src/backend/storage/lmgr	3	1824	0	todo	s_lock.c condition_variable.c deadlock.c
-E026	E	src/backend/storage/lmgr	1	1351	0	todo	lmgr.c
+E024	E	src/backend/storage/ipc	1	5329	1	done	procarray.c
+E025	E	src/backend/storage/lmgr	3	1824	3	done	s_lock.c condition_variable.c deadlock.c
+E026	E	src/backend/storage/lmgr	1	1351	1	done	lmgr.c
 E027	E	src/backend/storage/lmgr	1	1939	1	done	lwlock.c
 E028	E	src/backend/storage/lmgr	1	2143	1	done	proc.c
 E029	E	src/backend/storage/lmgr	1	4898	0	todo	lock.c
-E030	E	src/backend/storage/lmgr	1	4993	0	todo	predicate.c
+E030	E	src/backend/storage/lmgr	1	4993	1	done	predicate.c
 E031	E	src/backend/access/rmgrdesc	5	254	0	todo	seqdesc.c relmapdesc.c logicalmsgdesc.c committsdesc.c genericdesc.c
 E032	E	src/backend/access/rmgrdesc	5	297	0	todo	tblspcdesc.c clogdesc.c smgrdesc.c rmgrdesc_utils.c replorigindesc.c
 E033	E	src/backend/access/rmgrdesc	5	537	0	todo	dbasedesc.c mxactdesc.c brindesc.c gistdesc.c standbydesc.c

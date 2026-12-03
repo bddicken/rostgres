@@ -16,6 +16,9 @@ pub const FrozenTransactionId: TransactionId = 2;
 /// `#define FirstNormalTransactionId ((TransactionId) 3)`
 pub const FirstNormalTransactionId: TransactionId = 3;
 
+/// `#define MaxTransactionId ((TransactionId) 0xFFFFFFFF)`
+pub const MaxTransactionId: TransactionId = 0xFFFFFFFF;
+
 /* ----------------
  *		transaction ID manipulation macros
  * ----------------
@@ -284,4 +287,174 @@ pub unsafe fn FullTransactionIdFromAllowableAt(
     }
 
     FullTransactionIdFromEpochAndXid(epoch, xid)
+}
+
+/// `#define FirstNormalFullTransactionId FullTransactionIdFromEpochAndXid(0, FirstNormalTransactionId)`
+pub const FirstNormalFullTransactionId: FullTransactionId =
+    FullTransactionIdFromEpochAndXid(0, FirstNormalTransactionId);
+
+/// `#define FullTransactionIdIsNormal(x) FullTransactionIdFollowsOrEquals(x, FirstNormalFullTransactionId)`
+#[inline(always)]
+pub fn FullTransactionIdIsNormal(x: FullTransactionId) -> bool {
+    FullTransactionIdFollowsOrEquals(x, FirstNormalFullTransactionId)
+}
+
+/// advance a transaction ID variable, handling wraparound correctly
+///
+/// ```c
+/// #define TransactionIdAdvance(dest)  \
+///     do { \
+///         (dest)++; \
+///         if ((dest) < FirstNormalTransactionId) \
+///             (dest) = FirstNormalTransactionId; \
+///     } while(0)
+/// ```
+///
+/// The macro assigns to its argument; the twin takes its address.  The
+/// increment is in TransactionId (uint32) and wraps.
+#[inline(always)]
+pub unsafe fn TransactionIdAdvance(dest: *mut TransactionId) {
+    *dest = (*dest).wrapping_add(1);
+    if *dest < FirstNormalTransactionId {
+        *dest = FirstNormalTransactionId;
+    }
+}
+
+/// Retreat a FullTransactionId variable, stepping over xids that would appear
+/// to be special only when viewed as 32bit XIDs.
+///
+/// ```c
+/// static inline void
+/// FullTransactionIdRetreat(FullTransactionId *dest)
+/// ```
+#[inline(always)]
+pub unsafe fn FullTransactionIdRetreat(dest: *mut FullTransactionId) {
+    (*dest).value = (*dest).value.wrapping_sub(1);
+
+    /*
+     * In contrast to 32bit XIDs don't step over the "actual" special xids.
+     * For 64bit xids these can't be reached as part of a wraparound as they
+     * can in the 32bit case.
+     */
+    if FullTransactionIdPrecedes(*dest, FirstNormalFullTransactionId) {
+        return;
+    }
+
+    /*
+     * But we do need to step over XIDs that'd appear special only for 32bit
+     * XIDs.
+     */
+    while XidFromFullTransactionId(*dest) < FirstNormalTransactionId {
+        (*dest).value = (*dest).value.wrapping_sub(1);
+    }
+}
+
+/// Advance a FullTransactionId variable, stepping over xids that would appear
+/// to be special only when viewed as 32bit XIDs.
+///
+/// ```c
+/// static inline void
+/// FullTransactionIdAdvance(FullTransactionId *dest)
+/// ```
+#[inline(always)]
+pub unsafe fn FullTransactionIdAdvance(dest: *mut FullTransactionId) {
+    (*dest).value = (*dest).value.wrapping_add(1);
+
+    /* see FullTransactionIdAdvance() */
+    if FullTransactionIdPrecedes(*dest, FirstNormalFullTransactionId) {
+        return;
+    }
+
+    while XidFromFullTransactionId(*dest) < FirstNormalTransactionId {
+        (*dest).value = (*dest).value.wrapping_add(1);
+    }
+}
+
+/// back up a transaction ID variable, handling wraparound correctly
+///
+/// ```c
+/// #define TransactionIdRetreat(dest)  \
+///     do { \
+///         (dest)--; \
+///     } while ((dest) < FirstNormalTransactionId)
+/// ```
+///
+/// The macro assigns to its argument; the twin takes its address.  The
+/// decrement is in TransactionId (uint32) and wraps.
+#[inline(always)]
+pub unsafe fn TransactionIdRetreat(dest: *mut TransactionId) {
+    loop {
+        *dest = (*dest).wrapping_sub(1);
+        if *dest >= FirstNormalTransactionId {
+            break;
+        }
+    }
+}
+
+/// compare two XIDs already known to be normal; this is a macro for speed
+///
+/// ```c
+/// #define NormalTransactionIdPrecedes(id1, id2) \
+///     (AssertMacro(TransactionIdIsNormal(id1) && TransactionIdIsNormal(id2)), \
+///     (int32) ((id1) - (id2)) < 0)
+/// ```
+///
+/// Every caller passes two TransactionIds, so the subtraction is in uint32.
+#[inline(always)]
+pub unsafe fn NormalTransactionIdPrecedes(id1: TransactionId, id2: TransactionId) -> bool {
+    /* AssertMacro */
+    crate::Assert!(TransactionIdIsNormal(id1) && TransactionIdIsNormal(id2));
+    (id1.wrapping_sub(id2) as int32) < 0
+}
+
+/// `#define AssertTransactionIdInAllowableRange(xid) ((void)true)`
+///
+/// Without USE_ASSERT_CHECKING the header defines the name as a macro that
+/// does nothing; with it, it is a function of varsup.c, in the bindings.
+#[cfg(not(USE_ASSERT_CHECKING))]
+#[inline(always)]
+pub unsafe fn AssertTransactionIdInAllowableRange(_xid: TransactionId) {}
+
+/// return the older of the two IDs
+///
+/// ```c
+/// static inline TransactionId
+/// TransactionIdOlder(TransactionId a, TransactionId b)
+/// ```
+#[inline(always)]
+pub fn TransactionIdOlder(a: TransactionId, b: TransactionId) -> TransactionId {
+    if !TransactionIdIsValid(a) {
+        return b;
+    }
+
+    if !TransactionIdIsValid(b) {
+        return a;
+    }
+
+    if TransactionIdPrecedes(a, b) {
+        return a;
+    }
+    b
+}
+
+/// return the newer of the two IDs
+///
+/// ```c
+/// static inline FullTransactionId
+/// FullTransactionIdNewer(FullTransactionId a, FullTransactionId b)
+/// ```
+#[inline(always)]
+pub fn FullTransactionIdNewer(a: FullTransactionId, b: FullTransactionId) -> FullTransactionId {
+    if !FullTransactionIdIsValid(a) {
+        return b;
+    }
+
+    if !FullTransactionIdIsValid(b) {
+        return a;
+    }
+
+    if FullTransactionIdFollows(a, b) {
+        return a;
+    }
+    b
 }

@@ -51,3 +51,17 @@ macro_rules! SimpleLruRequest {
         })
     };
 }
+
+/// ```c
+/// #ifdef USE_ASSERT_CHECKING
+/// extern void SlruPagePrecedesUnitTests(SlruDesc *ctl, int per_page);
+/// #else
+/// #define SlruPagePrecedesUnitTests(ctl, per_page) do {} while (0)
+/// #endif
+/// ```
+///
+/// Without assertions the macro does nothing; with them the function comes
+/// from the bindings.
+#[cfg(not(USE_ASSERT_CHECKING))]
+#[inline(always)]
+pub fn SlruPagePrecedesUnitTests(_ctl: *mut SlruDesc, _per_page: c_int) {}

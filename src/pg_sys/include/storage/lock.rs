@@ -146,3 +146,29 @@ pub unsafe fn LockHashPartitionLockByProc(
         .lock
     }
 }
+
+/// ```c
+/// #define GET_VXID_FROM_PGPROC(vxid_dst, proc) \
+///     ((vxid_dst).procNumber = (proc).vxid.procNumber, \
+///          (vxid_dst).localTransactionId = (proc).vxid.lxid)
+/// ```
+///
+/// The macro assigns to its first argument and reads a PGPROC lvalue; the
+/// twin takes both addresses.
+#[inline(always)]
+pub unsafe fn GET_VXID_FROM_PGPROC(
+    vxid_dst: *mut crate::VirtualTransactionId,
+    proc: *const crate::PGPROC,
+) {
+    (*vxid_dst).procNumber = (*proc).vxid.procNumber;
+    (*vxid_dst).localTransactionId = (*proc).vxid.lxid;
+}
+
+/// `#define LOCK_LOCKTAG(lock) ((LockTagType) (lock).tag.locktag_type)`
+///
+/// The C macro takes the struct itself; the twin takes its address.  The
+/// uint8 field is converted to the enum type, an unsigned int.
+#[inline(always)]
+pub unsafe fn LOCK_LOCKTAG(lock: *const crate::LOCK) -> crate::LockTagType {
+    unsafe { (*lock).tag.locktag_type as crate::LockTagType }
+}

@@ -69,3 +69,28 @@ pub unsafe fn InitNonVacuumableSnapshot(
 pub unsafe fn IsMVCCSnapshot(snapshot: Snapshot) -> bool {
     (*snapshot).snapshot_type == SNAPSHOT_MVCC
 }
+
+/// Special kind of MVCC snapshot, used during logical decoding. The visibility
+/// is checked from the perspective of an already committed transaction that is
+/// being decoded.
+///
+/// ```c
+/// #define IsHistoricMVCCSnapshot(snapshot)  \
+///     ((snapshot)->snapshot_type == SNAPSHOT_HISTORIC_MVCC)
+/// ```
+#[inline(always)]
+pub unsafe fn IsHistoricMVCCSnapshot(snapshot: Snapshot) -> bool {
+    (*snapshot).snapshot_type == SNAPSHOT_HISTORIC_MVCC
+}
+
+/// Is the snapshot either an MVCC snapshot or has equivalent visibility
+/// semantics (see IsMVCCSnapshot())?
+///
+/// ```c
+/// #define IsMVCCLikeSnapshot(snapshot)  \
+///     (IsMVCCSnapshot(snapshot) || IsHistoricMVCCSnapshot(snapshot))
+/// ```
+#[inline(always)]
+pub unsafe fn IsMVCCLikeSnapshot(snapshot: Snapshot) -> bool {
+    IsMVCCSnapshot(snapshot) || IsHistoricMVCCSnapshot(snapshot)
+}

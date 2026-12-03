@@ -64,6 +64,7 @@ const BLOCKLIST: &[&str] = &[
     // access/xact.h
     "MinSizeOfXactInvals",
     "XACT_FLAGS_ACCESSEDTEMPNAMESPACE",
+    "XACT_FLAGS_ACQUIREDACCESSEXCLUSIVELOCK",
     "XACT_FLAGS_NEEDIMMEDIATECOMMIT",
     "XACT_FLAGS_PIPELINING",
     // bootstrap/bootstrap.h: a global whose name ported code uses for
@@ -154,6 +155,8 @@ const BLOCKLIST: &[&str] = &[
     "UBITS",
     "NINLINECDS",
     "REG_MAX_COMPILE_SPACE",
+    // common/relpath.h: a sum of sizeofs (size_t)
+    "REL_PATH_STR_MAXLEN",
     // storage/block.h
     "InvalidBlockNumber",
     "MaxBlockNumber",
@@ -205,6 +208,10 @@ const BLOCKLIST: &[&str] = &[
     "RWConflictPoolHeaderDataSize",
     // storage/procnumber.h
     "MAX_BACKENDS",
+    // storage/standby.h: offsetof, a size_t in C.
+    "MinSizeOfXactRunningXacts",
+    // storage/standbydefs.h: offsetof, a size_t in C.
+    "MinSizeOfInvalidations",
     // tsearch/dicts/regis.h: offsetof, a size_t in C.
     "RNHDRSZ",
     // tsearch/dicts/spell.h: offsetof, a size_t in C.

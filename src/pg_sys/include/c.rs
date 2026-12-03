@@ -22,6 +22,18 @@ pub fn PointerIsAligned<type_, P>(pointer: *const P) -> bool {
     (pointer as usize) % core::mem::size_of::<type_>() == 0
 }
 
+/// ```c
+/// #define OffsetToPointer(base, offset) \
+///         ((void *)((char *) base + offset))
+/// ```
+///
+/// The offset is taken as a `Size` (`usize`), the type every current caller
+/// passes; the addition is the C's `char *` arithmetic.
+#[inline(always)]
+pub unsafe fn OffsetToPointer<T>(base: *mut T, offset: Size) -> *mut c_void {
+    (base as *mut c_char).add(offset) as *mut c_void
+}
+
 /// `#define TopSubTransactionId ((SubTransactionId) 1)`
 pub const TopSubTransactionId: SubTransactionId = 1;
 

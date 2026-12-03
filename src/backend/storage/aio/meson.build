@@ -2,5 +2,4 @@
 
 backend_sources += files(
   'method_io_uring.c',
-  'read_stream.c',
 )

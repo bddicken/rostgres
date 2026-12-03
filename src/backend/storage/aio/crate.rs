@@ -12,3 +12,4 @@ pub mod aio_io;
 pub mod aio_target;
 pub mod method_sync;
 pub mod method_worker;
+pub mod read_stream;

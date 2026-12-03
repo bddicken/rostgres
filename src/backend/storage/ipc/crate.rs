@@ -21,4 +21,5 @@ pub mod shmem_hash;
 pub mod signalfuncs;
 pub mod sinval;
 pub mod sinvaladt;
+pub mod standby;
 pub mod waiteventset;

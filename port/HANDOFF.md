@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `procarray.c`, `predicate.c` and four files
-  of `storage/lmgr` (2026-12-03): 583 of 898 C
+  the commit that landed `lock.c`, `md.c`, `read_stream.c`,
+  `access/index` and `standby.c` (2026-12-03): 591 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -570,6 +570,17 @@ commit.
   removed them at the merge, following RULES. Asked for: an entry in
   compat/EXEMPTIONS.md, or the instruction to follow the macOS binary
   instead (`pm4-review.md` section 3 has the disassembly).
+
+- An observation outside the port, from the test of `md.c` (`e6c.md`):
+  on macOS, file I/O with `F_NOCACHE` (what `debug_io_direct` turns on
+  there) while the process's 4 kB-aligned I/O buffers lie inside ordinary
+  malloc'd memory, sharing 16 kB pages with other data, ended several
+  times with bytes zeroed outside any buffer, from the start of the
+  buffer's memory page up to the buffer. The pristine 19.0 `md.c` alone
+  showed it; no store by user code was caught by guard pages; a
+  standalone program did not reproduce it; the kernel mechanism is not
+  identified. Whether a real server run with `debug_io_direct` on macOS
+  is exposed was not checked.
 
 - OpenSSL: `be-secure-openssl.rs` and the twins in
   `src/pg_sys/include/openssl/` are written for the OpenSSL 3 headers

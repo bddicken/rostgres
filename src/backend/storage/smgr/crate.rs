@@ -5,4 +5,5 @@
 #![no_std]
 
 pub mod bulk_write;
+pub mod md;
 pub mod smgr;

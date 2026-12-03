@@ -309,12 +309,12 @@ E004	E	src/backend/storage/large_object	1	911	1	done	inv_api.c
 E005	E	src/backend/storage/file	5	2082	5	done	sharedfileset.c fileset.c copydir.c reinit.c buffile.c
 E006	E	src/backend/storage/file	1	4109	1	done	fd.c
 E007	E	src/backend/storage/smgr	2	1477	2	done	bulk_write.c smgr.c
-E008	E	src/backend/storage/smgr	1	2092	0	todo	md.c
+E008	E	src/backend/storage/smgr	1	2092	1	done	md.c
 E009	E	src/backend/storage/sync	1	620	1	done	sync.c
 E010	E	src/backend/storage/aio	5	889	5	done	method_sync.c aio_target.c aio_funcs.c aio_io.c aio_init.c
 E011	E	src/backend/storage/aio	2	1364	2	done	aio_callback.c method_worker.c
 E012	E	src/backend/storage/aio	1	1358	1	done	aio.c
-E013	E	src/backend/storage/aio	1	1492	0	todo	read_stream.c
+E013	E	src/backend/storage/aio	1	1492	1	done	read_stream.c
 E014	E	src/backend/storage/buffer	4	2118	4	done	buf_init.c buf_table.c freelist.c localbuf.c
 E015	E	src/backend/storage/buffer	1	9013	1	done	bufmgr.c
 E016	E	src/backend/storage/ipc	5	1227	5	done	sinval.c shmem_hash.c ipci.c shm_toc.c signalfuncs.c
@@ -323,14 +323,14 @@ E018	E	src/backend/storage/ipc	2	1515	2	done	sinvaladt.c procsignal.c
 E019	E	src/backend/storage/ipc	2	2365	2	done	dsm_impl.c dsm.c
 E020	E	src/backend/storage/ipc	1	1330	1	done	shm_mq.c
 E021	E	src/backend/storage/ipc	1	1401	1	done	shmem.c
-E022	E	src/backend/storage/ipc	1	1528	0	todo	standby.c
+E022	E	src/backend/storage/ipc	1	1528	1	done	standby.c
 E023	E	src/backend/storage/ipc	1	2039	1	done	waiteventset.c
 E024	E	src/backend/storage/ipc	1	5329	1	done	procarray.c
 E025	E	src/backend/storage/lmgr	3	1824	3	done	s_lock.c condition_variable.c deadlock.c
 E026	E	src/backend/storage/lmgr	1	1351	1	done	lmgr.c
 E027	E	src/backend/storage/lmgr	1	1939	1	done	lwlock.c
 E028	E	src/backend/storage/lmgr	1	2143	1	done	proc.c
-E029	E	src/backend/storage/lmgr	1	4898	0	todo	lock.c
+E029	E	src/backend/storage/lmgr	1	4898	1	done	lock.c
 E030	E	src/backend/storage/lmgr	1	4993	1	done	predicate.c
 E031	E	src/backend/access/rmgrdesc	5	254	0	todo	seqdesc.c relmapdesc.c logicalmsgdesc.c committsdesc.c genericdesc.c
 E032	E	src/backend/access/rmgrdesc	5	297	0	todo	tblspcdesc.c clogdesc.c smgrdesc.c rmgrdesc_utils.c replorigindesc.c
@@ -346,7 +346,7 @@ E041	E	src/backend/access/common	1	2392	0	todo	reloptions.c
 E042	E	src/backend/access/tablesample	3	525	0	todo	tablesample.c bernoulli.c system.c
 E043	E	src/backend/access/sequence	1	77	0	todo	sequence.c
 E044	E	src/backend/access/table	4	1474	0	todo	tableamapi.c table.c toast_helper.c tableam.c
-E045	E	src/backend/access/index	4	2465	0	todo	amapi.c amvalidate.c genam.c indexam.c
+E045	E	src/backend/access/index	4	2465	4	done	amapi.c amvalidate.c genam.c indexam.c
 E046	E	src/backend/access/hash	5	2032	0	todo	hashsort.c hashvalidate.c hashfunc.c hashinsert.c hashutil.c
 E047	E	src/backend/access/hash	2	1810	0	todo	hashsearch.c hash.c
 E048	E	src/backend/access/hash	2	2260	0	todo	hashovfl.c hash_xlog.c

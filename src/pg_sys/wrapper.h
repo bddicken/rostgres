@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "access/amapi.h"
+#include "access/amvalidate.h"
 #include "access/attmap.h"
 #include "access/brin.h"
 #include "access/brin_page.h"

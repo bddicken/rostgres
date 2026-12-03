@@ -93,9 +93,9 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed `procarray.c`, `predicate.c`, `s_lock.c`,
-`condition_variable.c`, `deadlock.c` and `lmgr.c`:
-**583 of 898 C files** are Rust, 74% of the lines. **Phase D is done**: `commands`,
+last commit landed `lock.c`, `md.c`, `read_stream.c`, the four files of
+`access/index` and `standby.c`:
+**591 of 898 C files** are Rust, 75% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -108,9 +108,9 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 56 files landed; about 60 more files are with porters or
-reviewers, three of them reviewed and next (`lock.c`, `md.c`,
-`read_stream.c`). After E come F
+the tree and 64 files landed (all of `storage` except
+`aio/method_io_uring.c`, which only Linux builds and which stays C);
+about 55 more files are with porters or reviewers. After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -120,6 +120,7 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `partitioning`, `statistics`, `tcop`, `postmaster`, `commands`, `main`,
 `bootstrap`, `storage/page`, `storage/freespace`, `storage/sync`,
 `storage/buffer`, `storage/file`, `storage/large_object`,
+`storage/lmgr`, `storage/smgr`, `storage/ipc`, `access/index`,
 `optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
@@ -132,11 +133,17 @@ section 6, "Too much load") passed on its first run: 378 upstream test
 suites OK, 0 failed, 18 skipped; the wire-level replay of the regression
 suite identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 156 tests and 152,656 steps identical.
+**Owed:** `port/tests/pg_sys-checks.sh` (RULES section 11.2) for commit
+`034ccddbae`, which added `errdetail_log_plural!` to `elog.rs`; it was
+running when this was written (under load it needs hours: 38 checks at
+about seven minutes each) and its result belongs in the next commit
+message.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because `procarray.rs` and the lock
-manager files are under everything: the expected result, 372
+read-tree -u --reset <tree>`), because `md.rs` has branches only Linux
+runs (`posix_fallocate`, `O_DIRECT`) and `amvalidate.rs` defines a
+C-variadic function: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
 the same for every batch that adds Linux-only code or code that only
 Linux runs. The check builds and tests; it does not run clippy, so
@@ -195,12 +202,9 @@ A porter started after this commit starts from this commit's tree
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes (one applied; the other is on the main line now with `fd.c`). The memory corruption seen in three of the porter's runs is closed as a defect of the test harness: the pristine `md.c` alone reproduced it, and it needs a setting the harness leaked after an error (direct I/O left on) together with the harness's 4 KiB buffers inside malloc'd memory; with the harness fixed, 262,000 operations ran with no difference and no damage (`e6c.md`). Merge three-way: the tree is from an old base | `c9ff4ec1d15ffa85c36553b43166ad1c69f1e93f` | `e6.md`, `e6b.md`, `e6c.md`, `e6-review.md` |
-| e14 | `lock.c` (E029) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | reviewed: take; merge notes in `e14-review.md` section 7 (keep one copy of each twin, the main line's; drop its `cfg(LOCK_DEBUG)` line, keep `CHECK_DEADLOCK_RISK`). Run `port/tests/pg_sys-checks.sh` at the merge | `8cf912e145c2135afa23d58b084d3b2276e26149` | `e14.md`, `e14-review.md` |
-| e16 | eleven files of `access/common` (E036, E037, E039): `scankey.c`, `bufmask.c`, `printsimple.c`, `session.c`, `relation.c`, `tupconvert.c`, `syncscan.c`, `attmap.c`, `toast_compression.c`, `printtup.c`, `tupdesc.c` | tree `32c230e4fb57c3bbf03288ca7b18168c09f3f9c7` (commit `c7da76aab3`) | porter running; `TEST: side by side` for `tupdesc.c`, `toast_compression.c`, `bufmask.c`, `attmap.c` with `tupconvert.c`, and the messages `printtup.c` builds | | `e16.md` |
+| e16 | eleven files of `access/common` (E036, E037, E039): `scankey.c`, `bufmask.c`, `printsimple.c`, `session.c`, `relation.c`, `tupconvert.c`, `syncscan.c`, `attmap.c`, `toast_compression.c`, `printtup.c`, `tupdesc.c` | tree `32c230e4fb57c3bbf03288ca7b18168c09f3f9c7` (commit `c7da76aab3`) | porter done (side by side for `tupdesc.c`, `toast_compression.c`, `bufmask.c`, `attmap.c` with `tupconvert.c`, `printtup.c`: no difference, 10 of 10 planted mistakes caught, one only after the test was fixed; the other five files not run); adds a binding of lz4; reviewer running | `d0b41926161c8b792ecc736c509f4742a36ef6a6` | `e16.md`, `e16-review.md` |
 | e17 | `heaptuple.c` (E040), `indextuple.c`, `tidstore.c`, `toast_internals.c`, `detoast.c` (E038) | the same tree as e16 | porter running; `TEST: side by side` for all five (the on-disk row format) | | `e17.md` |
 | e18 | `reloptions.c` (E041), the three `access/tablesample` files (E042), `access/sequence/sequence.c` (E043), the four `access/table` files (E044) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | porter running; `TEST: side by side` for `reloptions.c`, the parallel block allocator and the TOAST decisions | | `e18.md` |
-| e19 | `amapi.c`, `amvalidate.c`, `genam.c`, `indexam.c` (E045), `storage/ipc/standby.c` (E022) | the same tree as e18 | porter done (`TEST: none`); reviewer running | `4e51e2e9aaf8f9727680101413840dcd9ddb39e1` | `e19.md`, `e19-review.md` |
 | e20 | the ten files of `access/hash` (E046 to E049) | the same tree as e18 | porter running; `TEST: side by side` for the arithmetic and hash functions, and the whole access method as two index types with the index files and WAL compared | | `e20.md` |
 | e21 | eight files of `access/brin` (E050, E051): `brin_tuple.c`, `brin_revmap.c`, `brin_pageops.c`, `brin_xlog.c`, `brin_minmax.c`, `brin_inclusion.c`, `brin_bloom.c`, `brin_validate.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | porter running; `TEST: side by side` | | `e21.md` |
 | e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | porter running; `TEST: side by side`. It and e21 both add twins of the brin headers: expect a merge | | `e22.md` |
@@ -703,8 +707,14 @@ Say this plainly when asked.
 Do not act on these unasked; remind the owner of them in status reports.
 
 - **`elog.c`** defines variadic C functions (`errmsg` and its siblings)
-  that C code calls; stable Rust cannot define those. It needs a small C
-  shim for the entry points, or to stay C until its callers are Rust.
+  that C code calls. When this item was written stable Rust could not
+  define those, and the choice was a small C shim for the entry points or
+  to leave the file C until its callers are Rust. **That reason is gone**
+  (2026-12-03): rustc 1.100 accepts a C-variadic definition, and
+  `amvalidate.rs` has one (`check_amproc_signature`; `port/RULES.md`
+  section 3). Whether `elog.c` is now ported like any other file is still
+  the owner's to say: it is the error path of everything, and its
+  `va_list`-taking helpers and `sigsetjmp` interplay need a design.
 - **The node-support files** (`copyfuncs.c`, `equalfuncs.c`, `outfuncs.c`,
   `readfuncs.c`, `queryjumblefuncs.c`) include code generated by
   `gen_node_support.pl`; they wait for that script to emit Rust, a job of

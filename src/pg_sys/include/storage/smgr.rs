@@ -5,6 +5,15 @@ use core::ffi::*;
 use crate::*;
 
 /// ```c
+/// #define SmgrIsTemp(smgr) \
+///     RelFileLocatorBackendIsTemp((smgr)->smgr_rlocator)
+/// ```
+#[inline(always)]
+pub unsafe fn SmgrIsTemp(smgr: SMgrRelation) -> bool {
+    RelFileLocatorBackendIsTemp((*smgr).smgr_rlocator)
+}
+
+/// ```c
 /// static inline void
 /// smgrread(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
 ///          void *buffer)
@@ -43,13 +52,4 @@ pub unsafe fn smgrwrite(
     skipFsync: bool,
 ) {
     smgrwritev(reln, forknum, blocknum, &raw mut buffer, 1, skipFsync);
-}
-
-/// ```c
-/// #define SmgrIsTemp(smgr) \
-///     RelFileLocatorBackendIsTemp((smgr)->smgr_rlocator)
-/// ```
-#[inline(always)]
-pub unsafe fn SmgrIsTemp(smgr: SMgrRelation) -> bool {
-    RelFileLocatorBackendIsTemp((*smgr).smgr_rlocator)
 }

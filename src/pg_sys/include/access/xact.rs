@@ -35,6 +35,11 @@ pub const MinSizeOfXactInvals: usize = core::mem::offset_of!(xl_xact_invals, msg
 /// An unsigned int in C (BLOCKLIST in build.rs).
 pub const XACT_FLAGS_ACCESSEDTEMPNAMESPACE: core::ffi::c_uint = 1u32 << 0;
 
+/// `#define XACT_FLAGS_ACQUIREDACCESSEXCLUSIVELOCK (1U << 1)`
+///
+/// An unsigned int in C (BLOCKLIST in build.rs).
+pub const XACT_FLAGS_ACQUIREDACCESSEXCLUSIVELOCK: core::ffi::c_uint = 1u32 << 1;
+
 /// `#define XACT_FLAGS_NEEDIMMEDIATECOMMIT (1U << 2)`
 ///
 /// An unsigned int in C (BLOCKLIST in build.rs).

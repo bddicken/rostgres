@@ -280,6 +280,8 @@ mod include {
         pub mod shmem;
         pub mod smgr;
         pub mod spin;
+        pub mod standby;
+        pub mod standbydefs;
     }
     pub mod tcop {
         pub mod cmdtag;
@@ -527,6 +529,8 @@ pub use include::storage::s_lock::*;
 pub use include::storage::shm_toc::*;
 pub use include::storage::smgr::*;
 pub use include::storage::spin::*;
+pub use include::storage::standby::*;
+pub use include::storage::standbydefs::*;
 pub use include::tcop::cmdtag::*;
 pub use include::tcop::utility::*;
 pub use include::tsearch::dicts::regis::*;

@@ -134,3 +134,44 @@ pub unsafe fn relpathperm(rlocator: RelFileLocator, forknum: ForkNumber) -> RelP
 pub unsafe fn relpath(rlocator: RelFileLocatorBackend, forknum: ForkNumber) -> RelPathStr {
     relpathbackend(rlocator.locator, rlocator.backend, forknum)
 }
+
+/// ```c
+/// #define REL_PATH_STR_MAXLEN \
+///     ( \
+///         sizeof(PG_TBLSPC_DIR) - 1 \
+///         + sizeof((char)'/') \
+///         + OIDCHARS /* spcOid */ \
+///         + sizeof((char)'/') \
+///         + sizeof(TABLESPACE_VERSION_DIRECTORY) - 1 \
+///         + sizeof((char)'/') \
+///         + OIDCHARS /* dbOid */ \
+///         + sizeof((char)'/') \
+///         + sizeof((char)'t') /* temporary table indicator */ \
+///         + PROCNUMBER_CHARS /* procNumber */ \
+///         + sizeof((char)'_') \
+///         + OIDCHARS /* relNumber */ \
+///         + sizeof((char)'_') \
+///         + FORKNAMECHARS /* forkNames[forkNumber] */ \
+///     )
+/// ```
+///
+/// A size_t, by the sizeofs; the int terms are converted to it.  In
+/// BLOCKLIST: bindgen evaluates it to a bare i32.  sizeof of a string
+/// literal counts its NUL, so sizeof(X) - 1 is the length of X.
+pub const REL_PATH_STR_MAXLEN: usize = PG_TBLSPC_DIR.count_bytes()
+    + size_of::<c_char>()
+    + OIDCHARS as usize
+    + size_of::<c_char>()
+    + TABLESPACE_VERSION_DIRECTORY.count_bytes()
+    + size_of::<c_char>()
+    + OIDCHARS as usize
+    + size_of::<c_char>()
+    + size_of::<c_char>()
+    + PROCNUMBER_CHARS as usize
+    + size_of::<c_char>()
+    + OIDCHARS as usize
+    + size_of::<c_char>()
+    + FORKNAMECHARS as usize;
+
+/* The struct GetRelationPath() returns holds REL_PATH_STR_MAXLEN + 1 chars. */
+const _: () = assert!(size_of::<RelPathStr>() == REL_PATH_STR_MAXLEN + 1);

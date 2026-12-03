@@ -298,6 +298,23 @@ pub unsafe fn table_index_fetch_begin(rel: Relation, flags: uint32) -> *mut Inde
     (*(*rel).rd_tableam).index_fetch_begin.unwrap_unchecked()(rel, flags)
 }
 
+/// Reset index fetch. Typically this will release cross index fetch resources
+/// held in IndexFetchTableData.
+///
+/// ```c
+/// static inline void
+/// table_index_fetch_reset(struct IndexFetchTableData *scan)
+/// {
+///     scan->rel->rd_tableam->index_fetch_reset(scan);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_index_fetch_reset(scan: *mut IndexFetchTableData) {
+    (*(*(*scan).rel).rd_tableam)
+        .index_fetch_reset
+        .unwrap_unchecked()(scan);
+}
+
 /// Release resources and deallocate index fetch.
 ///
 /// ```c
@@ -471,6 +488,34 @@ pub unsafe fn table_tuple_satisfies_snapshot(
     (*(*rel).rd_tableam)
         .tuple_satisfies_snapshot
         .unwrap_unchecked()(rel, slot, snapshot)
+}
+
+/// Determine which index tuples are safe to delete based on their table TID.
+///
+/// Determines which entries from index AM caller's TM_IndexDeleteOp state
+/// point to vacuumable table tuples.  Entries that are found by tableam to be
+/// vacuumable are naturally safe for index AM to delete, and so get directly
+/// marked as deletable.  See comments above TM_IndexDelete and comments above
+/// TM_IndexDeleteOp for full details.
+///
+/// Returns a snapshotConflictHorizon transaction ID that caller places in
+/// its index deletion WAL record.  This might be used during subsequent REDO
+/// of the WAL record when in Hot Standby mode -- a recovery conflict for the
+/// index deletion operation might be required on the standby.
+///
+/// ```c
+/// static inline TransactionId
+/// table_index_delete_tuples(Relation rel, TM_IndexDeleteOp *delstate)
+/// {
+///     return rel->rd_tableam->index_delete_tuples(rel, delstate);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn table_index_delete_tuples(
+    rel: Relation,
+    delstate: *mut TM_IndexDeleteOp,
+) -> TransactionId {
+    (*(*rel).rd_tableam).index_delete_tuples.unwrap_unchecked()(rel, delstate)
 }
 
 /// Insert a tuple from a slot into table AM routine.

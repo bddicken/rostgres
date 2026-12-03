@@ -2,11 +2,14 @@
 
 use core::ffi::*;
 
+use crate::*;
+
 /// `#define LOCKBIT_ON(lockmode) (1 << (lockmode))`
 ///
-/// The C expression is an int.
+/// The C expression is an int.  A `const fn`, since lock.c's conflict
+/// table (a static initializer) is built from it.
 #[inline(always)]
-pub fn LOCKBIT_ON(lockmode: c_int) -> c_int {
+pub const fn LOCKBIT_ON(lockmode: c_int) -> c_int {
     1 << lockmode
 }
 
@@ -14,7 +17,7 @@ pub fn LOCKBIT_ON(lockmode: c_int) -> c_int {
 ///
 /// The C expression is an int.
 #[inline(always)]
-pub fn LOCKBIT_OFF(lockmode: c_int) -> c_int {
+pub const fn LOCKBIT_OFF(lockmode: c_int) -> c_int {
     !(1 << lockmode)
 }
 
@@ -171,4 +174,52 @@ pub unsafe fn GET_VXID_FROM_PGPROC(
 #[inline(always)]
 pub unsafe fn LOCK_LOCKTAG(lock: *const crate::LOCK) -> crate::LockTagType {
     unsafe { (*lock).tag.locktag_type as crate::LockTagType }
+}
+
+/// ```c
+/// #define VirtualTransactionIdIsRecoveredPreparedXact(vxid) \
+///     ((vxid).procNumber == INVALID_PROC_NUMBER)
+/// ```
+///
+/// The C macro takes the struct itself; the twin takes it by value.
+/// `INVALID_PROC_NUMBER` is `(-1)`, an int, as ProcNumber is.
+#[inline(always)]
+pub fn VirtualTransactionIdIsRecoveredPreparedXact(vxid: VirtualTransactionId) -> bool {
+    vxid.procNumber == INVALID_PROC_NUMBER as ProcNumber
+}
+
+/// `#define LOCK_LOCKMETHOD(lock) ((LOCKMETHODID) (lock).tag.locktag_lockmethodid)`
+///
+/// The C macro takes the LOCK itself; the twin takes its address.
+#[inline(always)]
+pub unsafe fn LOCK_LOCKMETHOD(lock: *const LOCK) -> LOCKMETHODID {
+    unsafe { (*lock).tag.locktag_lockmethodid as LOCKMETHODID }
+}
+
+/// ```c
+/// #define PROCLOCK_LOCKMETHOD(proclock) \
+///     LOCK_LOCKMETHOD(*((proclock).tag.myLock))
+/// ```
+///
+/// The C macro takes the PROCLOCK itself; the twin takes its address.
+#[inline(always)]
+pub unsafe fn PROCLOCK_LOCKMETHOD(proclock: *const PROCLOCK) -> LOCKMETHODID {
+    unsafe { LOCK_LOCKMETHOD((*proclock).tag.myLock) }
+}
+
+/// `#define LOCALLOCK_LOCKMETHOD(llock) ((llock).tag.lock.locktag_lockmethodid)`
+///
+/// The C macro takes the LOCALLOCK itself; the twin takes its address.  There
+/// is no cast: the expression is the uint8 field, which callers promote.
+#[inline(always)]
+pub unsafe fn LOCALLOCK_LOCKMETHOD(llock: *const LOCALLOCK) -> uint8 {
+    unsafe { (*llock).tag.lock.locktag_lockmethodid }
+}
+
+/// `#define LOCALLOCK_LOCKTAG(llock) ((LockTagType) (llock).tag.lock.locktag_type)`
+///
+/// The C macro takes the LOCALLOCK itself; the twin takes its address.
+#[inline(always)]
+pub unsafe fn LOCALLOCK_LOCKTAG(llock: *const LOCALLOCK) -> LockTagType {
+    unsafe { (*llock).tag.lock.locktag_type as LockTagType }
 }

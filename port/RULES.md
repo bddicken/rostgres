@@ -73,6 +73,18 @@ behaviour is defined, including the ones that look like accidents.
   compares must not get a twin with the same body in its own crate (the port of
   `btoid8fastcmp`, the same code as `ssup_datum_unsigned_cmp`, belongs to
   another crate and must stay there).
+- An exported C-variadic function (`check_amproc_signature` in
+  `amvalidate.c`) is defined as one: `unsafe extern "C" fn f(…, args: ...)`,
+  which the toolchain in use (rustc 1.100) accepts without a feature gate.
+  Its first statement after `pg_func!` is
+  `let mut ap: ManuallyDrop<VaList> = ManuallyDrop::new(args);`: a `VaList`
+  has a destructor, and an error may leave the frame by `longjmp` (section
+  7). Each `va_arg(ap, T)` is `ap.next_arg::<T>()` with `T` the C's promoted
+  type; the C's `va_end(ap)` is `ManuallyDrop::drop(&mut ap)` at the C's
+  place. Rust starts the list at entry, where the C's `va_start` may come
+  later; that is not observable. The `pg_check_decl!` ends in `...`. Checked
+  so far on arm64 macOS and arm64 Linux only; `elog.c` stays as section 8 of
+  `port/INSTRUCTIONS.md` says until the owner decides.
 
 ## 4. Headers and `pg_sys`
 
@@ -178,7 +190,8 @@ behaviour is defined, including the ones that look like accidents.
   declared with (`relptr_declare(T, name)`), and the reviewer checks every
   call by hand.
 - A static variadic function of the C (`appendJSONKeyValueFmt` in
-  `jsonlog.c`) cannot be defined in stable Rust. It becomes a private macro
+  `jsonlog.c`) could not be defined in stable Rust when it was ported (see
+  section 3 for the form an exported one takes now). It became a private macro
   with the function's name that formats through the checked twin of the
   function the C's body is built on (`psprintf!` there) and passes the
   result to a private function holding the rest of the body. Allowed only

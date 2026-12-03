@@ -266,3 +266,28 @@ pub unsafe fn SET_LOCKTAG_APPLY_TRANSACTION(
     (*locktag).locktag_type = LOCKTAG_APPLY_TRANSACTION as uint8;
     (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
 }
+
+/// ID info for a virtual transaction is its VirtualTransactionId
+///
+/// ```c
+/// #define SET_LOCKTAG_VIRTUALTRANSACTION(locktag,vxid) \
+///     ((locktag).locktag_field1 = (vxid).procNumber, \
+///      (locktag).locktag_field2 = (vxid).localTransactionId, \
+///      (locktag).locktag_field3 = 0, \
+///      (locktag).locktag_field4 = 0, \
+///      (locktag).locktag_type = LOCKTAG_VIRTUALTRANSACTION, \
+///      (locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD)
+/// ```
+///
+/// The C macro takes the VirtualTransactionId itself; so does the twin, by
+/// value.  The int procNumber is converted to the uint32 field, as the
+/// assignment converts it.
+#[inline(always)]
+pub unsafe fn SET_LOCKTAG_VIRTUALTRANSACTION(locktag: *mut LOCKTAG, vxid: VirtualTransactionId) {
+    (*locktag).locktag_field1 = vxid.procNumber as uint32;
+    (*locktag).locktag_field2 = vxid.localTransactionId;
+    (*locktag).locktag_field3 = 0;
+    (*locktag).locktag_field4 = 0;
+    (*locktag).locktag_type = LOCKTAG_VIRTUALTRANSACTION as uint8;
+    (*locktag).locktag_lockmethodid = DEFAULT_LOCKMETHOD as uint8;
+}

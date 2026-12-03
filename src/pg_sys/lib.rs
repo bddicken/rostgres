@@ -242,6 +242,7 @@ mod include {
         pub mod regguts;
     }
     pub mod postmaster {
+        pub mod startup;
         pub mod syslogger;
     }
     pub mod replication {

@@ -668,6 +668,42 @@ pub unsafe fn __assert_failed(
     }
 }
 
+/// `<unistd.h>`: the sysconf() name of the page size.  `#define
+/// _SC_PAGESIZE 29` in the macOS SDK; in glibc an enumerator of an
+/// anonymous enum followed by `#define _SC_PAGESIZE _SC_PAGESIZE` (so not
+/// allowlisted: bindgen would emit it twice), whose value is 30
+/// (bits/confname.h; checked on Linux arm64 with a C program).  An int on
+/// both.
+#[cfg(target_vendor = "apple")]
+pub const _SC_PAGESIZE: c_int = 29;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const _SC_PAGESIZE: c_int = 30;
+
+/// `<fcntl.h>`, glibc: `# define O_DIRECT __O_DIRECT` under __USE_GNU.
+/// Meson compiles the C with -D_GNU_SOURCE on Linux; the bindings are made
+/// without it, so it is given here as the bound `__O_DIRECT` (an int,
+/// `0200000` on arm64 and `040000` on x86-64, from bits/fcntl.h).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const O_DIRECT: c_int = crate::__O_DIRECT;
+
+/// `<fcntl.h>`, glibc, under __USE_GNU (see O_DIRECT):
+/// `#define SYNC_FILE_RANGE_WRITE 2`, an int.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const SYNC_FILE_RANGE_WRITE: c_int = 2;
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+unsafe extern "C" {
+    /// `<fcntl.h>`, glibc, under __USE_GNU (see O_DIRECT):
+    /// `int sync_file_range (int __fd, __off64_t __offset, __off64_t __count,
+    /// unsigned int __flags)`.  The link name is the same with and without
+    /// _FILE_OFFSET_BITS=64 on 64-bit targets.
+    pub fn sync_file_range(fd: c_int, offset: i64, count: i64, flags: c_uint) -> c_int;
+
+    /// `<unistd.h>`, glibc, under __USE_GNU (see O_DIRECT):
+    /// `int syncfs (int __fd)`.
+    pub fn syncfs(fd: c_int) -> c_int;
+}
+
 /// `<errno.h>`: errno is a macro for an lvalue, `(*__error())` on macOS and
 /// FreeBSD and `(*__errno_location())` in glibc and musl.  The twin returns
 /// the pointer; `errno = EINVAL` is `*errno() = EINVAL`.

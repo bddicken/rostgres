@@ -173,6 +173,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(ENFORCE_REGRESSION_TEST_NAME_RESTRICTIONS)',
     'cfg(EXEC_MERGEJOINDEBUG)',
     'cfg(EXEC_NESTLOOPDEBUG)',
+    'cfg(FDDEBUG)',
     'cfg(FSDB)',
     'cfg(GEQO_DEBUG)',
     'cfg(HASH_STATISTICS)',

@@ -20,6 +20,10 @@ use std::process::Command;
 /// definition carries a cast, a suffix, sizeof or offsetof belongs here, with
 /// a correctly typed twin under include/.
 const BLOCKLIST: &[&str] = &[
+    // storage/fd.h: 0x80000000, an unsigned int, where it stands in for
+    // O_DIRECT (macOS); O_DIRECT, an int, elsewhere.  Typed twin in
+    // include/storage/fd.rs.
+    "PG_O_DIRECT",
     // common/hashfn_unstable.h
     "FH_SIZEOF_ACCUM",
     // access/brin_page.h
@@ -912,6 +916,66 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "pread",
     "preadv",
     "pwritev",
+    // storage/file/fd.c.  <unistd.h>: fsync(), fdatasync() (c.h declares it
+    // where the C library does not, HAVE_DECL_FDATASYNC 0 on macOS),
+    // lseek(), dup(), ftruncate(), truncate(), sysconf().  <sys/uio.h> and
+    // <unistd.h> (port/pg_iovec.h): pread(), preadv() and pwritev().
+    // <sys/stat.h>: mkdir().  <sys/mman.h> (system_headers.h): mmap(),
+    // msync(), munmap(), PROT_READ, MAP_SHARED and MS_ASYNC (MAP_FAILED, a
+    // cast, is in libc.rs).  <stdio.h>: popen() and pclose() ($UNIX2003 on
+    // x86-64 macOS).  <dirent.h>: opendir(), readdir() and closedir()
+    // ($INODE64 on x86-64 macOS).  <fcntl.h>: O_CLOEXEC (0x1000000 on
+    // macOS, 02000000 in glibc), O_ACCMODE, F_GETFL, F_NOCACHE, F_FULLFSYNC
+    // and F_RDADVISE (macOS), O_APPEND, O_DSYNC and O_SYNC for storage/fd.h's
+    // check of PG_O_DIRECT (macOS), posix_fadvise() with POSIX_FADV_DONTNEED
+    // and POSIX_FADV_WILLNEED, and posix_fallocate() (glibc), and glibc's
+    // __O_DIRECT (0200000 on arm64, 040000 on x86-64), which is what O_DIRECT
+    // is under _GNU_SOURCE.  Meson compiles the C with -D_GNU_SOURCE on
+    // Linux and the bindings are made without it (with it glibc turns
+    // RLIMIT_*, RUSAGE_SELF and ITIMER_* into enumerators that bindgen then
+    // emits twice, and changes the parameter types of getrlimit(),
+    // getrusage() and setitimer() that other ports call), so O_DIRECT,
+    // sync_file_range(), SYNC_FILE_RANGE_WRITE and syncfs() are in libc.rs
+    // by hand.  <errno.h>: EOPNOTSUPP (102 on macOS, 95 in glibc), EBADF and
+    // EISDIR.  <sys/resource.h>: RLIMIT_NOFILE (8 on macOS, 7 in glibc).
+    // _SC_PAGESIZE is in libc.rs: glibc declares it as an enumerator and as
+    // a macro.
+    "fsync",
+    "fdatasync",
+    "lseek",
+    "dup",
+    "ftruncate",
+    "truncate",
+    "sysconf",
+    // (pread, preadv, pwritev, mmap, munmap, PROT_READ and MAP_SHARED are
+    // listed above, for storage/aio and port/sysv_shmem.c)
+    "mkdir",
+    "msync",
+    "MS_ASYNC",
+    "popen",
+    "pclose",
+    "opendir",
+    "readdir",
+    "closedir",
+    "O_CLOEXEC",
+    "O_ACCMODE",
+    "O_DIRECT",
+    "__O_DIRECT",
+    "O_APPEND",
+    "O_DSYNC",
+    "O_SYNC",
+    "F_GETFL",
+    "F_NOCACHE",
+    "F_FULLFSYNC",
+    "F_RDADVISE",
+    "posix_fadvise",
+    "POSIX_FADV_DONTNEED",
+    "POSIX_FADV_WILLNEED",
+    "posix_fallocate",
+    "EOPNOTSUPP",
+    "EBADF",
+    "EISDIR",
+    "RLIMIT_NOFILE",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1043,6 +1107,24 @@ const MANUAL_CFGS: &[&str] = &[
     "HAVE_LINUX_EIDRM_BUG",
     "__linux__",
     "__CYGWIN__",
+    // storage/file/fd.c (manual_cfgs.h): pg_config_manual.h's
+    // USE_POSIX_FADVISE (HAVE_DECL_POSIX_FADVISE and HAVE_POSIX_FADVISE),
+    // port/darwin.h's HAVE_FSYNC_WRITETHROUGH (HAVE_DECL_F_FULLFSYNC),
+    // storage/fd.h's PG_O_DIRECT_USE_F_NOCACHE, and the system headers'
+    // POSIX_FADV_DONTNEED, POSIX_FADV_WILLNEED (glibc), MS_ASYNC (macOS and
+    // glibc), F_FULLFSYNC, F_NOCACHE (macOS) and O_DIRECT (glibc, under
+    // _GNU_SOURCE, which Meson defines on Linux: manual_cfgs.h tests
+    // glibc's __O_DIRECT there), which fd.c and fd.h test with #if
+    // defined().
+    "USE_POSIX_FADVISE",
+    "HAVE_FSYNC_WRITETHROUGH",
+    "PG_O_DIRECT_USE_F_NOCACHE",
+    "POSIX_FADV_DONTNEED",
+    "POSIX_FADV_WILLNEED",
+    "MS_ASYNC",
+    "F_FULLFSYNC",
+    "F_NOCACHE",
+    "O_DIRECT",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1139,6 +1221,12 @@ const CONFIG_CFGS: &[&str] = &[
     // and EXEC_BACKEND (a MANUAL_CFGS symbol) is not; the IoMethod enum,
     // pgaio_uring_ops and storage/aio/aio.c's tables follow it
     "USE_LIBURING",
+    // storage/file/fd.c: pg_flush_data()'s sync_file_range() (Linux),
+    // SyncDataDirectory()'s syncfs() (Linux), FileFallocate()'s
+    // posix_fallocate() (not macOS); storage/fd.h's FileExtendMethod
+    "HAVE_SYNC_FILE_RANGE",
+    "HAVE_SYNCFS",
+    "HAVE_POSIX_FALLOCATE",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

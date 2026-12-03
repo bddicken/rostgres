@@ -221,4 +221,49 @@ PG_MANUAL_CFG(__linux__)
 PG_MANUAL_CFG(__CYGWIN__)
 #endif
 
+/*
+ * storage/file/fd.c and storage/fd.h: the headers fd.c includes, and the
+ * symbols it and fd.h test with #if defined().  USE_POSIX_FADVISE is
+ * pg_config_manual.h's, HAVE_FSYNC_WRITETHROUGH port/darwin.h's (both come
+ * with c.h), PG_O_DIRECT_USE_F_NOCACHE fd.h's; the rest are the system
+ * headers' (O_DIRECT: see below).
+ */
+#ifndef WIN32
+#include <sys/mman.h>
+#endif
+#include <fcntl.h>
+#include "storage/fd.h"
+#ifdef USE_POSIX_FADVISE
+PG_MANUAL_CFG(USE_POSIX_FADVISE)
+#endif
+#ifdef HAVE_FSYNC_WRITETHROUGH
+PG_MANUAL_CFG(HAVE_FSYNC_WRITETHROUGH)
+#endif
+#ifdef PG_O_DIRECT_USE_F_NOCACHE
+PG_MANUAL_CFG(PG_O_DIRECT_USE_F_NOCACHE)
+#endif
+#ifdef POSIX_FADV_DONTNEED
+PG_MANUAL_CFG(POSIX_FADV_DONTNEED)
+#endif
+#ifdef POSIX_FADV_WILLNEED
+PG_MANUAL_CFG(POSIX_FADV_WILLNEED)
+#endif
+#ifdef MS_ASYNC
+PG_MANUAL_CFG(MS_ASYNC)
+#endif
+#ifdef F_FULLFSYNC
+PG_MANUAL_CFG(F_FULLFSYNC)
+#endif
+#ifdef F_NOCACHE
+PG_MANUAL_CFG(F_NOCACHE)
+#endif
+/*
+ * Meson compiles the C with -D_GNU_SOURCE on Linux, and glibc then defines
+ * O_DIRECT as __O_DIRECT; bindgen runs without it, so glibc's own name is
+ * tested there.
+ */
+#if defined(O_DIRECT) || (defined(__linux__) && defined(__GLIBC__) && defined(__O_DIRECT))
+PG_MANUAL_CFG(O_DIRECT)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

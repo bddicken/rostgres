@@ -55,6 +55,8 @@ const BLOCKLIST: &[&str] = &[
     // access/xact.h
     "MinSizeOfXactInvals",
     "XACT_FLAGS_ACCESSEDTEMPNAMESPACE",
+    "XACT_FLAGS_NEEDIMMEDIATECOMMIT",
+    "XACT_FLAGS_PIPELINING",
     // bootstrap/bootstrap.h: a global whose name ported code uses for
     // locals (tsvector_op.rs), which a glob import would make a compile
     // error; no ported code needs the global itself.
@@ -300,6 +302,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "fputc",
     "fseek",
     "EOF",
+    // tcop/postgres.c: interactive_getc() reads the standalone backend's
+    // input from stdin with getc(), a function in libc on macOS and glibc.
+    "getc",
     // 1024 on macOS, 8192 in glibc: spell.c sizes its buffers with it.
     "BUFSIZ",
     // <fcntl.h>, from c.h: utils/sort/logtape.c and sharedtuplestore.c pass

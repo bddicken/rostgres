@@ -177,6 +177,29 @@ pub unsafe fn pg_atomic_read_u32(ptr: *mut pg_atomic_uint32) -> uint32 {
     core::ptr::read_volatile(&raw const (*ptr).value)
 }
 
+/// pg_atomic_read_membarrier_u32 - read with barrier semantics.
+///
+/// This read is guaranteed to return the current value, provided that the value
+/// is only ever updated via operations with barrier semantics, such as
+/// pg_atomic_compare_exchange_u32() and pg_atomic_write_membarrier_u32().
+/// While this may be less performant than pg_atomic_read_u32(), it may be
+/// easier to reason about correctness with this function in less performance-
+/// sensitive code.
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_read_membarrier_u32_impl` is generic.h's
+/// `pg_atomic_fetch_add_u32_impl(ptr, 0)` (no architecture header defines
+/// it): `__sync_fetch_and_add` (generic-gcc.h) or `lock xaddl` (arch-x86.h),
+/// `fetch_add(0)` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_read_membarrier_u32(ptr: *mut pg_atomic_uint32) -> uint32 {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+
+    AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_add(0, Ordering::SeqCst)
+}
+
 /// pg_atomic_write_u32 - write to atomic variable.
 ///
 /// No barrier semantics.
@@ -306,6 +329,38 @@ pub unsafe fn pg_atomic_fetch_sub_u32(ptr: *mut pg_atomic_uint32, sub_: int32) -
     Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
     Assert!(sub_ != crate::libc::INT_MIN);
     AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_sub(sub_ as uint32, Ordering::SeqCst)
+}
+
+/// pg_atomic_fetch_and_u32 - atomically bit-and and_ with variable
+///
+/// Returns the value of ptr before the arithmetic operation.
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_fetch_and_u32_impl` is generic-gcc.h's
+/// `__sync_fetch_and_and(&ptr->value, and_)` (arch-x86.h has none),
+/// `fetch_and` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_fetch_and_u32(ptr: *mut pg_atomic_uint32, and_: uint32) -> uint32 {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+    AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_and(and_, Ordering::SeqCst)
+}
+
+/// pg_atomic_fetch_or_u32 - atomically bit-or or_ with variable
+///
+/// Returns the value of ptr before the arithmetic operation.
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_fetch_or_u32_impl` is generic-gcc.h's
+/// `__sync_fetch_and_or(&ptr->value, or_)` (arch-x86.h has none),
+/// `fetch_or` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_fetch_or_u32(ptr: *mut pg_atomic_uint32, or_: uint32) -> uint32 {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+    AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_or(or_, Ordering::SeqCst)
 }
 
 /// pg_atomic_write_membarrier_u32 - write with barrier semantics.

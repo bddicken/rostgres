@@ -651,6 +651,23 @@ pub unsafe fn errno() -> *mut c_int {
     __errno_location()
 }
 
+/// `<signal.h>`: add a signal to a signal set.
+///
+/// The macOS SDK declares a function and then hides it behind a macro, which
+/// is what the compiled C uses (__sigbits() is quoted at sigdelset()):
+///
+/// ```c
+/// #define sigaddset(set, signo)   (*(set) |= __sigbits(signo), 0)
+/// ```
+///
+/// In glibc and FreeBSD sigaddset() is a function, declared below.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn sigaddset(set: *mut crate::sigset_t, signo: c_int) -> c_int {
+    *set |= __sigbits(signo);
+    0
+}
+
 /// `<signal.h>`: remove a signal from a signal set.
 ///
 /// The macOS SDK declares a function and then hides it behind a macro, which
@@ -689,6 +706,8 @@ fn __sigbits(__signo: c_int) -> c_uint {
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 unsafe extern "C" {
+    /// `<signal.h>`: a function in glibc, musl and FreeBSD.
+    pub fn sigaddset(set: *mut crate::sigset_t, signo: c_int) -> c_int;
     /// `<signal.h>`: a function in glibc, musl and FreeBSD.
     pub fn sigdelset(set: *mut crate::sigset_t, signo: c_int) -> c_int;
 }
@@ -731,6 +750,174 @@ unsafe extern "C" {
     pub fn sigemptyset(set: *mut crate::sigset_t) -> c_int;
     /// `<signal.h>`: a function in glibc, musl and FreeBSD.
     pub fn sigfillset(set: *mut crate::sigset_t) -> c_int;
+}
+
+/*
+ * `<sys/resource.h>`: the counters of struct rusage after ru_stime.
+ *
+ * macOS declares each as a plain `long ru_X;`.  glibc
+ * (bits/types/struct_rusage.h) wraps each in an anonymous union with a
+ * word-sized twin, which bindgen names __bindgen_anon_1 to
+ * __bindgen_anon_14 in declaration order: ru_maxrss, ru_ixrss, ru_idrss,
+ * ru_isrss, ru_minflt, ru_majflt, ru_nswap, ru_inblock, ru_oublock,
+ * ru_msgsnd, ru_msgrcv, ru_nsignals, ru_nvcsw, ru_nivcsw.  So `r.ru_X` in
+ * C is `ru_X(&raw const r)` here.  Both union members are 8 bytes on LP64
+ * (long and __syscall_slong_t), so reading the long member reads what the
+ * kernel stored.  Another platform has no twin and fails to compile.
+ */
+
+/// `r->ru_maxrss`.  macOS: `long ru_maxrss;`.  glibc:
+/// `__extension__ union { long int ru_maxrss; __syscall_slong_t __ru_maxrss_word; };`
+/// (the 1st union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_maxrss(r: *const crate::rusage) -> c_long {
+    (*r).ru_maxrss
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_maxrss(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_1.ru_maxrss
+}
+
+/// `r->ru_minflt`.  macOS: `long ru_minflt;`.  glibc:
+/// `__extension__ union { long int ru_minflt; __syscall_slong_t __ru_minflt_word; };`
+/// (the 5th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_minflt(r: *const crate::rusage) -> c_long {
+    (*r).ru_minflt
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_minflt(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_5.ru_minflt
+}
+
+/// `r->ru_majflt`.  macOS: `long ru_majflt;`.  glibc:
+/// `__extension__ union { long int ru_majflt; __syscall_slong_t __ru_majflt_word; };`
+/// (the 6th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_majflt(r: *const crate::rusage) -> c_long {
+    (*r).ru_majflt
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_majflt(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_6.ru_majflt
+}
+
+/// `r->ru_nswap`.  macOS: `long ru_nswap;`.  glibc:
+/// `__extension__ union { long int ru_nswap; __syscall_slong_t __ru_nswap_word; };`
+/// (the 7th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_nswap(r: *const crate::rusage) -> c_long {
+    (*r).ru_nswap
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_nswap(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_7.ru_nswap
+}
+
+/// `r->ru_inblock`.  macOS: `long ru_inblock;`.  glibc:
+/// `__extension__ union { long int ru_inblock; __syscall_slong_t __ru_inblock_word; };`
+/// (the 8th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_inblock(r: *const crate::rusage) -> c_long {
+    (*r).ru_inblock
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_inblock(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_8.ru_inblock
+}
+
+/// `r->ru_oublock`.  macOS: `long ru_oublock;`.  glibc:
+/// `__extension__ union { long int ru_oublock; __syscall_slong_t __ru_oublock_word; };`
+/// (the 9th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_oublock(r: *const crate::rusage) -> c_long {
+    (*r).ru_oublock
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_oublock(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_9.ru_oublock
+}
+
+/// `r->ru_msgsnd`.  macOS: `long ru_msgsnd;`.  glibc:
+/// `__extension__ union { long int ru_msgsnd; __syscall_slong_t __ru_msgsnd_word; };`
+/// (the 10th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_msgsnd(r: *const crate::rusage) -> c_long {
+    (*r).ru_msgsnd
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_msgsnd(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_10.ru_msgsnd
+}
+
+/// `r->ru_msgrcv`.  macOS: `long ru_msgrcv;`.  glibc:
+/// `__extension__ union { long int ru_msgrcv; __syscall_slong_t __ru_msgrcv_word; };`
+/// (the 11th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_msgrcv(r: *const crate::rusage) -> c_long {
+    (*r).ru_msgrcv
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_msgrcv(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_11.ru_msgrcv
+}
+
+/// `r->ru_nsignals`.  macOS: `long ru_nsignals;`.  glibc:
+/// `__extension__ union { long int ru_nsignals; __syscall_slong_t __ru_nsignals_word; };`
+/// (the 12th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_nsignals(r: *const crate::rusage) -> c_long {
+    (*r).ru_nsignals
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_nsignals(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_12.ru_nsignals
+}
+
+/// `r->ru_nvcsw`.  macOS: `long ru_nvcsw;`.  glibc:
+/// `__extension__ union { long int ru_nvcsw; __syscall_slong_t __ru_nvcsw_word; };`
+/// (the 13th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_nvcsw(r: *const crate::rusage) -> c_long {
+    (*r).ru_nvcsw
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_nvcsw(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_13.ru_nvcsw
+}
+
+/// `r->ru_nivcsw`.  macOS: `long ru_nivcsw;`.  glibc:
+/// `__extension__ union { long int ru_nivcsw; __syscall_slong_t __ru_nivcsw_word; };`
+/// (the 14th union of struct rusage).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn ru_nivcsw(r: *const crate::rusage) -> c_long {
+    (*r).ru_nivcsw
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub unsafe fn ru_nivcsw(r: *const crate::rusage) -> c_long {
+    (*r).__bindgen_anon_14.ru_nivcsw
 }
 
 /// `<netinet/in.h>`: the IPv4 wildcard address.  `(u_int32_t)0x00000000`

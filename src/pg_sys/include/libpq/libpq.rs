@@ -39,6 +39,15 @@ pub unsafe fn pq_flush() -> c_int {
     (*PqCommMethods).flush.unwrap_unchecked()()
 }
 
+/// `#define pq_comm_reset() (PqCommMethods->comm_reset())`
+///
+/// The call goes through the function pointer without a NULL test, as the
+/// C's does.  The function pointer returns nothing.
+#[inline(always)]
+pub unsafe fn pq_comm_reset() {
+    (*PqCommMethods).comm_reset.unwrap_unchecked()()
+}
+
 /// `#define PQ_LARGE_MESSAGE_LIMIT (MaxAllocSize - 1)`
 ///
 /// Callers of pq_getmessage() must supply a maximum expected message size.

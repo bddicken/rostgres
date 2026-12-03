@@ -135,7 +135,10 @@ const _: () = {
  *		BeginCommand - initialize the destination at start of command
  * ----------------
  */
+/* a function of its own in the C (dest.c): not inlined into postgres.rs
+ * in this crate, for the stack depth under exec_simple_query (pg2b) */
 #[unsafe(no_mangle)]
+#[inline(never)]
 pub unsafe extern "C" fn BeginCommand(_commandTag: CommandTag, _dest: CommandDest) {
     /* Nothing to do at present */
 }
@@ -253,7 +256,10 @@ pub unsafe extern "C" fn EndCommandExtended(
     }
 }
 
+/* a function of its own in the C (dest.c): not inlined into postgres.rs
+ * in this crate, for the stack depth under exec_simple_query (pg2b) */
 #[unsafe(no_mangle)]
+#[inline(never)]
 pub unsafe extern "C" fn EndCommand(
     qc: *const QueryCompletion,
     dest: CommandDest,
@@ -285,7 +291,10 @@ pub unsafe extern "C" fn EndReplicationCommand(commandTag: *const c_char) {
  *		to an Execute message in the extended query protocol.
  * ----------------
  */
+/* a function of its own in the C (dest.c): not inlined into postgres.rs
+ * in this crate, for the stack depth under exec_simple_query (pg2b) */
 #[unsafe(no_mangle)]
+#[inline(never)]
 pub unsafe extern "C" fn NullCommand(dest: CommandDest) {
     match dest {
         DestRemote | DestRemoteExecute | DestRemoteSimple => {
@@ -311,7 +320,10 @@ pub unsafe extern "C" fn NullCommand(dest: CommandDest) {
  *		most other places and thus reduce the number of separate packets sent.
  * ----------------
  */
+/* a function of its own in the C (dest.c): not inlined into postgres.rs
+ * in this crate, for the stack depth under exec_simple_query (pg2b) */
 #[unsafe(no_mangle)]
+#[inline(never)]
 pub unsafe extern "C" fn ReadyForQuery(dest: CommandDest) {
     match dest {
         DestRemote | DestRemoteExecute | DestRemoteSimple => {

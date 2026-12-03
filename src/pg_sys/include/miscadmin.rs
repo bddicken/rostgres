@@ -183,6 +183,18 @@ pub unsafe fn AmStartupProcess() -> bool {
     core::ptr::read(&raw const crate::MyBackendType) == crate::B_STARTUP
 }
 
+/// `#define AmWalReceiverProcess() (MyBackendType == B_WAL_RECEIVER)`
+#[inline(always)]
+pub unsafe fn AmWalReceiverProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_WAL_RECEIVER
+}
+
+/// `#define AmIoWorkerProcess() (MyBackendType == B_IO_WORKER)`
+#[inline(always)]
+pub unsafe fn AmIoWorkerProcess() -> bool {
+    core::ptr::read(&raw const crate::MyBackendType) == crate::B_IO_WORKER
+}
+
 /// `#define START_CRIT_SECTION()  (CritSectionCount++)`
 ///
 /// CritSectionCount is `volatile uint32`: one load and one store.

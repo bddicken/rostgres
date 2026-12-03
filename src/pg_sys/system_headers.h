@@ -176,3 +176,68 @@ PG_LIBXML_CFG(LIBXML_HAS_DEPRECATED_MEMORY_ALLOCATION_FUNCTIONS)
 #ifdef HAVE_IFADDRS_H
 #include <ifaddrs.h>
 #endif
+
+/*
+ * libpq/auth.c: <pwd.h> for getpwuid_r() and struct passwd (peer
+ * authentication); socket(), bind(), connect(), send() and recv() come
+ * from <sys/socket.h>, which libpq/pqcomm.h includes.
+ */
+#include <pwd.h>
+
+/*
+ * libpq/auth.c: the PAM headers, under the same #ifdefs.  Only the items
+ * build.rs names in SYSTEM_ALLOWLIST are emitted.  The include directories
+ * are Meson's for the pam dependency, if it has any.
+ *
+ * auth.c's PG_PAM_CONST follows _PAM_LEGACY_NONCONST, which a PAM header
+ * may define (it decides whether the conversation function's msg
+ * parameter points to const); the test is made here, after the headers,
+ * and reported as a cfg of the same name (MANUAL_CFGS in build.rs;
+ * PG_MANUAL_CFG is defined by manual_cfgs.h, which wrapper.h includes
+ * first).
+ */
+#ifdef USE_PAM
+#ifdef HAVE_PAM_PAM_APPL_H
+#include <pam/pam_appl.h>
+#endif
+#ifdef HAVE_SECURITY_PAM_APPL_H
+#include <security/pam_appl.h>
+#endif
+#ifdef _PAM_LEGACY_NONCONST
+PG_MANUAL_CFG(_PAM_LEGACY_NONCONST)
+#endif
+#endif							/* USE_PAM */
+
+/* libpq/auth.c: auth_userokay(), under the same #ifdef */
+#ifdef USE_BSD_AUTH
+#include <bsd_auth.h>
+#endif
+
+/*
+ * libpq/auth.c: the LDAP header, under the same #ifdefs and with the same
+ * LDAP_DEPRECATED, which makes OpenLDAP's <ldap.h> declare ldap_init(),
+ * ldap_simple_bind_s(), ldap_search_s() and ldap_unbind().  The include
+ * directories are Meson's for the ldap dependency, if it has any.
+ *
+ * auth.c supplies three macros where <ldap.h> lacks them
+ * (#ifndef LDAP_OPT_DIAGNOSTIC_MESSAGE, LDAP_NO_ATTRS, LDAPS_PORT); which
+ * of them the header defines is reported as a cfg of the same name
+ * (MANUAL_CFGS in build.rs).
+ */
+#ifdef USE_LDAP
+#ifndef WIN32
+#define LDAP_DEPRECATED 1
+#include <ldap.h>
+#else
+#include <winldap.h>
+#endif
+#ifdef LDAP_OPT_DIAGNOSTIC_MESSAGE
+PG_MANUAL_CFG(LDAP_OPT_DIAGNOSTIC_MESSAGE)
+#endif
+#ifdef LDAP_NO_ATTRS
+PG_MANUAL_CFG(LDAP_NO_ATTRS)
+#endif
+#ifdef LDAPS_PORT
+PG_MANUAL_CFG(LDAPS_PORT)
+#endif
+#endif							/* USE_LDAP */

@@ -28,3 +28,30 @@ pub unsafe fn XLogLogicalInfoActive() -> bool {
 pub unsafe fn XLogIsNeeded() -> bool {
     wal_level >= WAL_LEVEL_REPLICA as core::ffi::c_int
 }
+
+/// Is WAL archiving enabled (always or only while server is running normally)?
+///
+/// ```c
+/// #define XLogArchivingActive() \
+///     (AssertMacro(XLogArchiveMode == ARCHIVE_MODE_OFF || wal_level >= WAL_LEVEL_REPLICA), XLogArchiveMode > ARCHIVE_MODE_OFF)
+/// ```
+///
+/// XLogArchiveMode and wal_level are ints, compared with the enumerators
+/// as ints.
+#[inline(always)]
+pub unsafe fn XLogArchivingActive() -> bool {
+    crate::Assert!(
+        XLogArchiveMode == ARCHIVE_MODE_OFF as core::ffi::c_int
+            || wal_level >= WAL_LEVEL_REPLICA as core::ffi::c_int
+    );
+    XLogArchiveMode > ARCHIVE_MODE_OFF as core::ffi::c_int
+}
+
+/// Do we need to WAL-log information required only for Hot Standby and
+/// logical replication?
+///
+/// `#define XLogStandbyInfoActive() (wal_level >= WAL_LEVEL_REPLICA)`
+#[inline(always)]
+pub unsafe fn XLogStandbyInfoActive() -> bool {
+    wal_level >= WAL_LEVEL_REPLICA as core::ffi::c_int
+}

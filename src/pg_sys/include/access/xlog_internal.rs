@@ -55,3 +55,42 @@ pub unsafe fn XLogFileName(
         (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32
     );
 }
+
+/// ```c
+/// static inline bool
+/// IsTLHistoryFileName(const char *fname)
+/// {
+///     return (strlen(fname) == 8 + strlen(".history") &&
+///             strspn(fname, "0123456789ABCDEF") == 8 &&
+///             strcmp(fname + 8, ".history") == 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn IsTLHistoryFileName(fname: *const c_char) -> bool {
+    crate::libc::strlen(fname) == 8 + crate::libc::strlen(c".history".as_ptr())
+        && crate::libc::strspn(fname, c"0123456789ABCDEF".as_ptr()) == 8
+        && crate::libc::strcmp(fname.add(8), c".history".as_ptr()) == 0
+}
+
+/// ```c
+/// static inline void
+/// StatusFilePath(char *path, const char *xlog, const char *suffix)
+/// {
+///     snprintf(path, MAXPGPATH, XLOGDIR "/archive_status/%s%s", xlog, suffix);
+/// }
+/// ```
+///
+/// XLOGDIR is "pg_wal", written out in the format (checked below).
+#[inline(always)]
+pub unsafe fn StatusFilePath(path: *mut c_char, xlog: *const c_char, suffix: *const c_char) {
+    crate::snprintf!(
+        path,
+        MAXPGPATH as usize,
+        "pg_wal/archive_status/%s%s",
+        xlog,
+        suffix
+    );
+}
+
+/* the XLOGDIR pasted into StatusFilePath()'s format */
+const _: () = assert!(matches!(XLOGDIR.to_bytes(), b"pg_wal"));

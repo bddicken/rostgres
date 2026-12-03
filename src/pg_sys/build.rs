@@ -562,6 +562,15 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "fclose",
     "setvbuf",
     "ftello",
+    // postmaster/fork_process.c: <unistd.h>, fork() (getpid() is
+    // libc.rs's); <sys/time.h>, getitimer() and ITIMER_PROF, under the
+    // developer symbol LINUX_PROFILE.  postmaster/interrupt.c: <unistd.h>,
+    // _exit().  The auxiliary processes' signal set-up: <signal.h>, SIGHUP,
+    // SIGUSR1, SIGUSR2 and SIGCHLD (30, 31 and 20 for the last three on
+    // macOS, 10, 12 and 17 in glibc on x86-64 and aarch64).
+    "fork",
+    "getitimer",
+    "ITIMER_PROF",
     "SIGHUP",
     "SIGUSR1",
     "SIGUSR2",
@@ -598,8 +607,9 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "SOL_SOCKET",
     "SO_KEEPALIVE",
     "SO_REUSEADDR",
-    "IPPROTO_TCP",
-    "IPPROTO_IPV6",
+    // IPPROTO_TCP and IPPROTO_IPV6 are in libc.rs, by hand: glibc declares
+    // each both as an enumerator and as a macro of the same name, and
+    // bindgen then emits two constants of one name.
     "IPV6_V6ONLY",
     "TCP_NODELAY",
     "TCP_KEEPIDLE",
@@ -658,6 +668,96 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // libpq/crypt.c: timingsafe_bcmp(), in <string.h> on macOS; where the C
     // library has none, port.h declares the src/port one (as for strlcpy).
     "timingsafe_bcmp",
+    // libpq/be-fsstubs.c: <sys/stat.h>, S_IRUSR, S_IWUSR, S_IRGRP and
+    // S_IROTH, the mode lo_export() creates its file with (int constants:
+    // 0000400, 0000200, 0000040 and 0000004 on macOS; `__S_IREAD`,
+    // `__S_IWRITE`, `(S_IRUSR >> 3)` and `(S_IRGRP >> 3)` in glibc).
+    "S_IRGRP",
+    "S_IROTH",
+    // libpq/auth-scram.c: timingsafe_bcmp(), from <string.h> on macOS and
+    // FreeBSD; where the C library lacks it (glibc), port.h declares
+    // src/port's and the --allowlist-file of src/include binds that.
+    // libpq/auth-oauth.c: explicit_bzero(), from <string.h> in glibc and
+    // FreeBSD; where the C library lacks it (macOS), port.h declares
+    // src/port's and the --allowlist-file of src/include binds that.
+    "explicit_bzero",
+    // libpq/auth.c.  Ident: socket(), bind(), connect(), send(), recv()
+    // from <sys/socket.h>, AI_NUMERICHOST from <netdb.h> and SOCK_STREAM
+    // (libpq/pqcomm.h includes both); calloc() from <stdlib.h> (PAM).  Peer:
+    // getpeereid() from <unistd.h> (where the C library has none, port.h
+    // declares the src/port one), getpwuid_r() and struct passwd from
+    // <pwd.h> (system_headers.h), ENOSYS from <errno.h>.
+    "connect",
+    "AI_NUMERICHOST",
+    "calloc",
+    "getpeereid",
+    "getpwuid_r",
+    "passwd",
+    "ENOSYS",
+    // libpq/auth.c: <security/pam_appl.h> (system_headers.h, under USE_PAM).
+    // OpenPAM (macOS, FreeBSD) defines the PAM_ constants as enumerators of
+    // anonymous enums, Linux-PAM as macros: the port converts each to int
+    // where the C uses it.
+    "pam_start",
+    "pam_set_item",
+    "pam_authenticate",
+    "pam_acct_mgmt",
+    "pam_end",
+    "pam_strerror",
+    "pam_handle_t",
+    "pam_conv",
+    "pam_message",
+    "pam_response",
+    "PAM_SUCCESS",
+    "PAM_CONV_ERR",
+    "PAM_MAX_NUM_MSG",
+    "PAM_PROMPT_ECHO_OFF",
+    "PAM_ERROR_MSG",
+    "PAM_TEXT_INFO",
+    "PAM_USER",
+    "PAM_RHOST",
+    "PAM_CONV",
+    // libpq/auth.c: <ldap.h> (system_headers.h, under USE_LDAP)
+    "LDAP",
+    "LDAPMessage",
+    "ldap_dn2domain",
+    "ldap_domain2hostlist",
+    "ldap_memfree",
+    "ldap_initialize",
+    "ldap_init",
+    "ldap_err2string",
+    "ldap_set_option",
+    "ldap_get_option",
+    "ldap_unbind",
+    "ldap_start_tls_s",
+    "ldap_simple_bind_s",
+    "ldap_search_s",
+    "ldap_msgfree",
+    "ldap_count_entries",
+    "ldap_first_entry",
+    "ldap_get_dn",
+    "LDAP_VERSION3",
+    "LDAP_SUCCESS",
+    "LDAP_OPT_PROTOCOL_VERSION",
+    "LDAP_OPT_ERROR_NUMBER",
+    "LDAP_OPT_DIAGNOSTIC_MESSAGE",
+    "LDAP_OPT_ERROR_STRING",
+    "LDAP_NO_ATTRS",
+    "LDAP_PORT",
+    "LDAPS_PORT",
+    // libpq/auth.c: <gssapi/gssapi.h> (libpq/pg-gssapi.h, under
+    // ENABLE_GSS).  GSS_S_ and GSS_C_DELEG_FLAG are int constants; the
+    // GSS_C_NO_ constants, which the header defines as casts of 0 to a
+    // pointer type, have twins in libc.rs and are not
+    // listed here.
+    "gss_accept_sec_context",
+    "gss_release_buffer",
+    "gss_display_name",
+    "GSS_C_DELEG_FLAG",
+    "GSS_S_COMPLETE",
+    "GSS_S_CONTINUE_NEEDED",
+    // libpq/auth.c: <bsd_auth.h> (system_headers.h, under USE_BSD_AUTH)
+    "auth_userokay",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -740,6 +840,15 @@ const MANUAL_CFGS: &[&str] = &[
     // getifaddrs() neither is ever set).
     "SIOCGIFCONF",
     "_SIZEOF_ADDR_IFREQ",
+    // port/win32_port.h's (Windows, not Cygwin): libpq/libpq-be.h (Port's
+    // gss member) and libpq/auth.c's SSPI authentication.
+    "ENABLE_SSPI",
+    // The PAM and LDAP headers' (system_headers.h, under USE_PAM and
+    // USE_LDAP): libpq/auth.c tests them with #ifdef and #ifndef.
+    "_PAM_LEGACY_NONCONST",
+    "LDAP_OPT_DIAGNOSTIC_MESSAGE",
+    "LDAP_NO_ATTRS",
+    "LDAPS_PORT",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -807,6 +916,12 @@ const CONFIG_CFGS: &[&str] = &[
     // of a struct ifreq in the SIOCGIFCONF one
     "HAVE_GETIFADDRS",
     "HAVE_STRUCT_SOCKADDR_SA_LEN",
+    // libpq/auth.c: the authentication methods built in, and the PAM and
+    // LDAP headers in system_headers.h
+    "USE_PAM",
+    "USE_BSD_AUTH",
+    "USE_LDAP",
+    "HAVE_LDAP_INITIALIZE",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -1114,6 +1229,8 @@ fn main() {
         ("USE_OPENSSL", "ssl"),
         ("ENABLE_GSS", "gssapi"),
         ("USE_LIBXML", "libxml"),
+        ("USE_PAM", "pam"),
+        ("USE_LDAP", "ldap"),
     ] {
         if !pg_config_defines(&pg_config, symbol) {
             continue;

@@ -62,6 +62,7 @@ use core::ptr::{null_mut, write_volatile};
 
 #[cfg(ENABLE_GSS)]
 use pg_sys::libc::{GSS_C_NO_CONTEXT, GSS_C_NO_CREDENTIAL};
+use pg_sys::libc::{IPPROTO_IPV6, IPPROTO_TCP};
 use pg_sys::libc::{errno, memcpy, memmove, strlen, strtoul};
 use pg_sys::*;
 
@@ -140,11 +141,12 @@ const PG_TCP_KEEPALIVE_IDLE_STR: &CStr = c"TCP_KEEPALIVE";
 /* #endif */
 
 /*
- * SOCK_STREAM, IPPROTO_TCP and IPPROTO_IPV6 are macros in the macOS SDK
- * (ints in the bindings) but enumerators in glibc (<bits/socket_type.h>,
- * <netinet/in.h>), where the bindings give them the enum's unsigned type:
- * each use converts with `as _`, as the C's implicit conversion to int
- * does (the values are small).
+ * SOCK_STREAM is a macro in the macOS SDK (an int in the bindings) but an
+ * enumerator in glibc (<bits/socket_type.h>), where the bindings give it
+ * the enum's unsigned type: each use converts with `as _`, as the C's
+ * implicit conversion to int does (the value is small).  IPPROTO_TCP and
+ * IPPROTO_IPV6 come from libc.rs (see there) and are converted the same
+ * way.
  */
 
 /*

@@ -237,6 +237,14 @@ pub type u_int = c_uint;
 /// supports.
 pub const AF_INET: c_int = 2;
 
+/// `<netinet/in.h>`: the protocol numbers of TCP and IPv6, 6 and 41 on
+/// every platform (they are assigned by IANA).  By hand because glibc
+/// declares each both as an enumerator of an anonymous enum and as a macro
+/// of the same name (`#define IPPROTO_TCP IPPROTO_TCP`), and bindgen then
+/// emits two constants of one name; the macOS SDK has plain macros.
+pub const IPPROTO_TCP: c_int = 6;
+pub const IPPROTO_IPV6: c_int = 41;
+
 /// `<errno.h>`: error numbers.  Only EINVAL has the same value everywhere;
 /// the others are given for the platforms whose values have been checked
 /// against the system header, so that a new platform fails to compile
@@ -562,6 +570,15 @@ pub const GSS_C_NO_CONTEXT: crate::gss_ctx_id_t = core::ptr::null_mut();
 /// `<gssapi/gssapi.h>`: `#define GSS_C_NO_CREDENTIAL ((gss_cred_id_t) 0)`
 #[cfg(ENABLE_GSS)]
 pub const GSS_C_NO_CREDENTIAL: crate::gss_cred_id_t = core::ptr::null_mut();
+
+/// `<gssapi/gssapi.h>`: `#define GSS_C_NO_BUFFER ((gss_buffer_t) 0)`
+#[cfg(ENABLE_GSS)]
+pub const GSS_C_NO_BUFFER: crate::gss_buffer_t = core::ptr::null_mut();
+
+/// `<gssapi/gssapi.h>`:
+/// `#define GSS_C_NO_CHANNEL_BINDINGS ((gss_channel_bindings_t) 0)`
+#[cfg(ENABLE_GSS)]
+pub const GSS_C_NO_CHANNEL_BINDINGS: crate::gss_channel_bindings_t = core::ptr::null_mut();
 
 /// `<assert.h>`: `assert(e)`.
 ///

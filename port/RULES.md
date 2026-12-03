@@ -415,14 +415,236 @@ PG_END_TRY(pg_try);
   the error), a `move` closure, a `return` in the body, and any spelling other
   than the one above. It cannot see a `&mut` handed to a function in the body;
   the reviewer checks that.
-- `PG_ENSURE_ERROR_CLEANUP` (`storage/ipc.h`) has no twin yet. Built on these,
-  it is `before_shmem_exit(f, arg)`; a `PG_TRY` whose body ends with
+- `PG_ENSURE_ERROR_CLEANUP` (`storage/ipc.h`) has a twin built on these, in
+  `src/pg_sys/include/storage/ipc.rs`: a function taking the body closure. It
+  is `before_shmem_exit(f, arg)`; a `PG_TRY` whose body ends with
   `cancel_before_shmem_exit(f, arg)`; a `PG_CATCH` that calls
   `cancel_before_shmem_exit(f, arg)`, `f(0, arg)` and `PG_RE_THROW()`; and
-  `PG_END_TRY`. Write it as a function taking the body closure, next to the C
-  macro's header.
+  `PG_END_TRY`. The body closure is under the same conditions as a `PG_TRY`
+  body.
 - None of this exists after phase F (PLAN.md), when errors become Rust
   unwinding and a TRY block becomes `catch_unwind`.
+
+### The `sigsetjmp()` block at the bottom of the exception stack
+
+Most postmaster children's main functions (`postgres.c`, `walwriter.c`,
+`bgwriter.c`, `checkpointer.c`, `autovacuum.c` twice, `bgworker.c`,
+`walsummarizer.c`, `slotsync.c`, `method_worker.c`) do not use `PG_TRY` for
+their error handler. Neither does `pgarch.c`'s `pgarch_archiveXlog()`. They
+call `sigsetjmp(local_sigjmp_buf, 1)` themselves and point `PG_exception_stack`
+at their own buffer, so that an error raised during error recovery still has a
+handler.
+
+As for `PG_TRY`, the `sigsetjmp()` stays in C. `pg_rust_sigsetjmp_block()` and
+`pg_rust_sigsetjmp_if_else()` in `src/pg_sys/pg_rust_try.c` hold the buffer.
+The recovery code, and the code that runs under the handler, become two
+closures. The twins are `sigsetjmp_block()` and `sigsetjmp_if_else()` in
+`src/pg_sys/include/utils/elog.rs`.
+
+```c
+sigjmp_buf	local_sigjmp_buf;
+...
+if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+{
+    recovery;
+}
+
+/* We can now handle ereport(ERROR) */
+PG_exception_stack = &local_sigjmp_buf;
+rest of the function;
+}
+```
+```rust
+/* sigjmp_buf local_sigjmp_buf: in sigsetjmp_block() */
+...
+sigsetjmp_block(
+    || {
+        recovery;
+    },
+    || {
+        /* We can now handle ereport(ERROR) */
+        /* PG_exception_stack = &local_sigjmp_buf; (sigsetjmp_block's) */
+        rest of the function;
+    },
+);
+}
+```
+
+and the if/else form (`pgarch.c`), whose recovery does not go back to the code
+it interrupted:
+
+```c
+if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+{
+    recovery;
+}
+else
+{
+    PG_exception_stack = &local_sigjmp_buf;
+    body;
+}
+code after;
+```
+```rust
+sigsetjmp_if_else(
+    || {
+        recovery;
+    },
+    || {
+        /* PG_exception_stack = &local_sigjmp_buf; (sigsetjmp_if_else's) */
+        body;
+    },
+);
+code after;
+```
+
+**What the twins do on each path is what the C does.**
+
+- First pass: `sigsetjmp(…, 1)` saves the signal mask in force at the call
+  (`PG_TRY` passes 0), and the recovery closure is not called.
+  `PG_exception_stack` is set to the C function's buffer, and the second
+  closure is called.
+- Every error raised while `PG_exception_stack` points there, in the second
+  closure or in the recovery code itself, comes back with the saved mask and
+  calls the recovery closure from its top.
+- With `sigsetjmp_block`, when recovery returns, `PG_exception_stack` is set
+  again and the rest is called again from its top. The C re-executes the
+  statements after the `if` in the same way.
+- With `sigsetjmp_if_else`, the twin returns after recovery instead.
+- Neither twin touches `error_context_stack`, `InterruptHoldoffCount` or
+  anything else. The recovery code resets them by hand, as in C.
+
+**Shape.**
+
+- The code before the `if` stays before the call, in the enclosing function.
+- With `sigsetjmp_block`, every statement after the `if` block, to the end of
+  the function, is in the second closure. The call is the last statement of the
+  function's body: not of an `if`, a loop or another closure.
+  - When the rest returns, `PG_exception_stack` points into the C helper's
+    frame, which is gone, and the enclosing function returns at once. The C
+    function likewise returns with `PG_exception_stack` pointing at its own
+    dead buffer.
+  - These functions are `pg_noreturn` in the headers. Their bindings return
+    `()`, and the port declares them so.
+- With `sigsetjmp_if_else`, the first closure is the `if` block, and the second
+  is the `else` block without its first statement. The code after the if/else
+  stays after the call.
+  - Both blocks must point `PG_exception_stack` elsewhere before they end, as
+    `pgarch.c`'s do. The buffer ends with the call, where the C's lives until
+    its function returns.
+- The comment and the assignment `PG_exception_stack = &local_sigjmp_buf;` stay
+  at the top of the second closure, as comments.
+- Forbidden in either closure, as in a `PG_TRY` body: `return`, `?`, `break` or
+  `continue` to a loop outside it, and `move`. The recovery code may end in
+  `proc_exit()`, or raise again; it then runs again from its top, as in C.
+- `pg_rust_sigsetjmp_block()`, `pg_rust_sigsetjmp_if_else()` and
+  `pg_rust_try()` are never called directly. The twins are called only by their
+  own names, never through `use … as`.
+
+**Locals.**
+
+1. Every local the C declares before the `if` is declared in the enclosing
+   function, where the C declares it (section 2), with an initializer: the zero
+   value where the C has none. A local the C declares in the code after the
+   block is declared at the same place inside the second closure. A local of
+   the enclosing function that the rest changes therefore keeps, on the next
+   pass, the last value stored to it.
+2. The three conditions of `PG_TRY` apply to every local that either closure
+   writes, whether or not the C marks it `volatile`:
+   - It has an initializer.
+   - Neither closure is a `move` closure.
+   - Inside either closure, no `&mut` to the local, or to any part of it,
+     reaches a Rust function or method. That includes the implicit `&mut self`
+     of a method call.
+3. A local that both closures use, and that either of them writes, is reached
+   in both through one raw pointer, taken in the enclosing function before the
+   call: `let x_p = &raw mut x;` (`x.as_mut_ptr()` for a `MaybeUninit`).
+   - Every use inside either closure is `*x_p`, `(*x_p).field` or `&raw mut
+     (*x_p).field`. No reference is made from it.
+   - The enclosing function does not use `x` itself from the taking of `x_p` to
+     the end of the call. After a `sigsetjmp_if_else` it reads `x` directly.
+   - Never a `Cell`, never a `&mut` made by hand. The compiler rejects a plain
+     capture of such a local in both closures, so the only choice left is
+     between this form and a wrong one.
+   - Examples: `postgres.c`'s `idle_in_transaction_timeout_enabled` and
+     `idle_session_timeout_enabled`; `method_worker.c`'s `error_ioh` and
+     `error_errno`; `bgwriter.c`'s `wb_context`; `pgarch.c`'s `ret`.
+4. A local whose address the enclosing function hands to C before the call,
+   where C can reach it during the call, is used inside the closures only
+   through that same raw pointer, as in 3, even if only one closure uses it.
+   The example is `method_worker.c`'s `errcallback`, pushed onto
+   `error_context_stack` before the block, whose `.arg` the rest writes while
+   error reporting may read it.
+5. A local that the closures only read, written only before the call, is
+   captured plainly, by one closure or by both: `walwriter.c`'s
+   `walwriter_context`, `pgarch.c`'s `oldcontext`.
+6. Non-`volatile` C locals carried across a jump have no defined C value, and
+   the port reports what the oracle gives. This covers C locals that the rest
+   writes and reads again on a later pass, such as `walsummarizer.c`'s
+   `switch_lsn`, `num_descendant_tlis` and `descendant_tlis`.
+   - Their value after the jump is indeterminate in C. The Rust gives the last
+     value stored.
+   - Compiled C gives the last value stored if the compiler kept the variable
+     in memory; GCC does that for every variable live across a `sigsetjmp`.
+   - If the compiler kept it in a callee-saved register, the jump restores the
+     value it had at the `sigsetjmp`, and clang at -O2 can do that.
+   - The porter disassembles the oracle's function for each such local and says
+     in the report which value 19.0 gives on macOS. Where that differs from the
+     Rust, the difference goes in the ledger notes and in `port/HANDOFF.md`, as
+     an item for `compat/EXEMPTIONS.md`.
+   - Do not "fix" it by resetting the local in the recovery code: that would
+     differ from a GCC-built 19.0.
+
+**Why this is sound, and what it relies on.**
+
+- **Every jump into the helper's buffer starts inside a call to C**, made from
+  one of the closures directly or through Rust callees: `ereport`, `elog`,
+  `pg_re_throw`.
+  - No signal handler raises an error in the middle of Rust code.
+  - The only handler that raises, `FloatExceptionHandler` on SIGFPE, fires on a
+    trapping instruction, and Rust integer arithmetic never traps: division by
+    zero and division overflow are checked and panic. So it can fire only
+    inside a C callee.
+- **Stores reach memory before every call.** Each closure is called by the C
+  helper through a pointer to it (`pg_try_body()`). The captured references are
+  therefore loaded from an object C can reach, and LLVM must assume that every
+  C function a closure calls may read and write each captured local, and each
+  local reached through a captured raw pointer.
+  - Every store a closure makes itself reaches memory before its next call.
+    Every read after a call is reloaded.
+  - Conditions 2 to 4 keep it that way. A `&mut` parameter, a `move` copy, or a
+    reference that C does not know about would each let LLVM keep a value in a
+    register across a call that raises.
+- **An abandoned activation is treated as returned.** A jump out of a closure
+  abandons its activation, and those of the Rust functions it called, as if
+  they had returned at the call that raised.
+  - They hold nothing with a destructor (section 6), and every reborrow they
+    made ends with them.
+  - The closure objects and the locals live in the enclosing function's frame.
+    That frame is the helper's caller, and a jump to the helper never abandons
+    it.
+  - The next call of a closure reborrows from the same pointer as the first.
+- **The helper itself is safe across the jump.**
+  - Its parameters are not changed after `sigsetjmp()`, so their values after
+    the jump are determinate (C11 7.13.2.1).
+  - It is `pg_noinline`, and there is no LTO between C and Rust (section 3).
+  - Its last call is never a tail call, because the buffer's address escapes
+    into `PG_exception_stack`.
+  - The Rust caller sees an ordinary call that returns at most once. It never
+    returns after `proc_exit()`, or after a jump to a handler further out,
+    which abandons the caller's frame as a jump out of a `PG_TRY` body does.
+
+**`port/tools/try-audit.py` rejects:**
+
+- any spelling other than the above;
+- a `move` closure;
+- a `return` in either closure;
+- a `sigsetjmp_block` that is not the last statement of its function's body;
+- any direct use of the C halves;
+- a twin named other than in a call.
+
+It cannot see the locals, or whether the if/else blocks reset
+`PG_exception_stack`. The reviewer checks both, site by site.
 
 ## 8. Control flow
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the shape of every PG_TRY block in ported Rust.
+"""Check the shape of every PG_TRY block, and every sigsetjmp block, in ported Rust.
 
 usage: try-audit.py [FILE.rs ...]        (default: every .rs under src/backend)
 
@@ -25,8 +25,27 @@ looked at rather than passed.
   }
   PG_END_TRY(NAME);
 
+The same goes for the sigsetjmp() block at the bottom of the exception
+stack (RULES.md section 7), whose two closures are checked the same way:
+
+  sigsetjmp_block(                 or     sigsetjmp_if_else(
+      || {                                    || {
+          recovery                                recovery
+      },                                      },
+      || {                                    || {
+          rest of the function                    body
+      },                                      },
+  );                                      );
+  }   <- sigsetjmp_block ends its function
+
+  - `move` before either closure, or a `return` in either, is rejected
+  - sigsetjmp_block must be the last statement of its function: when the
+    rest returns, PG_exception_stack points into a frame that is gone
+
 What it cannot see: a `&mut` to a local the body writes, handed to a Rust
-function or method inside the body.  That is for the reviewer (PROCESS.md).
+function or method inside the body, and a local that both closures of a
+sigsetjmp block use without going through a raw pointer (the compiler
+rejects most of those).  That is for the reviewer (PROCESS.md).
 
 Only the standard library is used.
 """
@@ -145,6 +164,80 @@ def audit(path):
     return problems
 
 
+SJ_EVENT = re.compile(
+    r"""
+      (?P<good> \bsigsetjmp_(?P<kind>block|if_else)\(\s*\|\|\s*\{ )
+    | (?P<bad>  \bsigsetjmp_(?:block|if_else)\s*\( )
+    """,
+    re.X,
+)
+
+
+def audit_sigsetjmp(path):
+    text = blank(open(path, encoding="utf-8").read())
+    problems = []
+
+    def line(pos):
+        return text.count("\n", 0, pos) + 1
+
+    def say(pos, what):
+        problems.append(f"{os.path.relpath(path, TOP)}:{line(pos)}: {what}")
+
+    for m in SJ_EVENT.finditer(text):
+        if m.group("bad"):
+            say(m.start(), "sigsetjmp_block or sigsetjmp_if_else not spelled as port/RULES.md section 7 gives it")
+            continue
+        name = "sigsetjmp_" + m.group("kind")
+        first_end = body_end(text, m.end() - 1)
+        if first_end < 0:
+            say(m.start(), f"cannot find the end of the first closure of {name}")
+            continue
+        second = re.match(r"\s*,\s*\|\|\s*\{", text[first_end + 1 :])
+        if not second:
+            say(first_end, f"the first closure of {name} is not followed by `, || {{`")
+            continue
+        second_open = first_end + 1 + second.end() - 1
+        second_end = body_end(text, second_open)
+        if second_end < 0:
+            say(m.start(), f"cannot find the end of the second closure of {name}")
+            continue
+        for start, end, which in ((m.end(), first_end, "recovery"), (second_open + 1, second_end, "second")):
+            r = re.search(r"\breturn\b", text[start:end])
+            if r:
+                say(start + r.start(), f"`return` inside the {which} closure of {name}")
+        close = re.match(r"\s*,?\s*\)\s*;", text[second_end + 1 :])
+        if not close:
+            say(second_end, f"the second closure of {name} is not followed by `);`")
+            continue
+        if m.group("kind") == "block":
+            after = second_end + 1 + close.end()
+            brace = re.match(r"\s*\}", text[after:])
+            if not brace or not closes_fn_body(text, after + brace.end() - 1):
+                say(second_end, "sigsetjmp_block is not the last statement of its function")
+    # The C halves are called only through the twins, and the twins only by
+    # their own names, so that every use is seen above.
+    for m in re.finditer(r"\b(?:pg_rust_sigsetjmp_block|pg_rust_sigsetjmp_if_else|pg_rust_try)\b", text):
+        say(m.start(), "the C half of a PG_TRY or sigsetjmp twin used directly")
+    for m in re.finditer(r"\bsigsetjmp_(?:block|if_else)\b(?!\s*\()", text):
+        say(m.start(), "sigsetjmp_block or sigsetjmp_if_else named other than in a call")
+    return problems
+
+
+def closes_fn_body(text, close_brace):
+    """True if the } at close_brace closes the body of a `fn` item."""
+    depth = 0
+    for i in range(close_brace, -1, -1):
+        c = text[i]
+        if c == "}":
+            depth += 1
+        elif c == "{":
+            depth -= 1
+            if depth == 0:
+                head = text[max(0, i - 2000) : i]
+                return re.search(r"\bfn\s+\w+\s*(?:<[^>{}]*>)?\s*\([^{}]*\)\s*(?:->\s*[^{};]+)?\s*$", head) is not None
+    return False
+
+
 def main():
     files = sys.argv[1:]
     if not files:
@@ -152,8 +245,12 @@ def main():
             files += [os.path.join(root, n) for n in names if n.endswith(".rs")]
     problems = []
     blocks = 0
+    sjblocks = 0
     for path in sorted(files):
         raw = open(path, encoding="utf-8").read()
+        if "sigsetjmp_" in raw or "pg_rust_try" in raw:
+            sjblocks += len(re.findall(r"\bsigsetjmp_(?:block|if_else)\(", blank(raw)))
+            problems += audit_sigsetjmp(path)
         if "PG_TRY" not in raw:
             continue
         blocks += len(re.findall(r"=\s*PG_TRY\(", blank(raw)))
@@ -162,7 +259,7 @@ def main():
         print(p)
     if problems:
         sys.exit(1)
-    print(f"try audit: {blocks} PG_TRY block(s), all well formed")
+    print(f"try audit: {blocks} PG_TRY block(s) and {sjblocks} sigsetjmp block(s), all well formed")
 
 
 if __name__ == "__main__":

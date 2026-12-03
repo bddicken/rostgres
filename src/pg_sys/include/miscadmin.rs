@@ -64,12 +64,12 @@ pub unsafe fn IsBootstrapProcessingMode() -> bool {
     core::ptr::read(&raw const crate::Mode) == crate::BootstrapProcessing
 }
 
-/// `#define IsNormalProcessingMode() (Mode == NormalProcessing)`
+/// `#define GetProcessingMode() Mode`
 ///
 /// Mode is a plain global: every evaluation reads it.
 #[inline(always)]
-pub unsafe fn IsNormalProcessingMode() -> bool {
-    core::ptr::read(&raw const crate::Mode) == crate::NormalProcessing
+pub unsafe fn GetProcessingMode() -> crate::ProcessingMode {
+    core::ptr::read(&raw const crate::Mode)
 }
 
 /// ```c
@@ -88,7 +88,15 @@ pub unsafe fn SetProcessingMode(mode: crate::ProcessingMode) {
             || mode == crate::InitProcessing
             || mode == crate::NormalProcessing
     );
-    crate::Mode = mode;
+    core::ptr::write(&raw mut crate::Mode, mode);
+}
+
+/// `#define IsNormalProcessingMode() (Mode == NormalProcessing)`
+///
+/// Mode is a plain global: every evaluation reads it.
+#[inline(always)]
+pub unsafe fn IsNormalProcessingMode() -> bool {
+    core::ptr::read(&raw const crate::Mode) == crate::NormalProcessing
 }
 
 /// `#define HOLD_INTERRUPTS()  (InterruptHoldoffCount++)`

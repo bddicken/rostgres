@@ -384,7 +384,9 @@ pub unsafe fn PG_TRY<F: FnMut()>(mut body: F) -> PgTry {
     }
 }
 
-/// Calls the body of a PG_TRY block on behalf of pg_rust_try().
+/// Calls the body of a PG_TRY block on behalf of pg_rust_try(), and each of
+/// the two closures of sigsetjmp_block() and sigsetjmp_if_else() on behalf
+/// of their C halves.
 ///
 /// The closure is reached through a raw pointer and called by `&mut`, never
 /// moved and called by value.  This matters.  A closure called by value
@@ -462,4 +464,157 @@ pub unsafe fn PG_END_TRY(pg_try: PgTry) {
 pub unsafe fn PG_RE_THROW() -> ! {
     pg_re_throw();
     pg_unreachable()
+}
+
+/*
+ * The sigsetjmp() block at the bottom of the exception stack
+ *
+ * The main function of a postmaster child (walwriter.c, bgwriter.c,
+ * checkpointer.c, autovacuum.c, bgworker.c, walsummarizer.c, slotsync.c,
+ * method_worker.c, postgres.c) does not use PG_TRY: it calls sigsetjmp()
+ * itself, so that an error during error recovery still has a handler.
+ * Rust cannot call sigsetjmp(), so it stays in C, in
+ * pg_rust_sigsetjmp_block() (src/pg_sys/pg_rust_try.c), and the two parts
+ * of the C, the recovery code and the rest of the function, are closures.
+ * C:
+ *
+ *		sigjmp_buf	local_sigjmp_buf;
+ *		...
+ *		if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+ *		{
+ *			... recovery ...
+ *		}
+ *
+ *		PG_exception_stack = &local_sigjmp_buf;
+ *		... rest of the function ...
+ *
+ * Rust:
+ *
+ *		sigsetjmp_block(
+ *			|| {
+ *				... recovery ...
+ *			},
+ *			|| {
+ *				/* PG_exception_stack = &local_sigjmp_buf; is sigsetjmp_block's */
+ *				... rest of the function ...
+ *			},
+ *		);
+ *
+ * pgarch.c has an if/else instead, whose recovery does not go back to the
+ * code it interrupted; that is sigsetjmp_if_else():
+ *
+ *		if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+ *		{
+ *			... recovery ...
+ *		}
+ *		else
+ *		{
+ *			PG_exception_stack = &local_sigjmp_buf;
+ *			... body ...
+ *		}
+ *
+ *		sigsetjmp_if_else(
+ *			|| {
+ *				... recovery ...
+ *			},
+ *			|| {
+ *				/* PG_exception_stack = &local_sigjmp_buf; is sigsetjmp_if_else's */
+ *				... body ...
+ *			},
+ *		);
+ *
+ * The closures capture the enclosing function's locals as PG_TRY's body
+ * does, under the same conditions, and one more: a local that both
+ * closures use, and that either of them writes, is reached in both through
+ * a raw pointer, and so is a local whose address C holds during the call
+ * (port/RULES.md, section 7).
+ */
+
+/// The sigsetjmp() block at the bottom of the exception stack:
+///
+/// ```c
+/// if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+/// {
+///     recovery
+/// }
+///
+/// PG_exception_stack = &local_sigjmp_buf;
+/// rest
+/// ```
+///
+/// ```ignore
+/// sigsetjmp_block(
+///     || {
+///         recovery
+///     },
+///     || {
+///         rest
+///     },
+/// );
+/// ```
+///
+/// `rest` is called first, with PG_exception_stack pointing at a buffer in
+/// pg_rust_sigsetjmp_block()'s frame.  Each error raised while it points
+/// there (in `rest`, or in `recovery` itself) comes back with the signal
+/// mask restored to the one in force at this call, runs `recovery` from its
+/// start, and then, if `recovery` returns, `rest` again from its start, as
+/// the C goes on to the statements after the block.  If `rest` returns,
+/// this returns; the call must then be the last statement of the enclosing
+/// function, since PG_exception_stack points into a frame that is gone.
+///
+/// Neither closure may contain `return`, `?` or a `break` or `continue` out
+/// of it.  An error raised in either reports the enclosing function's name
+/// (its `pg_func!`).
+#[inline(always)]
+pub unsafe fn sigsetjmp_block<R: FnMut(), F: FnMut()>(mut recovery: R, mut rest: F) {
+    pg_rust_sigsetjmp_block(
+        Some(pg_try_body::<R>),
+        (&raw mut recovery).cast(),
+        Some(pg_try_body::<F>),
+        (&raw mut rest).cast(),
+    );
+}
+
+/// The if/else form of the same block (pgarch.c):
+///
+/// ```c
+/// if (sigsetjmp(local_sigjmp_buf, 1) != 0)
+/// {
+///     recovery
+/// }
+/// else
+/// {
+///     PG_exception_stack = &local_sigjmp_buf;
+///     body
+/// }
+/// ```
+///
+/// ```ignore
+/// sigsetjmp_if_else(
+///     || {
+///         recovery
+///     },
+///     || {
+///         body
+///     },
+/// );
+/// ```
+///
+/// `body` is called with PG_exception_stack pointing at a buffer in
+/// pg_rust_sigsetjmp_if_else()'s frame.  An error raised while it points
+/// there comes back with the signal mask restored to the one in force at
+/// this call and runs `recovery` from its start (again, for an error raised
+/// in `recovery`); when `recovery` returns, this returns, and `body` is not
+/// called again.  Either block must leave PG_exception_stack pointing
+/// elsewhere before it returns, as pgarch.c's do.
+///
+/// The closures are written as for sigsetjmp_block().
+#[inline(always)]
+pub unsafe fn sigsetjmp_if_else<R: FnMut(), F: FnMut()>(mut recovery: R, mut body: F) {
+    pg_rust_sigsetjmp_if_else(
+        Some(pg_try_body::<R>),
+        (&raw mut recovery).cast(),
+        Some(pg_try_body::<F>),
+        (&raw mut body).cast(),
+    );
 }

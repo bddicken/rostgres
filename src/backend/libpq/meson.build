@@ -1,10 +1,6 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'auth-oauth.c',
-  'auth-scram.c',
-  'auth.c',
-  'be-fsstubs.c',
   'hba.c',
 )
 

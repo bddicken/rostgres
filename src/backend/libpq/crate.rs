@@ -4,10 +4,17 @@
 
 #![no_std]
 
+pub mod auth;
+#[path = "auth-oauth.rs"]
+pub mod auth_oauth;
 #[path = "auth-sasl.rs"]
 pub mod auth_sasl;
+#[path = "auth-scram.rs"]
+pub mod auth_scram;
 #[path = "be-fe-helpers.rs"]
 pub mod be_fe_helpers;
+#[path = "be-fsstubs.rs"]
+pub mod be_fsstubs;
 #[path = "be-secure.rs"]
 pub mod be_secure;
 #[path = "be-secure-common.rs"]

@@ -308,6 +308,48 @@ pub unsafe fn pg_atomic_fetch_sub_u32(ptr: *mut pg_atomic_uint32, sub_: int32) -
     AtomicU32::from_ptr(&raw mut (*ptr).value).fetch_sub(sub_ as uint32, Ordering::SeqCst)
 }
 
+/// pg_atomic_write_membarrier_u32 - write with barrier semantics.
+///
+/// The write is guaranteed to succeed as a whole, i.e., it's not possible to
+/// observe a partial write for any reader.  Note that this correctly interacts
+/// with both pg_atomic_compare_exchange_u32() and
+/// pg_atomic_read_membarrier_u32().  While this may be less performant than
+/// pg_atomic_write_u32(), it may be easier to reason about correctness with
+/// this function in less performance-sensitive code.
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_write_membarrier_u32_impl` is generic.h's
+/// `(void) pg_atomic_exchange_u32_impl(ptr, val)`; see
+/// pg_atomic_exchange_u32 for the exchange.
+#[inline(always)]
+pub unsafe fn pg_atomic_write_membarrier_u32(ptr: *mut pg_atomic_uint32, val: uint32) {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+
+    /* pg_atomic_write_membarrier_u32_impl(ptr, val) */
+    let _ = AtomicU32::from_ptr(&raw mut (*ptr).value).swap(val, Ordering::SeqCst);
+}
+
+/// pg_atomic_exchange_u32 - exchange newval with current value
+///
+/// Returns the old value of 'ptr' before the swap.
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_exchange_u32_impl` is generic-gcc.h's
+/// `__atomic_exchange_n(&ptr->value, newval, __ATOMIC_SEQ_CST)` wherever
+/// HAVE_GCC__ATOMIC_INT32_CAS is defined (no architecture header defines
+/// its own), a `swap` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_exchange_u32(ptr: *mut pg_atomic_uint32, newval: uint32) -> uint32 {
+    /* AssertPointerAlignment(ptr, 4) */
+    Assert!(TYPEALIGN(4, ptr as usize) == ptr as usize);
+
+    /* pg_atomic_exchange_u32_impl(ptr, newval) */
+    AtomicU32::from_ptr(&raw mut (*ptr).value).swap(newval, Ordering::SeqCst)
+}
+
 /// pg_atomic_compare_exchange_u64
 ///
 /// Full barrier semantics.

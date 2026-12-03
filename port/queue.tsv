@@ -284,16 +284,16 @@ D039	D	src/backend/tcop	1	3805	1	done	utility.c
 D040	D	src/backend/tcop	1	5324	0	todo	postgres.c
 D041	D	src/backend/libpq	5	1239	5	done	pqsignal.c be-fe-helpers.c auth-sasl.c pqmq.c crypt.c
 D042	D	src/backend/libpq	4	1927	4	done	be-secure.c be-secure-common.c ifaddr.c pqformat.c
-D043	D	src/backend/libpq	2	2040	0	todo	be-fsstubs.c auth-oauth.c
-D044	D	src/backend/libpq	1	1503	0	todo	auth-scram.c
+D043	D	src/backend/libpq	2	2040	2	done	be-fsstubs.c auth-oauth.c
+D044	D	src/backend/libpq	1	1503	1	done	auth-scram.c
 D045	D	src/backend/libpq	1	2088	1	done	pqcomm.c
 D046	D	src/backend/libpq	1	2564	0	todo	be-secure-openssl.c
-D047	D	src/backend/libpq	1	2812	0	todo	auth.c
+D047	D	src/backend/libpq	1	2812	1	done	auth.c
 D048	D	src/backend/libpq	1	2951	0	todo	hba.c
 D049	D	src/backend/archive	1	143	1	done	shell_archive.c
 D050	D	src/backend/bootstrap	1	1196	1	done	bootstrap.c
-D051	D	src/backend/postmaster	5	924	0	todo	interrupt.c auxprocess.c fork_process.c walwriter.c pmchild.c
-D052	D	src/backend/postmaster	3	1683	0	todo	bgwriter.c startup.c pgarch.c
+D051	D	src/backend/postmaster	5	924	5	done	interrupt.c auxprocess.c fork_process.c walwriter.c pmchild.c
+D052	D	src/backend/postmaster	3	1683	3	done	bgwriter.c startup.c pgarch.c
 D053	D	src/backend/postmaster	1	1045	1	done	launch_backend.c
 D054	D	src/backend/postmaster	1	1466	0	todo	bgworker.c
 D055	D	src/backend/postmaster	1	1550	0	todo	checkpointer.c

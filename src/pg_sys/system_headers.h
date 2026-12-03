@@ -349,3 +349,22 @@ extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
 							   int __outfd, __off64_t *__poutoff,
 							   size_t __length, unsigned int __flags);
 #endif
+
+/*
+ * storage/ipc/waiteventset.c: the headers it includes, under the same
+ * #ifdefs (manual_cfgs.h includes them earlier, to choose the wait
+ * primitive as the C does).  <signal.h>, <fcntl.h> and <unistd.h> are
+ * above.
+ */
+#ifdef HAVE_SYS_EPOLL_H
+#include <sys/epoll.h>
+#endif
+#ifdef HAVE_SYS_EVENT_H
+#include <sys/event.h>
+#endif
+#ifdef HAVE_SYS_SIGNALFD_H
+#include <sys/signalfd.h>
+#endif
+#ifdef HAVE_POLL_H
+#include <poll.h>
+#endif

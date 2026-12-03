@@ -322,9 +322,9 @@ E017	E	src/backend/storage/ipc	5	2091	5	done	barrier.c latch.c pmsignal.c ipc.c 
 E018	E	src/backend/storage/ipc	2	1515	2	done	sinvaladt.c procsignal.c
 E019	E	src/backend/storage/ipc	2	2365	2	done	dsm_impl.c dsm.c
 E020	E	src/backend/storage/ipc	1	1330	1	done	shm_mq.c
-E021	E	src/backend/storage/ipc	1	1401	0	todo	shmem.c
+E021	E	src/backend/storage/ipc	1	1401	1	done	shmem.c
 E022	E	src/backend/storage/ipc	1	1528	0	todo	standby.c
-E023	E	src/backend/storage/ipc	1	2039	0	todo	waiteventset.c
+E023	E	src/backend/storage/ipc	1	2039	1	done	waiteventset.c
 E024	E	src/backend/storage/ipc	1	5329	0	todo	procarray.c
 E025	E	src/backend/storage/lmgr	3	1824	0	todo	s_lock.c condition_variable.c deadlock.c
 E026	E	src/backend/storage/lmgr	1	1351	0	todo	lmgr.c

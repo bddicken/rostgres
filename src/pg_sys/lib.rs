@@ -488,6 +488,7 @@ pub use include::port::pg_cpu::*;
 pub use include::port::pg_crc32c::*;
 pub use include::port::pg_iovec::*;
 pub use include::port::pg_lfind::*;
+pub use include::port::pg_numa::*;
 pub use include::port::simd::*;
 pub use include::port::*;
 pub use include::portability::instr_time::*;

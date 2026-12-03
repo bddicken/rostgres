@@ -2,8 +2,6 @@
 
 backend_sources += files(
   'procarray.c',
-  'shmem.c',
   'standby.c',
-  'waiteventset.c',
 
 )

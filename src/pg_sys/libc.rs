@@ -270,6 +270,57 @@ pub const AF_INET: c_int = 2;
 pub const IPPROTO_TCP: c_int = 6;
 pub const IPPROTO_IPV6: c_int = 41;
 
+/// `<sys/epoll.h>`, glibc: the epoll events storage/ipc/waiteventset.c
+/// uses.  By hand because glibc declares each as an enumerator of `enum
+/// EPOLL_EVENTS` followed by a macro of the same name (`#define EPOLLIN
+/// EPOLLIN`), and bindgen then emits two constants of one name.  Their type
+/// is unsigned int: the enum also holds `EPOLLET = 1u << 31`, which does
+/// not fit an int, so every enumerator of it is unsigned.  EPOLLRDHUP is
+/// declared unconditionally (not only under _GNU_SOURCE).  The values are
+/// glibc's sys/epoll.h, read in the oxigres-dev image (aarch64, glibc 2.41);
+/// the header is the same for every architecture.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const EPOLLIN: c_uint = 0x001;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const EPOLLOUT: c_uint = 0x004;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const EPOLLERR: c_uint = 0x008;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const EPOLLHUP: c_uint = 0x010;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const EPOLLRDHUP: c_uint = 0x2000;
+
+/// `<sys/epoll.h>`, glibc: `EPOLL_CLOEXEC = 02000000` in an enum of
+/// bits/epoll.h, with `#define EPOLL_CLOEXEC EPOLL_CLOEXEC` (by hand for
+/// the same reason).  Read in the oxigres-dev image (aarch64, glibc 2.41).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const EPOLL_CLOEXEC: c_int = 0o2000000;
+
+/// `<sys/signalfd.h>`, glibc: `SFD_CLOEXEC = 02000000` and `SFD_NONBLOCK =
+/// 00004000` in an enum of bits/signalfd.h, each with a macro of the same
+/// name (by hand for the same reason).  Read in the oxigres-dev image
+/// (aarch64, glibc 2.41).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const SFD_CLOEXEC: c_int = 0o2000000;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const SFD_NONBLOCK: c_int = 0o0004000;
+
+/// `<poll.h>`, glibc: `# define POLLRDHUP 0x2000` in bits/poll.h, under
+/// __USE_GNU.  Meson compiles the C with -D_GNU_SOURCE on Linux; the
+/// bindings are made without it, so they lack the name, and it is written
+/// here (manual_cfgs.h reports the cfg POLLRDHUP for glibc).  Read in the
+/// oxigres-dev image (aarch64, glibc 2.41).  Other platforms that have it
+/// get it from the bindings.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const POLLRDHUP: c_int = 0x2000;
+
+/// `<sys/event.h>`: `#define NOTE_EXIT 0x80000000` in the macOS SDK and
+/// FreeBSD, a hexadecimal constant that does not fit an int and so is an
+/// unsigned int, the type of struct kevent's fflags; bindgen would make it
+/// an i64.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const NOTE_EXIT: c_uint = 0x80000000;
+
 /// `<errno.h>`: error numbers.  Only EINVAL has the same value everywhere;
 /// the others are given for the platforms whose values have been checked
 /// against the system header, so that a new platform fails to compile

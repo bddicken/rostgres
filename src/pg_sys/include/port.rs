@@ -11,6 +11,7 @@ pub mod pg_cpu;
 pub mod pg_crc32c;
 pub mod pg_iovec;
 pub mod pg_lfind;
+pub mod pg_numa;
 pub mod simd;
 
 use core::ffi::*;

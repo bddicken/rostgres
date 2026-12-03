@@ -317,4 +317,83 @@ PG_MANUAL_CFG(USE_DSM_WINDOWS)
 PG_MANUAL_CFG(USE_DSM_MMAP)
 #endif
 
+/*
+ * storage/ipc/waiteventset.c chooses its wait primitive (WAIT_USE_EPOLL,
+ * WAIT_USE_KQUEUE, WAIT_USE_POLL, WAIT_USE_WIN32) and its latch wake-up
+ * (WAIT_USE_SIGNALFD, WAIT_USE_SELF_PIPE) with two #if blocks of its own,
+ * from pg_config.h's HAVE_SYS_EPOLL_H, HAVE_KQUEUE and HAVE_SYS_SIGNALFD_H
+ * and port.h's HAVE_POLL (defined everywhere but Windows).  This is the one
+ * place the choice is made for the Rust: the two blocks below are the C's,
+ * unchanged, and each symbol they leave defined is reported.  The C says a
+ * developer may choose by hand by defining a symbol "somewhere before this
+ * block"; for the Rust that is here, before the blocks.  The headers are
+ * those waiteventset.c includes, under the same #ifdefs, so that POLLRDHUP
+ * is tested as the C sees it.
+ */
+#ifdef HAVE_SYS_EPOLL_H
+#include <sys/epoll.h>
+#endif
+#ifdef HAVE_SYS_EVENT_H
+#include <sys/event.h>
+#endif
+#ifdef HAVE_SYS_SIGNALFD_H
+#include <sys/signalfd.h>
+#endif
+#ifdef HAVE_POLL_H
+#include <poll.h>
+#endif
+
+#if defined(WAIT_USE_EPOLL) || defined(WAIT_USE_POLL) || \
+	defined(WAIT_USE_KQUEUE) || defined(WAIT_USE_WIN32)
+/* don't overwrite manual choice */
+#elif defined(HAVE_SYS_EPOLL_H)
+#define WAIT_USE_EPOLL
+#elif defined(HAVE_KQUEUE)
+#define WAIT_USE_KQUEUE
+#elif defined(HAVE_POLL)
+#define WAIT_USE_POLL
+#elif WIN32
+#define WAIT_USE_WIN32
+#else
+#error "no wait set implementation available"
+#endif
+
+#if defined(WAIT_USE_POLL) || defined(WAIT_USE_EPOLL)
+#if defined(WAIT_USE_SELF_PIPE) || defined(WAIT_USE_SIGNALFD)
+/* don't overwrite manual choice */
+#elif defined(WAIT_USE_EPOLL) && defined(HAVE_SYS_SIGNALFD_H)
+#define WAIT_USE_SIGNALFD
+#else
+#define WAIT_USE_SELF_PIPE
+#endif
+#endif
+
+#ifdef WAIT_USE_EPOLL
+PG_MANUAL_CFG(WAIT_USE_EPOLL)
+#endif
+#ifdef WAIT_USE_KQUEUE
+PG_MANUAL_CFG(WAIT_USE_KQUEUE)
+#endif
+#ifdef WAIT_USE_POLL
+PG_MANUAL_CFG(WAIT_USE_POLL)
+#endif
+#ifdef WAIT_USE_WIN32
+PG_MANUAL_CFG(WAIT_USE_WIN32)
+#endif
+#ifdef WAIT_USE_SIGNALFD
+PG_MANUAL_CFG(WAIT_USE_SIGNALFD)
+#endif
+#ifdef WAIT_USE_SELF_PIPE
+PG_MANUAL_CFG(WAIT_USE_SELF_PIPE)
+#endif
+
+/*
+ * Meson compiles the C with -D_GNU_SOURCE on Linux, and glibc's <poll.h>
+ * then defines POLLRDHUP; bindgen runs without it, so glibc itself is
+ * tested there (as for O_DIRECT in other ports).
+ */
+#if defined(POLLRDHUP) || (defined(__linux__) && defined(__GLIBC__))
+PG_MANUAL_CFG(POLLRDHUP)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

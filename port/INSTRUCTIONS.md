@@ -93,10 +93,8 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 16 files of phase E (`inv_api.c`; `buffile.c`,
-`fileset.c`, `sharedfileset.c`, `copydir.c`, `reinit.c`; ten files of
-`storage/ipc`) and the fix of the unstable soak test: **573 of 898 C
-files** are Rust, 72% of the lines. **Phase D is done**: `commands`,
+last commit landed `shmem.c` and `waiteventset.c` of `storage/ipc`:
+**575 of 898 C files** are Rust, 73% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -109,8 +107,8 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 46 files landed; `shmem.c` and `waiteventset.c` are reviewed
-and next, and about 12 more files are with porters. After E come F
+the tree and 48 files landed; about 25 more files are with porters or
+reviewers. After E come F
 and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -131,27 +129,24 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 as `gate-loaded.sh`: section 6, "Too much load"): 378 upstream test
 suites OK, 0 failed, 18 skipped; the wire-level replay of the regression
 suite identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical (the
-step count rose by 14 with the regenerated soak tests).
+messages; the behavior suite 156 tests and 152,656 steps identical.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because it holds Linux-only code never
-run before (`copydir.rs`'s `copy_file_range`, `dsm_impl.rs`'s
-`posix_fallocate`, `pmsignal.rs`'s postmaster-death signal): the expected
-result, 372 OK, 20 skipped, the six failures pristine 19.0 has in that
-container. Do the same for every batch that adds Linux-only code or code
-that only Linux runs (the next batch has the epoll and signalfd half of
-`waiteventset.rs`, compiled there but never run). The check builds and
-tests; it does not run clippy, so Linux-only code is never linted, and it
-does not run the SSL suite. `instr_time.rs` and `simd.rs` have
-x86-64-only code that has never been compiled anywhere (the container is
-arm64); the AVX2 branch of `checksum.rs` was type-checked for x86-64
-once, by a cross `cargo check`. **The Linux image has liburing**:
-`method_io_uring.c` is built there (the ledger's "not-built" is the macOS
-view), and it stays C. Sub-agents use the same image to compile
-Linux-only code of their ports, some of them against the Linux check's
-own build volume, read-only.
+read-tree -u --reset <tree>`), because half of `waiteventset.rs` (epoll,
+signalfd) runs only on Linux and had never run: the expected result, 372
+OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
+the same for every batch that adds Linux-only code or code that only
+Linux runs. The check builds and tests; it does not run clippy, so
+Linux-only code is never linted (`waiteventset.rs` has casts there that
+clippy would call unnecessary), and it does not run the SSL suite.
+`instr_time.rs` and `simd.rs` have x86-64-only code that has never been
+compiled anywhere (the container is arm64); the AVX2 branch of
+`checksum.rs` was type-checked for x86-64 once, by a cross `cargo check`.
+**The Linux image has liburing**: `method_io_uring.c` is built there (the
+ledger's "not-built" is the macOS view), and it stays C. Sub-agents use
+the same image to compile Linux-only code of their ports, some of them
+against the Linux check's own build volume, read-only.
 
 **Pace.** With eight slots and `TEST: none`, the last full day landed about
 140 files and 100,000 lines of C in eight batches. A gate run takes 20 to
@@ -199,12 +194,13 @@ A porter started after this commit starts from this commit's tree
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
 | e6 | `md.c` (E008), `read_stream.c` (E013) | Y | reviewed: `read_stream.rs` take as is; `md.rs` take with fixes (one applied; the other is on the main line now with `fd.c`). **Open, and blocking both files:** three of the porter's `md` runs ended with a corrupt block header in `TopMemoryContext` (always seed 51, the harness's buffer arenas inside `TopMemoryContext`, both sides running; no comparison difference; Guard Malloc silent). The second round (`e6b.md`) did not name the write. Third round running (`e6c.md`): buffer ranges checked per operation, every read's iovecs logged against the arena bounds (a write made by the kernel does not fault on a guard page), canaries around the arenas. Merge neither file before the write is named or the port is ruled out; then ask for a rebase onto the main line | `16b400eeeaa8701e1864e358e21ed034df844182` | `e6.md`, `e6-review.md`, `e6b.md`, `e6c.md` |
-| e10 | `shmem.c` (E021), `waiteventset.c` (E023) | tree `81a85e782ac66dc62f05fabe0a94a656ff05fe50` (commit `6d0ad271a9`) | reviewed: `shmem.rs` take as is, `waiteventset.rs` take with one fix the integrator applies at the merge (the five `EPOLL*` event constants in `libc.rs` become `c_uint`, comment corrected); merge notes `e10-review.md` section 6 (drop its `_SC_PAGESIZE` and its `sysconf` allowlist entry). **Next to merge**, with the Linux check before the commit | `69768600e4d14b74b8cab9af0c69e3f5f411229d` | `e10.md`, `e10-review.md` |
-| e11 | `procarray.c` (E024) | the same tree as e10 | porter running; `TEST: side by side` for the `KnownAssignedXids` functions and the pure xid functions, in single-user backends (two at most) | | `e11.md` |
+| e11 | `procarray.c` (E024) | tree `81a85e782ac66dc62f05fabe0a94a656ff05fe50` (commit `6d0ad271a9`) | porter done (side by side: the `KnownAssignedXids` functions and the pure xid functions, 296 million calls, no mismatch); reviewer running | `e2dce9497b6bc879f04e78a1746613fba11e28a4` | `e11.md`, `e11-review.md` |
 | e12 | `s_lock.c`, `condition_variable.c`, `deadlock.c` (E025), `lmgr.c` (E026) | tree `6fa60617eaea472dc64a88a8fd8c1ac84ba0be1d` (commit `05dd49299a`) | porter running; `TEST: side by side` for the deadlock search on fake lock graphs | | `e12.md` |
-| e13 | `lwlock.c` (E027), `proc.c` (E028) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | porter running; `TEST: none`, no servers: the review is the check | | `e13.md` |
+| e13 | `lwlock.c` (E027), `proc.c` (E028) | tree `47e3c002acca4b3695abed7a9e4698c1920987c0` (commit `3d1d5bf811`) | porter done (`TEST: none`: the review is the check); reviewer running. It passes the C's file name and line to the spin delay, where `bufmgr.rs` records the Rust ones: both forms wait for the owner's ruling (section 8) | `20f3e0c4d36373476287c472f6001e6c1255231e` | `e13.md`, `e13-review.md` |
 | e14 | `lock.c` (E029) | the same tree as e13 | porter running; `TEST: side by side` for the hash codes, conflict tables, fast-path bits, `LockCheckConflicts`, `GrantLock`/`UnGrantLock` on private structures | | `e14.md` |
-| e15 | `predicate.c` (E030) | tree `f547ed13572d7578e0a02465f4297815850117a7` (commit `53124f14a7`) | porter running; `TEST: none`, no servers | | `e15.md` |
+| e15 | `predicate.c` (E030) | tree `f547ed13572d7578e0a02465f4297815850117a7` (commit `53124f14a7`) | porter done (`TEST: none`); reviewer running | `fccb3b918974ed55a8ceb2daac256a35173a51a5` | `e15.md`, `e15-review.md` |
+| e16 | eleven files of `access/common` (E036, E037, E039): `scankey.c`, `bufmask.c`, `printsimple.c`, `session.c`, `relation.c`, `tupconvert.c`, `syncscan.c`, `attmap.c`, `toast_compression.c`, `printtup.c`, `tupdesc.c` | tree `32c230e4fb57c3bbf03288ca7b18168c09f3f9c7` (commit `c7da76aab3`) | porter running; `TEST: side by side` for `tupdesc.c`, `toast_compression.c`, `bufmask.c`, `attmap.c` with `tupconvert.c`, and the messages `printtup.c` builds | | `e16.md` |
+| e17 | `heaptuple.c` (E040), `indextuple.c`, `tidstore.c`, `toast_internals.c`, `detoast.c` (E038) | the same tree as e16 | porter running; `TEST: side by side` for all five (the on-disk row format) | | `e17.md` |
 
 Merge notes already known for these:
 
@@ -225,8 +221,9 @@ Merge notes already known for these:
   `table_tuple_insert` and the page twins; `main` has them now.
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
-lists its 126 segments) goes on with `standby.c` (E022) and `access/*`
-from E036 (`access/common`) on, then `backup`, `replication`. **Skip
+lists its 126 segments) goes on with `standby.c` (E022), `reloptions.c`
+(E041) and `access/*` from E042 on (`tablesample`, `sequence`, `table`,
+`index`, `hash`, …), then `backup`, `replication`. **Skip
 E031 to E035** (`access/rmgrdesc`, 22 files) and, when they come up,
 `access/transam/xlogreader.c` and `xlogstats.c`: frontend programs
 compile those same C files (section 8).

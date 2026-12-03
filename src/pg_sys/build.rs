@@ -853,6 +853,47 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "DNSServiceErrorType",
     "kDNSServiceErr_NoError",
     "sd_notify",
+    // storage/ipc/waiteventset.c.  <signal.h>: SIGURG (16 on macOS, 23 in
+    // glibc).  <sys/event.h> (system_headers.h, under HAVE_SYS_EVENT_H):
+    // kqueue(), kevent() and struct kevent, the filters (int constants,
+    // EVFILT_READ is (-1)), EV_ADD, EV_DELETE and EV_EOF; NOTE_EXIT is in
+    // libc.rs, by hand (0x80000000, an unsigned int in C, an i64 from
+    // bindgen).  <sys/epoll.h> (under
+    // HAVE_SYS_EPOLL_H): epoll_create1(), epoll_ctl(), epoll_wait(), struct
+    // epoll_event (packed on x86-64, not on arm64) and EPOLL_CTL_*; the
+    // EPOLL* events and EPOLL_CLOEXEC are in libc.rs, by hand, because
+    // glibc declares each as an enumerator and a macro of the same name.
+    // <sys/signalfd.h> (under HAVE_SYS_SIGNALFD_H): signalfd(); SFD_* are in
+    // libc.rs for the same reason.  <poll.h> (under HAVE_POLL_H, port.h's):
+    // poll(), struct pollfd and the POLL* events (POLLRDHUP: libc.rs for
+    // glibc, which declares it only under _GNU_SOURCE).
+    "SIGURG",
+    "kqueue",
+    "kevent",
+    "EVFILT_READ",
+    "EVFILT_WRITE",
+    "EVFILT_PROC",
+    "EVFILT_SIGNAL",
+    "EV_ADD",
+    "EV_DELETE",
+    "EV_EOF",
+    "epoll_create1",
+    "epoll_ctl",
+    "epoll_wait",
+    "epoll_event",
+    "EPOLL_CTL_ADD",
+    "EPOLL_CTL_MOD",
+    "EPOLL_CTL_DEL",
+    "signalfd",
+    "poll",
+    "pollfd",
+    "POLLIN",
+    "POLLOUT",
+    "POLLERR",
+    "POLLHUP",
+    "POLLNVAL",
+    "POLLRDHUP",
+    // (storage/ipc/shmem.c also uses sysconf(), allowlisted for fd.c)
     // libpq/be-secure-openssl.c: <errno.h>, ECONNRESET (54 on macOS, 104
     // in glibc)
     "ECONNRESET",
@@ -1184,6 +1225,18 @@ const MANUAL_CFGS: &[&str] = &[
     "USE_DSM_SYSV",
     "USE_DSM_WINDOWS",
     "USE_DSM_MMAP",
+    // storage/ipc/waiteventset.c: the wait primitive and the latch wake-up
+    // the file chooses with #if blocks of its own, from HAVE_SYS_EPOLL_H,
+    // HAVE_KQUEUE, HAVE_POLL (port.h) and HAVE_SYS_SIGNALFD_H; manual_cfgs.h
+    // makes the choice with the C's two blocks, unchanged.  POLLRDHUP is
+    // <poll.h>'s (glibc's under _GNU_SOURCE: see manual_cfgs.h).
+    "WAIT_USE_EPOLL",
+    "WAIT_USE_KQUEUE",
+    "WAIT_USE_POLL",
+    "WAIT_USE_WIN32",
+    "WAIT_USE_SIGNALFD",
+    "WAIT_USE_SELF_PIPE",
+    "POLLRDHUP",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1290,6 +1343,9 @@ const CONFIG_CFGS: &[&str] = &[
     // copy_file_range() (Linux, FreeBSD), whichever configure found
     "HAVE_COPYFILE",
     "HAVE_COPY_FILE_RANGE",
+    // port/pg_numa.h: pg_numa_touch_mem_if_required() is an inline function
+    // with libnuma and an empty macro without (storage/ipc/shmem.c)
+    "USE_LIBNUMA",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

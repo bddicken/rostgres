@@ -52,3 +52,17 @@ pub const fn OffsetNumberIsValid(offsetNumber: OffsetNumber) -> bool {
 pub const fn OffsetNumberNext(offsetNumber: OffsetNumber) -> OffsetNumber {
     (1 + offsetNumber as c_int) as OffsetNumber
 }
+
+/// OffsetNumberPrev
+///
+/// ```c
+/// #define OffsetNumberPrev(offsetNumber) \
+///     ((OffsetNumber) (-1 + (offsetNumber)))
+/// ```
+///
+/// The sum is computed in int, the argument having been promoted, and then
+/// truncated: the predecessor of 0 is 65535.
+#[inline(always)]
+pub const fn OffsetNumberPrev(offsetNumber: OffsetNumber) -> OffsetNumber {
+    (-1 + offsetNumber as c_int) as OffsetNumber
+}

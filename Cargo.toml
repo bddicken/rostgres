@@ -164,6 +164,7 @@ non_upper_case_globals = "allow"
 # with only a warning.
 unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(BGW_DEBUG)',
+    'cfg(BRIN_DEBUG)',
     'cfg(CACHEDEBUG)',
     'cfg(CASHDEBUG)',
     'cfg(CATCACHE_FORCE_RELEASE)',
@@ -174,6 +175,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(DEBUG_DEADLOCK)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',
+    'cfg(DISABLE_LEADER_PARTICIPATION)',
     'cfg(ENFORCE_REGRESSION_TEST_NAME_RESTRICTIONS)',
     'cfg(EXEC_MERGEJOINDEBUG)',
     'cfg(EXEC_NESTLOOPDEBUG)',

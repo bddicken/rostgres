@@ -682,6 +682,20 @@ pub fn pg_cmp_s16(a: int16, b: int16) -> c_int {
 
 /// ```c
 /// static inline int
+/// pg_cmp_u16(uint16 a, uint16 b)
+/// {
+///     return (int32) a - (int32) b;
+/// }
+/// ```
+///
+/// The difference of two uint16 values fits in an int32, so it cannot wrap.
+#[inline(always)]
+pub fn pg_cmp_u16(a: uint16, b: uint16) -> c_int {
+    a as int32 - b as int32
+}
+
+/// ```c
+/// static inline int
 /// pg_cmp_u32(uint32 a, uint32 b)
 /// {
 ///     return (a > b) - (a < b);
@@ -691,5 +705,19 @@ pub fn pg_cmp_s16(a: int16, b: int16) -> c_int {
 /// Each comparison is an int, 0 or 1.
 #[inline(always)]
 pub fn pg_cmp_u32(a: uint32, b: uint32) -> c_int {
+    (a > b) as c_int - (a < b) as c_int
+}
+
+/// ```c
+/// static inline int
+/// pg_cmp_u64(uint64 a, uint64 b)
+/// {
+///     return (a > b) - (a < b);
+/// }
+/// ```
+///
+/// Each comparison is an int, 0 or 1.
+#[inline(always)]
+pub fn pg_cmp_u64(a: uint64, b: uint64) -> c_int {
     (a > b) as c_int - (a < b) as c_int
 }

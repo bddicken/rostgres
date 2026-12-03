@@ -102,6 +102,12 @@ behaviour is defined, including the ones that look like accidents.
   header's, with the same name and the C body carried over.
 - A twin is a function, generic where the C takes `void *`. It is a macro only when
   the C macro changes control flow (`PG_RETURN_NULL!`, `ereport!`).
+- A twin of a macro whose C value is a comparison, a `!= 0` test or a
+  `&&`/`||` of such (an int that is always 0 or 1: `SpGistBlockIsRoot`,
+  `GinPageIsLeaf`) may return `bool` when every caller uses it as a truth
+  value, compares it with another such value or assigns it to a `bool`.
+  A caller that does arithmetic with it, or stores it in an integer,
+  writes `as c_int`. The reviewer checks each use.
 - The fmgr macros that use `fcinfo` implicitly take it explicitly:
   `PG_GETARG_BOOL(fcinfo, 0)`. `PG_RETURN_xxx(v)` is written `return XxxGetDatum(v)`.
 - **Macro constants lose their C type.** Bindgen evaluates `((Oid) 0)` or
@@ -319,6 +325,9 @@ C's rules apply, written out.
 - No panics. No `unwrap()`, `expect()`, or indexing with an unchecked value. A panic
   aborts the process and the postmaster restarts the cluster. `Assert(x)` is
   `Assert!(x)`, which follows the C build's `USE_ASSERT_CHECKING`.
+- A C statement after `elog(ERROR)` that exists only to satisfy the C
+  compiler (`return SpGistErrorOffsetNumber;` in `spgscan.c`) is kept at
+  its place, under `#[allow(unreachable_code)]`.
 - The C library's `assert(x)` (`<assert.h>`, lower case) is a different check: it
   is compiled in whenever NDEBUG is not defined, which is every Meson build of
   Postgres. Import it by name, `use pg_sys::libc::assert;`, which shadows Rust's
@@ -688,6 +697,10 @@ It cannot see the locals, or whether the if/else blocks reset
   (`ILIST_DEBUG`, `PAIRINGHEAP_DEBUG`) is ported under a `#[cfg(NAME)]` of the same
   name, registered in the root `Cargo.toml`. Compile it once with
   `RUSTFLAGS="--cfg NAME"` before committing.
+  Code under such an `#ifdef` that does not compile in the C either (it
+  names a field or function 19.0 no longer has, as `pages_removed` in the
+  `NOT_USED` block of `spgvacuum.c`) is quoted in a comment at its place,
+  with a sentence saying why, instead of being put under a cfg.
 - Computed goto. Where the C has two configurations, one of them built on
   `goto *address` (`execExprInterp.c` under `EEO_USE_COMPUTED_GOTO`), the
   Rust is the other configuration, exactly as the C preprocesses with the
@@ -711,7 +724,7 @@ behaviour. Do not use the substitute.
 | Formatting numbers | `src/port/snprintf.c` and the shortest-float code in `src/common`. Never `format!` or `core::fmt` for anything a client can see. |
 | Text | Bytes in the server encoding. Never `str` or `String` for user data. |
 | Random numbers, time zones, regex | The in-tree implementations. No crates. |
-| Padding | Zero what the C zeroes before bytes reach a page or WAL record. |
+| Padding | Zero what the C zeroes before bytes reach a page or WAL record. Where the C registers a struct it left uninitialized on its stack, so that padding bytes inside the registered length reach the WAL record with whatever the stack held, the port zeroes the struct (`let mut x: T = core::mem::zeroed(); /* uninitialized in the C; zeroed so its padding is deterministic */`, or `MaybeUninit::zeroed()`) and fills it field by field as the C does. That is not a difference: the C's bytes are indeterminate and nothing reads them. The porter lists each such record with its padding bytes, a side-by-side test masks them, and the reviewer checks the positions against the struct layout and that every other registered byte is assigned. |
 | `memcmp`, `strcmp` | Call the libc function, as the C does. Only the sign of the result is defined; do not normalize it to -1/0/1 and do not rely on its magnitude. |
 | Allocation sizes | Compute the size in the type the C does, wraparound included. A wrapped size is rejected by `palloc` with a message that contains the number. |
 

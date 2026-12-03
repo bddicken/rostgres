@@ -293,3 +293,108 @@ pub fn GBUF_REQ_LEAF(flags: c_int) -> bool {
 pub fn GBUF_REQ_NULLS(flags: c_int) -> c_int {
     flags & GBUF_NULLS
 }
+
+/// ```c
+/// #define SGITDATUM(x, s)        ((x)->prefixSize ? \
+///                              ((s)->attPrefixType.attbyval ? \
+///                               *(Datum *) _SGITDATA(x) : \
+///                               PointerGetDatum(_SGITDATA(x))) \
+///                              : (Datum) 0)
+/// ```
+#[inline(always)]
+pub unsafe fn SGITDATUM(x: SpGistInnerTuple, s: *const SpGistState) -> Datum {
+    if SpGistInnerTupleData::prefixSize_raw(x) != 0 {
+        if (*s).attPrefixType.attbyval {
+            *(_SGITDATA(x) as *const Datum)
+        } else {
+            PointerGetDatum(_SGITDATA(x))
+        }
+    } else {
+        0 as Datum
+    }
+}
+
+/// The step of
+///
+/// ```c
+/// #define SGITITERATE(x, i, nt)    \
+///     for ((i) = 0, (nt) = SGITNODEPTR(x); \
+///          (i) < (x)->nNodes; \
+///          (i)++, (nt) = (SpGistNodeTuple) (((char *) (nt)) + IndexTupleSize(nt)))
+/// ```
+///
+/// The loop itself is written out at each use (`i = 0; nt = SGITNODEPTR(x);
+/// while i < SGITNNODES(x) { ...; i += 1; nt = SGITNEXTNODE(nt); }`).
+#[inline(always)]
+pub unsafe fn SGITNEXTNODE(nt: SpGistNodeTuple) -> SpGistNodeTuple {
+    (nt as *mut c_char).add(IndexTupleSize(nt)) as SpGistNodeTuple
+}
+
+/// `(x)->nNodes`, the condition of SGITITERATE: a bit-field read, an int.
+#[inline(always)]
+pub unsafe fn SGITNNODES(x: SpGistInnerTuple) -> c_int {
+    SpGistInnerTupleData::nNodes_raw(x) as c_int
+}
+
+/// `#define SGLTDATAPTR(x) (((char *) (x)) + SGLTHDRSZ(SGLT_GET_HASNULLMASK(x)))`
+#[inline(always)]
+pub unsafe fn SGLTDATAPTR(x: SpGistLeafTuple) -> *mut c_char {
+    (x as *mut c_char).add(SGLTHDRSZ(SGLT_GET_HASNULLMASK(x)))
+}
+
+/// ```c
+/// #define SGLTDATUM(x, s)        fetch_att(SGLTDATAPTR(x), \
+///                                       (s)->attLeafType.attbyval, \
+///                                       (s)->attLeafType.attlen)
+/// ```
+#[inline(always)]
+pub unsafe fn SGLTDATUM(x: SpGistLeafTuple, s: *const SpGistState) -> Datum {
+    fetch_att(
+        SGLTDATAPTR(x),
+        (*s).attLeafType.attbyval,
+        (*s).attLeafType.attlen as c_int,
+    )
+}
+
+/// ```c
+/// #define STORE_STATE(s, d)  \
+///     do { \
+///         (d).redirectXid = (s)->redirectXid; \
+///         (d).isBuild = (s)->isBuild; \
+///     } while(0)
+/// ```
+///
+/// The C macro takes d as an lvalue; the twin takes its address.
+#[inline(always)]
+pub unsafe fn STORE_STATE(s: *const SpGistState, d: *mut spgxlogState) {
+    (*d).redirectXid = (*s).redirectXid;
+    (*d).isBuild = (*s).isBuild;
+}
+
+/// ```c
+/// #define SizeOfSpGistSearchItem(n_distances) \
+///     (offsetof(SpGistSearchItem, distances) + sizeof(double) * (n_distances))
+/// ```
+///
+/// n_distances is an int, converted to size_t.
+#[inline(always)]
+pub fn SizeOfSpGistSearchItem(n_distances: c_int) -> Size {
+    core::mem::offset_of!(SpGistSearchItem, distances)
+        .wrapping_add(core::mem::size_of::<f64>().wrapping_mul(n_distances as Size))
+}
+
+/// ```c
+/// #define SpGistPageGetFreeSpace(p, n) \
+///     (PageGetExactFreeSpace(p) + \
+///      Min(SpGistPageGetOpaque(p)->nPlaceholder, n) * \
+///      (SGDTSIZE + sizeof(ItemIdData)))
+/// ```
+///
+/// Min of a uint16 and an int is an int; it is converted to size_t for the
+/// multiplication.  Every caller passes n = 1, so nothing can wrap.
+#[inline(always)]
+pub unsafe fn SpGistPageGetFreeSpace(p: Page, n: c_int) -> Size {
+    PageGetExactFreeSpace(p)
+        + Min((*SpGistPageGetOpaque(p)).nPlaceholder as c_int, n) as Size
+            * (SGDTSIZE + core::mem::size_of::<ItemIdData>())
+}

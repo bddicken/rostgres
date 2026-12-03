@@ -347,28 +347,28 @@ E042	E	src/backend/access/tablesample	3	525	3	done	tablesample.c bernoulli.c sys
 E043	E	src/backend/access/sequence	1	77	1	done	sequence.c
 E044	E	src/backend/access/table	4	1474	4	done	tableamapi.c table.c toast_helper.c tableam.c
 E045	E	src/backend/access/index	4	2465	4	done	amapi.c amvalidate.c genam.c indexam.c
-E046	E	src/backend/access/hash	5	2032	0	todo	hashsort.c hashvalidate.c hashfunc.c hashinsert.c hashutil.c
-E047	E	src/backend/access/hash	2	1810	0	todo	hashsearch.c hash.c
-E048	E	src/backend/access/hash	2	2260	0	todo	hashovfl.c hash_xlog.c
-E049	E	src/backend/access/hash	1	1630	0	todo	hashpage.c
-E050	E	src/backend/access/brin	5	2260	0	todo	brin_validate.c brin_minmax.c brin_xlog.c brin_revmap.c brin_inclusion.c
-E051	E	src/backend/access/brin	3	2491	0	todo	brin_tuple.c brin_bloom.c brin_pageops.c
-E052	E	src/backend/access/brin	1	3034	0	todo	brin.c
-E053	E	src/backend/access/brin	1	3163	0	todo	brin_minmax_multi.c
+E046	E	src/backend/access/hash	5	2032	5	done	hashsort.c hashvalidate.c hashfunc.c hashinsert.c hashutil.c
+E047	E	src/backend/access/hash	2	1810	2	done	hashsearch.c hash.c
+E048	E	src/backend/access/hash	2	2260	2	done	hashovfl.c hash_xlog.c
+E049	E	src/backend/access/hash	1	1630	1	done	hashpage.c
+E050	E	src/backend/access/brin	5	2260	5	done	brin_validate.c brin_minmax.c brin_xlog.c brin_revmap.c brin_inclusion.c
+E051	E	src/backend/access/brin	3	2491	3	done	brin_tuple.c brin_bloom.c brin_pageops.c
+E052	E	src/backend/access/brin	1	3034	1	done	brin.c
+E053	E	src/backend/access/brin	1	3163	1	done	brin_minmax_multi.c
 E054	E	src/backend/access/spgist	5	1553	5	done	spgproc.c spginsert.c spgkdtreeproc.c spgvalidate.c spgquadtreeproc.c
 E055	E	src/backend/access/spgist	2	1703	2	done	spgtextproc.c spgxlog.c
-E056	E	src/backend/access/spgist	2	2109	0	todo	spgvacuum.c spgscan.c
+E056	E	src/backend/access/spgist	2	2109	2	done	spgvacuum.c spgscan.c
 E057	E	src/backend/access/spgist	1	1367	1	done	spgutils.c
-E058	E	src/backend/access/spgist	1	2352	0	todo	spgdoinsert.c
-E059	E	src/backend/access/gist	4	2103	0	todo	gistvalidate.c gistscan.c gistxlog.c gistvacuum.c
-E060	E	src/backend/access/gist	3	2356	0	todo	gistbuildbuffers.c gistsplit.c gistget.c
-E061	E	src/backend/access/gist	1	1061	0	todo	gistutil.c
-E062	E	src/backend/access/gist	1	1581	0	todo	gistbuild.c
-E063	E	src/backend/access/gist	1	1747	0	todo	gist.c
-E064	E	src/backend/access/gist	1	1763	0	todo	gistproc.c
-E065	E	src/backend/access/gin	5	1615	0	todo	ginlogic.c ginbulk.c ginarrayproc.c ginvalidate.c ginpostinglist.c
-E066	E	src/backend/access/gin	3	1969	0	todo	ginscan.c ginutil.c ginentrypage.c
-E067	E	src/backend/access/gin	2	1646	0	todo	ginxlog.c ginbtree.c
+E058	E	src/backend/access/spgist	1	2352	1	done	spgdoinsert.c
+E059	E	src/backend/access/gist	4	2103	4	done	gistvalidate.c gistscan.c gistxlog.c gistvacuum.c
+E060	E	src/backend/access/gist	3	2356	3	done	gistbuildbuffers.c gistsplit.c gistget.c
+E061	E	src/backend/access/gist	1	1061	1	done	gistutil.c
+E062	E	src/backend/access/gist	1	1581	1	done	gistbuild.c
+E063	E	src/backend/access/gist	1	1747	1	done	gist.c
+E064	E	src/backend/access/gist	1	1763	1	done	gistproc.c
+E065	E	src/backend/access/gin	5	1615	5	done	ginlogic.c ginbulk.c ginarrayproc.c ginvalidate.c ginpostinglist.c
+E066	E	src/backend/access/gin	3	1969	3	done	ginscan.c ginutil.c ginentrypage.c
+E067	E	src/backend/access/gin	2	1646	2	done	ginxlog.c ginbtree.c
 E068	E	src/backend/access/gin	2	2011	0	todo	ginvacuum.c ginfast.c
 E069	E	src/backend/access/gin	1	1947	0	todo	gindatapage.c
 E070	E	src/backend/access/gin	1	1982	0	todo	ginget.c

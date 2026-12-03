@@ -312,6 +312,15 @@ pub const fn TYPEALIGN_DOWN(ALIGNVAL: usize, LEN: usize) -> usize {
     LEN & !(ALIGNVAL.wrapping_sub(1))
 }
 
+/// `#define SHORTALIGN_DOWN(LEN) TYPEALIGN_DOWN(ALIGNOF_SHORT, (LEN))`
+///
+/// As for TYPEALIGN_DOWN, the result is a uintptr_t and the caller writes
+/// the conversion of LEN to it.
+#[inline(always)]
+pub const fn SHORTALIGN_DOWN(LEN: usize) -> usize {
+    TYPEALIGN_DOWN(ALIGNOF_SHORT as usize, LEN)
+}
+
 /// `#define MAXALIGN_DOWN(LEN) TYPEALIGN_DOWN(MAXIMUM_ALIGNOF, (LEN))`
 #[inline(always)]
 pub const fn MAXALIGN_DOWN(LEN: usize) -> usize {

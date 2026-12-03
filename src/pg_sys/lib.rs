@@ -77,10 +77,20 @@ mod include {
 
     pub mod access {
         pub mod attnum;
+        pub mod brin;
+        pub mod brin_internal;
         pub mod brin_page;
+        pub mod brin_tuple;
+        pub mod brin_xlog;
         pub mod detoast;
         pub mod gin;
+        pub mod gin_private;
+        pub mod ginblock;
         pub mod gist;
+        pub mod gist_private;
+        pub mod gistxlog;
+        pub mod hash;
+        pub mod hash_xlog;
         pub mod heapam_xlog;
         pub mod heaptoast;
         pub mod htup;
@@ -370,10 +380,20 @@ mod include {
 }
 
 pub use include::access::attnum::*;
+pub use include::access::brin::*;
+pub use include::access::brin_internal::*;
 pub use include::access::brin_page::*;
+pub use include::access::brin_tuple::*;
+pub use include::access::brin_xlog::*;
 pub use include::access::detoast::*;
 pub use include::access::gin::*;
+pub use include::access::gin_private::*;
+pub use include::access::ginblock::*;
 pub use include::access::gist::*;
+pub use include::access::gist_private::*;
+pub use include::access::gistxlog::*;
+pub use include::access::hash::*;
+pub use include::access::hash_xlog::*;
 pub use include::access::heapam_xlog::*;
 pub use include::access::heaptoast::*;
 pub use include::access::htup::*;

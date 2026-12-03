@@ -63,6 +63,11 @@ These were given in so many words and hold until the owner changes them.
    at the merge.
 3. **At most eight sub-agents at a time**, porters and reviewers together
    (the machine has eight cores). Not more, even if it would be faster.
+   The owner again on 2026-12-03, seeing eight porters beside a gate run
+   and a Linux check (load average 13 to 19): "4 to 8 should be the
+   maximum" on this Mac. So: never above eight; about six while a gate
+   or the Linux check runs (do not refill a freed slot above that); four
+   is fine when the machine is busy.
 4. **Rolling pipeline.** A slot that frees is refilled at once: when a
    porter reports, start that port's reviewer; when a reviewer reports,
    start the next porter. Reviewed ports wait; they are merged, built and
@@ -93,12 +98,10 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 22 files: the row format (`heaptuple.c`,
-`indextuple.c`, `detoast.c`, `toast_internals.c`, `tidstore.c`),
-`reloptions.c`, `access/table`, `access/tablesample`, `access/sequence`
-and eight files of `access/spgist`:
-**624 of 898 C files** are Rust, 77% of the lines. **The session stopped on 2026-12-03 with 44 ported
-files not yet merged: `port/RESUME.md` says what to do first.** **Phase D is done**: `commands`,
+last commit landed 44 files: all of `access/brin`, `access/hash` and
+`access/gist`, the last three files of `access/spgist` and ten files of
+`access/gin`:
+**668 of 898 C files** are Rust, 80% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -111,11 +114,11 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 97 files landed (all of `storage` except
-`aio/method_io_uring.c`, which only Linux builds and which stays C);
-44 more files are ported and not merged: 20 are reviewed and next
-(`access/hash` and all of `access/brin`), 24 have no reviewer yet
-(`access/spgist`, `access/gist`, `access/gin`). After E come F and G.
+the tree and 141 files landed (all of `storage` except
+`aio/method_io_uring.c`, which only Linux builds and which stays C;
+`access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
+`hash`, `gist`, `spgist` and ten files of `gin`); the files in the table
+below are with porters. After E come F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -126,6 +129,7 @@ Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `storage/buffer`, `storage/file`, `storage/large_object`,
 `storage/lmgr`, `storage/smgr`, `storage/ipc`, `access/index`,
 `access/common`, `access/table`, `access/tablesample`, `access/sequence`,
+`access/brin`, `access/hash`, `access/gist`, `access/spgist`,
 `optimizer/prep`, `optimizer/util`,
 `optimizer/path`, `optimizer/plan`, `executor`, `foreign`,
 `optimizer/geqo` (its seven files whose whole content is
@@ -137,9 +141,14 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical. A
-first run had stopped at the lint step on a missing import in a fix the
-integrator made at the merge.
+messages; the behavior suite 156 tests and 152,656 steps identical. The
+run was in two pieces: the main session ended while the upstream suites
+ran (the harness sent them SIGTERM at 202 of 396, none failed), and the
+upstream suites and the ledger step were run again by hand on the same
+staged tree (`meson test -C build --print-errorlogs --num-processes 6`
+after `port/tools/shm-clean.sh` and after stopping the two test servers
+the kill had orphaned: `ipcs -m -p` shows their pids, `pg_ctl stop -D
+<their data directory> -m immediate` stops them).
 **Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
 (RULES section 11.2) have passed since `034ccddbae` added
 `errdetail_log_plural!` to `elog.rs`: in three pieces on three trees,
@@ -153,8 +162,8 @@ error, so a run across a merge proves nothing.
 
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because the row format and the radix
-tree macro are under every table and VACUUM: the expected result, 372
+read-tree -u --reset <tree>`), because four index access methods
+landed at once: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
 the same for every batch that adds Linux-only code or code that only
 Linux runs. **Start it in a command of its own**: started in the same
@@ -178,9 +187,11 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written.** No sub-agent is running; the port
-trees in the table are pinned by refs under `refs/oxigres/pending/`.
-Every job below was told to write its
+**In flight when this was written.** The jobs in the table were
+running. A port tree that waits (reported, not merged) is pinned by a ref
+under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
+<tree>`; delete the ref once the tree is merged and committed), so that
+`git gc` cannot remove it. Every job below was told to write its
 final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
 (inside `.git`, so it is never committed), with `TREE:` and `BASE:` on the
 first two lines. A new session collects from there (section 5, step 1).
@@ -212,19 +223,24 @@ of phase E; never a commit of its own: made by `mkcrates_e.py`, now in
 W = `53ac6aa784322eac7897b0a906f14645a62ea5c7` (commit `ee3d482aaa`),
 X = `7522e2cbf7c87fdb268936fd162de5745cc88a68` (commit `2fa75a5335`),
 Y = `468bf3cf4aac0b350728d17bc7d8025038840912` (commit `41559fa477`),
-Z = `00dc19cb34b3f744c79aa381e03ae8b3ae1d3858` (commit `b8eaf00ad3`).
+Z = `00dc19cb34b3f744c79aa381e03ae8b3ae1d3858` (commit `b8eaf00ad3`),
+AA = `2152884214f7e08581e63ff651a444296cd0fed6` (commit `fb06a2fcdf`),
+AB = `ed4040633c9e9416538f8995ad6aa353010b8358` (AA plus the complete
+twins of `access/nbtree.h` and `access/nbtxlog.h`, stage 1 of job e30;
+never a commit of its own; pinned as `refs/oxigres/pending/e30-twins`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e20 | the ten files of `access/hash` (E046 to E049) | tree `1534f511141e449e85121ba17697f64fafde8553` (commit `9616234981`) | reviewed: take as is; merge notes in `port/RESUME.md` | `163fb74a4cd3c21eba8def2bf9ed289fa437e8fb` | `e20.md`, `e20-review.md` |
-| e21 | eight files of `access/brin` (E050, E051): `brin_tuple.c`, `brin_revmap.c`, `brin_pageops.c`, `brin_xlog.c`, `brin_minmax.c`, `brin_inclusion.c`, `brin_bloom.c`, `brin_validate.c` | tree `1609f671c68a085e022943812d4960915af8ca32` (commit `034ccddbae`) | reviewed: take as is. At the merge drop its `RELATION_IS_LOCAL`, its `att_pointer_alignby` and its `amvalidate.h` line (the main line has all three), and record in `HANDOFF.md` and the commit message the zero divisors a corrupted index can produce (`brin_revmap.rs` 54, 65, 256: `pagesPerRange`; `brin_bloom.rs`: `% nbits`): undefined in the C, a panic here | `f945d6f89c1f0bfbee81e7b692af0ddad4291c23` | `e21.md`, `e21-review.md` |
-| e22 | `brin.c` (E052), `brin_minmax_multi.c` (E053) | the same tree as e21 | reviewed: one fix at `brin.rs:1736`; it reuses e21's twins: keep e21's copies and add its `BrinGetAutoSummarize`. Merge after e21 | `26158c61440386d5874c169d7f3e5067a71c3cea` | `e22.md`, `e22-review.md` |
-| e24 | `spgdoinsert.c` (E058), `spgscan.c`, `spgvacuum.c` (E056) | the same tree as e21 | porter done, no reviewer yet; the eight other spgist files and their twins (`spgist_private.rs`) are on the main line now: expect a merge | `1a599e639cc49ef06901d74ceba02f18c3c73b56` | `e24.md` |
-| e25 | `gistutil.c`, `gistxlog.c`, `gistscan.c`, `gistvacuum.c`, `gistvalidate.c`, `gistproc.c` (E059, E061, E064) | tree `abcc2f2612c30e4afecffba035db84d75754e03d` (commit `8c42537608`) | porter done, no reviewer yet | `0e0d628dc716441fe2b7545f9fa3d280b60d41c4` | `e25.md` |
-| e26 | `gistsplit.c`, `gist.c`, `gistget.c`, `gistbuild.c`, `gistbuildbuffers.c` (E060, E062, E063) | the same tree as e25 | porter done, no reviewer yet; paths that need a second backend were not run; it and e25 both add twins of the gist headers | `9ce7067c4107409a3d32d625d01172e349892f78` | `e26.md` |
-| e27 | ten files of `access/gin` (E065, E066, E067) | the same tree as e25 | porter done, no reviewer yet | `0e9ac4df16d303d0dc8b617fd7bcff00140e0e58` | `e27.md` |
+| e28 | `gindatapage.c`, `ginfast.c`, `ginvacuum.c` (E068, E069) | AA, with e27's gin twins applied (they are on the main line now, with the two changes e27's reviewer asked for, which e28 was told to make too) | porter running; `TEST: side by side` on e27's harness | | `e28.md` |
+| e29 | `gininsert.c`, `ginget.c` (E070, E071) | the same as e28 | porter running; `TEST: side by side` | | `e29.md` |
+| e30 | stage 1: the twins of `nbtree.h` and `nbtxlog.h` (done: tree AB); stage 2: `nbtsplitloc.c`, `nbtdedup.c`, `nbtxlog.c`, `nbtcompare.c`, `nbtvalidate.c` (E072, E073) | AA | porter running; `TEST: side by side` except `nbtvalidate.c`. Merge it before the other nbtree jobs | | `e30-twins.txt`, `e30.md` |
+| e31 | `visibilitymap.c`, `hio.c`, `heapam_indexscan.c`, `heaptoast.c`, `rewriteheap.c` (E082, E083) | AA | porter running; `TEST: side by side` | | `e31.md` |
+| e32 | `heapam_visibility.c`, `heapam_xlog.c` (E084, E085) | AA | porter running; `TEST: side by side`; appends its twins under `/* added by e32 */` | | `e32.md` |
+| e33 | `transam.c`, `varsup.c`, `subtrans.c`, `generic_xlog.c`, `timeline.c`, `xlogwait.c`, `rmgr.c`, `xlogbackup.c` (E090, E091 without `xlogstats.c`) | AA | porter running; side by side for the stored formats and the xid arithmetic, `TEST: none` for `rmgr.c`, `xlogwait.c`, `transam.c` | | `e33.md` |
+| e34 | `commit_ts.c`, `xlogutils.c`, `xlogarchive.c`, `xlogfuncs.c` (E092, E093) | AA | porter running; side by side for `commit_ts.c`'s arithmetic and the pure functions of `xlogfuncs.c`, `TEST: none` otherwise | | `e34.md` |
+| e35 | `nbtinsert.c` (E079) | AB | porter running; `TEST: side by side` | | `e35.md` |
 
 Merge notes already known for these:
 
@@ -241,13 +257,43 @@ Merge notes already known for these:
   without a conflict the build fails with "defined multiple times":
   `dedupfn.py` drops equal second copies and reports copies that differ
   (compare by hand, keep main's).
-- cmd8, cmd9 and later jobs were told that other trees hold
-  `table_tuple_insert` and the page twins; `main` has them now.
+- **One directory, several porters, one header.** For `access/nbtree`
+  the first porter (e30) wrote the complete twins of `nbtree.h` and
+  `nbtxlog.h` first and handed that tree over (AB above); the other
+  nbtree porters start from it, do not change those twins, and append
+  what is missing at the end of the file under a comment `/* added by
+  <job> */`. Merge e30 first; the others then merge as appends. The same
+  form was used for the second half of `access/gin` on e27's twins (e28
+  was told to apply the two twin changes e27's reviewer asked for, which
+  the main line has too). The heap and transam porters each append to
+  the shared twin files under their own `/* added by <job> */` line.
+- The merge helpers of the session that wrote this are in
+  `.git/oxigres-reports/session-tools/merge/` (not in git): `take1.sh
+  <base> <tree>` (one `take.py`, then the standard resolutions; prints
+  what is still conflicted), `shc.sh` (shows the conflict hunks),
+  `fin.sh` (`postmerge.py`, `dedupfn.py`, the marker check, `git add
+  -A`), `addfn.py F <tree>` (our side of a twin file plus the items only
+  the port tree has). `addfn.py` loses the item after a `pub const`
+  whose definition runs over two lines (it reads on to the next `}`):
+  compare the names afterwards (`grep -c 'fn NAME'`), as was needed for
+  `spgist_private.rs`. Next to them: `gate-loaded.sh` (the gate with 8
+  test processes and a 600 s step timeout), `pgsys-chunk.sh`,
+  `msg35.txt`/`upd35.py` and, in the scratchpad of this session until it
+  is cleaned, `msg36.txt`/`upd36.py`: the last commit messages and the
+  scripts that made these edits, as models.
+- A reviewer's replacement text is not compiled by the reviewer: lint
+  the batch's crates (`cargo clippy -p pg_sys -p <crates>`) before the
+  Linux check and the gate are started (batch 36: an initialiser the
+  reviewer wrote was an unused assignment).
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
-lists its 126 segments) goes on with the rest of `access/gin` (E068 to
-E071: `ginvacuum.c`, `ginfast.c`, `gindatapage.c`; `ginget.c`,
-`gininsert.c`), `nbtree` (E072 to E079) and the rest of `access/*`, then
+lists its 126 segments) goes on with the rest of
+`access/nbtree`, each as a job from tree AB: `nbtpage.c` (E080, 3,159
+lines), `nbtreadpage.c` (E081, 3,718), `nbtsearch.c` with `nbtutils.c`
+(E077, E074), `nbtpreprocesskeys.c` (E078), `nbtree.c` with `nbtsort.c`
+(E075, E076); then the rest of `access/heap` (`heapam_handler.c`,
+`pruneheap.c`, `vacuumlazy.c`, `heapam.c` in parts) and of
+`access/transam` (E094 to E103), then
 `backup`, `replication`. **Skip
 E031 to E035** (`access/rmgrdesc`, 22 files) and, when they come up,
 `access/transam/xlogreader.c` and `xlogstats.c`: frontend programs

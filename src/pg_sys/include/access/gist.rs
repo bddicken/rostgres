@@ -68,3 +68,131 @@ pub const GISTMaxIndexTupleSize: usize = MAXALIGN_DOWN(
 /// `#define GISTMaxIndexKeySize (GISTMaxIndexTupleSize - MAXALIGN(sizeof(IndexTupleData)))`
 pub const GISTMaxIndexKeySize: usize =
     GISTMaxIndexTupleSize - MAXALIGN(size_of::<IndexTupleData>());
+
+/// `#define GistPageIsDeleted(page) ( GistPageGetOpaque(page)->flags & F_DELETED)`
+///
+/// The result is an int (flags promoted to int).
+#[inline(always)]
+pub unsafe fn GistPageIsDeleted(page: Page) -> c_int {
+    (*GistPageGetOpaque(page)).flags as c_int & F_DELETED
+}
+
+/// `#define GistPageHasGarbage(page) ( GistPageGetOpaque(page)->flags & F_HAS_GARBAGE)`
+#[inline(always)]
+pub unsafe fn GistPageHasGarbage(page: Page) -> c_int {
+    (*GistPageGetOpaque(page)).flags as c_int & F_HAS_GARBAGE
+}
+
+/// `#define GistMarkPageHasGarbage(page) ( GistPageGetOpaque(page)->flags |= F_HAS_GARBAGE)`
+///
+/// The compound assignment computes in int and stores the low 16 bits.
+#[inline(always)]
+pub unsafe fn GistMarkPageHasGarbage(page: Page) {
+    let opaque = GistPageGetOpaque(page);
+    (*opaque).flags = ((*opaque).flags as c_int | F_HAS_GARBAGE) as uint16;
+}
+
+/// `#define GistClearPageHasGarbage(page) ( GistPageGetOpaque(page)->flags &= ~F_HAS_GARBAGE)`
+#[inline(always)]
+pub unsafe fn GistClearPageHasGarbage(page: Page) {
+    let opaque = GistPageGetOpaque(page);
+    (*opaque).flags = ((*opaque).flags as c_int & !F_HAS_GARBAGE) as uint16;
+}
+
+/// `#define GistFollowRight(page) ( GistPageGetOpaque(page)->flags & F_FOLLOW_RIGHT)`
+#[inline(always)]
+pub unsafe fn GistFollowRight(page: Page) -> c_int {
+    (*GistPageGetOpaque(page)).flags as c_int & F_FOLLOW_RIGHT
+}
+
+/// `#define GistMarkFollowRight(page) ( GistPageGetOpaque(page)->flags |= F_FOLLOW_RIGHT)`
+#[inline(always)]
+pub unsafe fn GistMarkFollowRight(page: Page) {
+    let opaque = GistPageGetOpaque(page);
+    (*opaque).flags = ((*opaque).flags as c_int | F_FOLLOW_RIGHT) as uint16;
+}
+
+/// `#define GistClearFollowRight(page) ( GistPageGetOpaque(page)->flags &= ~F_FOLLOW_RIGHT)`
+#[inline(always)]
+pub unsafe fn GistClearFollowRight(page: Page) {
+    let opaque = GistPageGetOpaque(page);
+    (*opaque).flags = ((*opaque).flags as c_int & !F_FOLLOW_RIGHT) as uint16;
+}
+
+/// `#define GistPageGetNSN(page) ( PageXLogRecPtrGet(&GistPageGetOpaque(page)->nsn))`
+#[inline(always)]
+pub unsafe fn GistPageGetNSN(page: Page) -> XLogRecPtr {
+    PageXLogRecPtrGet(&raw const (*GistPageGetOpaque(page)).nsn)
+}
+
+/// `#define GistPageSetNSN(page, val) ( PageXLogRecPtrSet(&GistPageGetOpaque(page)->nsn, val))`
+#[inline(always)]
+pub unsafe fn GistPageSetNSN(page: Page, val: XLogRecPtr) {
+    PageXLogRecPtrSet(&raw mut (*GistPageGetOpaque(page)).nsn, val)
+}
+
+/// ```c
+/// static inline void
+/// GistPageSetDeleted(Page page, FullTransactionId deletexid)
+/// {
+///     Assert(PageIsEmpty(page));
+///
+///     GistPageGetOpaque(page)->flags |= F_DELETED;
+///     ((PageHeader) page)->pd_lower = MAXALIGN(SizeOfPageHeaderData) + sizeof(GISTDeletedPageContents);
+///
+///     ((GISTDeletedPageContents *) PageGetContents(page))->deleteXid = deletexid;
+/// }
+/// ```
+///
+/// The size_t sum is stored in pd_lower (a uint16 LocationIndex).
+#[inline(always)]
+pub unsafe fn GistPageSetDeleted(page: Page, deletexid: FullTransactionId) {
+    Assert!(PageIsEmpty(page));
+
+    let opaque = GistPageGetOpaque(page);
+    (*opaque).flags = ((*opaque).flags as c_int | F_DELETED) as uint16;
+    (*(page as PageHeader)).pd_lower =
+        (MAXALIGN(SizeOfPageHeaderData) + size_of::<GISTDeletedPageContents>()) as LocationIndex;
+
+    (*(PageGetContents(page) as *mut GISTDeletedPageContents)).deleteXid = deletexid;
+}
+
+/// ```c
+/// static inline FullTransactionId
+/// GistPageGetDeleteXid(Page page)
+/// {
+///     Assert(GistPageIsDeleted(page));
+///
+///     /* Is the deleteXid field present? */
+///     if (((PageHeader) page)->pd_lower >= MAXALIGN(SizeOfPageHeaderData) +
+///         offsetof(GISTDeletedPageContents, deleteXid) + sizeof(FullTransactionId))
+///     {
+///         return ((GISTDeletedPageContents *) PageGetContents(page))->deleteXid;
+///     }
+///     else
+///         return FullTransactionIdFromEpochAndXid(0, FirstNormalTransactionId);
+/// }
+/// ```
+///
+/// pd_lower (uint16) is converted to size_t for the comparison.
+#[inline(always)]
+pub unsafe fn GistPageGetDeleteXid(page: Page) -> FullTransactionId {
+    Assert!(GistPageIsDeleted(page) != 0);
+
+    /* Is the deleteXid field present? */
+    if (*(page as PageHeader)).pd_lower as usize
+        >= MAXALIGN(SizeOfPageHeaderData)
+            + core::mem::offset_of!(GISTDeletedPageContents, deleteXid)
+            + size_of::<FullTransactionId>()
+    {
+        (*(PageGetContents(page) as *mut GISTDeletedPageContents)).deleteXid
+    } else {
+        FullTransactionIdFromEpochAndXid(0, FirstNormalTransactionId)
+    }
+}
+
+/// `#define GEVHDRSZ (offsetof(GistEntryVector, vector))` (a size_t)
+pub const GEVHDRSZ: usize = core::mem::offset_of!(GistEntryVector, vector);
+
+/// `#define GistBuildLSN ((XLogRecPtr) 1)`
+pub const GistBuildLSN: XLogRecPtr = 1;

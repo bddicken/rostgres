@@ -928,6 +928,68 @@ pub unsafe fn table_index_validate_scan(
         .unwrap_unchecked()(table_rel, index_rel, index_info, snapshot, state);
 }
 
+/// As table_index_build_scan(), except that instead of scanning the complete
+/// table, only the given number of blocks are scanned.
+///
+/// ```c
+/// static inline double
+/// table_index_build_range_scan(Relation table_rel,
+///                              Relation index_rel,
+///                              IndexInfo *index_info,
+///                              bool allow_sync,
+///                              bool anyvisible,
+///                              bool progress,
+///                              BlockNumber start_blockno,
+///                              BlockNumber numblocks,
+///                              IndexBuildCallback callback,
+///                              void *callback_state,
+///                              TableScanDesc scan)
+/// {
+///     return table_rel->rd_tableam->index_build_range_scan(table_rel,
+///                                                          index_rel,
+///                                                          index_info,
+///                                                          allow_sync,
+///                                                          anyvisible,
+///                                                          progress,
+///                                                          start_blockno,
+///                                                          numblocks,
+///                                                          callback,
+///                                                          callback_state,
+///                                                          scan);
+/// }
+/// ```
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn table_index_build_range_scan(
+    table_rel: Relation,
+    index_rel: Relation,
+    index_info: *mut IndexInfo,
+    allow_sync: bool,
+    anyvisible: bool,
+    progress: bool,
+    start_blockno: BlockNumber,
+    numblocks: BlockNumber,
+    callback: IndexBuildCallback,
+    callback_state: *mut c_void,
+    scan: TableScanDesc,
+) -> f64 {
+    (*(*table_rel).rd_tableam)
+        .index_build_range_scan
+        .unwrap_unchecked()(
+        table_rel,
+        index_rel,
+        index_info,
+        allow_sync,
+        anyvisible,
+        progress,
+        start_blockno,
+        numblocks,
+        callback,
+        callback_state,
+        scan,
+    )
+}
+
 /// Create storage for `rel` in `newrlocator`, with persistence set to
 /// `persistence`.
 ///

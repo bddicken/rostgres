@@ -4,11 +4,14 @@
 
 #![no_std]
 
+pub mod spgdoinsert;
 pub mod spginsert;
 pub mod spgkdtreeproc;
 pub mod spgproc;
 pub mod spgquadtreeproc;
+pub mod spgscan;
 pub mod spgtextproc;
 pub mod spgutils;
+pub mod spgvacuum;
 pub mod spgvalidate;
 pub mod spgxlog;

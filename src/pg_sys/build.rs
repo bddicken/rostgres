@@ -31,9 +31,51 @@ const BLOCKLIST: &[&str] = &[
     "REVMAP_PAGE_MAXITEMS",
     // access/detoast.h
     "TOAST_POINTER_SIZE",
+    // access/brin_tuple.h
+    "SizeOfBrinTuple",
+    // access/brin_xlog.h
+    "SizeOfBrinCreateIdx",
+    "SizeOfBrinInsert",
+    "SizeOfBrinUpdate",
+    "SizeOfBrinSamepageUpdate",
+    "SizeOfBrinRevmapExtend",
+    "SizeOfBrinDesummarize",
+    // access/ginblock.h
+    "GIN_ITUP_COMPRESSED",
+    "GIN_TREE_POSTING",
+    "GinDataPageMaxDataSize",
+    "GinListPageSize",
+    "GinMaxItemSize",
     // access/gist.h
     "GISTMaxIndexTupleSize",
     "GISTMaxIndexKeySize",
+    "GistBuildLSN",
+    "GEVHDRSZ",
+    // access/gist_private.h
+    "GIST_SHARE",
+    "GIST_EXCLUSIVE",
+    "GIST_UNLOCK",
+    "BUFFER_PAGE_DATA_OFFSET",
+    "GiSTPageSize",
+    // access/gistxlog.h
+    "SizeOfGistxlogDelete",
+    "SizeOfGistxlogPageDelete",
+    "SizeOfGistxlogPageReuse",
+    // access/hash.h
+    "InvalidBucket",
+    "ALL_SET",
+    // access/hash_xlog.h
+    "SizeOfHashInsert",
+    "SizeOfHashAddOvflPage",
+    "SizeOfHashSplitAllocPage",
+    "SizeOfHashSplitComplete",
+    "SizeOfHashMovePageContents",
+    "SizeOfHashSqueezePage",
+    "SizeOfHashDelete",
+    "SizeOfHashUpdateMetaPage",
+    "SizeOfHashInitMetaPage",
+    "SizeOfHashInitBitmapPage",
+    "SizeOfHashVacuumOnePage",
     // access/heapam_xlog.h
     "SizeOfHeapTruncate",
     // access/heaptoast.h

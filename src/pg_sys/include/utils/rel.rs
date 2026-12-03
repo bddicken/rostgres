@@ -361,6 +361,20 @@ pub unsafe fn RelationGetTargetBlock(relation: Relation) -> BlockNumber {
     }
 }
 
+/// RelationSetTargetBlock
+///      Set relation's current insertion target block.
+///
+/// ```c
+/// #define RelationSetTargetBlock(relation, targblock) \
+///     do { \
+///         RelationGetSmgr(relation)->smgr_targblock = (targblock); \
+///     } while (0)
+/// ```
+#[inline(always)]
+pub unsafe fn RelationSetTargetBlock(relation: Relation, targblock: BlockNumber) {
+    (*RelationGetSmgr(relation)).smgr_targblock = targblock;
+}
+
 /// RelationNeedsWAL
 ///      True if relation needs WAL.
 ///

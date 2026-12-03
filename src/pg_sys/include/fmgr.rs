@@ -157,6 +157,15 @@ pub unsafe fn PG_GETARG_VARLENA_P(fcinfo: FunctionCallInfo, n: usize) -> *mut va
     PG_DETOAST_DATUM(PG_GETARG_DATUM(fcinfo, n))
 }
 
+/// `#define PG_GETARG_VARLENA_PP(n) PG_DETOAST_DATUM_PACKED(PG_GETARG_DATUM(n))`
+///
+/// use this if you want the input datum de-toasted, and can handle a
+/// short-header input
+#[inline(always)]
+pub unsafe fn PG_GETARG_VARLENA_PP(fcinfo: FunctionCallInfo, n: usize) -> *mut varlena {
+    PG_DETOAST_DATUM_PACKED(PG_GETARG_DATUM(fcinfo, n))
+}
+
 /// `#define PG_GETARG_OID8(n) DatumGetObjectId8(PG_GETARG_DATUM(n))`
 #[inline(always)]
 pub unsafe fn PG_GETARG_OID8(fcinfo: FunctionCallInfo, n: usize) -> Oid8 {

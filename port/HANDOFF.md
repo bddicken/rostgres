@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed the row format, `reloptions.c`,
-  `access/table` and eight spgist files (2026-12-03): 624 of 898 C
+  the commit that landed `access/brin`, `hash`, `gist`, the rest of
+  `spgist` and ten gin files (2026-12-03): 668 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -100,7 +100,11 @@ Updated 2026-12-01, during work on the second development machine.
   wire-level replay of the regression suite identical to pristine 19.0 over
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
-  last on the commit that landed `execExprInterp.c` and 33 files of
+  last, before they were committed, on the trees of the commits that
+  landed four index access methods (668 files, expected result), the row
+  format (`6eaac7f5d2`, 624 files, expected result) and `access/common`
+  (`8c42537608`, 602 files, expected result); before those on the commit
+  that landed `execExprInterp.c` and 33 files of
   `commands` (`aff6c7b954`, 464 files, expected result); before it
   `b4ce949755`, 428 files, expected result; before it `8ea99621d9`, 421
   files: the six known failures and one more,
@@ -391,6 +395,44 @@ commit.
   too. And a GiST index build over points with infinite or huge coordinates
   raises overflow or underflow depending on a random tie-break in
   `gistchoose`, in 19.0 itself: such a build is not comparable run to run.
+- **Zero divisors from a corrupted BRIN index.** A metapage whose
+  `pagesPerRange` is 0, or a stored bloom filter whose `nbits` is 0,
+  reaches a division or a modulo: `brin_revmap.rs` (`HEAPBLK_TO_REVMAP_BLK`,
+  `HEAPBLK_TO_REVMAP_INDEX`, `brinGetTupleForHeapBlock`), `brin_bloom.rs`
+  (`% nbits` in `bloom_add_value` and `bloom_contains_value`), `brin.rs`
+  (`brininsert`, `brinbuildCallbackParallel`, `initialize_brin_buildstate`,
+  `brinsummarize`, and the Asserts of `summarize_range` and
+  `_brin_parallel_merge`). The reloption's minimum is 1 and
+  `bloom_init` gives at least 8 bits, so only corruption produces it. In C
+  it is undefined: x86-64 traps (ERROR "floating-point exception", or
+  PANIC in a critical section), arm64 gives 0 and goes on. The Rust
+  panics and the postmaster restarts the cluster. Found by the reviewers
+  of batch 36; left as it is, like the `arrayfuncs.rs` item below. If the
+  owner wants the x86-64 outcome everywhere, the form is a test for zero
+  that raises that error.
+- **WAL padding the C leaves uninitialized.** Where a record struct on
+  the C's stack has padding bytes inside its logged length, 19.0 logs
+  whatever the stack held and the port logs zero (`port/RULES.md`, section
+  9): the brin update record (2 bytes), the spgist MoveLeafs, AddNode,
+  PickSplit, VacuumLeaf, VacuumRoot and VacuumRedirect records, the gist
+  split (8 bytes) and delete (1 byte) records, the gin split and
+  metapage-update records. `xl_hash_vacuum_one_page` (1 byte) is a
+  `MaybeUninit` and logs stack contents, as the C does. No redo or
+  description code reads any of these bytes; a byte-for-byte comparison
+  of WAL against 19.0 must mask them.
+- **Found in 19.0's own C while porting the index access methods; the
+  port behaves the same; reported to the owner, not to upstream:**
+  `gistInitBuffering()` loops forever, uninterruptibly, when a page
+  holds one index tuple on average and at most (fillfactor 10 with
+  488-byte tuples and `buffering = on`): neither exit test of its loop
+  can become true (the Rust advances `levelStep` with wrapping
+  arithmetic so that it loops as the C does instead of aborting after
+  2^31 rounds); a parallel BRIN build does not give the same minmax-multi
+  summary as a serial one when workers split a page range (two runs of
+  19.0 differ); SP-GiST `inet_ops` index scans return fewer rows than a
+  sequential scan for some IPv6 quals (reproducer:
+  `.git/oxigres-reports/session-tools/spgist-inet-bug.py`);
+  `toast_datum_size()` has an Assert that fires for any indirect input.
 - `arrayfuncs.rs` stops with a Rust panic, where the C does something else,
   on three inputs that are undefined behaviour in the C and that valid data
   and in-tree callers cannot produce: `array_fill` of a varlena whose header

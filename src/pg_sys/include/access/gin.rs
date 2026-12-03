@@ -16,3 +16,17 @@ use crate::*;
 pub fn GinTernaryValueGetDatum(X: GinTernaryValue) -> Datum {
     X as Datum
 }
+
+/// ```c
+/// static inline GinTernaryValue
+/// DatumGetGinTernaryValue(Datum X)
+/// {
+///     return (GinTernaryValue) X;
+/// }
+/// ```
+///
+/// The conversion keeps the low byte of the Datum.
+#[inline(always)]
+pub fn DatumGetGinTernaryValue(X: Datum) -> GinTernaryValue {
+    X as GinTernaryValue
+}

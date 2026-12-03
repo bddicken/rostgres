@@ -104,6 +104,9 @@ mod include {
         pub mod xlogreader;
         pub mod xlogutils;
     }
+    pub mod archive {
+        pub mod archive_module;
+    }
     pub mod catalog {
         pub mod index;
         pub mod namespace;
@@ -223,6 +226,9 @@ mod include {
         #[allow(clippy::module_inception)]
         pub mod regex;
         pub mod regguts;
+    }
+    pub mod postmaster {
+        pub mod syslogger;
     }
     pub mod replication {
         pub mod slot;
@@ -449,6 +455,7 @@ pub use include::port::simd::*;
 pub use include::port::*;
 pub use include::portability::instr_time::*;
 pub use include::postgres::*;
+pub use include::postmaster::syslogger::*;
 pub use include::regex::regcustom::*;
 pub use include::regex::regex::*;
 pub use include::regex::regguts::*;

@@ -39,3 +39,44 @@ pub fn PG_PROTOCOL<T: Shl<c_int, Output = T> + BitOr<Output = T>>(m: T, n: T) ->
 const _: () = assert!(PG_PROTOCOL_EARLIEST == (3 << 16));
 const _: () = assert!(PG_PROTOCOL_LATEST == ((3 << 16) | 2));
 const _: () = assert!(CANCEL_REQUEST_CODE == ((1234 << 16) | 5678));
+
+/// ```c
+/// #define UNIXSOCK_PATH(path, port, sockdir) \
+///        (AssertMacro(sockdir), \
+///         AssertMacro(*(sockdir) != '\0'), \
+///         snprintf(path, sizeof(path), "%s/.s.PGSQL.%d", \
+///                  (sockdir), (port)))
+/// ```
+///
+/// `path` is an array in every caller, so `sizeof(path)` is its length: the
+/// twin takes a pointer to the array.  `port` is passed through the
+/// variadic snprintf(), so it arrives as an int whatever its declared type.
+/// The value of the comma expression is snprintf()'s.
+#[inline(always)]
+pub unsafe fn UNIXSOCK_PATH<const N: usize>(
+    path: *mut [c_char; N],
+    port: c_int,
+    sockdir: *const c_char,
+) -> c_int {
+    crate::Assert!(!sockdir.is_null());
+    crate::Assert!(*sockdir != b'\0' as c_char);
+    crate::snprintf!(path.cast::<c_char>(), N, "%s/.s.PGSQL.%d", sockdir, port)
+}
+
+/// The maximum workable length of a socket path is what will fit into
+/// struct sockaddr_un.  This is usually only 100 or so bytes :-(.
+///
+/// For consistency, always pass a MAXPGPATH-sized buffer to UNIXSOCK_PATH(),
+/// then complain if the resulting string is >= UNIXSOCK_PATH_BUFLEN bytes.
+/// (Because the standard API for getaddrinfo doesn't allow it to complain in
+/// a useful way when the socket pathname is too long, we have to test for
+/// this explicitly, instead of just letting the subroutine return an error.)
+///
+/// `#define UNIXSOCK_PATH_BUFLEN sizeof(((struct sockaddr_un *) NULL)->sun_path)`
+///
+/// A size_t; bindgen gives an int (BLOCKLIST).  The struct comes from the
+/// system headers (SYSTEM_ALLOWLIST): 104 bytes on macOS, 108 in glibc.
+pub const UNIXSOCK_PATH_BUFLEN: usize = {
+    let un: sockaddr_un = unsafe { core::mem::zeroed() };
+    core::mem::size_of_val(&un.sun_path)
+};

@@ -162,10 +162,41 @@ pub unsafe fn pqsignal(signo: c_int, func: pqsigfunc) {
     pqsignal_be(signo, func)
 }
 
+/// `#define PG_SIG_DFL (pqsigfunc) (pg_funcptr_t) SIG_DFL`
+///
+/// A function rather than a constant, as libc.rs explains for SIG_DFL: the
+/// value is the C's, the null pointer, which is `None`.  A call of
+/// `pqsignal(SIGCHLD, PG_SIG_DFL)` is written
+/// `pqsignal(SIGCHLD, PG_SIG_DFL())`.
+#[inline(always)]
+pub fn PG_SIG_DFL() -> pqsigfunc {
+    unsafe { core::mem::transmute::<usize, pqsigfunc>(crate::libc::SIG_DFL) }
+}
+
+/// `#define PG_SIG_IGN (pqsigfunc) (pg_funcptr_t) SIG_IGN`
+///
+/// The address 1 as a pointer to a signal handler, which is never called;
+/// see PG_SIG_DFL.
+#[inline(always)]
+pub fn PG_SIG_IGN() -> pqsigfunc {
+    unsafe { core::mem::transmute::<usize, pqsigfunc>(crate::libc::SIG_IGN) }
+}
+
 /// `#define pg_pwrite pwrite` (outside WIN32; win32_port.h declares a
 /// function of that name instead).
 #[cfg(not(windows))]
 #[inline(always)]
 pub unsafe fn pg_pwrite(fd: c_int, buf: *const c_void, size: usize, offset: crate::off_t) -> isize {
     crate::pwrite(fd, buf, size, offset)
+}
+
+/// Win32 requires a special close for sockets and pipes, while on Unix
+/// close() does them all.
+///
+/// `#define closesocket close` (outside WIN32; win32_port.h names the
+/// Winsock function instead).
+#[cfg(not(windows))]
+#[inline(always)]
+pub unsafe fn closesocket(fd: c_int) -> c_int {
+    crate::close(fd)
 }

@@ -2,20 +2,10 @@
 
 backend_sources += files(
   'auth-oauth.c',
-  'auth-sasl.c',
   'auth-scram.c',
   'auth.c',
-  'be-fe-helpers.c',
   'be-fsstubs.c',
-  'be-secure-common.c',
-  'be-secure.c',
-  'crypt.c',
   'hba.c',
-  'ifaddr.c',
-  'pqcomm.c',
-  'pqformat.c',
-  'pqmq.c',
-  'pqsignal.c',
 )
 
 if ssl.found()

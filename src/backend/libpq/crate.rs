@@ -3,3 +3,18 @@
 //! One module per ported C file, with the same base name.
 
 #![no_std]
+
+#[path = "auth-sasl.rs"]
+pub mod auth_sasl;
+#[path = "be-fe-helpers.rs"]
+pub mod be_fe_helpers;
+#[path = "be-secure.rs"]
+pub mod be_secure;
+#[path = "be-secure-common.rs"]
+pub mod be_secure_common;
+pub mod crypt;
+pub mod ifaddr;
+pub mod pqcomm;
+pub mod pqformat;
+pub mod pqmq;
+pub mod pqsignal;

@@ -93,10 +93,55 @@ pub unsafe fn MemoryContextSwitchTo(context: MemoryContext) -> MemoryContext {
 ///
 /// sprintf into a palloc'd buffer.  The function is in psprintf.c; this is
 /// its call with the arguments checked against the format at compile time,
-/// which is what pg_attribute_printf gives the C (see printf.rs).
+/// which is what pg_attribute_printf gives the C (see printf.rs).  Used as
+/// `psprintf!("format", args...)`, `psprintf!(_("format"), args...)` where
+/// the C translates the format with `_()`, or
+/// `psprintf!(ngettext("singular", "plural", n as c_ulong), args...)` where
+/// the C chooses it with `ngettext()` (libpq/crypt.c): the arguments are
+/// checked against the plural format, which decides how each is passed, and
+/// the singular format must take the same ones (as for appendStringInfo!).
 #[macro_export]
 macro_rules! psprintf {
+    (ngettext($fmt_singular:literal, $fmt_plural:literal, $n:expr $(,)?)
+     $(, $arg:expr)* $(,)?) => {{
+        const __PG_FMT: $crate::printf::Parsed = $crate::printf::parse($fmt_plural);
+        const _: () = $crate::printf::check_count(
+            &__PG_FMT,
+            0usize $(+ $crate::__pg_one!($arg))*,
+        );
+        const _: () = $crate::printf::check_same(
+            &$crate::printf::parse($fmt_singular),
+            &__PG_FMT,
+        );
+        $crate::__pg_psprintf_ngettext!(
+            (
+                $crate::ngettext(
+                    ::core::concat!($fmt_singular, "\0").as_ptr().cast::<::core::ffi::c_char>(),
+                    ::core::concat!($fmt_plural, "\0").as_ptr().cast::<::core::ffi::c_char>(),
+                    $n,
+                )
+            )
+            (0usize) () $($arg),*)
+    }};
     ($($args:tt)+) => {
         $crate::__pg_printf!(($crate::psprintf) () $($args)+)
+    };
+}
+
+/// The argument conversions of `psprintf!` with an `ngettext()` format, as
+/// `__pg_printf!` does them for a literal one.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! __pg_psprintf_ngettext {
+    (($fmt:expr) ($idx:expr) ($($done:expr,)*)) => {
+        $crate::psprintf($fmt, $($done,)*)
+    };
+    (($fmt:expr) ($idx:expr) ($($done:expr,)*) $head:expr $(, $rest:expr)*) => {
+        $crate::__pg_psprintf_ngettext!(($fmt) ($idx + 1usize)
+            (
+                $($done,)*
+                <_ as $crate::printf::PrintfArg<{ __PG_FMT.kinds[$idx] }>>::into_abi($head),
+            )
+            $($rest),*)
     };
 }

@@ -8,12 +8,10 @@ backend_sources += files(
   'checkpointer.c',
   'fork_process.c',
   'interrupt.c',
-  'launch_backend.c',
   'pgarch.c',
   'pmchild.c',
   'postmaster.c',
   'startup.c',
-  'syslogger.c',
   'walsummarizer.c',
   'walwriter.c',
 )

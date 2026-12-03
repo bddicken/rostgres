@@ -137,3 +137,26 @@ pub const fn INTERVAL_PRECISION(t: c_int) -> c_int {
 pub const fn INTERVAL_RANGE(t: c_int) -> c_int {
     (t >> 16) & INTERVAL_RANGE_MASK
 }
+
+/// Helper for simple subtraction between two timestamps
+///
+/// ```c
+/// static inline uint64
+/// TimestampDifferenceMicroseconds(TimestampTz start_time,
+///                                 TimestampTz stop_time)
+/// {
+///     if (start_time >= stop_time)
+///         return 0;
+///     return (uint64) stop_time - start_time;
+/// }
+/// ```
+///
+/// `(uint64) stop_time - start_time` is computed in uint64: start_time is
+/// converted, and the subtraction wraps.
+#[inline(always)]
+pub fn TimestampDifferenceMicroseconds(start_time: TimestampTz, stop_time: TimestampTz) -> uint64 {
+    if start_time >= stop_time {
+        return 0;
+    }
+    (stop_time as uint64).wrapping_sub(start_time as uint64)
+}

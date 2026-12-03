@@ -117,6 +117,20 @@ pub fn pg_ntoh32(x: uint32) -> uint32 {
     pg_bswap32(x)
 }
 
+/// `#define pg_ntoh64(x) (x)`
+#[cfg(target_endian = "big")]
+#[inline(always)]
+pub fn pg_ntoh64(x: uint64) -> uint64 {
+    x
+}
+
+/// `#define pg_ntoh64(x) pg_bswap64(x)`
+#[cfg(target_endian = "little")]
+#[inline(always)]
+pub fn pg_ntoh64(x: uint64) -> uint64 {
+    pg_bswap64(x)
+}
+
 /// Rearrange the bytes of a Datum from big-endian order into the native byte
 /// order.  On big-endian machines, this does nothing at all.
 ///

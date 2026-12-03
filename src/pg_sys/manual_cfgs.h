@@ -61,4 +61,99 @@ PG_MANUAL_CFG(HAVE_GETRLIMIT)
 PG_MANUAL_CFG(USE_POSTMASTER_DEATH_SIGNAL)
 #endif
 
+/*
+ * libpq/pqcomm.c tests the socket options of the system headers it
+ * includes, which differ by platform: TCP_KEEPIDLE (Linux, the BSDs),
+ * TCP_KEEPALIVE_THRESHOLD (Solaris), TCP_KEEPALIVE with __darwin__ (macOS;
+ * port/darwin.h defines __darwin__), TCP_KEEPINTVL, TCP_KEEPCNT,
+ * TCP_USER_TIMEOUT (Linux only), TCP_NODELAY, IPV6_V6ONLY, and on Windows
+ * SIO_KEEPALIVE_VALS from <mstcpip.h>, which it includes there.
+ */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#ifdef WIN32
+#include <mstcpip.h>
+#endif
+#ifdef TCP_NODELAY
+PG_MANUAL_CFG(TCP_NODELAY)
+#endif
+#ifdef IPV6_V6ONLY
+PG_MANUAL_CFG(IPV6_V6ONLY)
+#endif
+#ifdef TCP_KEEPIDLE
+PG_MANUAL_CFG(TCP_KEEPIDLE)
+#endif
+#ifdef TCP_KEEPALIVE_THRESHOLD
+PG_MANUAL_CFG(TCP_KEEPALIVE_THRESHOLD)
+#endif
+#ifdef TCP_KEEPALIVE
+PG_MANUAL_CFG(TCP_KEEPALIVE)
+#endif
+#ifdef __darwin__
+PG_MANUAL_CFG(__darwin__)
+#endif
+#ifdef TCP_KEEPINTVL
+PG_MANUAL_CFG(TCP_KEEPINTVL)
+#endif
+#ifdef TCP_KEEPCNT
+PG_MANUAL_CFG(TCP_KEEPCNT)
+#endif
+#ifdef TCP_USER_TIMEOUT
+PG_MANUAL_CFG(TCP_USER_TIMEOUT)
+#endif
+#ifdef SIO_KEEPALIVE_VALS
+PG_MANUAL_CFG(SIO_KEEPALIVE_VALS)
+#endif
+
+/* libpq/pqsignal.c: <signal.h> comes from c.h */
+#ifdef SIGTRAP
+PG_MANUAL_CFG(SIGTRAP)
+#endif
+#ifdef SIGABRT
+PG_MANUAL_CFG(SIGABRT)
+#endif
+#ifdef SIGILL
+PG_MANUAL_CFG(SIGILL)
+#endif
+#ifdef SIGFPE
+PG_MANUAL_CFG(SIGFPE)
+#endif
+#ifdef SIGSEGV
+PG_MANUAL_CFG(SIGSEGV)
+#endif
+#ifdef SIGBUS
+PG_MANUAL_CFG(SIGBUS)
+#endif
+#ifdef SIGSYS
+PG_MANUAL_CFG(SIGSYS)
+#endif
+#ifdef SIGCONT
+PG_MANUAL_CFG(SIGCONT)
+#endif
+#ifdef SIGQUIT
+PG_MANUAL_CFG(SIGQUIT)
+#endif
+#ifdef SIGTERM
+PG_MANUAL_CFG(SIGTERM)
+#endif
+#ifdef SIGALRM
+PG_MANUAL_CFG(SIGALRM)
+#endif
+
+/*
+ * libpq/ifaddr.c, under the same conditions as its last two versions of
+ * pg_foreach_ifaddr() and with the headers it includes there.
+ */
+#if !defined(WIN32) && !HAVE_GETIFADDRS
+#include <sys/ioctl.h>
+#include <net/if.h>
+#ifdef SIOCGIFCONF
+PG_MANUAL_CFG(SIOCGIFCONF)
+#endif
+#ifdef _SIZEOF_ADDR_IFREQ
+PG_MANUAL_CFG(_SIZEOF_ADDR_IFREQ)
+#endif
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

@@ -29,3 +29,10 @@ extern void record_config_file_error(const char *errmsg,
 									 int lineno,
 									 ConfigVariable **head_p,
 									 ConfigVariable **tail_p);
+
+/*
+ * libpq-be-fe-helpers.h: backend source files may not include it (it
+ * includes libpq-fe.h).  libpq/be-fe-helpers.c defines the function and
+ * carries its own copy of this declaration.
+ */
+extern bool libpqsrv_is_valid_proxy_option(const char *keyword);

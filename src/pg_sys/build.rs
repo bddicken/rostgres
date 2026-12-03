@@ -196,6 +196,9 @@ const BLOCKLIST: &[&str] = &[
     "JENTRY_HAS_OFF",
     // libpq/libpq.h: (MaxAllocSize - 1), a size_t.
     "PQ_LARGE_MESSAGE_LIMIT",
+    // libpq/pqcomm.h: sizeof(((struct sockaddr_un *) NULL)->sun_path), a
+    // size_t; bindgen gives an int.
+    "UNIXSOCK_PATH_BUFLEN",
     // utils/memutils.h
     "MaxAllocSize",
     // utils/memutils.h: SIZE_MAX / 2, a size_t; bindgen gives 0.
@@ -222,6 +225,11 @@ const BLOCKLIST: &[&str] = &[
     "pg_char_properties",
     // utils/relmapper.h: offsetof, a size_t in C.
     "MinSizeOfRelmapUpdate",
+    // postmaster/syslogger.h: PIPE_HEADER_SIZE is offsetof(), a size_t in
+    // C, and PIPE_MAX_PAYLOAD is cast to int.  Twins in
+    // include/postmaster/syslogger.rs.
+    "PIPE_HEADER_SIZE",
+    "PIPE_MAX_PAYLOAD",
     // utils/pgstat_internal.h: a static const array, as above, and
     // lengthof() of it, a size_t in C; bindgen makes it an i32.  Their twins
     // are in include/utils/pgstat_internal.rs.
@@ -533,6 +541,123 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "S_IWGRP",
     "S_IWOTH",
     "EPIPE",
+    // main/main.c: <stdlib.h>, unsetenv(); <stdio.h>, fputs(); <unistd.h>,
+    // getuid().
+    "unsetenv",
+    "fputs",
+    "getuid",
+    // postmaster/syslogger.c.  <unistd.h>: pipe(), dup2(), STDOUT_FILENO and
+    // STDERR_FILENO.  <stdio.h>: fopen(), fdopen(), fclose(), setvbuf() and
+    // ftello() (an off_t, 64 bits on both).  <signal.h>: SIGHUP, SIGUSR1,
+    // SIGUSR2 and SIGCHLD (30, 31 and 20 on macOS; 10, 12 and 17 in
+    // glibc on arm64 and x86-64).  <errno.h>: ENFILE and EMFILE (23 and
+    // 24 on both).  <sys/stat.h>: the permission bits of Log_file_mode
+    // (int constants; `(S_IRWXU >> 3)` and the like in glibc).
+    "pipe",
+    "dup2",
+    "STDOUT_FILENO",
+    "STDERR_FILENO",
+    "fopen",
+    "fdopen",
+    "fclose",
+    "setvbuf",
+    "ftello",
+    "SIGHUP",
+    "SIGUSR1",
+    "SIGUSR2",
+    "SIGCHLD",
+    "ENFILE",
+    "EMFILE",
+    "S_IRUSR",
+    "S_IWUSR",
+    "S_IRWXU",
+    "S_IRWXG",
+    "S_IRWXO",
+    // postmaster/launch_backend.c, under EXEC_BACKEND: execv() from
+    // <unistd.h>.
+    "execv",
+    // libpq/pqcomm.c.  <sys/socket.h>, <netdb.h>, <netinet/in.h> (from
+    // libpq/pqcomm.h) and <netinet/tcp.h>: the socket functions, the
+    // address families, socket types, levels and options and getaddrinfo()
+    // flags, whose values differ by platform (SOL_SOCKET is 0xffff on macOS
+    // and 1 in glibc; IPV6_V6ONLY 27 and 26), and struct sockaddr_un, whose
+    // sun_path is 104 bytes on macOS and 108 in glibc (UNIXSOCK_PATH_BUFLEN).
+    // TCP_KEEPALIVE is macOS's, TCP_KEEPIDLE and TCP_USER_TIMEOUT Linux's,
+    // TCP_KEEPALIVE_THRESHOLD Solaris's: manual_cfgs.h says which exist.
+    // NI_MAXHOST and NI_NUMERICHOST (<netdb.h>) are also in libc.rs, by
+    // hand, for utils/adt/network.c, which imports them from there by name.
+    // <grp.h>: getgrnam() and struct group.  <unistd.h>: chown().
+    // <errno.h>: EAGAIN, EWOULDBLOCK (EAGAIN on both), EADDRINUSE (48 on
+    // macOS, 98 in glibc).  <gssapi/gssapi.h> (libpq/libpq-be.h, under
+    // ENABLE_GSS): gss_delete_sec_context() and gss_release_cred().
+    "AF_INET",
+    "AI_PASSIVE",
+    "NI_MAXHOST",
+    "NI_NUMERICHOST",
+    "SOCK_STREAM",
+    "SOL_SOCKET",
+    "SO_KEEPALIVE",
+    "SO_REUSEADDR",
+    "IPPROTO_TCP",
+    "IPPROTO_IPV6",
+    "IPV6_V6ONLY",
+    "TCP_NODELAY",
+    "TCP_KEEPIDLE",
+    "TCP_KEEPALIVE",
+    "TCP_KEEPALIVE_THRESHOLD",
+    "TCP_KEEPINTVL",
+    "TCP_KEEPCNT",
+    "TCP_USER_TIMEOUT",
+    "sockaddr_un",
+    "getsockname",
+    "setsockopt",
+    "getsockopt",
+    "socket",
+    "bind",
+    "listen",
+    "accept",
+    "getgrnam",
+    "group",
+    "chown",
+    "EAGAIN",
+    "EWOULDBLOCK",
+    "EADDRINUSE",
+    "gss_delete_sec_context",
+    "gss_release_cred",
+    // bootstrap/bootstrap.c uses SIGHUP, SIGINT, SIGTERM and SIGQUIT (all
+    // above).  archive/shell_archive.c: <stdlib.h>, system().
+    "system",
+    // libpq/pqsignal.c: <signal.h>, from c.h: the signals pqinitmask() takes
+    // out of BlockSig and StartupBlockSig (SIGQUIT, SIGTERM and SIGALRM are
+    // above).  Their numbers differ by platform (SIGBUS is 10 on macOS, 7
+    // in glibc on x86-64 and arm64).
+    "SIGTRAP",
+    "SIGABRT",
+    "SIGILL",
+    "SIGFPE",
+    "SIGSEGV",
+    "SIGBUS",
+    "SIGSYS",
+    "SIGCONT",
+    // libpq/be-secure.c: <sys/socket.h>, recv() and send(); it also uses
+    // EAGAIN and EWOULDBLOCK (above, with pqcomm.c's).
+    "recv",
+    "send",
+    // libpq/be-secure-common.c: <sys/stat.h>, the permission bits of the
+    // key file check; S_IRWXG and S_IRWXO are above, with syslogger.c's.
+    "S_IXGRP",
+    // libpq/ifaddr.c: <netinet/in.h>, struct sockaddr_in and struct
+    // sockaddr_in6 (with sin_len and sin6_len first on macOS, not in
+    // glibc); <ifaddrs.h> (system_headers.h), getifaddrs(), freeifaddrs()
+    // and struct ifaddrs.
+    "sockaddr_in",
+    "sockaddr_in6",
+    "getifaddrs",
+    "freeifaddrs",
+    "ifaddrs",
+    // libpq/crypt.c: timingsafe_bcmp(), in <string.h> on macOS; where the C
+    // library has none, port.h declares the src/port one (as for strlcpy).
+    "timingsafe_bcmp",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -582,6 +707,39 @@ const MANUAL_CFGS: &[&str] = &[
     // decides between the two definitions of PostmasterIsAlive()
     // (commands/vacuum.c).
     "USE_POSTMASTER_DEATH_SIGNAL",
+    // From the system headers (manual_cfgs.h): the socket options that
+    // libpq/pqcomm.c tests with #ifdef, and __darwin__ (port/darwin.h),
+    // which it tests together with TCP_KEEPALIVE.
+    "TCP_NODELAY",
+    "IPV6_V6ONLY",
+    "TCP_KEEPIDLE",
+    "TCP_KEEPALIVE_THRESHOLD",
+    "TCP_KEEPALIVE",
+    "__darwin__",
+    "TCP_KEEPINTVL",
+    "TCP_KEEPCNT",
+    "TCP_USER_TIMEOUT",
+    "SIO_KEEPALIVE_VALS",
+    // libpq/pqsignal.c: pqinitmask() tests each signal it names with
+    // #ifdef (<signal.h>, from c.h; port/win32_port.h on Windows, which
+    // defines neither SIGBUS nor SIGSYS).
+    "SIGTRAP",
+    "SIGABRT",
+    "SIGILL",
+    "SIGFPE",
+    "SIGSEGV",
+    "SIGBUS",
+    "SIGSYS",
+    "SIGCONT",
+    "SIGQUIT",
+    "SIGTERM",
+    "SIGALRM",
+    // libpq/ifaddr.c: where there is neither WIN32 nor HAVE_GETIFADDRS, the
+    // C includes <sys/ioctl.h> and <net/if.h> and tests these (manual_cfgs.h
+    // does the same, under the same conditions, so on a platform with
+    // getifaddrs() neither is ever set).
+    "SIOCGIFCONF",
+    "_SIZEOF_ADDR_IFREQ",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -645,6 +803,10 @@ const CONFIG_CFGS: &[&str] = &[
     // commands/variable.c: check_bonjour() and check_ssl_sni()
     "USE_BONJOUR",
     "HAVE_SSL_CTX_SET_CLIENT_HELLO_CB",
+    // libpq/ifaddr.c: which pg_foreach_ifaddr() is compiled, and the size
+    // of a struct ifreq in the SIOCGIFCONF one
+    "HAVE_GETIFADDRS",
+    "HAVE_STRUCT_SOCKADDR_SA_LEN",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

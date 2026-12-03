@@ -72,6 +72,25 @@ pub unsafe fn IsNormalProcessingMode() -> bool {
     core::ptr::read(&raw const crate::Mode) == crate::NormalProcessing
 }
 
+/// ```c
+/// #define SetProcessingMode(mode) \
+///     do { \
+///         Assert((mode) == BootstrapProcessing || \
+///                   (mode) == InitProcessing || \
+///                   (mode) == NormalProcessing); \
+///         Mode = (mode); \
+///     } while(0)
+/// ```
+#[inline(always)]
+pub unsafe fn SetProcessingMode(mode: crate::ProcessingMode) {
+    crate::Assert!(
+        mode == crate::BootstrapProcessing
+            || mode == crate::InitProcessing
+            || mode == crate::NormalProcessing
+    );
+    crate::Mode = mode;
+}
+
 /// `#define HOLD_INTERRUPTS()  (InterruptHoldoffCount++)`
 ///
 /// InterruptHoldoffCount is `volatile uint32`: one volatile load and one
@@ -181,4 +200,16 @@ pub unsafe fn END_CRIT_SECTION() {
         &raw mut crate::CritSectionCount,
         core::ptr::read_volatile(&raw const crate::CritSectionCount).wrapping_sub(1),
     );
+}
+
+/// ```c
+/// #define IsExternalConnectionBackend(backend_type) \
+///     (backend_type == B_BACKEND || backend_type == B_WAL_SENDER)
+/// ```
+///
+/// The C expression is an int used as a truth value; the twin gives the
+/// truth value, as the twins of the other test macros here do.
+#[inline(always)]
+pub fn IsExternalConnectionBackend(backend_type: crate::BackendType) -> bool {
+    backend_type == crate::B_BACKEND || backend_type == crate::B_WAL_SENDER
 }

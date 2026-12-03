@@ -1,4 +1,3 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
-main_file = files('main.c')
-backend_sources += main_file
+# main.c is ported: src/backend/main/main.rs, in the crate be_main.

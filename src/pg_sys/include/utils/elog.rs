@@ -43,6 +43,35 @@ use crate::*;
 /// `#define TEXTDOMAIN NULL`
 pub const TEXTDOMAIN: *const c_char = core::ptr::null();
 
+/// Macro for packing SQLSTATE codes into an int.
+///
+/// `#define PGSIXBIT(ch) (((ch) - '0') & 0x3F)`
+///
+/// The C applies it to a `char`, promoted to int; the caller writes the
+/// conversion (`ch as c_int`).  The subtraction cannot overflow for a value
+/// of a char.
+#[inline(always)]
+pub fn PGSIXBIT(ch: c_int) -> c_int {
+    (ch - b'0' as c_int) & 0x3F
+}
+
+/// ```c
+/// #define MAKE_SQLSTATE(ch1,ch2,ch3,ch4,ch5)    \
+///     (PGSIXBIT(ch1) + (PGSIXBIT(ch2) << 6) + (PGSIXBIT(ch3) << 12) + \
+///      (PGSIXBIT(ch4) << 18) + (PGSIXBIT(ch5) << 24))
+/// ```
+///
+/// An int.  Each PGSIXBIT() is at most 0x3F, so the sum is at most
+/// 0x3FFFFFFF and neither a shift nor an addition can overflow.
+#[inline(always)]
+pub fn MAKE_SQLSTATE(ch1: c_int, ch2: c_int, ch3: c_int, ch4: c_int, ch5: c_int) -> c_int {
+    PGSIXBIT(ch1)
+        + (PGSIXBIT(ch2) << 6)
+        + (PGSIXBIT(ch3) << 12)
+        + (PGSIXBIT(ch4) << 18)
+        + (PGSIXBIT(ch5) << 24)
+}
+
 /// Declare the name the enclosing function has in C, for error reports.
 #[macro_export]
 macro_rules! pg_func {

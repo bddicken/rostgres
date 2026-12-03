@@ -68,6 +68,29 @@ pub const SSIZE_MAX: isize = c_long::MAX as isize;
 pub const RLIM_INFINITY: crate::rlim_t = (1u64 << 63) - 1;
 #[cfg(target_os = "linux")]
 pub const RLIM_INFINITY: crate::rlim_t = !0;
+/// `<signal.h>`: the default and the ignore dispositions.  Cast expressions,
+/// which bindgen does not evaluate: `(void (*)(int))0` and
+/// `(void (*)(int))1` on macOS and FreeBSD, `((__sighandler_t) 0)` and
+/// `((__sighandler_t) 1)` in glibc and musl; win32_port.h replaces them
+/// with `((pqsigfunc)0)` and `((pqsigfunc)1)`.  The twins are the
+/// addresses, as integers: a Rust constant of a function-pointer type must
+/// point to a function.  port.rs's PG_SIG_DFL() and PG_SIG_IGN() make the
+/// pointers.
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "freebsd",
+    target_os = "linux",
+    windows
+))]
+pub const SIG_DFL: usize = 0;
+/// See SIG_DFL.
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "freebsd",
+    target_os = "linux",
+    windows
+))]
+pub const SIG_IGN: usize = 1;
 /// `<float.h>`: the largest finite `double`.  Every platform Postgres
 /// supports has IEEE 754 binary64 doubles, where it is `c_double::MAX`.
 pub const DBL_MAX: c_double = c_double::MAX;
@@ -443,6 +466,103 @@ pub unsafe fn st_ctime(st: *const crate::stat) -> c_long {
     (*st).st_ctim.tv_sec
 }
 
+/// `<sys/wait.h>`: whether a wait status is that of a process that exited
+/// normally.
+///
+/// ```c
+/// /* macOS (the _W_INT of a build without _POSIX_C_SOURCE reads the int) */
+/// #define _WSTATUS(x)     (_W_INT(x) & 127)
+/// #define WIFEXITED(x)    (_WSTATUS(x) == 0)
+/// /* glibc */
+/// #define __WTERMSIG(status)  ((status) & 0x7f)
+/// #define __WIFEXITED(status) (__WTERMSIG(status) == 0)
+/// ```
+///
+/// Both are an int comparison.  The glibc form is quoted from memory of
+/// bits/waitstatus.h and has not been checked against a Linux system here.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub fn WIFEXITED(x: c_int) -> c_int {
+    ((x & 127) == 0) as c_int
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub fn WIFEXITED(status: c_int) -> c_int {
+    ((status & 0x7f) == 0) as c_int
+}
+
+/// `<sys/wait.h>`: the exit status of a process that exited normally.
+///
+/// ```c
+/// /* macOS (__DARWIN_UNIX03) */
+/// #define WEXITSTATUS(x)  ((_W_INT(x) >> 8) & 0x000000ff)
+/// /* glibc */
+/// #define __WEXITSTATUS(status)   (((status) & 0xff00) >> 8)
+/// ```
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub fn WEXITSTATUS(x: c_int) -> c_int {
+    (x >> 8) & 0x000000ff
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub fn WEXITSTATUS(status: c_int) -> c_int {
+    (status & 0xff00) >> 8
+}
+
+/// `<sys/wait.h>`: whether a wait status is that of a process killed by a
+/// signal.
+///
+/// ```c
+/// /* macOS */
+/// #define _WSTOPPED       0177
+/// #define WIFSIGNALED(x)  (_WSTATUS(x) != _WSTOPPED && _WSTATUS(x) != 0)
+/// /* glibc */
+/// #define __WIFSIGNALED(status) \
+///   (((signed char) (((status) & 0x7f) + 1) >> 1) > 0)
+/// ```
+///
+/// In the glibc form `((status) & 0x7f) + 1` is at most 128, so the int
+/// addition cannot overflow; the conversion to signed char wraps 128 to
+/// -128, as `as i8` does.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub fn WIFSIGNALED(x: c_int) -> c_int {
+    ((x & 127) != 0o177 && (x & 127) != 0) as c_int
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub fn WIFSIGNALED(status: c_int) -> c_int {
+    ((((status & 0x7f) + 1) as c_schar as c_int >> 1) > 0) as c_int
+}
+
+/// `<sys/wait.h>`: the number of the signal that killed a process.
+///
+/// ```c
+/// /* macOS */
+/// #define WTERMSIG(x)     (_WSTATUS(x))
+/// /* glibc */
+/// #define __WTERMSIG(status)  ((status) & 0x7f)
+/// ```
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub fn WTERMSIG(x: c_int) -> c_int {
+    x & 127
+}
+#[cfg(target_os = "linux")]
+#[inline(always)]
+pub fn WTERMSIG(status: c_int) -> c_int {
+    status & 0x7f
+}
+
+/// `<gssapi/gssapi.h>`: `#define GSS_C_NO_CONTEXT ((gss_ctx_id_t) 0)`
+#[cfg(ENABLE_GSS)]
+pub const GSS_C_NO_CONTEXT: crate::gss_ctx_id_t = core::ptr::null_mut();
+
+/// `<gssapi/gssapi.h>`: `#define GSS_C_NO_CREDENTIAL ((gss_cred_id_t) 0)`
+#[cfg(ENABLE_GSS)]
+pub const GSS_C_NO_CREDENTIAL: crate::gss_cred_id_t = core::ptr::null_mut();
+
 /// `<assert.h>`: `assert(e)`.
 ///
 /// The C library's assert, not Postgres's Assert: it is compiled in unless
@@ -554,6 +674,110 @@ fn __sigbits(__signo: c_int) -> c_uint {
 unsafe extern "C" {
     /// `<signal.h>`: a function in glibc, musl and FreeBSD.
     pub fn sigdelset(set: *mut crate::sigset_t, signo: c_int) -> c_int;
+}
+
+/// `<signal.h>`: initialize a signal set to empty.
+///
+/// A macro in the macOS SDK, which is what the compiled C uses:
+///
+/// ```c
+/// #define sigemptyset(set)    (*(set) = 0, 0)
+/// ```
+///
+/// In glibc and FreeBSD sigemptyset() is a function, declared below.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn sigemptyset(set: *mut crate::sigset_t) -> c_int {
+    *set = 0;
+    0
+}
+
+/// `<signal.h>`: initialize a signal set to full.
+///
+/// A macro in the macOS SDK, which is what the compiled C uses:
+///
+/// ```c
+/// #define sigfillset(set)     (*(set) = ~(sigset_t)0, 0)
+/// ```
+///
+/// In glibc and FreeBSD sigfillset() is a function, declared below.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn sigfillset(set: *mut crate::sigset_t) -> c_int {
+    *set = !(0 as crate::sigset_t);
+    0
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+unsafe extern "C" {
+    /// `<signal.h>`: a function in glibc, musl and FreeBSD.
+    pub fn sigemptyset(set: *mut crate::sigset_t) -> c_int;
+    /// `<signal.h>`: a function in glibc, musl and FreeBSD.
+    pub fn sigfillset(set: *mut crate::sigset_t) -> c_int;
+}
+
+/// `<netinet/in.h>`: the IPv4 wildcard address.  `(u_int32_t)0x00000000`
+/// in the macOS SDK, `((in_addr_t) 0x00000000)` in glibc; both types are a
+/// 32-bit unsigned int, which is what in_addr_t is in the bindings.
+pub const INADDR_ANY: crate::in_addr_t = 0x00000000;
+
+/// `<netinet/in.h>`: `s6_addr` is a macro naming the byte array of the
+/// union in struct in6_addr, whose member has a different name on each
+/// platform.  The twin returns a pointer to the array; `a->s6_addr[i]` is
+/// `(*s6_addr(a))[i]`.
+///
+/// macOS (netinet6/in6.h): `#define s6_addr __u6_addr.__u6_addr8`
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn s6_addr(a: *const crate::in6_addr) -> *mut [u8; 16] {
+    (&raw const (*a).__u6_addr.__u6_addr8).cast_mut()
+}
+
+/// glibc (netinet/in.h): `#define s6_addr __in6_u.__u6_addr8`
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub unsafe fn s6_addr(a: *const crate::in6_addr) -> *mut [u8; 16] {
+    (&raw const (*a).__in6_u.__u6_addr8).cast_mut()
+}
+
+/// `<netinet/in.h>`: is the IPv6 address the unspecified one, `::`?
+///
+/// macOS (netinet6/in6.h):
+///
+/// ```c
+/// #define IN6_IS_ADDR_UNSPECIFIED(a)      \
+///     ((*(const __uint32_t *)(const void *)(&(a)->s6_addr[0]) == 0) && \
+///     (*(const __uint32_t *)(const void *)(&(a)->s6_addr[4]) == 0) && \
+///     (*(const __uint32_t *)(const void *)(&(a)->s6_addr[8]) == 0) && \
+///     (*(const __uint32_t *)(const void *)(&(a)->s6_addr[12]) == 0))
+/// ```
+///
+/// The macro's value is an int, 1 or 0; the four words are read in place
+/// (in6_addr is 4-byte aligned through its union).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn IN6_IS_ADDR_UNSPECIFIED(a: *const crate::in6_addr) -> c_int {
+    let w = (&raw const (*a).__u6_addr.__u6_addr32).cast::<u32>();
+    ((*w.add(0) == 0) && (*w.add(1) == 0) && (*w.add(2) == 0) && (*w.add(3) == 0)) as c_int
+}
+
+/// glibc (netinet/in.h), the branch for GCC-compatible compilers:
+///
+/// ```c
+/// # define IN6_IS_ADDR_UNSPECIFIED(a) \
+///   (__extension__                                                          \
+///    ({ const struct in6_addr *__a = (const struct in6_addr *) (a);       \
+///       __a->__in6_u.__u6_addr32[0] == 0                                   \
+///       && __a->__in6_u.__u6_addr32[1] == 0                                \
+///       && __a->__in6_u.__u6_addr32[2] == 0                                \
+///       && __a->__in6_u.__u6_addr32[3] == 0; }))
+/// ```
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub unsafe fn IN6_IS_ADDR_UNSPECIFIED(a: *const crate::in6_addr) -> c_int {
+    let __a: *const crate::in6_addr = a;
+    let w = (&raw const (*__a).__in6_u.__u6_addr32).cast::<u32>();
+    ((*w.add(0) == 0) && (*w.add(1) == 0) && (*w.add(2) == 0) && (*w.add(3) == 0)) as c_int
 }
 
 /*

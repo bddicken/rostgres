@@ -1,7 +1,6 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
-backend_sources += files(
- 'bootstrap.c')
+# bootstrap.c is ported: bootstrap.rs, in the crate be_bootstrap.
 
 # see ../parser/meson.build
 boot_parser_sources = []

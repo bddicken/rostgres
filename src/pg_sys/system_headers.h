@@ -59,6 +59,21 @@
 #include <stdlib.h>
 
 /*
+ * libpq/pqcomm.c: the socket functions and options (<sys/socket.h>,
+ * <netdb.h>, <netinet/in.h> and <netinet/tcp.h>), getgrnam() and struct
+ * group (<grp.h>), chown() (<unistd.h>)
+ */
+#include <grp.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+/* archive/shell_archive.c: system() */
+#include <stdlib.h>
+
+/*
  * utils/adt/pg_locale_icu.c: the ICU headers it includes, under the same
  * #ifdef.  Bindgen emits only the items build.rs names in ICU_FUNCTIONS and
  * ICU_ALLOWLIST; the include directories are Meson's for the ICU dependency.
@@ -151,3 +166,13 @@ PG_LIBXML_CFG(LIBXML_THREAD_ALLOC_ENABLED)
 PG_LIBXML_CFG(LIBXML_HAS_DEPRECATED_MEMORY_ALLOCATION_FUNCTIONS)
 #endif
 #endif							/* USE_LIBXML */
+
+/*
+ * libpq/ifaddr.c: getifaddrs(), freeifaddrs() and struct ifaddrs, under the
+ * same #ifdef; struct sockaddr_in and struct sockaddr_in6 from
+ * <netinet/in.h>, and recv() and send() for libpq/be-secure.c from
+ * <sys/socket.h>, both of which libpq/pqcomm.h includes.
+ */
+#ifdef HAVE_IFADDRS_H
+#include <ifaddrs.h>
+#endif

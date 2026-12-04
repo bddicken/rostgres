@@ -1,7 +1,6 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'multixact.c',
   'parallel.c',
   'twophase.c',
   'twophase_rmgr.c',

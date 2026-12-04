@@ -98,8 +98,8 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 2 files, `xloginsert.c` and `xlogprefetcher.c`:
-**711 of 898 C files** are Rust, 85% of the lines. **Phase D is done**: `commands`,
+last commit landed 1 file, `multixact.c`:
+**712 of 898 C files** are Rust, 86% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -112,10 +112,10 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 184 files landed (all of `storage` except
+the tree and 185 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
-`hash`, `gist`, `spgist`, `gin`, `nbtree`; sixteen files of
+`hash`, `gist`, `spgist`, `gin`, `nbtree`; seventeen files of
 `access/transam`, nine of `access/heap`); the files in the table
 below are with porters. After E come F and G.
 
@@ -141,12 +141,12 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 21 minutes with four porters and the Linux check beside
-it. The load average reached 43 on 8 cores in that time: do not run a
-gate and a Linux check together beside more than three or four
-building porters.
-Hold the sub-agents that build and test at 5 while a gate runs
-(reviewers only read and cost little).
+messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 16 minutes with four porters beside it (load average 24
+to 27 on 8 cores).
+Hold the sub-agents that build and test at 4 or 5 while a gate runs
+(reviewers only read and cost little), and do not run a gate and a
+Linux check together beside more than three or four of them: the load
+average reached 43 on 8 cores that way.
 **Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
 (RULES section 11.2) have passed since `034ccddbae` added
 `errdetail_log_plural!` to `elog.rs`: in three pieces on three trees,
@@ -158,13 +158,14 @@ its check 23 failed once because the bindings were compiled from a
 half-merged `src/pg_sys`, and a "reject" check passes for any compile
 error, so a run across a merge proves nothing.
 
-**Linux.** This commit's tree was run through the Linux check **before**
-it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because the bindings now read `<zstd.h>`
-and `xlogprefetcher.rs` has `USE_PREFETCH` code. Of the commits before
-it, `8bb02c99bb` (`slru.c`, `clog.c`) and `fa256eb36e` were run too;
-`ed2214ac6c` and `05ef16ed80` (nbtree files) were not; `bfa5966711` was,
-because `rewriteheap.rs` works with files and the
+**Linux.** This commit's tree was NOT run through the Linux check (no
+platform-specific code); **the next batch must be**. The two commits
+before it were, each **before** it was committed (the staged tree put
+into the Linux worktree with `git read-tree -u --reset <tree>`):
+`307e5c5cf2` (the bindings read `<zstd.h>`; `xlogprefetcher.rs` has
+`USE_PREFETCH` code) and `8bb02c99bb` (`slru.c`, `clog.c`). Earlier:
+`fa256eb36e` was run; `ed2214ac6c` and `05ef16ed80` (nbtree files) were
+not; `bfa5966711` was, because `rewriteheap.rs` works with files and the
 `pg_popcount_masked` twin chooses its code by the
 CPU: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
@@ -236,7 +237,8 @@ AD = `494d300bbf8dc10457c9e67335b9a045554e087c` (commit `bfa5966711`),
 AE = `c14753a35ad4a7ddfc2bca146b7ed45525640dc0` (commit `05ef16ed80`),
 AF = `7c0e1e0406cbcc6e229791d95866ee61cf7f56ef` (commit `fa256eb36e`),
 AG = `f45279db4e9f7ddfb8c41bef1d40a06f9c45de7f` (commit `ed2214ac6c`),
-AH = `3e632e2e3382506d557ba4458929fbb30b3d24f5` (commit `8bb02c99bb`).
+AH = `3e632e2e3382506d557ba4458929fbb30b3d24f5` (commit `8bb02c99bb`),
+AI = `b7d955d92298feb6462e85c402866ae64f087384` (commit `307e5c5cf2`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -244,7 +246,6 @@ A porter started after this commit starts from this commit's tree
 |---|---|---|---|---|---|
 | e43 | `heapam.c` part 1 of 3 (E089; C lines 1 to 3,270, through `simple_heap_delete`) | AE | porter running; `TEST: side by side` (two table access methods; the later parts' statics bound to the C copy in the test build). Part 2 = lines 3,271 to 6,930 (`heap_update` to `heap_inplace_unlock`), part 3 = 6,931 to the end; each starts from the tree the part before hands back; nothing merges until part 3 is back | | `e43.md` |
 | e44 | `vacuumlazy.c` (E088) | AE | porter running; `TEST: side by side` (two table access methods with only `relation_vacuum` replaced, two cloned clusters) | | `e44.md` |
-| e47 | `multixact.c` (E100) | AF | porter running; `TEST: side by side` (two full copies with their own state and SLRUs, callees interposed) | | `e47.md` |
 | e49 | `parallel.c` (E096) | AH | porter running; `TEST: side by side`, crossed (C leader with Rust workers and the reverse, besides the two plain pairs) | | `e49.md` |
 | e48 | `twophase.c` (E099) | AF | porter running; `TEST: side by side` (two copies with their own state, files and dummy procs; cross-format check). `twophase_rmgr.c` holds only data and stays C | | `e48.md` |
 
@@ -254,6 +255,10 @@ to the sub-agent names the file and repeats only the hard limits. That
 keeps a brief out of the integrator's context after it is written.
 
 Merge notes already known for these:
+
+- e48 (`twophase.c`) appends an `INJECTION_POINT_LOAD` twin to
+  `src/pg_sys/include/utils/injection_point.rs` that the main line now
+  has (from the multixact port): keep one.
 
 - Every job adds `pub mod` lines to `src/backend/commands/crate.rs`: the
   conflict is resolved by taking the sorted union of both sides.

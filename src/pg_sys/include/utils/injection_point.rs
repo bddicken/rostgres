@@ -73,3 +73,24 @@ pub unsafe fn IS_INJECTION_POINT_ATTACHED(name: *const c_char) -> bool {
     let _ = name;
     false
 }
+
+/* added by e47 */
+
+/// ```c
+/// #ifdef USE_INJECTION_POINTS
+/// #define INJECTION_POINT_LOAD(name) InjectionPointLoad(name)
+/// #else
+/// #define INJECTION_POINT_LOAD(name) ((void) name)
+/// #endif
+/// ```
+#[cfg(USE_INJECTION_POINTS)]
+#[inline(always)]
+pub unsafe fn INJECTION_POINT_LOAD(name: *const c_char) {
+    InjectionPointLoad(name)
+}
+
+#[cfg(not(USE_INJECTION_POINTS))]
+#[inline(always)]
+pub unsafe fn INJECTION_POINT_LOAD(name: *const c_char) {
+    let _ = name;
+}

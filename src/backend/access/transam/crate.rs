@@ -7,6 +7,7 @@
 pub mod clog;
 pub mod commit_ts;
 pub mod generic_xlog;
+pub mod multixact;
 pub mod rmgr;
 pub mod slru;
 pub mod subtrans;

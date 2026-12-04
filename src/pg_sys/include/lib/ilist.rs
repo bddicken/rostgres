@@ -1268,3 +1268,67 @@ pub unsafe fn dlist_prev_node(head: *mut dlist_head, node: *mut dlist_node) -> *
 pub unsafe fn dlist_tail_node(head: *mut dlist_head) -> *mut dlist_node {
     dlist_tail_element_off(head, 0) as *mut dlist_node
 }
+
+/* added by e47 */
+
+/// Static initializer of a dclist_head.
+///
+/// ```c
+/// #define DCLIST_STATIC_INIT(name) {{{&(name).dlist.head, &(name).dlist.head}}, 0}
+/// ```
+///
+/// As DLIST_STATIC_INIT, the twin takes the variable's address:
+/// `static mut x: dclist_head = unsafe { DCLIST_STATIC_INIT(&raw mut x) };`.
+pub const unsafe fn DCLIST_STATIC_INIT(name: *mut dclist_head) -> dclist_head {
+    dclist_head {
+        dlist: dlist_head {
+            head: dlist_node {
+                prev: &raw mut (*name).dlist.head,
+                next: &raw mut (*name).dlist.head,
+            },
+        },
+        count: 0,
+    }
+}
+
+/// dclist_move_head
+///     Move 'node' from its current position in the list to the head position
+///     in 'head'.
+///
+/// Caution: 'node' must be a member of 'head'.
+///
+/// ```c
+/// static inline void
+/// dclist_move_head(dclist_head *head, dlist_node *node)
+/// {
+///     dlist_member_check(&head->dlist, node);
+///     Assert(head->count > 0);
+///
+///     dlist_move_head(&head->dlist, node);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_move_head(head: *mut dclist_head, node: *mut dlist_node) {
+    dlist_member_check(&raw const (*head).dlist, node);
+    Assert!((*head).count > 0);
+
+    dlist_move_head(&raw mut (*head).dlist, node);
+}
+
+/// Return the last node in the list (there must be one).
+///
+/// ```c
+/// static inline dlist_node *
+/// dclist_tail_node(dclist_head *head)
+/// {
+///     Assert(head->count > 0);
+///
+///     return (dlist_node *) dlist_tail_element_off(&head->dlist, 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dclist_tail_node(head: *mut dclist_head) -> *mut dlist_node {
+    Assert!((*head).count > 0);
+
+    dlist_tail_element_off(&raw mut (*head).dlist, 0) as *mut dlist_node
+}

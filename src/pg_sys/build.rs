@@ -100,8 +100,18 @@ const BLOCKLIST: &[&str] = &[
     // access/multixact.h
     "FirstMultiXactId",
     "InvalidMultiXactId",
+    // added by e47: a cast, offsetof, sizeof.  Typed twins in
+    // include/access/multixact.rs.
+    "MaxMultiXactId",
+    "SizeOfMultiXactCreate",
+    "SizeOfMultiXactTruncate",
     // access/multixact_internal.h
     "MULTIXACT_MEMBERGROUP_SIZE",
+    // added by e47: sizeof makes each a size_t.  Typed twins in
+    // include/access/multixact_internal.rs.
+    "MULTIXACT_OFFSETS_PER_PAGE",
+    "MULTIXACT_MEMBERGROUPS_PER_PAGE",
+    "MULTIXACT_MEMBERS_PER_PAGE",
     // access/nbtree.h: casts, sizeof.  Typed twins in include/access/nbtree.rs.
     "BTMaxItemSize",
     "BTMaxItemSizeNoHeapTid",

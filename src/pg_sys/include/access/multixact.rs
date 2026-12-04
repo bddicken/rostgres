@@ -62,3 +62,35 @@ pub fn MultiXactIdPrecedesOrEquals(multi1: MultiXactId, multi2: MultiXactId) -> 
 
     diff <= 0
 }
+
+/* added by e47 */
+
+/// `#define MaxMultiXactId ((MultiXactId) 0xFFFFFFFF)`
+pub const MaxMultiXactId: MultiXactId = 0xFFFFFFFF;
+
+/// does a status value correspond to a tuple update?
+///
+/// ```c
+/// #define ISUPDATE_from_mxstatus(status) \
+///             ((status) > MultiXactStatusForUpdate)
+/// ```
+///
+/// A comparison, an int that is 0 or 1; every caller uses it as a truth
+/// value.  Every caller passes a MultiXactStatus.
+#[inline(always)]
+pub fn ISUPDATE_from_mxstatus(status: MultiXactStatus) -> bool {
+    status > MultiXactStatusForUpdate
+}
+
+/// `#define SizeOfMultiXactCreate (offsetof(xl_multixact_create, members))`
+///
+/// A size_t: 20.
+pub const SizeOfMultiXactCreate: usize = core::mem::offset_of!(xl_multixact_create, members);
+
+/// `#define SizeOfMultiXactTruncate (sizeof(xl_multixact_truncate))`
+///
+/// A size_t: 16.
+pub const SizeOfMultiXactTruncate: usize = core::mem::size_of::<xl_multixact_truncate>();
+
+const _: () = assert!(SizeOfMultiXactCreate == 20);
+const _: () = assert!(SizeOfMultiXactTruncate == 16);

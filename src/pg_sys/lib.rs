@@ -70,6 +70,7 @@ mod include {
     pub mod miscadmin;
     pub mod pg_config_manual;
     pub mod pgstat;
+    pub mod pgtar;
     pub mod port;
     pub mod postgres;
     pub mod varatt;
@@ -275,7 +276,10 @@ mod include {
         pub mod syslogger;
     }
     pub mod replication {
+        pub mod message;
+        pub mod reorderbuffer;
         pub mod slot;
+        pub mod syncrep;
         pub mod walreceiver;
         pub mod worker_internal;
     }
@@ -540,6 +544,7 @@ pub use include::partitioning::partbounds::*;
 pub use include::partitioning::partprune::*;
 pub use include::pg_config_manual::*;
 pub use include::pgstat::*;
+pub use include::pgtar::*;
 pub use include::port::atomics::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
@@ -558,7 +563,10 @@ pub use include::postmaster::syslogger::*;
 pub use include::regex::regcustom::*;
 pub use include::regex::regex::*;
 pub use include::regex::regguts::*;
+pub use include::replication::message::*;
+pub use include::replication::reorderbuffer::*;
 pub use include::replication::slot::*;
+pub use include::replication::syncrep::*;
 pub use include::replication::walreceiver::*;
 pub use include::replication::worker_internal::*;
 pub use include::storage::aio_internal::*;

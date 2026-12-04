@@ -130,3 +130,37 @@ unsafe extern "C" {
     /// callee consumes its `va_list` argument.
     pub fn appendStringInfoVA(str_: StringInfo, fmt: *const c_char, args: VaList<'_>) -> c_int;
 }
+
+/* added by e53 */
+
+/// initStringInfoFromString
+/// Initialize a StringInfoData struct from an existing string without copying
+/// the string.  'data' must be a valid palloc'd chunk of memory that can have
+/// repalloc() called should more space be required during a call to any of the
+/// appendStringInfo functions.
+///
+/// 'data' must be NUL terminated at 'len' bytes.
+///
+/// ```c
+/// static inline void
+/// initStringInfoFromString(StringInfo str, char *data, int len)
+/// {
+///     Assert(data[len] == '\0');
+///
+///     str->data = data;
+///     str->len = len;
+///     str->maxlen = len + 1;
+///     str->cursor = 0;
+/// }
+/// ```
+///
+/// `len + 1` is computed in int, wrapping as the C does under -fwrapv.
+#[inline(always)]
+pub unsafe fn initStringInfoFromString(str: StringInfo, data: *mut c_char, len: c_int) {
+    Assert!(*data.offset(len as isize) == 0);
+
+    (*str).data = data;
+    (*str).len = len;
+    (*str).maxlen = len.wrapping_add(1);
+    (*str).cursor = 0;
+}

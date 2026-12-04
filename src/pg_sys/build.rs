@@ -451,6 +451,9 @@ const BLOCKLIST: &[&str] = &[
     // platform (bindgen's va_list is a different Rust type on each);
     // backup/walsummary.c's ReportWalSummaryError passes its own on
     "appendStringInfoVA",
+    /* added by e53 */
+    // replication/message.h: offsetof(xl_logical_message, message), a size_t
+    "SizeOfLogicalMessage",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen
@@ -1255,6 +1258,10 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "ZSTD_compressStream2",
     "ZSTD_compressBound",
     "ZSTD_getErrorName",
+    // added by e52
+    // backup/basebackup.c: <unistd.h>: getegid() (geteuid() is listed above,
+    // for miscinit.c), for the tar header of an injected file.
+    "getegid",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the

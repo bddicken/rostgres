@@ -1653,3 +1653,19 @@ pub const INVALID_HANDLE_VALUE: crate::HANDLE = -1isize as crate::HANDLE;
 /// without UNICODE, which Postgres is.
 #[cfg(windows)]
 pub use crate::CreateEventA as CreateEvent;
+
+/* added by e52 */
+
+/// `st_mtime` as an lvalue (`statbuf.st_mtime = time(NULL);` in
+/// basebackup.c): a pointer to `st_mtimespec.tv_sec` (macOS) or
+/// `st_mtim.tv_sec` (elsewhere), the field the macro names.  See st_atime.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn st_mtime_ptr(st: *mut crate::stat) -> *mut c_long {
+    &raw mut (*st).st_mtimespec.tv_sec
+}
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[inline(always)]
+pub unsafe fn st_mtime_ptr(st: *mut crate::stat) -> *mut c_long {
+    &raw mut (*st).st_mtim.tv_sec
+}

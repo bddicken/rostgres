@@ -284,3 +284,20 @@ pub unsafe fn GetRmgr(rmid: RmgrId) -> RmgrData {
 ///
 /// MAXALIGN's result is a uintptr_t (40).
 pub const SizeOfXLogLongPHD: usize = MAXALIGN(core::mem::size_of::<XLogLongPageHeaderData>());
+
+/* added by e52 */
+
+/// ```c
+/// #define XLByteToPrevSeg(xlrp, logSegNo, wal_segsz_bytes) \
+///     logSegNo = ((xlrp) - 1) / (wal_segsz_bytes)
+/// ```
+///
+/// As XLByteToSeg, but a boundary byte is taken to be in the previous
+/// segment.  The macro assigns to its second argument, which the twin takes
+/// as a pointer.  The arithmetic is in uint64: `(xlrp) - 1` wraps for 0, as
+/// the C's unsigned subtraction does, and the int divisor is converted to
+/// uint64.
+#[inline(always)]
+pub unsafe fn XLByteToPrevSeg(xlrp: XLogRecPtr, logSegNo: *mut XLogSegNo, wal_segsz_bytes: c_int) {
+    *logSegNo = xlrp.wrapping_sub(1) / (wal_segsz_bytes as uint64);
+}

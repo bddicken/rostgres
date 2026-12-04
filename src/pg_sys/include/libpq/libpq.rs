@@ -57,3 +57,14 @@ pub unsafe fn pq_comm_reset() {
 ///
 /// MaxAllocSize is a Size, so this is one too.
 pub const PQ_LARGE_MESSAGE_LIMIT: Size = MaxAllocSize - 1;
+
+/* added by e52 */
+
+/// `#define pq_flush_if_writable() (PqCommMethods->flush_if_writable())`
+///
+/// The call goes through the function pointer without a NULL test, as the
+/// C's does.
+#[inline(always)]
+pub unsafe fn pq_flush_if_writable() -> c_int {
+    (*PqCommMethods).flush_if_writable.unwrap_unchecked()()
+}

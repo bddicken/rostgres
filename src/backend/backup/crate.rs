@@ -4,7 +4,11 @@
 
 #![no_std]
 
+pub mod backup_manifest;
+pub mod basebackup;
+pub mod basebackup_copy;
 pub mod basebackup_gzip;
+pub mod basebackup_incremental;
 pub mod basebackup_lz4;
 pub mod basebackup_progress;
 pub mod basebackup_server;

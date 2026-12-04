@@ -68,3 +68,14 @@ pub const PQ_LARGE_MESSAGE_LIMIT: Size = MaxAllocSize - 1;
 pub unsafe fn pq_flush_if_writable() -> c_int {
     (*PqCommMethods).flush_if_writable.unwrap_unchecked()()
 }
+
+/* added by e68 */
+
+/// `#define pq_is_send_pending() (PqCommMethods->is_send_pending())`
+///
+/// The call goes through the function pointer without a NULL test, as the
+/// C's does.
+#[inline(always)]
+pub unsafe fn pq_is_send_pending() -> bool {
+    (*PqCommMethods).is_send_pending.unwrap_unchecked()()
+}

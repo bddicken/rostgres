@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `access/transam/xlogrecovery.c`
-  (2026-12-04): 753 of
+  the commit that landed `replication/walsender.c`
+  (2026-12-04): 754 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,7 +102,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `xlogrecovery.c` (753 files, expected result),
+  landed `walsender.c` (754 files, expected result),
+  `xlogrecovery.c` (`b99f13e63b`, 753 files, expected result),
   `applyparallelworker.c` and `tablesync.c` (`4290726346`, 752 files,
   expected result), `slotsync.c` and `sequencesync.c` (`d18aac3188`,
   750 files, expected result), `snapbuild.c` and `logical.c` (`51a4b3aec7`, 748 files,
@@ -448,6 +449,24 @@ commit.
   code in a worker could. Found by the porter of `parallel.c`, confirmed
   in the C by its reviewer (`e49-review.md`, section 3). The port does
   the same. A phase F item, and worth reporting upstream.
+- **An assert-enabled 19.0 aborts in the reorder buffer's spill
+  clean-up, and so will this tree.** `ReorderBufferSerializeTXN()`
+  recurses into every subtransaction, the empty ones too, and marks each
+  `RBTXN_IS_SERIALIZED`; but `final_lsn` is raised only per change
+  written, at `ReorderBufferCommitChild()`, at commit, prepare, abort or
+  forget, and in `ReorderBufferAbortOld()`. An assigned subtransaction
+  with no queued change, serialized with its top and then truncated or
+  cleaned up before its commit record, reaches
+  `Assert(XLogRecPtrIsValid(txn->final_lsn))` in
+  `ReorderBufferRestoreCleanup()`. Pristine 19.0 does it with
+  `pg_logical_slot_peek_changes(..., 'stream-changes', '1')` at
+  `logical_decoding_work_mem = 64kB`, or with
+  `debug_logical_replication_streaming = immediate`, on the WAL of the
+  porter's eight-session workload (`.git/oxigres-reports/e69.md`,
+  "Generator restrictions"; the path confirmed in the C by its reviewer,
+  `e69-review.md`, section 4). Without assertions nothing happens:
+  `XLByteToSeg(0)` makes the loop empty. Not a port difference; worth
+  reporting upstream.
 - **Index pages after a parallel index scan are not deterministic in
   19.0.** Which index entries a scan marks `LP_DEAD` (`_bt_killitems`)
   depends on whether the heap tuple's hint bit could be set, and 19.0

@@ -425,7 +425,7 @@ E120	E	src/backend/replication	1	2161	1	done	logical/slotsync.c
 E121	E	src/backend/replication	1	2324	1	done	logical/logical.c
 E122	E	src/backend/replication	1	2533	0	todo	pgoutput/pgoutput.c
 E123	E	src/backend/replication	1	3303	1	done	slot.c
-E124	E	src/backend/replication	1	4713	0	todo	walsender.c
+E124	E	src/backend/replication	1	4713	1	done	walsender.c
 E125	E	src/backend/replication	1	5785	0	todo	logical/reorderbuffer.c
 E126	E	src/backend/replication	1	6512	0	todo	logical/worker.c
 F001	F	src/backend/jit	1	191	0	todo	jit.c

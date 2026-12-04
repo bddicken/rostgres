@@ -395,10 +395,10 @@ E090	E	src/backend/access/transam	5	1147	4	partial	xlogbackup.c xlogstats.c rmgr
 E091	E	src/backend/access/transam	4	2426	4	done	generic_xlog.c xlogwait.c timeline.c varsup.c
 E092	E	src/backend/access/transam	2	1586	2	done	xlogarchive.c xlogfuncs.c
 E093	E	src/backend/access/transam	2	2105	2	done	commit_ts.c xlogutils.c
-E094	E	src/backend/access/transam	2	2232	0	todo	xlogprefetcher.c clog.c
+E094	E	src/backend/access/transam	2	2232	1	partial	xlogprefetcher.c clog.c
 E095	E	src/backend/access/transam	1	1451	0	todo	xloginsert.c
 E096	E	src/backend/access/transam	1	1684	0	todo	parallel.c
-E097	E	src/backend/access/transam	1	1905	0	todo	slru.c
+E097	E	src/backend/access/transam	1	1905	1	done	slru.c
 E098	E	src/backend/access/transam	1	2222	0	todo	xlogreader.c
 E099	E	src/backend/access/transam	1	2919	0	todo	twophase.c
 E100	E	src/backend/access/transam	1	3001	0	todo	multixact.c

@@ -4,9 +4,11 @@
 
 #![no_std]
 
+pub mod clog;
 pub mod commit_ts;
 pub mod generic_xlog;
 pub mod rmgr;
+pub mod slru;
 pub mod subtrans;
 pub mod timeline;
 pub mod transam;

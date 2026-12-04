@@ -98,9 +98,8 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 3 files: `nbtsort.c`, `nbtree.c` and
-`heapam_handler.c`:
-**707 of 898 C files** are Rust, 85% of the lines. **Phase D is done**: `commands`,
+last commit landed 2 files, `slru.c` and `clog.c`:
+**709 of 898 C files** are Rust, 85% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -113,10 +112,10 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 180 files landed (all of `storage` except
+the tree and 182 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
-`hash`, `gist`, `spgist`, `gin`, `nbtree`; twelve files of
+`hash`, `gist`, `spgist`, `gin`, `nbtree`; fourteen files of
 `access/transam`, nine of `access/heap`); the files in the table
 below are with porters. After E come F and G.
 
@@ -142,8 +141,9 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 11 minutes with five porters beside it (load average
-about 20 on 8 cores).
+messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 30 minutes with five porters and the Linux check beside
+it (load average 22 to 27 on 8 cores; the run before, without the Linux
+check, took 11 minutes).
 Hold the sub-agents that build and test at 5 while a gate runs
 (reviewers only read and cost little).
 **Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
@@ -157,13 +157,14 @@ its check 23 failed once because the bindings were compiled from a
 half-merged `src/pg_sys`, and a "reject" check passes for any compile
 error, so a run across a merge proves nothing.
 
-**Linux.** This commit's tree was NOT run through the Linux check (no
-platform-specific code); the commit before it (`fa256eb36e`) was,
-**before** it was committed (the staged tree put into the Linux
-worktree with `git read-tree -u --reset <tree>`). **The batch that
-lands `xlogprefetcher.c` (job e46) must be**: its `USE_PREFETCH` code is
-compiled only on Linux. `05ef16ed80` (two nbtree files) was not run;
-`bfa5966711` was, because `rewriteheap.rs` works with files and the
+**Linux.** This commit's tree was run through the Linux check **before**
+it was committed (the staged tree put into the Linux worktree with `git
+read-tree -u --reset <tree>`), because `slru.rs` works with files and
+`errno`. **The batch that lands `xlogprefetcher.c` (job e46) must be
+too**: its `USE_PREFETCH` code is compiled only on Linux. Of the commits
+before it, `ed2214ac6c` and `05ef16ed80` (nbtree files) were not run;
+`fa256eb36e` was, and `bfa5966711`, because `rewriteheap.rs` works with
+files and the
 `pg_popcount_masked` twin chooses its code by the
 CPU: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
@@ -233,7 +234,8 @@ never a commit of its own; pinned as `refs/oxigres/pending/AB`),
 AC = `55b49d9532f072591a65de1542418362dbb96522` (commit `4f73076ed9`),
 AD = `494d300bbf8dc10457c9e67335b9a045554e087c` (commit `bfa5966711`),
 AE = `c14753a35ad4a7ddfc2bca146b7ed45525640dc0` (commit `05ef16ed80`),
-AF = `7c0e1e0406cbcc6e229791d95866ee61cf7f56ef` (commit `fa256eb36e`).
+AF = `7c0e1e0406cbcc6e229791d95866ee61cf7f56ef` (commit `fa256eb36e`),
+AG = `f45279db4e9f7ddfb8c41bef1d40a06f9c45de7f` (commit `ed2214ac6c`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -241,7 +243,6 @@ A porter started after this commit starts from this commit's tree
 |---|---|---|---|---|---|
 | e43 | `heapam.c` part 1 of 3 (E089; C lines 1 to 3,270, through `simple_heap_delete`) | AE | porter running; `TEST: side by side` (two table access methods; the later parts' statics bound to the C copy in the test build). Part 2 = lines 3,271 to 6,930 (`heap_update` to `heap_inplace_unlock`), part 3 = 6,931 to the end; each starts from the tree the part before hands back; nothing merges until part 3 is back | | `e43.md` |
 | e44 | `vacuumlazy.c` (E088) | AE | porter running; `TEST: side by side` (two table access methods with only `relation_vacuum` replaced, two cloned clusters) | | `e44.md` |
-| e45 | `slru.c`, `clog.c` (E097, half of E094) | AE | ported (side by side on SLRUs of the module's own, about 12 million operations, no mismatch); with a reviewer | `6d88a226777e88e69dccfe440339a99ba045a074` (pinned as `refs/oxigres/pending/e45`) | `e45.md`, `e45-review.md` |
 | e46 | `xloginsert.c`, `xlogprefetcher.c` (E095, half of E094) | AF | porter running; `TEST: side by side` (`XLogInsertRecord` interposed, record chains compared; the prefetcher driven directly over generated WAL). Needs the Linux check | | `e46.md` |
 | e47 | `multixact.c` (E100) | AF | porter running; `TEST: side by side` (two full copies with their own state and SLRUs, callees interposed) | | `e47.md` |
 | e48 | `twophase.c` (E099) | AF | porter running; `TEST: side by side` (two copies with their own state, files and dummy procs; cross-format check). `twophase_rmgr.c` holds only data and stays C | | `e48.md` |

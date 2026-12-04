@@ -4,6 +4,7 @@
 
 #![no_std]
 
+pub mod applyparallelworker;
 pub mod conflict;
 pub mod decode;
 pub mod launcher;
@@ -18,3 +19,4 @@ pub mod sequencesync;
 pub mod slotsync;
 pub mod snapbuild;
 pub mod syncutils;
+pub mod tablesync;

@@ -98,9 +98,9 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 2 files of `replication` (`logical/slotsync.c`,
-`logical/sequencesync.c`):
-**750 of 898 C files** are Rust, 91% of the lines. **Phase D is done**: `commands`,
+last commit landed 2 files of `replication`
+(`logical/applyparallelworker.c`, `logical/tablesync.c`):
+**752 of 898 C files** are Rust, 91% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -113,11 +113,11 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 223 files landed (all of `storage` except
+the tree and 225 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
 `hash`, `gist`, `spgist`, `gin`, `nbtree`, `heap`; twenty files of
-`access/transam`, all of `backup`, nineteen of
+`access/transam`, all of `backup`, twenty-one of
 `replication`); the files in the table
 below are with porters. After E come F and G.
 
@@ -143,8 +143,8 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 11 minutes with three porters beside it; the Linux check
-then took 7 minutes.
+messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 11 minutes with four porters beside it; the Linux check
+then took 6 minutes.
 **The model's rate limit.** On 2026-12-04, with five porters and
 reviewers beside them, four porters failed at once with "429 ... All
 credentials for model claude-opus-5-5 are cooling down". Nothing was
@@ -175,7 +175,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-ten commits before it. Two ports of this stretch have a C-variadic
+eleven commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -272,7 +272,8 @@ AP = `e537c6b833357361eaac50f6ea0dfbc8b761f8c2` (commit `d78c04f2b5`),
 AQ = `715b0f50c9caa3392dfd1788d04f24986d9dd68a` (commit `bf5cc93608`),
 AR = `0e9ea3632e87d2bf81e30f82685e57b84a5598d0` (commit `07c915c3b4`),
 AS = `7068e5535f4205d7f4e9066faa453dd1fd745f3e` (commit `80b4967ce8`),
-AT = `ef04688ab6143199a5fba154a73647a36040b607` (commit `51a4b3aec7`).
+AT = `ef04688ab6143199a5fba154a73647a36040b607` (commit `51a4b3aec7`),
+AU = `b68138fbdab5ecfecc9a387c6a843de503a8ad59` (commit `d18aac3188`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -280,8 +281,9 @@ A porter started after this commit starts from this commit's tree
 |---|---|---|---|---|---|
 | e58, e64 | `xlogrecovery.c` (E101) in two parts | AN | part 1 (C lines 1 to 2,564) is ported and reviewed ("build on as is"): tree `86297e402703740fe944eff18e30162525e64ee5`, pinned as `refs/oxigres/pending/e58`. Part 2 (e64, from `recoveryStopsBefore` to the end, the last part; test ports 54770/1) is with a porter. Then `take.py 870918149209474cc6af71a4c08203bf914005a9 <part 2's tree>`; the ends of `access/xlogreader.rs` (the main line's `XLogRecGetOrigin` block, the chain's `XLogRecGetPrev`) will conflict: keep both, mind the braces; `AllowCascadeReplication` is on the main line now (it landed with `walreceiver.c`, byte for byte the chain's): at the merge take the main line's `replication/walreceiver.rs` whole | | `e58.md`, `e58-review.md`, `e64.md` |
 | e57, e63 | `xlog.c` (E103) in three parts | AM | part 1 (C lines 1 to 3,250) is ported and reviewed ("build on as is"): tree `85603040f00d2623e34ee102d7069dc84a6e36f0`, pinned as `refs/oxigres/pending/e57`. Part 2 (e63, lines 3,251 to 6,482, `XLogFileInitInternal` to `PerformRecoveryXLogAction`; test ports 54760/1) is with a porter. Part 3 = from `RecoveryInProgress` to the end: brief to write when part 2 is reviewed. At the final merge (`take.py f8b9ed32e9fdf11ba2da6a567a4722a7a60b9368 <part 3's tree>`): the chain's `XLByteToPrevSeg` and `XLogMBVarToSegs` twins duplicate the main line's (identical code: drop the chain's); it brings a new twin file `replication/walsender.rs`; it adds the cfgs `O_SYNC` and `O_DSYNC` to MANUAL_CFGS, so the Linux check must run before that commit | | `e57.md`, `e57-review.md`, `e63.md` |
-| e67 | `logical/applyparallelworker.c`, `logical/tablesync.c` (3,378 lines) | AS | porter running; `TEST: side by side` with a scripted publisher behind the `WalReceiverFunctions` table, real `dsm` and `shm_mq` where each side can have its own, twin tables for the copy (test ports 54820/1) | | `e67.md` |
 | e68 | `walsender.c` part 1 of 2 (C lines 1 to 2,354, through `exec_replication_command`, and every file-level definition) | AT | porter running; `TEST: side by side` as two copies with own statics and `WalSndCtl`, the client connection and the server calls as stand-ins, the replication grammar real (test ports 54830/1). Part 2 = from `ProcessRepliesIfAny` to the end (37 functions). It may create `replication/walsender.rs` under `pg_sys` as a copy of the `xlog.c` chain's file: keep one at the merges | | `e68.md` |
+| e69 | `logical/reorderbuffer.c` part 1 of 2 (the top of the file through `ReorderBufferProcessTXN`, about C lines 1 to 2,833, and every file-level definition; two `PG_TRY` blocks, one 600 lines long) | AU | porter running; `TEST: side by side` as two copies each with its own `ReorderBuffer`: a generated-call driver with logging callbacks, and real WAL through per-side `decode.c`/`snapbuild.c` copies (test ports 54840/1). Part 2 = from `ReorderBufferReplay` to the end | | `e69.md` |
+| e70 | `logical/worker.c` part 1 of 3 (the top of the file through `apply_handle_commit_internal`, about C lines 1 to 2,580, 31 functions, and every file-level definition) | the tree of this commit | brief written (`session-tools/brief-e70.txt`; put the base in place of `BASETREE`/`BASECOMMIT`; test ports 54850/1); see `threads.txt` for whether it has been started. Part 2 = `apply_handle_relation` through `LogicalRepApplyLoop` (about 2,581 to 4,345), part 3 = `send_feedback` to the end | | `e70.md` |
 
 Merge notes already known for these:
 
@@ -368,11 +370,10 @@ Merge notes already known for these:
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
 lists its 126 segments): every file of `access/heap` is landed or
 with a porter (`heapam.c` in three parts, one after the other), and so
-`backup` is done; `replication` has nineteen files landed (not started
-there:
-`logical/reorderbuffer.c` (5,785 lines), `logical/worker.c` (6,512): both
-in parts;
-next free test ports: 54840 and up). Not
+`backup` is done; `replication` has twenty-one files landed; the three
+that remain portable (`walsender.c`, `logical/reorderbuffer.c`,
+`logical/worker.c`) are in the table above, in parts
+(next free test ports: 54860 and up). Not
 started, in `access/transam`: nothing; `xlogrecovery.c` and
 `xlog.c` have their first parts reviewed and their next parts with
 porters (both in

@@ -84,3 +84,19 @@ pub unsafe fn am_leader_apply_worker() -> bool {
     Assert!((*MyLogicalRepWorker).in_use);
     (*MyLogicalRepWorker).type_ == WORKERTYPE_APPLY
 }
+
+/* added by e67 */
+
+/// ```c
+/// static inline bool
+/// am_parallel_apply_worker(void)
+/// {
+///     Assert(MyLogicalRepWorker->in_use);
+///     return isParallelApplyWorker(MyLogicalRepWorker);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn am_parallel_apply_worker() -> bool {
+    Assert!((*MyLogicalRepWorker).in_use);
+    isParallelApplyWorker(MyLogicalRepWorker)
+}

@@ -76,7 +76,7 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `replication/slot.c` (2026-12-04): 742 of
+  the commit that landed `access/transam/xact.c` (2026-12-04): 743 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -101,7 +101,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `slot.c` (742 files, expected result), seven more replication
+  landed `xact.c` (743 files, expected result), `slot.c` (`d78c04f2b5`,
+  742 files, expected result), seven more replication
   files (`478d8764f9`, 741 files, expected result), the
   rest of `backup` with five replication files (`f0dcf2f040`, 734 files,
   expected result; and the manifest error messages compared with the

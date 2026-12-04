@@ -460,6 +460,27 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfHeapUpdate",
     // access/xact.h: (1U << 5)
     "XACT_XINFO_HAS_ORIGIN",
+    // added by e56
+    // access/xact.h: offsetof(xl_xact_assignment, xsub), a size_t
+    "MinSizeOfXactAssignment",
+    // added by e60
+    // access/xact.h: (1U << n), unsigned int in C
+    "XACT_XINFO_HAS_DBINFO",
+    "XACT_XINFO_HAS_SUBXACTS",
+    "XACT_XINFO_HAS_RELFILELOCATORS",
+    "XACT_XINFO_HAS_INVALS",
+    "XACT_XINFO_HAS_TWOPHASE",
+    "XACT_XINFO_HAS_AE_LOCKS",
+    "XACT_XINFO_HAS_GID",
+    "XACT_XINFO_HAS_DROPPED_STATS",
+    "XACT_COMPLETION_APPLY_FEEDBACK",
+    "XACT_COMPLETION_UPDATE_RELCACHE_FILE",
+    "XACT_COMPLETION_FORCE_SYNC_COMMIT",
+    // access/xact.h: offsetof and sizeof, size_t in C
+    "MinSizeOfXactSubxacts",
+    "MinSizeOfXactRelfileLocators",
+    "MinSizeOfXactStatsItems",
+    "MinSizeOfXactAbort",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen

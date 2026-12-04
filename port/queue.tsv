@@ -403,7 +403,7 @@ E098	E	src/backend/access/transam	1	2222	0	todo	xlogreader.c
 E099	E	src/backend/access/transam	1	2919	1	done	twophase.c
 E100	E	src/backend/access/transam	1	3001	1	done	multixact.c
 E101	E	src/backend/access/transam	1	5154	0	todo	xlogrecovery.c
-E102	E	src/backend/access/transam	1	6552	0	todo	xact.c
+E102	E	src/backend/access/transam	1	6552	1	done	xact.c
 E103	E	src/backend/access/transam	1	9758	0	todo	xlog.c
 E104	E	src/backend/backup	5	1025	5	done	basebackup_sink.c basebackup_throttle.c walsummaryfuncs.c basebackup_target.c basebackup_progress.c
 E105	E	src/backend/backup	5	1612	5	done	basebackup_lz4.c basebackup_server.c basebackup_zstd.c basebackup_gzip.c walsummary.c

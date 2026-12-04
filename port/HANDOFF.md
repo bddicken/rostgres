@@ -76,7 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `access/heap/heapam.c` (2026-12-04): 744 of
+  the commit that landed `replication/walreceiver.c` and
+  `logical/launcher.c` (2026-12-04): 746 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -101,7 +102,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `heapam.c` (744 files, expected result), `xact.c`
+  landed `walreceiver.c` and `launcher.c` (746 files, expected
+  result), `heapam.c` (`07c915c3b4`, 744 files, expected result), `xact.c`
   (`bf5cc93608`, 743 files, expected result), `slot.c` (`d78c04f2b5`,
   742 files, expected result), seven more replication
   files (`478d8764f9`, 741 files, expected result), the

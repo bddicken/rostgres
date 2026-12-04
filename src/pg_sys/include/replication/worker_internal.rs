@@ -59,3 +59,28 @@ pub unsafe fn am_tablesync_worker() -> bool {
 pub unsafe fn am_sequencesync_worker() -> bool {
     isSequenceSyncWorker(MyLogicalRepWorker)
 }
+
+/* added by e65 */
+
+/// ```c
+/// #define isParallelApplyWorker(worker) ((worker)->in_use && \
+///                                        (worker)->type == WORKERTYPE_PARALLEL_APPLY)
+/// ```
+#[inline(always)]
+pub unsafe fn isParallelApplyWorker(worker: *mut LogicalRepWorker) -> bool {
+    (*worker).in_use && (*worker).type_ == WORKERTYPE_PARALLEL_APPLY
+}
+
+/// ```c
+/// static inline bool
+/// am_leader_apply_worker(void)
+/// {
+///     Assert(MyLogicalRepWorker->in_use);
+///     return (MyLogicalRepWorker->type == WORKERTYPE_APPLY);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn am_leader_apply_worker() -> bool {
+    Assert!((*MyLogicalRepWorker).in_use);
+    (*MyLogicalRepWorker).type_ == WORKERTYPE_APPLY
+}

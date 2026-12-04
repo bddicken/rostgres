@@ -415,11 +415,11 @@ E110	E	src/backend/replication	2	1963	1	partial	logical/sequencesync.c logical/r
 E111	E	src/backend/replication	2	2454	2	done	syncrep.c logical/proto.c
 E112	E	src/backend/replication	1	1308	0	todo	libpqwalreceiver/libpqwalreceiver.c
 E113	E	src/backend/replication	1	1346	1	done	logical/decode.c
-E114	E	src/backend/replication	1	1653	0	todo	walreceiver.c
+E114	E	src/backend/replication	1	1653	1	done	walreceiver.c
 E115	E	src/backend/replication	1	1658	0	todo	logical/applyparallelworker.c
 E116	E	src/backend/replication	1	1713	1	done	logical/origin.c
 E117	E	src/backend/replication	1	1720	0	todo	logical/tablesync.c
-E118	E	src/backend/replication	1	1788	0	todo	logical/launcher.c
+E118	E	src/backend/replication	1	1788	1	done	logical/launcher.c
 E119	E	src/backend/replication	1	2120	0	todo	logical/snapbuild.c
 E120	E	src/backend/replication	1	2161	0	todo	logical/slotsync.c
 E121	E	src/backend/replication	1	2324	0	todo	logical/logical.c

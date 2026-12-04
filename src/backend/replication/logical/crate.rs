@@ -6,6 +6,7 @@
 
 pub mod conflict;
 pub mod decode;
+pub mod launcher;
 pub mod logicalctl;
 pub mod logicalfuncs;
 pub mod message;

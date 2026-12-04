@@ -317,3 +317,18 @@ pub unsafe fn XLByteToPrevSeg(xlrp: XLogRecPtr, logSegNo: *mut XLogSegNo, wal_se
 pub fn XLogMBVarToSegs(mbvar: c_int, wal_segsz_bytes: c_int) -> c_int {
     mbvar.wrapping_div(wal_segsz_bytes.wrapping_div(1024 * 1024))
 }
+
+/* added by e65 */
+
+/// ```c
+/// #define XLByteInSeg(xlrp, logSegNo, wal_segsz_bytes) \
+///     (((xlrp) / (wal_segsz_bytes)) == (logSegNo))
+/// ```
+///
+/// The division is in uint64: XLogRecPtr is a uint64 and the int divisor is
+/// converted to it, as in `XLByteToSeg`.  The C value is a comparison, used
+/// as a truth value by every caller.
+#[inline(always)]
+pub fn XLByteInSeg(xlrp: XLogRecPtr, logSegNo: XLogSegNo, wal_segsz_bytes: c_int) -> bool {
+    (xlrp / (wal_segsz_bytes as uint64)) == logSegNo
+}

@@ -160,3 +160,134 @@ pub unsafe fn walrcv_clear_result(walres: *mut WalRcvExecResult) {
 
     pfree(walres as *mut c_void);
 }
+
+/* added by e58 */
+
+/// ```c
+/// #define AllowCascadeReplication() (EnableHotStandby && max_wal_senders > 0)
+/// ```
+///
+/// The C expression is an int used as a truth value.  A function, since the
+/// macro reads two variables each time it is used.
+#[inline(always)]
+pub unsafe fn AllowCascadeReplication() -> bool {
+    EnableHotStandby && max_wal_senders > 0
+}
+
+/* added by e65 */
+
+/// ```c
+/// #define walrcv_get_conninfo(conn) \
+///     WalReceiverFunctions->walrcv_get_conninfo(conn)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_get_conninfo(conn: *mut WalReceiverConn) -> *mut c_char {
+    (*WalReceiverFunctions)
+        .walrcv_get_conninfo
+        .unwrap_unchecked()(conn)
+}
+
+/// ```c
+/// #define walrcv_get_senderinfo(conn, sender_host, sender_port) \
+///     WalReceiverFunctions->walrcv_get_senderinfo(conn, sender_host, sender_port)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_get_senderinfo(
+    conn: *mut WalReceiverConn,
+    sender_host: *mut *mut c_char,
+    sender_port: *mut c_int,
+) {
+    (*WalReceiverFunctions)
+        .walrcv_get_senderinfo
+        .unwrap_unchecked()(conn, sender_host, sender_port)
+}
+
+/// ```c
+/// #define walrcv_identify_system(conn, primary_tli, server_lsn) \
+///     WalReceiverFunctions->walrcv_identify_system(conn, primary_tli, server_lsn)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_identify_system(
+    conn: *mut WalReceiverConn,
+    primary_tli: *mut TimeLineID,
+    server_lsn: *mut XLogRecPtr,
+) -> *mut c_char {
+    (*WalReceiverFunctions)
+        .walrcv_identify_system
+        .unwrap_unchecked()(conn, primary_tli, server_lsn)
+}
+
+/// ```c
+/// #define walrcv_readtimelinehistoryfile(conn, tli, filename, content, size) \
+///     WalReceiverFunctions->walrcv_readtimelinehistoryfile(conn, tli, filename, content, size)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_readtimelinehistoryfile(
+    conn: *mut WalReceiverConn,
+    tli: TimeLineID,
+    filename: *mut *mut c_char,
+    content: *mut *mut c_char,
+    size: *mut c_int,
+) {
+    (*WalReceiverFunctions)
+        .walrcv_readtimelinehistoryfile
+        .unwrap_unchecked()(conn, tli, filename, content, size)
+}
+
+/// ```c
+/// #define walrcv_startstreaming(conn, options) \
+///     WalReceiverFunctions->walrcv_startstreaming(conn, options)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_startstreaming(
+    conn: *mut WalReceiverConn,
+    options: *const WalRcvStreamOptions,
+) -> bool {
+    (*WalReceiverFunctions)
+        .walrcv_startstreaming
+        .unwrap_unchecked()(conn, options)
+}
+
+/// ```c
+/// #define walrcv_endstreaming(conn, next_tli) \
+///     WalReceiverFunctions->walrcv_endstreaming(conn, next_tli)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_endstreaming(conn: *mut WalReceiverConn, next_tli: *mut TimeLineID) {
+    (*WalReceiverFunctions)
+        .walrcv_endstreaming
+        .unwrap_unchecked()(conn, next_tli)
+}
+
+/// ```c
+/// #define walrcv_receive(conn, buffer, wait_fd) \
+///     WalReceiverFunctions->walrcv_receive(conn, buffer, wait_fd)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_receive(
+    conn: *mut WalReceiverConn,
+    buffer: *mut *mut c_char,
+    wait_fd: *mut pgsocket,
+) -> c_int {
+    (*WalReceiverFunctions).walrcv_receive.unwrap_unchecked()(conn, buffer, wait_fd)
+}
+
+/// ```c
+/// #define walrcv_send(conn, buffer, nbytes) \
+///     WalReceiverFunctions->walrcv_send(conn, buffer, nbytes)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_send(conn: *mut WalReceiverConn, buffer: *const c_char, nbytes: c_int) {
+    (*WalReceiverFunctions).walrcv_send.unwrap_unchecked()(conn, buffer, nbytes)
+}
+
+/// ```c
+/// #define walrcv_get_backend_pid(conn) \
+///     WalReceiverFunctions->walrcv_get_backend_pid(conn)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_get_backend_pid(conn: *mut WalReceiverConn) -> pid_t {
+    (*WalReceiverFunctions)
+        .walrcv_get_backend_pid
+        .unwrap_unchecked()(conn)
+}

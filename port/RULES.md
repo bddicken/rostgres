@@ -723,6 +723,13 @@ It cannot see the locals, or whether the if/else blocks reset
   repeated before every `continue`.
 - `goto label` backwards to retry becomes a labelled `loop` with `continue 'label`
   where the C jumps and a `break` at the end of the body. Calls keep their order.
+- `goto label` forwards (to shared exit code: `failed:`, `out_locked:`,
+  `out_unlocked:` in `heap_lock_tuple`) becomes a labelled block that ends
+  where the C's label stands, with `break 'label` at each `goto`; labels
+  that follow one another nest, the first label innermost, so that the code
+  after each label runs for every path that reaches it, fall-through
+  included. Every statement and call stays at its place. A flag that skips
+  code is the weaker form (it was used once, in `heapgettup`).
 - `#ifdef USE_ASSERT_CHECKING` becomes `if ASSERT_CHECKING { ... }`. The
   exception is a block that names something the headers declare only in
   assert-enabled builds (`verify_compact_attribute`): the name does not exist

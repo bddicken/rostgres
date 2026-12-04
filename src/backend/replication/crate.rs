@@ -4,6 +4,7 @@
 
 #![no_std]
 
+pub mod slot;
 pub mod slotfuncs;
 pub mod syncrep;
 pub mod walreceiverfuncs;

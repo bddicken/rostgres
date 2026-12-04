@@ -2,7 +2,6 @@
 
 backend_sources += files(
   'parallel.c',
-  'twophase.c',
   'twophase_rmgr.c',
   'xact.c',
   'xlog.c',

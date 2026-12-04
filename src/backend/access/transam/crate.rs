@@ -13,6 +13,7 @@ pub mod slru;
 pub mod subtrans;
 pub mod timeline;
 pub mod transam;
+pub mod twophase;
 pub mod varsup;
 pub mod xlogarchive;
 pub mod xlogbackup;

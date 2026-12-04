@@ -98,8 +98,8 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 1 file, `multixact.c`:
-**712 of 898 C files** are Rust, 86% of the lines. **Phase D is done**: `commands`,
+last commit landed 1 file, `twophase.c`:
+**713 of 898 C files** are Rust, 86% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -112,10 +112,10 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 185 files landed (all of `storage` except
+the tree and 186 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
-`hash`, `gist`, `spgist`, `gin`, `nbtree`; seventeen files of
+`hash`, `gist`, `spgist`, `gin`, `nbtree`; eighteen files of
 `access/transam`, nine of `access/heap`); the files in the table
 below are with porters. After E come F and G.
 
@@ -141,12 +141,15 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 16 minutes with four porters beside it (load average 24
-to 27 on 8 cores).
+messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 13 minutes with five porters beside it; the Linux check
+then took another 13 minutes (load average about 10 to 12 on 8 cores
+throughout: running the two one after the other costs nothing).
 Hold the sub-agents that build and test at 4 or 5 while a gate runs
 (reviewers only read and cost little), and do not run a gate and a
 Linux check together beside more than three or four of them: the load
-average reached 43 on 8 cores that way.
+average reached 43 on 8 cores that way. `gate-then-linux.sh NN` in
+`.git/oxigres-reports/session-tools/` runs the gate and then, if it
+passed, the Linux check, one after the other.
 **Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
 (RULES section 11.2) have passed since `034ccddbae` added
 `errdetail_log_plural!` to `elog.rs`: in three pieces on three trees,
@@ -158,14 +161,14 @@ its check 23 failed once because the bindings were compiled from a
 half-merged `src/pg_sys`, and a "reject" check passes for any compile
 error, so a run across a merge proves nothing.
 
-**Linux.** This commit's tree was NOT run through the Linux check (no
-platform-specific code); **the next batch must be**. The two commits
-before it were, each **before** it was committed (the staged tree put
-into the Linux worktree with `git read-tree -u --reset <tree>`):
-`307e5c5cf2` (the bindings read `<zstd.h>`; `xlogprefetcher.rs` has
-`USE_PREFETCH` code) and `8bb02c99bb` (`slru.c`, `clog.c`). Earlier:
-`fa256eb36e` was run; `ed2214ac6c` and `05ef16ed80` (nbtree files) were
-not; `bfa5966711` was, because `rewriteheap.rs` works with files and the
+**Linux.** This commit's tree was run through the Linux check **before**
+it was committed (the staged tree put into the Linux worktree with `git
+read-tree -u --reset <tree>`), after its gate, not beside it. Of the
+commits before it: `2b6f3f40f9` (`multixact.c`) was not run; `307e5c5cf2`
+(the bindings read `<zstd.h>`; `xlogprefetcher.rs` has `USE_PREFETCH`
+code), `8bb02c99bb` (`slru.c`, `clog.c`) and `fa256eb36e` were;
+`ed2214ac6c` and `05ef16ed80` (nbtree files) were not; `bfa5966711` was,
+because `rewriteheap.rs` works with files and the
 `pg_popcount_masked` twin chooses its code by the
 CPU: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
@@ -238,27 +241,25 @@ AE = `c14753a35ad4a7ddfc2bca146b7ed45525640dc0` (commit `05ef16ed80`),
 AF = `7c0e1e0406cbcc6e229791d95866ee61cf7f56ef` (commit `fa256eb36e`),
 AG = `f45279db4e9f7ddfb8c41bef1d40a06f9c45de7f` (commit `ed2214ac6c`),
 AH = `3e632e2e3382506d557ba4458929fbb30b3d24f5` (commit `8bb02c99bb`),
-AI = `b7d955d92298feb6462e85c402866ae64f087384` (commit `307e5c5cf2`).
+AI = `b7d955d92298feb6462e85c402866ae64f087384` (commit `307e5c5cf2`),
+AJ = `6226c35c06fac7514b14b9cf13dc444f8d569cb7` (commit `2b6f3f40f9`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e43 | `heapam.c` part 1 of 3 (E089; C lines 1 to 3,270, through `simple_heap_delete`) | AE | porter running; `TEST: side by side` (two table access methods; the later parts' statics bound to the C copy in the test build). Part 2 = lines 3,271 to 6,930 (`heap_update` to `heap_inplace_unlock`), part 3 = 6,931 to the end; each starts from the tree the part before hands back; nothing merges until part 3 is back | | `e43.md` |
 | e44 | `vacuumlazy.c` (E088) | AE | porter running; `TEST: side by side` (two table access methods with only `relation_vacuum` replaced, two cloned clusters) | | `e44.md` |
 | e49 | `parallel.c` (E096) | AH | porter running; `TEST: side by side`, crossed (C leader with Rust workers and the reverse, besides the two plain pairs) | | `e49.md` |
-| e48 | `twophase.c` (E099) | AF | porter running; `TEST: side by side` (two copies with their own state, files and dummy procs; cross-format check). `twophase_rmgr.c` holds only data and stays C | | `e48.md` |
-
-The briefs of e43, e44, e45 and of the reviews since e38 are files
-(`.git/oxigres-reports/session-tools/brief-*.txt`); the task text given
-to the sub-agent names the file and repeats only the hard limits. That
-keeps a brief out of the integrator's context after it is written.
+| e43, e51 | `heapam.c` (E089) in three parts | AE | part 1 (e43, C lines 1 to 3,270) is ported and reviewed: tree `5605ac6757286eaef3e1f6dad94db1544b7e6939`, pinned as `refs/oxigres/pending/e43`. Part 2 (e51, lines 3,271 to 6,930, `heap_update` to `heap_inplace_unlock`) is with a porter, starting from part 1's tree. Part 3 (from `FreezeMultiXactId` to the end) starts from part 2's tree after its review. Then `take.py c14753a35ad4a7ddfc2bca146b7ed45525640dc0 <part 3's tree>`, and drop the copy of `pgstat_count_heap_getnext` it brings (the main line has it). Part 1's two-cluster test was not deterministic (the same differences with C on both sides): `e43.md`, `e43-review.md`; part 2 was told to compare in one cluster and one session | | `e43.md`, `e43-review.md`, `e51.md` |
+| e50 | ten small files of `backup` (E104, E105): `basebackup_sink.c`, `_throttle.c`, `_progress.c`, `_target.c`, `_server.c`, `_gzip.c`, `_lz4.c`, `_zstd.c`, `walsummary.c`, `walsummaryfuncs.c` | AI | porter running; `TEST: side by side` (sink chains driven into a capture sink); adds zlib to the bindings | | `e50.md` |
+| e52 | `basebackup.c`, `basebackup_incremental.c`, `basebackup_copy.c`, `backup_manifest.c` (E106, E107) | AJ | porter running; `TEST: side by side` (`SendBaseBackup` of both sides with the protocol output captured) | | `e52.md` |
 
 Merge notes already known for these:
 
-- e48 (`twophase.c`) appends an `INJECTION_POINT_LOAD` twin to
-  `src/pg_sys/include/utils/injection_point.rs` that the main line now
-  has (from the multixact port): keep one.
+- e50 and e52 both work in `src/backend/backup`: both add `pub mod`
+  lines to its `crate.rs`, e50 edits its `Cargo.toml`, and both may add
+  the twin file of `backup/basebackup_sink.h` (told to write it as the
+  header has it, so the copies agree: keep one).
 
 - Every job adds `pub mod` lines to `src/backend/commands/crate.rs`: the
   conflict is resolved by taking the sorted union of both sides.
@@ -318,7 +319,8 @@ Merge notes already known for these:
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
 lists its 126 segments): every file of `access/heap` is landed or
-with a porter (`heapam.c` in three parts, one after the other). Not
+with a porter (`heapam.c` in three parts, one after the other), and so
+is every file of `backup`. Not
 started, in `access/transam` (E101 to E103): `xlogrecovery.c`, `xact.c`, `xlog.c` (all three in
 parts; for `xlog.c` think first about how a part can be tested side by
 side: its state is static and it is the server's own WAL machinery),

@@ -76,7 +76,7 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `multixact.c` (2026-12-04): 712 of 898 C
+  the commit that landed `twophase.c` (2026-12-04): 713 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -100,8 +100,9 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `xloginsert.c` and `xlogprefetcher.c` (`307e5c5cf2`, 711
-  files, expected result; the commit after it, 712 files, was not run), `slru.c` and `clog.c` (`8bb02c99bb`, 709 files, expected
+  landed `twophase.c` (713 files, expected result), `xloginsert.c` and
+  `xlogprefetcher.c` (`307e5c5cf2`, 711 files, expected result; the
+  commit after it, 712 files, was not run), `slru.c` and `clog.c` (`8bb02c99bb`, 709 files, expected
   result),
   `pruneheap.c` with three nbtree files (`fa256eb36e`, 704 files,
   expected result; the commit after it, 707 files, was not run), `nbtinsert.c` with five heap files (`bfa5966711`, 698 files,
@@ -454,7 +455,9 @@ commit.
   9): the brin update record (2 bytes), the spgist MoveLeafs, AddNode,
   PickSplit, VacuumLeaf, VacuumRoot and VacuumRedirect records, the gist
   split (8 bytes) and delete (1 byte) records, the gin split and
-  metapage-update records, the multixact create record (4 bytes).
+  metapage-update records, the multixact create record (4 bytes), the
+  two-phase prepare record and state file (1 byte in the header and 1 in
+  each resource-manager record header).
   `xl_hash_vacuum_one_page` (1 byte) is a
   `MaybeUninit` and logs stack contents, as the C does. No redo or
   description code reads any of these bytes; a byte-for-byte comparison

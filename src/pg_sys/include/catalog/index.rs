@@ -43,3 +43,27 @@ pub unsafe fn itemptr_encode(itemptr: *const ItemPointerData) -> int64 {
 
     encoded
 }
+
+/* added by e42 */
+
+/// itemptr_decode - Decode int64/int8 representation back to ItemPointer
+///
+/// ```c
+/// static inline void
+/// itemptr_decode(ItemPointer itemptr, int64 encoded)
+/// {
+///     BlockNumber block = (BlockNumber) (encoded >> 16);
+///     OffsetNumber offset = (OffsetNumber) (encoded & 0xFFFF);
+///
+///     ItemPointerSet(itemptr, block, offset);
+/// }
+/// ```
+///
+/// The shift is arithmetic on the int64, as in the C; both casts truncate.
+#[inline(always)]
+pub unsafe fn itemptr_decode(itemptr: ItemPointer, encoded: int64) {
+    let block: BlockNumber = (encoded >> 16) as BlockNumber;
+    let offset: OffsetNumber = (encoded & 0xFFFF) as OffsetNumber;
+
+    ItemPointerSet(itemptr, block, offset);
+}

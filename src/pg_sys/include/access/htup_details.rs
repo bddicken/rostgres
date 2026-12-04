@@ -1008,3 +1008,27 @@ pub unsafe fn HeapTupleHeaderIsHotUpdated(tup: *const HeapTupleHeaderData) -> bo
 pub unsafe fn HeapTupleIsHotUpdated(tuple: *const HeapTupleData) -> bool {
     HeapTupleHeaderIsHotUpdated((*tuple).t_data)
 }
+
+/* added by e42 */
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetSpeculativeToken(HeapTupleHeaderData *tup, BlockNumber token)
+/// {
+///     ItemPointerSet(&tup->t_ctid, token, SpecTokenOffsetNumber);
+/// }
+/// ```
+///
+/// `SpecTokenOffsetNumber` is the int 0xfffe, converted to OffsetNumber by the
+/// argument passing.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetSpeculativeToken(
+    tup: *mut HeapTupleHeaderData,
+    token: BlockNumber,
+) {
+    ItemPointerSet(
+        &raw mut (*tup).t_ctid,
+        token,
+        SpecTokenOffsetNumber as OffsetNumber,
+    );
+}

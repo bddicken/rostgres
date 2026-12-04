@@ -164,3 +164,22 @@ pub unsafe fn pgstat_count_conn_active_time(n: PgStat_Counter) {
 pub unsafe fn pgstat_count_conn_txn_idle_time(n: PgStat_Counter) {
     pgStatTransactionIdleTime = pgStatTransactionIdleTime.wrapping_add(n);
 }
+
+/* added by e42 */
+
+/// ```c
+/// #define pgstat_count_heap_getnext(rel)                              \
+///     do {                                                            \
+///         if (pgstat_should_count_relation(rel))                      \
+///             (rel)->pgstat_info->counts.tuples_returned++;           \
+///     } while (0)
+/// ```
+///
+/// The counter is a PgStat_Counter (int64); the increment wraps (-fwrapv).
+#[inline(always)]
+pub unsafe fn pgstat_count_heap_getnext(rel: Relation) {
+    if pgstat_should_count_relation(rel) {
+        (*(*rel).pgstat_info).counts.tuples_returned =
+            (*(*rel).pgstat_info).counts.tuples_returned.wrapping_add(1);
+    }
+}

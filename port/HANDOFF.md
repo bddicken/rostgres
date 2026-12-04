@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `nbtsearch.c`, `nbtutils.c`,
-  `nbtpreprocesskeys.c` and `pruneheap.c` (2026-12-03): 704 of 898 C
+  the commit that landed `nbtsort.c`, `nbtree.c` and
+  `heapam_handler.c` (2026-12-03): 707 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -101,8 +101,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `pruneheap.c` with three nbtree files (704 files, expected
-  result), `nbtinsert.c` with five heap files (`bfa5966711`, 698 files,
+  landed `pruneheap.c` with three nbtree files (`fa256eb36e`, 704
+  files, expected result; the commit after it, 707 files, was not run), `nbtinsert.c` with five heap files (`bfa5966711`, 698 files,
   expected result; the commit after it, 700 files, was not run), the rest of gin with twelve transam files (`4f73076ed9`, 692
   files, expected result), four index access methods (`ff6630f7a3`, 668 files, expected
   result), the row
@@ -414,6 +414,19 @@ commit.
   of batch 36; left as it is, like the `arrayfuncs.rs` item below. If the
   owner wants the x86-64 outcome everywhere, the form is a test for zero
   that raises that error.
+- **Index pages after a parallel index scan are not deterministic in
+  19.0.** Which index entries a scan marks `LP_DEAD` (`_bt_killitems`)
+  depends on whether the heap tuple's hint bit could be set, and 19.0
+  skips that hint while another process holds the heap page
+  share-exclusive, so two participants of a parallel index-only scan
+  race. After a mass delete and such a scan, two runs of pristine C
+  from byte-identical pages differed in 28 of 300 runs, each time in one
+  `LP_DEAD` bit of one line pointer (`.git/oxigres-reports/t40.md` on
+  the machine that ran it; the harness is the nbtree porter's). A
+  comparison of index pages between this tree and 19.0 must mask
+  `LP_DEAD` after parallel scans or expect that. The nbtree port's own
+  test met it once, before this was known, and the bytes of that one
+  page were not kept.
 - **Structs zeroed where the C leaves them uninitialized, on hot
   paths.** `port/RULES.md` section 2 has a local struct whose fields the
   function itself reads and writes start zeroed. Two ports do that with

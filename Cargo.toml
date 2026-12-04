@@ -165,6 +165,7 @@ non_upper_case_globals = "allow"
 unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(BGW_DEBUG)',
     'cfg(BRIN_DEBUG)',
+    'cfg(BTREE_BUILD_STATS)',
     'cfg(CACHEDEBUG)',
     'cfg(CASHDEBUG)',
     'cfg(CATCACHE_FORCE_RELEASE)',

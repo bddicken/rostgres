@@ -86,3 +86,20 @@ pub unsafe fn XLogArchivingAlways() -> bool {
 pub unsafe fn XLogHintBitIsNeeded() -> bool {
     wal_log_hints || DataChecksumsEnabled()
 }
+
+/*
+ * ```c
+ * #ifdef WAL_DEBUG
+ * extern PGDLLIMPORT bool XLOG_DEBUG;
+ * #endif
+ * ```
+ *
+ * WAL_DEBUG is a developer-only symbol of pg_config_manual.h that no
+ * supported build defines, so bindgen never sees this declaration.  It is
+ * written out here under the cfg of the same name for the WAL_DEBUG code of
+ * generic_xlog.rs.
+ */
+#[cfg(WAL_DEBUG)]
+unsafe extern "C" {
+    pub static mut XLOG_DEBUG: bool;
+}

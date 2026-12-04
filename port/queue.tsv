@@ -369,12 +369,12 @@ E064	E	src/backend/access/gist	1	1763	1	done	gistproc.c
 E065	E	src/backend/access/gin	5	1615	5	done	ginlogic.c ginbulk.c ginarrayproc.c ginvalidate.c ginpostinglist.c
 E066	E	src/backend/access/gin	3	1969	3	done	ginscan.c ginutil.c ginentrypage.c
 E067	E	src/backend/access/gin	2	1646	2	done	ginxlog.c ginbtree.c
-E068	E	src/backend/access/gin	2	2011	0	todo	ginvacuum.c ginfast.c
-E069	E	src/backend/access/gin	1	1947	0	todo	gindatapage.c
-E070	E	src/backend/access/gin	1	1982	0	todo	ginget.c
-E071	E	src/backend/access/gin	1	2480	0	todo	gininsert.c
-E072	E	src/backend/access/nbtree	3	2146	0	todo	nbtvalidate.c nbtcompare.c nbtdedup.c
-E073	E	src/backend/access/nbtree	2	2302	0	todo	nbtxlog.c nbtsplitloc.c
+E068	E	src/backend/access/gin	2	2011	2	done	ginvacuum.c ginfast.c
+E069	E	src/backend/access/gin	1	1947	1	done	gindatapage.c
+E070	E	src/backend/access/gin	1	1982	1	done	ginget.c
+E071	E	src/backend/access/gin	1	2480	1	done	gininsert.c
+E072	E	src/backend/access/nbtree	3	2146	3	done	nbtvalidate.c nbtcompare.c nbtdedup.c
+E073	E	src/backend/access/nbtree	2	2302	2	done	nbtxlog.c nbtsplitloc.c
 E074	E	src/backend/access/nbtree	1	1218	0	todo	nbtutils.c
 E075	E	src/backend/access/nbtree	1	1885	0	todo	nbtree.c
 E076	E	src/backend/access/nbtree	1	1971	0	todo	nbtsort.c
@@ -385,16 +385,16 @@ E080	E	src/backend/access/nbtree	1	3159	0	todo	nbtpage.c
 E081	E	src/backend/access/nbtree	1	3718	0	todo	nbtreadpage.c
 E082	E	src/backend/access/heap	3	1738	0	todo	heapam_indexscan.c visibilitymap.c heaptoast.c
 E083	E	src/backend/access/heap	2	2153	0	todo	hio.c rewriteheap.c
-E084	E	src/backend/access/heap	1	1460	0	todo	heapam_xlog.c
-E085	E	src/backend/access/heap	1	1755	0	todo	heapam_visibility.c
+E084	E	src/backend/access/heap	1	1460	1	done	heapam_xlog.c
+E085	E	src/backend/access/heap	1	1755	1	done	heapam_visibility.c
 E086	E	src/backend/access/heap	1	2726	0	todo	heapam_handler.c
 E087	E	src/backend/access/heap	1	2793	0	todo	pruneheap.c
 E088	E	src/backend/access/heap	1	3914	0	todo	vacuumlazy.c
 E089	E	src/backend/access/heap	1	9556	0	todo	heapam.c
-E090	E	src/backend/access/transam	5	1147	0	todo	xlogbackup.c xlogstats.c rmgr.c transam.c subtrans.c
-E091	E	src/backend/access/transam	4	2426	0	todo	generic_xlog.c xlogwait.c timeline.c varsup.c
-E092	E	src/backend/access/transam	2	1586	0	todo	xlogarchive.c xlogfuncs.c
-E093	E	src/backend/access/transam	2	2105	0	todo	commit_ts.c xlogutils.c
+E090	E	src/backend/access/transam	5	1147	4	partial	xlogbackup.c xlogstats.c rmgr.c transam.c subtrans.c
+E091	E	src/backend/access/transam	4	2426	4	done	generic_xlog.c xlogwait.c timeline.c varsup.c
+E092	E	src/backend/access/transam	2	1586	2	done	xlogarchive.c xlogfuncs.c
+E093	E	src/backend/access/transam	2	2105	2	done	commit_ts.c xlogutils.c
 E094	E	src/backend/access/transam	2	2232	0	todo	xlogprefetcher.c clog.c
 E095	E	src/backend/access/transam	1	1451	0	todo	xloginsert.c
 E096	E	src/backend/access/transam	1	1684	0	todo	parallel.c

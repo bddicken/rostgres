@@ -257,3 +257,26 @@ pub unsafe fn ItemPointerGetOffsetNumber(pointer: *const ItemPointerData) -> Off
     Assert!(ItemPointerIsValid(pointer));
     ItemPointerGetOffsetNumberNoCheck(pointer)
 }
+
+/// ItemPointerSetMovedPartitions
+///      Indicate that the item referenced by the itempointer has moved into a
+///      different partition.
+///
+/// ```c
+/// static inline void
+/// ItemPointerSetMovedPartitions(ItemPointerData *pointer)
+/// {
+///     ItemPointerSet(pointer, MovedPartitionsBlockNumber, MovedPartitionsOffsetNumber);
+/// }
+/// ```
+///
+/// MovedPartitionsOffsetNumber (an int, 0xfffd) is converted to
+/// OffsetNumber by the call.
+#[inline(always)]
+pub unsafe fn ItemPointerSetMovedPartitions(pointer: *mut ItemPointerData) {
+    ItemPointerSet(
+        pointer,
+        MovedPartitionsBlockNumber,
+        MovedPartitionsOffsetNumber as OffsetNumber,
+    );
+}

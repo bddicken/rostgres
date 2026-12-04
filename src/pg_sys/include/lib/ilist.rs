@@ -1200,3 +1200,71 @@ macro_rules! slist_foreach_modify {
         }
     }};
 }
+
+/* added by e28 */
+
+/// Insert a node after another *in the same list*
+///
+/// ```c
+/// static inline void
+/// dlist_insert_after(dlist_node *after, dlist_node *node)
+/// {
+///     node->prev = after;
+///     node->next = after->next;
+///     after->next = node;
+///     node->next->prev = node;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_insert_after(after: *mut dlist_node, node: *mut dlist_node) {
+    (*node).prev = after;
+    (*node).next = (*after).next;
+    (*after).next = node;
+    (*(*node).next).prev = node;
+}
+
+/// Does the list have a node preceding 'node'?
+///
+/// Caution: unreliable if 'node' is not in the list.
+///
+/// ```c
+/// static inline bool
+/// dlist_has_prev(const dlist_head *head, const dlist_node *node)
+/// {
+///     return node->prev != &head->head;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_has_prev(head: *const dlist_head, node: *const dlist_node) -> bool {
+    (*node).prev.cast_const() != &raw const (*head).head
+}
+
+/// Return previous node in the list (there must be one).
+///
+/// ```c
+/// static inline dlist_node *
+/// dlist_prev_node(dlist_head *head, dlist_node *node)
+/// {
+///     Assert(dlist_has_prev(head, node));
+///     return node->prev;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_prev_node(head: *mut dlist_head, node: *mut dlist_node) -> *mut dlist_node {
+    Assert!(dlist_has_prev(head, node));
+    (*node).prev
+}
+
+/// Return the last node in the list (there must be one).
+///
+/// ```c
+/// static inline dlist_node *
+/// dlist_tail_node(dlist_head *head)
+/// {
+///     return (dlist_node *) dlist_tail_element_off(head, 0);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn dlist_tail_node(head: *mut dlist_head) -> *mut dlist_node {
+    dlist_tail_element_off(head, 0) as *mut dlist_node
+}

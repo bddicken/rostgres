@@ -157,3 +157,123 @@ pub unsafe fn XLogFilePath(
         (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32
     );
 }
+
+/* added by e34 */
+
+/// ```c
+/// static inline bool
+/// IsXLogFileName(const char *fname)
+/// {
+///     return (strlen(fname) == XLOG_FNAME_LEN && \
+///             strspn(fname, "0123456789ABCDEF") == XLOG_FNAME_LEN);
+/// }
+/// ```
+///
+/// XLOG_FNAME_LEN is a plain int (24), converted to size_t for the
+/// comparisons.
+#[inline(always)]
+pub unsafe fn IsXLogFileName(fname: *const c_char) -> bool {
+    crate::libc::strlen(fname) == XLOG_FNAME_LEN as usize
+        && crate::libc::strspn(fname, c"0123456789ABCDEF".as_ptr()) == XLOG_FNAME_LEN as usize
+}
+
+/// ```c
+/// static inline void
+/// XLogFromFileName(const char *fname, TimeLineID *tli, XLogSegNo *logSegNo, int wal_segsz_bytes)
+/// {
+///     uint32      log;
+///     uint32      seg;
+///
+///     sscanf(fname, "%08X%08X%08X", tli, &log, &seg);
+///     *logSegNo = (uint64) log * XLogSegmentsPerXLogId(wal_segsz_bytes) + seg;
+/// }
+/// ```
+///
+/// `log` and `seg` are uninitialized in the C and read even if sscanf()
+/// stores nothing; every caller tests IsXLogFileName() first, so all three
+/// are stored.  Here they start at zero.  The product and the sum are in
+/// uint64 and wrap as the C's do (seg is converted to uint64).
+#[inline(always)]
+pub unsafe fn XLogFromFileName(
+    fname: *const c_char,
+    tli: *mut TimeLineID,
+    logSegNo: *mut XLogSegNo,
+    wal_segsz_bytes: c_int,
+) {
+    let mut log: uint32 = 0;
+    let mut seg: uint32 = 0;
+
+    /* sscanf() is variadic: "%08X" takes an unsigned int * */
+    crate::libc::sscanf(
+        fname,
+        c"%08X%08X%08X".as_ptr(),
+        tli,
+        &raw mut log,
+        &raw mut seg,
+    );
+    *logSegNo = (log as uint64)
+        .wrapping_mul(XLogSegmentsPerXLogId(wal_segsz_bytes))
+        .wrapping_add(seg as uint64);
+}
+
+/// ```c
+/// static inline void
+/// TLHistoryFileName(char *fname, TimeLineID tli)
+/// {
+///     snprintf(fname, MAXFNAMELEN, "%08X.history", tli);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn TLHistoryFileName(fname: *mut c_char, tli: TimeLineID) {
+    crate::snprintf!(fname, MAXFNAMELEN as usize, "%08X.history", tli);
+}
+
+/// ```c
+/// static inline void
+/// TLHistoryFilePath(char *path, TimeLineID tli)
+/// {
+///     snprintf(path, MAXPGPATH, XLOGDIR "/%08X.history", tli);
+/// }
+/// ```
+///
+/// XLOGDIR is "pg_wal", written out in the format (checked by the assertion
+/// after StatusFilePath()).
+#[inline(always)]
+pub unsafe fn TLHistoryFilePath(path: *mut c_char, tli: TimeLineID) {
+    crate::snprintf!(path, MAXPGPATH as usize, "pg_wal/%08X.history", tli);
+}
+
+/// ```c
+/// static inline bool
+/// RmgrIdExists(RmgrId rmid)
+/// {
+///     return RmgrTable[rmid].rm_name != NULL;
+/// }
+/// ```
+///
+/// RmgrTable is declared with no length (`RmgrTable[]`), which the bindings
+/// give as a zero-length array; the element is reached through a pointer.
+/// A uint8 index is always within the table's RM_MAX_ID + 1 entries.
+#[inline(always)]
+pub unsafe fn RmgrIdExists(rmid: RmgrId) -> bool {
+    !(*(&raw const RmgrTable).cast::<RmgrData>().add(rmid as usize))
+        .rm_name
+        .is_null()
+}
+
+/// ```c
+/// static inline RmgrData
+/// GetRmgr(RmgrId rmid)
+/// {
+///     if (unlikely(!RmgrIdExists(rmid)))
+///         RmgrNotFound(rmid);
+///     return RmgrTable[rmid];
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn GetRmgr(rmid: RmgrId) -> RmgrData {
+    if !RmgrIdExists(rmid) {
+        RmgrNotFound(rmid);
+    }
+    *(&raw const RmgrTable).cast::<RmgrData>().add(rmid as usize)
+}

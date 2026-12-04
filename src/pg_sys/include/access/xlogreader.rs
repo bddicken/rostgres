@@ -79,3 +79,46 @@ macro_rules! XL_ROUTINE {
         } as *mut $crate::XLogReaderRoutine
     };
 }
+
+/* added by e34 */
+
+/// `#define XLogRecGetBlock(decoder, i) (&(decoder)->record->blocks[(i)])`
+///
+/// blocks[] is a flexible array member, reached through a raw pointer; the
+/// index is not checked, as in the C.
+#[inline(always)]
+pub unsafe fn XLogRecGetBlock(decoder: *mut XLogReaderState, i: c_int) -> *mut DecodedBkpBlock {
+    (&raw mut (*(*decoder).record).blocks)
+        .cast::<DecodedBkpBlock>()
+        .offset(i as isize)
+}
+
+/// ```c
+/// #define XLogRecHasBlockImage(decoder, block_id)     \
+///     ((decoder)->record->blocks[block_id].has_image)
+/// ```
+#[inline(always)]
+pub unsafe fn XLogRecHasBlockImage(decoder: *mut XLogReaderState, block_id: c_int) -> bool {
+    (*(&raw mut (*(*decoder).record).blocks)
+        .cast::<DecodedBkpBlock>()
+        .offset(block_id as isize))
+    .has_image
+}
+
+/// ```c
+/// #define XLogRecBlockImageApply(decoder, block_id)       \
+///     ((decoder)->record->blocks[block_id].apply_image)
+/// ```
+#[inline(always)]
+pub unsafe fn XLogRecBlockImageApply(decoder: *mut XLogReaderState, block_id: c_int) -> bool {
+    (*(&raw mut (*(*decoder).record).blocks)
+        .cast::<DecodedBkpBlock>()
+        .offset(block_id as isize))
+    .apply_image
+}
+
+/// `#define XLogRecGetXid(decoder) ((decoder)->record->header.xl_xid)`
+#[inline(always)]
+pub unsafe fn XLogRecGetXid(decoder: *mut XLogReaderState) -> TransactionId {
+    (*(*decoder).record).header.xl_xid
+}

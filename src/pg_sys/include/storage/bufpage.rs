@@ -430,3 +430,52 @@ pub unsafe fn PageClearAllVisible(page: Page) {
     (*(page as PageHeader)).pd_flags =
         ((*(page as PageHeader)).pd_flags as c_int & !PD_ALL_VISIBLE) as uint16;
 }
+
+/* added by e32 */
+
+/// ```c
+/// static inline void
+/// PageSetAllVisible(Page page)
+/// {
+///     ((PageHeader) page)->pd_flags |= PD_ALL_VISIBLE;
+/// }
+/// ```
+///
+/// Computed in int and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageSetAllVisible(page: Page) {
+    (*(page as PageHeader)).pd_flags =
+        ((*(page as PageHeader)).pd_flags as c_int | PD_ALL_VISIBLE) as uint16;
+}
+
+/// ```c
+/// #define PageSetPrunable(page, xid) \
+/// do { \
+///     Assert(TransactionIdIsNormal(xid)); \
+///     if (!TransactionIdIsValid(((PageHeader) (page))->pd_prune_xid) || \
+///         TransactionIdPrecedes(xid, ((PageHeader) (page))->pd_prune_xid)) \
+///         ((PageHeader) (page))->pd_prune_xid = (xid); \
+/// } while (0)
+/// ```
+///
+/// Every caller passes a TransactionId; `xid` is evaluated once here, where
+/// the macro evaluates it up to three times (no caller's argument has a
+/// side effect).
+#[inline(always)]
+pub unsafe fn PageSetPrunable(page: Page, xid: TransactionId) {
+    Assert!(TransactionIdIsNormal(xid));
+    if !TransactionIdIsValid((*(page as PageHeader)).pd_prune_xid)
+        || TransactionIdPrecedes(xid, (*(page as PageHeader)).pd_prune_xid)
+    {
+        (*(page as PageHeader)).pd_prune_xid = xid;
+    }
+}
+
+/// ```c
+/// #define PageClearPrunable(page) \
+///     (((PageHeader) (page))->pd_prune_xid = InvalidTransactionId)
+/// ```
+#[inline(always)]
+pub unsafe fn PageClearPrunable(page: Page) {
+    (*(page as PageHeader)).pd_prune_xid = InvalidTransactionId;
+}

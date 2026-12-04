@@ -735,3 +735,57 @@ pub unsafe fn pg_atomic_sub_fetch_u64(ptr: *mut pg_atomic_uint64, sub_: int64) -
         .fetch_sub(sub_ as uint64, Ordering::SeqCst)
         .wrapping_sub(sub_ as uint64)
 }
+
+/// pg_atomic_read_membarrier_u64 - read with barrier semantics.
+///
+/// ```c
+/// static inline uint64
+/// pg_atomic_read_membarrier_u64(volatile pg_atomic_uint64 *ptr)
+/// {
+/// #ifndef PG_HAVE_ATOMIC_U64_SIMULATION
+///     AssertPointerAlignment(ptr, 8);
+/// #endif
+///     return pg_atomic_read_membarrier_u64_impl(ptr);
+/// }
+/// ```
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_read_membarrier_u64_impl` is generic.h's
+/// `pg_atomic_fetch_add_u64_impl(ptr, 0)` (no architecture header defines
+/// it): `__sync_fetch_and_add` (generic-gcc.h) or `lock xaddq` (arch-x86.h),
+/// `fetch_add(0)` with `SeqCst`.
+#[inline(always)]
+pub unsafe fn pg_atomic_read_membarrier_u64(ptr: *mut pg_atomic_uint64) -> uint64 {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+
+    AtomicU64::from_ptr(&raw mut (*ptr).value).fetch_add(0, Ordering::SeqCst)
+}
+
+/// pg_atomic_write_membarrier_u64 - write with barrier semantics.
+///
+/// ```c
+/// static inline void
+/// pg_atomic_write_membarrier_u64(volatile pg_atomic_uint64 *ptr, uint64 val)
+/// {
+/// #ifndef PG_HAVE_ATOMIC_U64_SIMULATION
+///     AssertPointerAlignment(ptr, 8);
+/// #endif
+///     pg_atomic_write_membarrier_u64_impl(ptr, val);
+/// }
+/// ```
+///
+/// Full barrier semantics.
+///
+/// `pg_atomic_write_membarrier_u64_impl` is generic.h's
+/// `(void) pg_atomic_exchange_u64_impl(ptr, val)`; see
+/// pg_atomic_exchange_u64 for the exchange.
+#[inline(always)]
+pub unsafe fn pg_atomic_write_membarrier_u64(ptr: *mut pg_atomic_uint64, val: uint64) {
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+
+    /* pg_atomic_write_membarrier_u64_impl(ptr, val) */
+    let _ = AtomicU64::from_ptr(&raw mut (*ptr).value).swap(val, Ordering::SeqCst);
+}

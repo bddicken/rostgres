@@ -206,6 +206,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(SIMULATE_SHORT_WRITE)',
     'cfg(SLEEP_ON_ASSERT)',
     'cfg(SPI_EXECUTOR_STATS)',
+    'cfg(STRESS_SORT_INT_MIN)',
     'cfg(TEST_SUMMARIZE_SERIAL)',
     'cfg(TRACE_SORT)',
     'cfg(TRACE_SYNCSCAN)',
@@ -214,6 +215,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(USE_MEDIAN)',
     'cfg(USE_VALGRIND)',
     'cfg(VALGRIND_EXPENSIVE)',
+    'cfg(WAL_DEBUG)',
     'cfg(WPARSER_TRACE)',
     'cfg(XIDCACHE_DEBUG)',
 ] }

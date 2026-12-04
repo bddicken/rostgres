@@ -160,3 +160,15 @@ pub fn TimestampDifferenceMicroseconds(start_time: TimestampTz, stop_time: Times
     }
     (stop_time as uint64).wrapping_sub(start_time as uint64)
 }
+
+/* added by e34 */
+
+/// `#define TimestampTzPlusSeconds(tz,s) ((tz) + ((s) * (int64) 1000000))`
+///
+/// The product and the sum are computed in int64, to which the caller
+/// converts `s` (an `int` in every use so far).  The backend is built with
+/// -fwrapv, so both wrap.
+#[inline(always)]
+pub fn TimestampTzPlusSeconds(tz: TimestampTz, s: int64) -> TimestampTz {
+    tz.wrapping_add(s.wrapping_mul(1000000 as int64))
+}

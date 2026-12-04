@@ -97,6 +97,12 @@ behaviour is defined, including the ones that look like accidents.
 - A declaration the port needs comes from a header listed in
   `src/pg_sys/wrapper.h`. Add the header there; do not write `extern` blocks in
   ported files.
+- A declaration that a header makes only under a developer-only `#ifdef`
+  (section 8), which bindgen therefore never sees (`XLOG_DEBUG` in
+  `access/xlog.h`, under `WAL_DEBUG`), is written by hand in the twin file
+  that mirrors that header, as an `unsafe extern "C"` block under
+  `#[cfg(NAME)]` with the header's lines quoted above it; never in a
+  ported file.
 - Bindgen does not translate `static inline` functions or function-like macros. Each
   one gets a hand-written twin in `src/pg_sys/include/`, at the path mirroring the
   header's, with the same name and the C body carried over.
@@ -322,12 +328,20 @@ C's rules apply, written out.
   supplies what C gets from `__func__`.
 - `ereport!(ERROR, ...)`, `FATAL` and `PANIC` have type `!` when the level is written
   as that bare word.
+- A computed level (`ereport(c ? FATAL : DEBUG2, ...)`,
+  `elog(ignore ? WARNING : PANIC, ...)`) is written as the same choice in
+  the level position: `ereport!(if c { FATAL } else { DEBUG2 }, ...)`. The
+  macro then has type `()` and ends with `if level >= ERROR {
+  pg_unreachable() }`. That statement is never reached, since `errstart()`
+  only raises a level and `errfinish()` does not return at ERROR or above.
+  Keep the code the C has after the report.
 - No panics. No `unwrap()`, `expect()`, or indexing with an unchecked value. A panic
   aborts the process and the postmaster restarts the cluster. `Assert(x)` is
   `Assert!(x)`, which follows the C build's `USE_ASSERT_CHECKING`.
 - A C statement after `elog(ERROR)` that exists only to satisfy the C
   compiler (`return SpGistErrorOffsetNumber;` in `spgscan.c`) is kept at
-  its place, under `#[allow(unreachable_code)]`.
+  its place, under `#[allow(unreachable_code)]`, or quoted in a comment at
+  its place (`/* return NULL; keep compiler quiet */`).
 - The C library's `assert(x)` (`<assert.h>`, lower case) is a different check: it
   is compiled in whenever NDEBUG is not defined, which is every Meson build of
   Postgres. Import it by name, `use pg_sys::libc::assert;`, which shadows Rust's

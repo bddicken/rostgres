@@ -787,3 +787,176 @@ pub unsafe fn HeapTupleHeaderGetVersion(tup: *const HeapTupleHeaderData) -> XLog
 pub unsafe fn HeapTupleHasVarWidth(tuple: *const HeapTupleData) -> bool {
     ((*(*tuple).t_data).t_infomask as c_int & HEAP_HASVARWIDTH) != 0
 }
+
+/* added by e32 */
+
+/// A tuple is only locked (i.e. not updated by its Xmax) if the
+/// HEAP_XMAX_LOCK_ONLY bit is set; or, for pg_upgrade's sake, if the Xmax is
+/// not a multi and the EXCL_LOCK bit is set.
+///
+/// ```c
+/// static inline bool
+/// HEAP_XMAX_IS_LOCKED_ONLY(uint16 infomask)
+/// {
+///     return (infomask & HEAP_XMAX_LOCK_ONLY) ||
+///         (infomask & (HEAP_XMAX_IS_MULTI | HEAP_LOCK_MASK)) == HEAP_XMAX_EXCL_LOCK;
+/// }
+/// ```
+///
+/// infomask is a uint16, promoted to int before each mask (an int) is
+/// applied.
+#[inline(always)]
+pub fn HEAP_XMAX_IS_LOCKED_ONLY(infomask: uint16) -> bool {
+    (infomask as c_int & HEAP_XMAX_LOCK_ONLY) != 0
+        || (infomask as c_int & (HEAP_XMAX_IS_MULTI | HEAP_LOCK_MASK)) == HEAP_XMAX_EXCL_LOCK
+}
+
+/// ```c
+/// static inline bool
+/// HEAP_LOCKED_UPGRADED(uint16 infomask)
+/// {
+///     return
+///         (infomask & HEAP_XMAX_IS_MULTI) != 0 &&
+///         (infomask & HEAP_XMAX_LOCK_ONLY) != 0 &&
+///         (infomask & (HEAP_XMAX_EXCL_LOCK | HEAP_XMAX_KEYSHR_LOCK)) == 0;
+/// }
+/// ```
+///
+/// infomask is a uint16, promoted to int before each mask (an int) is
+/// applied.
+#[inline(always)]
+pub fn HEAP_LOCKED_UPGRADED(infomask: uint16) -> bool {
+    (infomask as c_int & HEAP_XMAX_IS_MULTI) != 0
+        && (infomask as c_int & HEAP_XMAX_LOCK_ONLY) != 0
+        && (infomask as c_int & (HEAP_XMAX_EXCL_LOCK | HEAP_XMAX_KEYSHR_LOCK)) == 0
+}
+
+/// SetCmax must be used after HeapTupleHeaderAdjustCmax; see combocid.c
+///
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetCmax(HeapTupleHeaderData *tup, CommandId cid, bool iscombo)
+/// {
+///     Assert(!((tup)->t_infomask & HEAP_MOVED));
+///     tup->t_choice.t_heap.t_field3.t_cid = cid;
+///     if (iscombo)
+///         tup->t_infomask |= HEAP_COMBOCID;
+///     else
+///         tup->t_infomask &= ~HEAP_COMBOCID;
+/// }
+/// ```
+///
+/// The compound assignments compute in int (t_infomask promoted) and
+/// convert back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetCmax(tup: *mut HeapTupleHeaderData, cid: CommandId, iscombo: bool) {
+    Assert!(((*tup).t_infomask as c_int & HEAP_MOVED) == 0);
+    (*tup).t_choice.t_heap.t_field3.t_cid = cid;
+    if iscombo {
+        (*tup).t_infomask = ((*tup).t_infomask as c_int | HEAP_COMBOCID) as uint16;
+    } else {
+        (*tup).t_infomask = ((*tup).t_infomask as c_int & !HEAP_COMBOCID) as uint16;
+    }
+}
+
+/// ```c
+/// static inline TransactionId
+/// HeapTupleHeaderGetXvac(const HeapTupleHeaderData *tup)
+/// {
+///     if (tup->t_infomask & HEAP_MOVED)
+///         return tup->t_choice.t_heap.t_field3.t_xvac;
+///     else
+///         return InvalidTransactionId;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetXvac(tup: *const HeapTupleHeaderData) -> TransactionId {
+    if ((*tup).t_infomask as c_int & HEAP_MOVED) != 0 {
+        (*tup).t_choice.t_heap.t_field3.t_xvac
+    } else {
+        InvalidTransactionId
+    }
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetXvac(HeapTupleHeaderData *tup, TransactionId xid)
+/// {
+///     Assert(tup->t_infomask & HEAP_MOVED);
+///     tup->t_choice.t_heap.t_field3.t_xvac = xid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetXvac(tup: *mut HeapTupleHeaderData, xid: TransactionId) {
+    Assert!(((*tup).t_infomask as c_int & HEAP_MOVED) != 0);
+    (*tup).t_choice.t_heap.t_field3.t_xvac = xid;
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderIsSpeculative(const HeapTupleHeaderData *tup)
+/// {
+///     return ItemPointerGetOffsetNumberNoCheck(&tup->t_ctid) == SpecTokenOffsetNumber;
+/// }
+/// ```
+///
+/// The OffsetNumber (uint16) is promoted to int for the comparison with
+/// `#define SpecTokenOffsetNumber 0xfffe`, an int.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderIsSpeculative(tup: *const HeapTupleHeaderData) -> bool {
+    ItemPointerGetOffsetNumberNoCheck(&raw const (*tup).t_ctid) as c_int == SpecTokenOffsetNumber
+}
+
+/// ```c
+/// static inline BlockNumber
+/// HeapTupleHeaderGetSpeculativeToken(const HeapTupleHeaderData *tup)
+/// {
+///     Assert(HeapTupleHeaderIsSpeculative(tup));
+///     return ItemPointerGetBlockNumber(&tup->t_ctid);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderGetSpeculativeToken(tup: *const HeapTupleHeaderData) -> BlockNumber {
+    Assert!(HeapTupleHeaderIsSpeculative(tup));
+    ItemPointerGetBlockNumber(&raw const (*tup).t_ctid)
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetMovedPartitions(HeapTupleHeaderData *tup)
+/// {
+///     ItemPointerSetMovedPartitions(&tup->t_ctid);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetMovedPartitions(tup: *mut HeapTupleHeaderData) {
+    ItemPointerSetMovedPartitions(&raw mut (*tup).t_ctid);
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetHotUpdated(HeapTupleHeaderData *tup)
+/// {
+///     tup->t_infomask2 |= HEAP_HOT_UPDATED;
+/// }
+/// ```
+///
+/// Computed in int (t_infomask2 promoted) and converted back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetHotUpdated(tup: *mut HeapTupleHeaderData) {
+    (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int | HEAP_HOT_UPDATED) as uint16;
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderClearHotUpdated(HeapTupleHeaderData *tup)
+/// {
+///     tup->t_infomask2 &= ~HEAP_HOT_UPDATED;
+/// }
+/// ```
+///
+/// Computed in int (t_infomask2 promoted) and converted back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderClearHotUpdated(tup: *mut HeapTupleHeaderData) {
+    (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int & !HEAP_HOT_UPDATED) as uint16;
+}

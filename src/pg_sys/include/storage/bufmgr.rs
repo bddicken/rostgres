@@ -180,3 +180,21 @@ pub fn BMR_REL(p_rel: Relation) -> BufferManagerRelation {
         relpersistence: 0 as c_char,
     }
 }
+
+/* added by e34 */
+
+/// ```c
+/// #define BMR_SMGR(p_smgr, p_relpersistence) \
+///     ((BufferManagerRelation){.smgr = p_smgr, .relpersistence = p_relpersistence})
+/// ```
+///
+/// The member the compound literal does not name (rel) is zero.  The
+/// caller converts the persistence to char, as the initializer does.
+#[inline(always)]
+pub fn BMR_SMGR(p_smgr: SMgrRelation, p_relpersistence: c_char) -> BufferManagerRelation {
+    BufferManagerRelation {
+        rel: core::ptr::null_mut(),
+        smgr: p_smgr,
+        relpersistence: p_relpersistence,
+    }
+}

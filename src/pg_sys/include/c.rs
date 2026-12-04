@@ -697,3 +697,23 @@ macro_rules! pg_assume {
         }
     };
 }
+
+/* added by e32 */
+
+/// `#define InvalidCommandId (~(CommandId)0)`
+///
+/// A CommandId (uint32); bindgen gives an i64 (in BLOCKLIST).
+pub const InvalidCommandId: CommandId = !(0 as CommandId);
+
+/// `#define OID_MAX UINT_MAX` (postgres_ext.h)
+///
+/// An unsigned int; bindgen gives an `i64`.  Blocklisted.
+pub const OID_MAX: Oid = c_uint::MAX;
+
+/// `#define InvalidOid8 ((Oid8) 0)`; blocklisted.
+pub const InvalidOid8: Oid8 = 0;
+
+/// `#define OID8_MAX UINT64_MAX`
+///
+/// A uint64; bindgen gives an `i32` of value -1.  Blocklisted.
+pub const OID8_MAX: Oid8 = u64::MAX;

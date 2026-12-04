@@ -29,6 +29,8 @@ const BLOCKLIST: &[&str] = &[
     // access/brin_page.h
     "REVMAP_CONTENT_SIZE",
     "REVMAP_PAGE_MAXITEMS",
+    // access/commit_ts.h
+    "SizeOfCommitTsTruncate",
     // access/detoast.h
     "TOAST_POINTER_SIZE",
     // access/brin_tuple.h
@@ -100,6 +102,24 @@ const BLOCKLIST: &[&str] = &[
     "InvalidMultiXactId",
     // access/multixact_internal.h
     "MULTIXACT_MEMBERGROUP_SIZE",
+    // access/nbtree.h: casts, sizeof.  Typed twins in include/access/nbtree.rs.
+    "BTMaxItemSize",
+    "BTMaxItemSizeNoHeapTid",
+    "MaxTIDsPerBTreePage",
+    "P_HIKEY",
+    "P_FIRSTKEY",
+    // access/nbtxlog.h: offsetof() + sizeof(), a size_t in C.  Typed twins
+    // in include/access/nbtxlog.rs.
+    "SizeOfBtreeInsert",
+    "SizeOfBtreeSplit",
+    "SizeOfBtreeDedup",
+    "SizeOfBtreeReusePage",
+    "SizeOfBtreeVacuum",
+    "SizeOfBtreeDelete",
+    "SizeOfBtreeUpdate",
+    "SizeOfBtreeMarkPageHalfDead",
+    "SizeOfBtreeUnlinkPage",
+    "SizeOfBtreeNewroot",
     // access/spgist_private.h
     "SPGIST_MAGIC_NUMBER",
     "SGITHDRSZ",
@@ -116,6 +136,7 @@ const BLOCKLIST: &[&str] = &[
     "InvalidStrategy",
     // access/transam.h
     "InvalidTransactionId",
+    "BootstrapTransactionId",
     "FrozenTransactionId",
     "FirstNormalTransactionId",
     "MaxTransactionId",
@@ -142,6 +163,11 @@ const BLOCKLIST: &[&str] = &[
     "FirstCommandId",
     "PG_UINT32_MAX",
     "PG_UINT64_MAX",
+    // c.h: ((Oid8) 0) and UINT64_MAX (bindgen gives -1); postgres_ext.h:
+    // UINT_MAX, an unsigned int (bindgen gives i64).  Twins in include/c.rs.
+    "InvalidOid8",
+    "OID8_MAX",
+    "OID_MAX",
     "SIZE_T_ALIGN_MASK",
     // common/hashfn_unstable.h
     // common/relpath.h
@@ -389,6 +415,13 @@ const BLOCKLIST: &[&str] = &[
     "VARHDRSZ_COMPRESSED",
     "VARHDRSZ_SHORT",
     "VARLENA_EXTSIZE_MASK",
+    // added by e32
+    // c.h
+    "InvalidCommandId",
+    // access/heapam_xlog.h
+    "SizeOfHeapHeader",
+    "SizeOfMultiInsertTuple",
+    "SizeOfHeapPrune",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen

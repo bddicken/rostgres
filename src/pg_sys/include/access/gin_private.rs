@@ -122,3 +122,54 @@ pub unsafe fn ginCompareAttEntries(
 
     ginCompareEntries(ginstate, attnuma, a, categorya, b, categoryb)
 }
+
+/* added by e29 */
+
+/// ```c
+/// #define GinGetUseFastUpdate(relation) \
+///     (AssertMacro(relation->rd_rel->relkind == RELKIND_INDEX && \
+///                  relation->rd_rel->relam == GIN_AM_OID), \
+///      (relation)->rd_options ? \
+///      ((GinOptions *) (relation)->rd_options)->useFastUpdate : GIN_DEFAULT_USE_FASTUPDATE)
+/// ```
+///
+/// The conditional mixes a bool and an int, so its type is int: the bool
+/// is promoted to 0 or 1.
+#[inline(always)]
+pub unsafe fn GinGetUseFastUpdate(relation: Relation) -> c_int {
+    Assert!(
+        (*(*relation).rd_rel).relkind == RELKIND_INDEX as c_char
+            && (*(*relation).rd_rel).relam == GIN_AM_OID as Oid
+    );
+    if !(*relation).rd_options.is_null() {
+        (*((*relation).rd_options as *mut GinOptions)).useFastUpdate as c_int
+    } else {
+        GIN_DEFAULT_USE_FASTUPDATE
+    }
+}
+
+/// ```c
+/// #define GinGetPendingListCleanupSize(relation) \
+///     (AssertMacro(relation->rd_rel->relkind == RELKIND_INDEX && \
+///                  relation->rd_rel->relam == GIN_AM_OID), \
+///      (relation)->rd_options && \
+///      ((GinOptions *) (relation)->rd_options)->pendingListCleanupSize != -1 ? \
+///      ((GinOptions *) (relation)->rd_options)->pendingListCleanupSize : \
+///      gin_pending_list_limit)
+/// ```
+///
+/// Both arms are int.
+#[inline(always)]
+pub unsafe fn GinGetPendingListCleanupSize(relation: Relation) -> c_int {
+    Assert!(
+        (*(*relation).rd_rel).relkind == RELKIND_INDEX as c_char
+            && (*(*relation).rd_rel).relam == GIN_AM_OID as Oid
+    );
+    if !(*relation).rd_options.is_null()
+        && (*((*relation).rd_options as *mut GinOptions)).pendingListCleanupSize != -1
+    {
+        (*((*relation).rd_options as *mut GinOptions)).pendingListCleanupSize
+    } else {
+        gin_pending_list_limit
+    }
+}

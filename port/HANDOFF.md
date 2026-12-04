@@ -76,8 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `access/brin`, `hash`, `gist`, the rest of
-  `spgist` and ten gin files (2026-12-03): 668 of 898 C
+  the commit that landed the rest of `access/gin`, twelve transam
+  files, heap visibility and replay and five nbtree files
+  (2026-12-03): 692 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -101,7 +102,9 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed four index access methods (668 files, expected result), the row
+  landed the rest of gin with twelve transam files (692 files, expected
+  result), four index access methods (`ff6630f7a3`, 668 files, expected
+  result), the row
   format (`6eaac7f5d2`, 624 files, expected result) and `access/common`
   (`8c42537608`, 602 files, expected result); before those on the commit
   that landed `execExprInterp.c` and 33 files of
@@ -432,7 +435,16 @@ commit.
   19.0 differ); SP-GiST `inet_ops` index scans return fewer rows than a
   sequential scan for some IPv6 quals (reproducer:
   `.git/oxigres-reports/session-tools/spgist-inet-bug.py`);
-  `toast_datum_size()` has an Assert that fires for any indirect input.
+  `toast_datum_size()` has an Assert that fires for any indirect input;
+  `dataBeginPlaceToPageLeaf()` (`gindatapage.c`) calls
+  `ginPostingListDecode(NULL)` in a build when the segment left of the
+  split point is one that `leafRepackItems` merged away (found by the
+  porter, confirmed in the C by the reviewer, who also argues that no
+  page a build writes can produce that state: `e28-review.md`, section
+  2; the Rust crashes at the same place, as a panic in the cassert
+  build). Not a bug but worth knowing when comparing: 19.0's parallel
+  GIN build does not give the same page layout twice (C against C
+  matched on 6 of 24 builds), only the same contents.
 - `arrayfuncs.rs` stops with a Rust panic, where the C does something else,
   on three inputs that are undefined behaviour in the C and that valid data
   and in-tree callers cannot produce: `array_fill` of a varlena whose header

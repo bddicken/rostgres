@@ -472,6 +472,7 @@
 #include "replication/slot.h"
 #include "replication/slotsync.h"
 #include "replication/snapbuild.h"
+#include "replication/snapbuild_internal.h"
 #include "replication/syncrep.h"
 #include "replication/walreceiver.h"
 #include "replication/walsender.h"

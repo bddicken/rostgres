@@ -7,10 +7,12 @@
 pub mod conflict;
 pub mod decode;
 pub mod launcher;
+pub mod logical;
 pub mod logicalctl;
 pub mod logicalfuncs;
 pub mod message;
 pub mod origin;
 pub mod proto;
 pub mod relation;
+pub mod snapbuild;
 pub mod syncutils;

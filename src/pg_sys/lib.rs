@@ -277,6 +277,7 @@ mod include {
         pub mod syslogger;
     }
     pub mod replication {
+        pub mod logical;
         pub mod message;
         pub mod reorderbuffer;
         pub mod slot;
@@ -565,6 +566,7 @@ pub use include::postmaster::syslogger::*;
 pub use include::regex::regcustom::*;
 pub use include::regex::regex::*;
 pub use include::regex::regguts::*;
+pub use include::replication::logical::*;
 pub use include::replication::message::*;
 pub use include::replication::reorderbuffer::*;
 pub use include::replication::slot::*;

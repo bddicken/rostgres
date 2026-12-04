@@ -461,3 +461,19 @@ pub fn FullTransactionIdNewer(a: FullTransactionId, b: FullTransactionId) -> Ful
     }
     b
 }
+
+/* added by e62 */
+
+/// ```c
+/// #define NormalTransactionIdFollows(id1, id2) \
+///     (AssertMacro(TransactionIdIsNormal(id1) && TransactionIdIsNormal(id2)), \
+///     (int32) ((id1) - (id2)) > 0)
+/// ```
+///
+/// Every caller passes two TransactionIds, so the subtraction is in uint32.
+#[inline(always)]
+pub unsafe fn NormalTransactionIdFollows(id1: TransactionId, id2: TransactionId) -> bool {
+    /* AssertMacro */
+    crate::Assert!(TransactionIdIsNormal(id1) && TransactionIdIsNormal(id2));
+    (id1.wrapping_sub(id2) as int32) > 0
+}

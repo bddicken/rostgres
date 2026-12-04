@@ -2,11 +2,9 @@
 
 backend_sources += files(
   'applyparallelworker.c',
-  'logical.c',
   'reorderbuffer.c',
   'sequencesync.c',
   'slotsync.c',
-  'snapbuild.c',
   'tablesync.c',
   'worker.c',
 )

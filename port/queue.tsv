@@ -420,9 +420,9 @@ E115	E	src/backend/replication	1	1658	0	todo	logical/applyparallelworker.c
 E116	E	src/backend/replication	1	1713	1	done	logical/origin.c
 E117	E	src/backend/replication	1	1720	0	todo	logical/tablesync.c
 E118	E	src/backend/replication	1	1788	1	done	logical/launcher.c
-E119	E	src/backend/replication	1	2120	0	todo	logical/snapbuild.c
+E119	E	src/backend/replication	1	2120	1	done	logical/snapbuild.c
 E120	E	src/backend/replication	1	2161	0	todo	logical/slotsync.c
-E121	E	src/backend/replication	1	2324	0	todo	logical/logical.c
+E121	E	src/backend/replication	1	2324	1	done	logical/logical.c
 E122	E	src/backend/replication	1	2533	0	todo	pgoutput/pgoutput.c
 E123	E	src/backend/replication	1	3303	1	done	slot.c
 E124	E	src/backend/replication	1	4713	0	todo	walsender.c

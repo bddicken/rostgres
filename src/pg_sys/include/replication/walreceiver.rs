@@ -291,3 +291,16 @@ pub unsafe fn walrcv_get_backend_pid(conn: *mut WalReceiverConn) -> pid_t {
         .walrcv_get_backend_pid
         .unwrap_unchecked()(conn)
 }
+
+/* added by e66 */
+
+/// ```c
+/// #define walrcv_get_dbname_from_conninfo(conninfo) \
+///     WalReceiverFunctions->walrcv_get_dbname_from_conninfo(conninfo)
+/// ```
+#[inline(always)]
+pub unsafe fn walrcv_get_dbname_from_conninfo(conninfo: *const c_char) -> *mut c_char {
+    (*WalReceiverFunctions)
+        .walrcv_get_dbname_from_conninfo
+        .unwrap_unchecked()(conninfo)
+}

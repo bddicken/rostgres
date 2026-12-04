@@ -411,7 +411,7 @@ E106	E	src/backend/backup	3	1912	3	done	backup_manifest.c basebackup_copy.c base
 E107	E	src/backend/backup	1	2165	1	done	basebackup.c
 E108	E	src/backend/replication	5	1507	4	partial	logical/message.c logical/syncutils.c pgrepack/pgrepack.c logical/logicalfuncs.c walreceiverfuncs.c
 E109	E	src/backend/replication	3	2397	3	done	logical/conflict.c logical/logicalctl.c slotfuncs.c
-E110	E	src/backend/replication	2	1963	1	partial	logical/sequencesync.c logical/relation.c
+E110	E	src/backend/replication	2	1963	2	done	logical/sequencesync.c logical/relation.c
 E111	E	src/backend/replication	2	2454	2	done	syncrep.c logical/proto.c
 E112	E	src/backend/replication	1	1308	0	todo	libpqwalreceiver/libpqwalreceiver.c
 E113	E	src/backend/replication	1	1346	1	done	logical/decode.c
@@ -421,7 +421,7 @@ E116	E	src/backend/replication	1	1713	1	done	logical/origin.c
 E117	E	src/backend/replication	1	1720	0	todo	logical/tablesync.c
 E118	E	src/backend/replication	1	1788	1	done	logical/launcher.c
 E119	E	src/backend/replication	1	2120	1	done	logical/snapbuild.c
-E120	E	src/backend/replication	1	2161	0	todo	logical/slotsync.c
+E120	E	src/backend/replication	1	2161	1	done	logical/slotsync.c
 E121	E	src/backend/replication	1	2324	1	done	logical/logical.c
 E122	E	src/backend/replication	1	2533	0	todo	pgoutput/pgoutput.c
 E123	E	src/backend/replication	1	3303	1	done	slot.c

@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `nbtpage.c` and `nbtreadpage.c`
-  (2026-12-03): 700 of 898 C
+  the commit that landed `nbtsearch.c`, `nbtutils.c`,
+  `nbtpreprocesskeys.c` and `pruneheap.c` (2026-12-03): 704 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -101,7 +101,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `nbtinsert.c` with five heap files (`bfa5966711`, 698 files,
+  landed `pruneheap.c` with three nbtree files (704 files, expected
+  result), `nbtinsert.c` with five heap files (`bfa5966711`, 698 files,
   expected result; the commit after it, 700 files, was not run), the rest of gin with twelve transam files (`4f73076ed9`, 692
   files, expected result), four index access methods (`ff6630f7a3`, 668 files, expected
   result), the row
@@ -413,6 +414,23 @@ commit.
   of batch 36; left as it is, like the `arrayfuncs.rs` item below. If the
   owner wants the x86-64 outcome everywhere, the form is a test for zero
   that raises that error.
+- **Structs zeroed where the C leaves them uninitialized, on hot
+  paths.** `port/RULES.md` section 2 has a local struct whose fields the
+  function itself reads and writes start zeroed. Two ports do that with
+  large structs on paths that run very often: `PruneState` in
+  `heap_page_prune_and_freeze()` (`pruneheap.rs`, 7,720 bytes, once per
+  pruned page, fast path included) and the insertion scan key in
+  `_bt_first()` (`nbtsearch.rs`, about 2.4 kB, once per index scan). The
+  reviewers checked that no read can observe the zeroes (every element
+  read was written earlier in the same call) and ruled both allowed. It
+  is work the C does not do; nobody has measured it. A phase F item: the
+  arrays could be `MaybeUninit` fields.
+- **Code under `cfg(USE_ASSERT_CHECKING)` that the build without
+  assertions has never compiled.** `pruneheap.rs` has one such block
+  (the C declares `heap_page_is_all_visible()` only in assert builds).
+  Every configuration built here and in the Linux check has assertions
+  on. `port/RULES.md` section 4 asks for one compile against a
+  `pg_config.h` without the symbol; it has not been done for this file.
 - **WAL padding the C leaves uninitialized.** Where a record struct on
   the C's stack has padding bytes inside its logged length, 19.0 logs
   whatever the stack held and the port logs zero (`port/RULES.md`, section

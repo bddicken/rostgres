@@ -375,11 +375,11 @@ E070	E	src/backend/access/gin	1	1982	1	done	ginget.c
 E071	E	src/backend/access/gin	1	2480	1	done	gininsert.c
 E072	E	src/backend/access/nbtree	3	2146	3	done	nbtvalidate.c nbtcompare.c nbtdedup.c
 E073	E	src/backend/access/nbtree	2	2302	2	done	nbtxlog.c nbtsplitloc.c
-E074	E	src/backend/access/nbtree	1	1218	0	todo	nbtutils.c
+E074	E	src/backend/access/nbtree	1	1218	1	done	nbtutils.c
 E075	E	src/backend/access/nbtree	1	1885	0	todo	nbtree.c
 E076	E	src/backend/access/nbtree	1	1971	0	todo	nbtsort.c
-E077	E	src/backend/access/nbtree	1	2251	0	todo	nbtsearch.c
-E078	E	src/backend/access/nbtree	1	2856	0	todo	nbtpreprocesskeys.c
+E077	E	src/backend/access/nbtree	1	2251	1	done	nbtsearch.c
+E078	E	src/backend/access/nbtree	1	2856	1	done	nbtpreprocesskeys.c
 E079	E	src/backend/access/nbtree	1	3064	1	done	nbtinsert.c
 E080	E	src/backend/access/nbtree	1	3159	1	done	nbtpage.c
 E081	E	src/backend/access/nbtree	1	3718	1	done	nbtreadpage.c
@@ -388,7 +388,7 @@ E083	E	src/backend/access/heap	2	2153	2	done	hio.c rewriteheap.c
 E084	E	src/backend/access/heap	1	1460	1	done	heapam_xlog.c
 E085	E	src/backend/access/heap	1	1755	1	done	heapam_visibility.c
 E086	E	src/backend/access/heap	1	2726	0	todo	heapam_handler.c
-E087	E	src/backend/access/heap	1	2793	0	todo	pruneheap.c
+E087	E	src/backend/access/heap	1	2793	1	done	pruneheap.c
 E088	E	src/backend/access/heap	1	3914	0	todo	vacuumlazy.c
 E089	E	src/backend/access/heap	1	9556	0	todo	heapam.c
 E090	E	src/backend/access/transam	5	1147	4	partial	xlogbackup.c xlogstats.c rmgr.c transam.c subtrans.c

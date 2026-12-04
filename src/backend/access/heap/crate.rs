@@ -9,5 +9,6 @@ pub mod heapam_visibility;
 pub mod heapam_xlog;
 pub mod heaptoast;
 pub mod hio;
+pub mod pruneheap;
 pub mod rewriteheap;
 pub mod visibilitymap;

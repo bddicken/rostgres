@@ -493,3 +493,29 @@ pub unsafe fn PageClearPrunable(page: Page) {
 pub unsafe fn PageIsAllVisible(page: *const PageData) -> bool {
     ((*(page as *const PageHeaderData)).pd_flags as c_int & PD_ALL_VISIBLE) != 0
 }
+
+/// ```c
+/// static inline bool
+/// PageIsFull(const PageData *page)
+/// {
+///     return ((const PageHeaderData *) page)->pd_flags & PD_PAGE_FULL;
+/// }
+/// ```
+///
+/// pd_flags (uint16) is promoted to int; the int result converts to bool.
+#[inline(always)]
+pub unsafe fn PageIsFull(page: *const PageData) -> bool {
+    ((*(page as *const PageHeaderData)).pd_flags as c_int & PD_PAGE_FULL) != 0
+}
+
+/// ```c
+/// static inline TransactionId
+/// PageGetPruneXid(const PageData *page)
+/// {
+///     return ((const PageHeaderData *) page)->pd_prune_xid;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn PageGetPruneXid(page: *const PageData) -> TransactionId {
+    (*(page as *const PageHeaderData)).pd_prune_xid
+}

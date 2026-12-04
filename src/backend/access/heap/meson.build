@@ -3,6 +3,5 @@
 backend_sources += files(
   'heapam.c',
   'heapam_handler.c',
-  'pruneheap.c',
   'vacuumlazy.c',
 )

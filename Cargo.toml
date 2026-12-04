@@ -223,6 +223,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(WAL_DEBUG)',
     'cfg(WPARSER_TRACE)',
     'cfg(XIDCACHE_DEBUG)',
+    'cfg(XLOGPREFETCHER_DEBUG_LEVEL)',
 ] }
 
 [workspace.lints.clippy]

@@ -18,3 +18,8 @@ pub fn XLogRecPtrIsValid(r: XLogRecPtr) -> bool {
 pub fn XLogRecPtrIsInvalid(r: XLogRecPtr) -> bool {
     r == InvalidXLogRecPtr as XLogRecPtr
 }
+
+/* added by e46 */
+
+/// `#define FirstNormalUnloggedLSN ((XLogRecPtr) 1000)`
+pub const FirstNormalUnloggedLSN: XLogRecPtr = 1000 as XLogRecPtr;

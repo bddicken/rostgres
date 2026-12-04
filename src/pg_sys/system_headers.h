@@ -376,3 +376,11 @@ extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
 #ifdef USE_LZ4
 #include <lz4.h>
 #endif
+
+/*
+ * access/transam/xloginsert.c: <zstd.h>, under the same #ifdef (added by
+ * e46).  The include directories are Meson's for the zstd dependency.
+ */
+#ifdef USE_ZSTD
+#include <zstd.h>
+#endif

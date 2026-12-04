@@ -422,6 +422,19 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfHeapHeader",
     "SizeOfMultiInsertTuple",
     "SizeOfHeapPrune",
+    // added by e46
+    // access/xlogrecord.h: offsetof and sizeof, size_t in C
+    "SizeOfXLogRecord",
+    "SizeOfXLogRecordBlockHeader",
+    "SizeOfXLogRecordBlockImageHeader",
+    "SizeOfXLogRecordBlockCompressHeader",
+    "MaxSizeOfXLogRecordBlockHeader",
+    "SizeOfXLogRecordDataHeaderShort",
+    "SizeOfXLogRecordDataHeaderLong",
+    // access/xlog_internal.h: MAXALIGN(sizeof(...)), a uintptr_t
+    "SizeOfXLogLongPHD",
+    // access/xlogdefs.h: ((XLogRecPtr) 1000)
+    "FirstNormalUnloggedLSN",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen
@@ -1172,6 +1185,14 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "MAP_NOSYNC",
     "IPC_PRIVATE",
     "EFBIG",
+    // added by e46
+    // <lz4.h> (access/transam/xloginsert.c, under USE_LZ4): the twin of
+    // LZ4_COMPRESSBOUND() in include/lz4.rs uses it
+    "LZ4_MAX_INPUT_SIZE",
+    // <zstd.h> (access/transam/xloginsert.c, under USE_ZSTD)
+    "ZSTD_compress",
+    "ZSTD_isError",
+    "ZSTD_CLEVEL_DEFAULT",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1471,6 +1492,10 @@ const CONFIG_CFGS: &[&str] = &[
     // port/pg_numa.h: pg_numa_touch_mem_if_required() is an inline function
     // with libnuma and an empty macro without (storage/ipc/shmem.c)
     "USE_LIBNUMA",
+    // added by e46
+    // access/transam/xloginsert.c: the zstd compression of full-page
+    // images, and <zstd.h> in system_headers.h
+    "USE_ZSTD",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2007,12 +2032,14 @@ fn main() {
     // system_headers.h includes under USE_LIBXML.  On macOS the libxml2 of
     // the SDK has no compiler arguments: its headers are found through
     // -isysroot.  And for lz4 (the `lz4` variable), whose <lz4.h>
-    // system_headers.h includes under USE_LZ4.
+    // system_headers.h includes under USE_LZ4, and zstd (the `zstd`
+    // variable, added by e46), whose <zstd.h> it includes under USE_ZSTD.
     for (symbol, var) in [
         ("USE_OPENSSL", "ssl"),
         ("ENABLE_GSS", "gssapi"),
         ("USE_LIBXML", "libxml"),
         ("USE_LZ4", "lz4"),
+        ("USE_ZSTD", "zstd"),
         ("USE_PAM", "pam"),
         ("USE_LDAP", "ldap"),
     ] {

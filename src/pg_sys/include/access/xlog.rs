@@ -103,3 +103,20 @@ pub unsafe fn XLogHintBitIsNeeded() -> bool {
 unsafe extern "C" {
     pub static mut XLOG_DEBUG: bool;
 }
+
+/* added by e46 */
+
+/*
+ * ```c
+ * #ifdef WAL_DEBUG
+ * extern void InitWalDebug(void);
+ * #endif
+ * ```
+ *
+ * Under the developer-only WAL_DEBUG, as XLOG_DEBUG above, for the WAL_DEBUG
+ * code of xloginsert.rs.
+ */
+#[cfg(WAL_DEBUG)]
+unsafe extern "C" {
+    pub fn InitWalDebug();
+}

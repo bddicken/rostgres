@@ -122,3 +122,17 @@ pub unsafe fn XLogRecBlockImageApply(decoder: *mut XLogReaderState, block_id: c_
 pub unsafe fn XLogRecGetXid(decoder: *mut XLogReaderState) -> TransactionId {
     (*(*decoder).record).header.xl_xid
 }
+
+/* added by e46 */
+
+/// ```c
+/// static inline bool
+/// XLogReaderHasQueuedRecordOrError(XLogReaderState *state)
+/// {
+///     return (state->decode_queue_head != NULL) || state->errormsg_deferred;
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn XLogReaderHasQueuedRecordOrError(state: *mut XLogReaderState) -> bool {
+    !(*state).decode_queue_head.is_null() || (*state).errormsg_deferred
+}

@@ -16,5 +16,7 @@ pub mod varsup;
 pub mod xlogarchive;
 pub mod xlogbackup;
 pub mod xlogfuncs;
+pub mod xloginsert;
+pub mod xlogprefetcher;
 pub mod xlogutils;
 pub mod xlogwait;

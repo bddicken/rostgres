@@ -122,6 +122,7 @@ mod include {
         pub mod xlog_internal;
         pub mod xlogdefs;
         pub mod xlogreader;
+        pub mod xlogrecord;
         pub mod xlogutils;
     }
     pub mod archive {
@@ -206,6 +207,9 @@ mod include {
         pub mod globals;
         pub mod xmlversion;
     }
+    /* <lz4.h>, in a build with lz4 (added by e46) */
+    #[cfg(USE_LZ4)]
+    pub mod lz4;
     pub mod mb {
         pub mod pg_wchar;
     }
@@ -383,6 +387,9 @@ mod include {
         pub mod xid8;
         pub mod xml;
     }
+    /* <zstd.h>, in a build with zstd (added by e46) */
+    #[cfg(USE_ZSTD)]
+    pub mod zstd;
 }
 
 pub use include::access::attnum::*;
@@ -431,6 +438,7 @@ pub use include::access::xlog::*;
 pub use include::access::xlog_internal::*;
 pub use include::access::xlogdefs::*;
 pub use include::access::xlogreader::*;
+pub use include::access::xlogrecord::*;
 pub use include::access::xlogutils::*;
 pub use include::c::*;
 pub use include::catalog::index::*;
@@ -487,6 +495,8 @@ pub use include::libxml::chvalid::*;
 pub use include::libxml::globals::*;
 #[cfg(USE_LIBXML)]
 pub use include::libxml::xmlversion::*;
+#[cfg(USE_LZ4)]
+pub use include::lz4::*;
 pub use include::mb::pg_wchar::*;
 pub use include::miscadmin::*;
 pub use include::nodes::bitmapset::*;
@@ -643,3 +653,5 @@ pub use include::utils::xid8::*;
 pub use include::utils::xml::*;
 pub use include::varatt::*;
 pub use include::windowapi::*;
+#[cfg(USE_ZSTD)]
+pub use include::zstd::*;

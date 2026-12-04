@@ -277,3 +277,10 @@ pub unsafe fn GetRmgr(rmid: RmgrId) -> RmgrData {
     }
     *(&raw const RmgrTable).cast::<RmgrData>().add(rmid as usize)
 }
+
+/* added by e46 */
+
+/// `#define SizeOfXLogLongPHD MAXALIGN(sizeof(XLogLongPageHeaderData))`
+///
+/// MAXALIGN's result is a uintptr_t (40).
+pub const SizeOfXLogLongPHD: usize = MAXALIGN(core::mem::size_of::<XLogLongPageHeaderData>());

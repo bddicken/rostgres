@@ -150,3 +150,13 @@ pub unsafe fn XLogRecGetOrigin(decoder: *mut XLogReaderState) -> ReplOriginId {
 pub unsafe fn XLogRecGetTopXid(decoder: *mut XLogReaderState) -> TransactionId {
     (*(*decoder).record).toplevel_xid
 }
+
+/* added by e58 */
+
+/// `#define XLogRecGetPrev(decoder) ((decoder)->record->header.xl_prev)`
+///
+/// Used only by the developer-only WAL_DEBUG code of xlogrecovery.rs.
+#[inline(always)]
+pub unsafe fn XLogRecGetPrev(decoder: *mut XLogReaderState) -> XLogRecPtr {
+    (*(*decoder).record).header.xl_prev
+}

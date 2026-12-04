@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `logical/applyparallelworker.c` and
-  `logical/tablesync.c` (2026-12-04): 752 of
+  the commit that landed `access/transam/xlogrecovery.c`
+  (2026-12-04): 753 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,7 +102,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `applyparallelworker.c` and `tablesync.c` (752 files,
+  landed `xlogrecovery.c` (753 files, expected result),
+  `applyparallelworker.c` and `tablesync.c` (`4290726346`, 752 files,
   expected result), `slotsync.c` and `sequencesync.c` (`d18aac3188`,
   750 files, expected result), `snapbuild.c` and `logical.c` (`51a4b3aec7`, 748 files,
   expected result),

@@ -332,3 +332,25 @@ pub fn XLogMBVarToSegs(mbvar: c_int, wal_segsz_bytes: c_int) -> c_int {
 pub fn XLByteInSeg(xlrp: XLogRecPtr, logSegNo: XLogSegNo, wal_segsz_bytes: c_int) -> bool {
     (xlrp / (wal_segsz_bytes as uint64)) == logSegNo
 }
+
+/* added by e64 */
+
+/// `#define SizeOfXLogShortPHD MAXALIGN(sizeof(XLogPageHeaderData))`
+///
+/// MAXALIGN's result is a uintptr_t (24).
+pub const SizeOfXLogShortPHD: usize = MAXALIGN(core::mem::size_of::<XLogPageHeaderData>());
+
+const _: () = assert!(SizeOfXLogShortPHD == 24);
+
+/// ```c
+/// #define XRecOffIsValid(xlrp) \
+///     ((xlrp) % XLOG_BLCKSZ >= SizeOfXLogShortPHD)
+/// ```
+///
+/// The int XLOG_BLCKSZ is converted to uint64 for the remainder, which is
+/// compared with the uintptr_t SizeOfXLogShortPHD in uint64.  The C
+/// expression is an int used as a truth value.
+#[inline(always)]
+pub fn XRecOffIsValid(xlrp: XLogRecPtr) -> bool {
+    xlrp % (XLOG_BLCKSZ as uint64) >= SizeOfXLogShortPHD as uint64
+}

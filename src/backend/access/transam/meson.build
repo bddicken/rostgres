@@ -3,7 +3,6 @@
 backend_sources += files(
   'twophase_rmgr.c',
   'xlog.c',
-  'xlogrecovery.c',
   'xlogstats.c',
 )
 

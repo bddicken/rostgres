@@ -494,6 +494,9 @@ const BLOCKLIST: &[&str] = &[
     // added by e61
     // access/heapam_xlog.h
     "SizeOfHeapNewCid",
+    // added by e64
+    // access/xlog_internal.h: MAXALIGN(sizeof(...)), a uintptr_t
+    "SizeOfXLogShortPHD",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen

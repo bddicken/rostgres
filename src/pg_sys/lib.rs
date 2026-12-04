@@ -128,6 +128,10 @@ mod include {
     pub mod archive {
         pub mod archive_module;
     }
+    /* added by e50 */
+    pub mod backup {
+        pub mod basebackup_sink;
+    }
     pub mod catalog {
         pub mod index;
         pub mod namespace;
@@ -387,6 +391,9 @@ mod include {
         pub mod xid8;
         pub mod xml;
     }
+    /* <zlib.h>, in a build with zlib (added by e50) */
+    #[cfg(HAVE_LIBZ)]
+    pub mod zlib;
     /* <zstd.h>, in a build with zstd (added by e46) */
     #[cfg(USE_ZSTD)]
     pub mod zstd;
@@ -440,6 +447,7 @@ pub use include::access::xlogdefs::*;
 pub use include::access::xlogreader::*;
 pub use include::access::xlogrecord::*;
 pub use include::access::xlogutils::*;
+pub use include::backup::basebackup_sink::*;
 pub use include::c::*;
 pub use include::catalog::index::*;
 pub use include::catalog::namespace::*;
@@ -653,5 +661,7 @@ pub use include::utils::xid8::*;
 pub use include::utils::xml::*;
 pub use include::varatt::*;
 pub use include::windowapi::*;
+#[cfg(HAVE_LIBZ)]
+pub use include::zlib::*;
 #[cfg(USE_ZSTD)]
 pub use include::zstd::*;

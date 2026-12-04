@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `vacuumlazy.c` and `parallel.c` (2026-12-04):
-  715 of 898 C
+  the commit that landed ten files of `backup` (2026-12-04): 725 of
+  898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -101,7 +101,10 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `vacuumlazy.c` and `parallel.c` (715 files, expected result),
+  landed ten files of `backup` (725 files, expected result; and the
+  WAL-summary error messages compared with the pristine Linux build's),
+  `vacuumlazy.c` and `parallel.c` (`43c6134dae`, 715 files, expected
+  result),
   `twophase.c` (`f0668ac3fa`, 713 files, expected result), `xloginsert.c` and
   `xlogprefetcher.c` (`307e5c5cf2`, 711 files, expected result; the
   commit after it, 712 files, was not run), `slru.c` and `clog.c` (`8bb02c99bb`, 709 files, expected

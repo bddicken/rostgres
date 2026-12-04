@@ -445,6 +445,12 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfXLogLongPHD",
     // access/xlogdefs.h: ((XLogRecPtr) 1000)
     "FirstNormalUnloggedLSN",
+    // added by e50
+    // lib/stringinfo.h: bound by hand in include/lib/stringinfo.rs with its
+    // va_list as core::ffi::VaList, which has the C type's ABI on every
+    // platform (bindgen's va_list is a different Rust type on each);
+    // backup/walsummary.c's ReportWalSummaryError passes its own on
+    "appendStringInfoVA",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen
@@ -1203,6 +1209,52 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "ZSTD_compress",
     "ZSTD_isError",
     "ZSTD_CLEVEL_DEFAULT",
+    // added by e50
+    // <zlib.h> (backup/basebackup_gzip.c, under HAVE_LIBZ); deflateInit2_
+    // and ZLIB_VERSION for the twin of deflateInit2() in include/zlib.rs
+    "z_stream",
+    "z_streamp",
+    "deflateInit2_",
+    "deflate",
+    "deflateEnd",
+    "ZLIB_VERSION",
+    "Z_DEFLATED",
+    "Z_DEFAULT_STRATEGY",
+    "Z_DEFAULT_COMPRESSION",
+    "Z_OK",
+    "Z_STREAM_ERROR",
+    "Z_NO_FLUSH",
+    "Z_FINISH",
+    // added by e50
+    // <lz4frame.h> (backup/basebackup_lz4.c, under USE_LZ4)
+    "LZ4F_compressionContext_t",
+    "LZ4F_preferences_t",
+    "LZ4F_blockSizeID_t",
+    "LZ4F_errorCode_t",
+    "LZ4F_VERSION",
+    "LZ4F_isError",
+    "LZ4F_getErrorName",
+    "LZ4F_compressBound",
+    "LZ4F_createCompressionContext",
+    "LZ4F_freeCompressionContext",
+    "LZ4F_compressBegin",
+    "LZ4F_compressUpdate",
+    "LZ4F_compressEnd",
+    // added by e50
+    // <zstd.h> (backup/basebackup_zstd.c, under USE_ZSTD)
+    "ZSTD_CCtx",
+    "ZSTD_createCCtx",
+    "ZSTD_freeCCtx",
+    "ZSTD_cParameter",
+    "ZSTD_CCtx_setParameter",
+    "ZSTD_ResetDirective",
+    "ZSTD_CCtx_reset",
+    "ZSTD_inBuffer",
+    "ZSTD_outBuffer",
+    "ZSTD_EndDirective",
+    "ZSTD_compressStream2",
+    "ZSTD_compressBound",
+    "ZSTD_getErrorName",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1506,6 +1558,10 @@ const CONFIG_CFGS: &[&str] = &[
     // access/transam/xloginsert.c: the zstd compression of full-page
     // images, and <zstd.h> in system_headers.h
     "USE_ZSTD",
+    // added by e50
+    // backup/basebackup_gzip.c: the gzip sink, and <zlib.h> in
+    // system_headers.h
+    "HAVE_LIBZ",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2050,6 +2106,9 @@ fn main() {
         ("USE_LIBXML", "libxml"),
         ("USE_LZ4", "lz4"),
         ("USE_ZSTD", "zstd"),
+        // added by e50: zlib (the `zlib` variable), whose <zlib.h>
+        // system_headers.h includes under HAVE_LIBZ
+        ("HAVE_LIBZ", "zlib"),
         ("USE_PAM", "pam"),
         ("USE_LDAP", "ldap"),
     ] {

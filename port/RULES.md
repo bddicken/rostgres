@@ -91,6 +91,14 @@ behaviour is defined, including the ones that look like accidents.
   later; that is not observable. The `pg_check_decl!` ends in `...`. Checked
   so far on arm64 macOS and arm64 Linux only; `elog.c` stays as section 8 of
   `port/INSTRUCTIONS.md` says until the owner decides.
+- Where the C hands its argument list on (`va_start(ap, fmt); n =
+  appendStringInfoVA(&buf, fmt, ap); va_end(ap);`, once or in a retry loop:
+  `ReportWalSummaryError` in `walsummary.c`), the variadic parameter is kept
+  unread in a `ManuallyDrop<VaList>` and each call receives `(*args).clone()`.
+  That is `va_copy` of a list nothing has advanced, so it stands for a fresh
+  `va_start`; the callee consumes the copy. The callee is declared as section
+  4 says. Run on arm64 macOS and arm64 Linux; right for x86-64 by the
+  toolchain's own description of `VaList`, where nothing has run it.
 
 ## 4. Headers and `pg_sys`
 
@@ -103,6 +111,14 @@ behaviour is defined, including the ones that look like accidents.
   that mirrors that header, as an `unsafe extern "C"` block under
   `#[cfg(NAME)]` with the header's lines quoted above it; never in a
   ported file.
+- A function whose parameter is a `va_list` (`appendStringInfoVA`) is named
+  in `BLOCKLIST` and declared by hand in the twin file that mirrors its
+  header, in an `unsafe extern "C"` block, with the `va_list` as
+  `core::ffi::VaList<'_>` and the header's prototype quoted above it.
+  Bindgen's `va_list` is a different Rust type on each platform; `VaList`
+  has the C type's layout and calling convention on each, the
+  array-to-pointer decay on x86-64 included. Nothing checks such a
+  declaration against the header: its reviewer does.
 - Bindgen does not translate `static inline` functions or function-like macros. Each
   one gets a hand-written twin in `src/pg_sys/include/`, at the path mirroring the
   header's, with the same name and the C body carried over.

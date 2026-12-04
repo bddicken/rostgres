@@ -85,6 +85,8 @@
 #include "access/xlogwait.h"
 #include "archive/archive_module.h"
 #include "archive/shell_archive.h"
+#include "backup/basebackup_sink.h"
+#include "backup/basebackup_target.h"
 #include "backup/walsummary.h"
 #include "bootstrap/bootstrap.h"
 #include "catalog/binary_upgrade.h"

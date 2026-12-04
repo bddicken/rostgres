@@ -111,3 +111,22 @@ macro_rules! __pg_appendStringInfo_ngettext {
             $($rest),*)
     };
 }
+
+/* added by e50 */
+
+unsafe extern "C" {
+    /// ```c
+    /// extern int appendStringInfoVA(StringInfo str, const char *fmt, va_list args) pg_attribute_printf(2, 0);
+    /// ```
+    ///
+    /// Bound by hand (the name is in BLOCKLIST in build.rs) with the C
+    /// `va_list` as `core::ffi::VaList`, which has that type's layout and
+    /// ABI on every platform: by value where it is a pointer (arm64 macOS),
+    /// by address where it is an array type that decays to one (x86-64
+    /// Linux) or a struct (arm64 Linux).  Bindgen's `va_list` is a
+    /// different Rust type on each of those, and a `VaList` cannot be
+    /// converted to it portably.  A caller passes a `VaList` it owns (a
+    /// clone, `va_copy`, of its own list), which the callee consumes as C's
+    /// callee consumes its `va_list` argument.
+    pub fn appendStringInfoVA(str_: StringInfo, fmt: *const c_char, args: VaList<'_>) -> c_int;
+}

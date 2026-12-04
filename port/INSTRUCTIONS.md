@@ -98,10 +98,8 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 6 files: `nbtinsert.c` and five of `access/heap`
-(`visibilitymap.c`, `hio.c`, `heapam_indexscan.c`, `heaptoast.c`,
-`rewriteheap.c`):
-**698 of 898 C files** are Rust, 83% of the lines. **Phase D is done**: `commands`,
+last commit landed 2 files, `nbtpage.c` and `nbtreadpage.c`:
+**700 of 898 C files** are Rust, 83.5% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -114,11 +112,11 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 171 files landed (all of `storage` except
+the tree and 173 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
 `hash`, `gist`, `spgist`, `gin`; twelve files of `access/transam`,
-seven of `access/heap`, six of `access/nbtree`); the files in the table
+seven of `access/heap`, eight of `access/nbtree`); the files in the table
 below are with porters. After E come F and G.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
@@ -144,8 +142,10 @@ section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 156 tests and 152,656 steps identical; in
-one run of 33 minutes, with six porters and the Linux check beside it
-(the batch before took twelve minutes with four).
+one run of 19 minutes with five porters beside it (load average 25 to
+29 on 8 cores; the behavior suite alone took 503 seconds, against
+seconds on an idle machine). Hold the sub-agents at 4 to 5 while a gate
+runs.
 **Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
 (RULES section 11.2) have passed since `034ccddbae` added
 `errdetail_log_plural!` to `elog.rs`: in three pieces on three trees,
@@ -157,10 +157,12 @@ its check 23 failed once because the bindings were compiled from a
 half-merged `src/pg_sys`, and a "reject" check passes for any compile
 error, so a run across a merge proves nothing.
 
-**Linux.** This commit's tree was run through the Linux check **before**
-it was committed (the staged tree put into the Linux worktree with `git
-read-tree -u --reset <tree>`), because `rewriteheap.rs` works with
-files and the new `pg_popcount_masked` twin chooses its code by the
+**Linux.** This commit's tree was NOT run through the Linux check (two
+nbtree files, no platform-specific code); **the next batch must be**.
+The tree of the commit before it (`bfa5966711`) was run through it
+**before** it was committed (the staged tree put into the Linux worktree
+with `git read-tree -u --reset <tree>`), because `rewriteheap.rs` works
+with files and the new `pg_popcount_masked` twin chooses its code by the
 CPU: the expected result, 372
 OK, 20 skipped, the six failures pristine 19.0 has in that container. Do
 the same for every batch that adds Linux-only code or code that only
@@ -226,18 +228,18 @@ AA = `2152884214f7e08581e63ff651a444296cd0fed6` (commit `fb06a2fcdf`),
 AB = `ed4040633c9e9416538f8995ad6aa353010b8358` (AA plus the complete
 twins of `access/nbtree.h` and `access/nbtxlog.h`, stage 1 of job e30;
 never a commit of its own; pinned as `refs/oxigres/pending/AB`),
-AC = `55b49d9532f072591a65de1542418362dbb96522` (commit `4f73076ed9`).
+AC = `55b49d9532f072591a65de1542418362dbb96522` (commit `4f73076ed9`),
+AD = `494d300bbf8dc10457c9e67335b9a045554e087c` (commit `bfa5966711`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e36 | `nbtpage.c` (E080) | AB | porter running; `TEST: side by side` | | `e36.md` |
-| e37 | `nbtreadpage.c` (E081) | AB | porter running; `TEST: side by side` | | `e37.md` |
 | e38 | `nbtutils.c`, `nbtsearch.c` (E074, E077) | AB | porter running; `TEST: side by side` | | `e38.md` |
 | e39 | `nbtpreprocesskeys.c` (E078) | AC | porter running; `TEST: side by side` (the C and the Rust on copies of the scan state at every real call) | | `e39.md` |
 | e40 | `nbtsort.c`, `nbtree.c` (E076, E075) | AC | porter running; `TEST: side by side` | | `e40.md` |
 | e41 | `pruneheap.c` (E087) | AC | porter running; `TEST: side by side`; told to copy from e31's tree any twin it shares with it (they are on the main line now) | | `e41.md` |
+| e42 | `heapam_handler.c` (E086) | AD | porter running; `TEST: side by side` (two table access methods, the C's and the Rust's) | | `e42.md` |
 
 Merge notes already known for these:
 
@@ -290,8 +292,8 @@ Merge notes already known for these:
 
 **Next in the queue** after those: phase E (`python3 port/tools/queue.py`
 lists its 126 segments): every file of `access/nbtree` is landed or with
-a porter. Not started: the rest of `access/heap` (`heapam_handler.c`,
-E086; `vacuumlazy.c`, E088; `heapam.c`, E089, 9,556 lines, in parts) and
+a porter. Not started: the rest of `access/heap` (`vacuumlazy.c`, E088;
+`heapam.c`, E089, 9,556 lines, in parts) and
 of `access/transam` (E094 to E103: `clog.c`, `xlogprefetcher.c`,
 `xloginsert.c`, `parallel.c`, `slru.c`, `twophase.c`, `multixact.c`,
 `xlogrecovery.c`, `xact.c`, `xlog.c`; the last three in parts), then

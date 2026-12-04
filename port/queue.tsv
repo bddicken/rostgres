@@ -381,8 +381,8 @@ E076	E	src/backend/access/nbtree	1	1971	0	todo	nbtsort.c
 E077	E	src/backend/access/nbtree	1	2251	0	todo	nbtsearch.c
 E078	E	src/backend/access/nbtree	1	2856	0	todo	nbtpreprocesskeys.c
 E079	E	src/backend/access/nbtree	1	3064	1	done	nbtinsert.c
-E080	E	src/backend/access/nbtree	1	3159	0	todo	nbtpage.c
-E081	E	src/backend/access/nbtree	1	3718	0	todo	nbtreadpage.c
+E080	E	src/backend/access/nbtree	1	3159	1	done	nbtpage.c
+E081	E	src/backend/access/nbtree	1	3718	1	done	nbtreadpage.c
 E082	E	src/backend/access/heap	3	1738	3	done	heapam_indexscan.c visibilitymap.c heaptoast.c
 E083	E	src/backend/access/heap	2	2153	2	done	hio.c rewriteheap.c
 E084	E	src/backend/access/heap	1	1460	1	done	heapam_xlog.c

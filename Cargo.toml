@@ -172,6 +172,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(CHECK_DEADLOCK_RISK)',
     'cfg(CHECK_WRITE_VS_EXTEND)',
     'cfg(DEBUG_BOUNDED_SORT)',
+    'cfg(DEBUG_BTREE_PENDING_FSM)',
     'cfg(DEBUG_DEADLOCK)',
     'cfg(DEBUG_LIST_MEMORY_USAGE)',
     'cfg(DEBUG_TO_FROM_CHAR)',

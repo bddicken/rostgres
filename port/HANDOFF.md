@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `nbtinsert.c` and five heap files
-  (2026-12-03): 698 of 898 C
+  the commit that landed `nbtpage.c` and `nbtreadpage.c`
+  (2026-12-03): 700 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -101,8 +101,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `nbtinsert.c` with five heap files (698 files, expected
-  result), the rest of gin with twelve transam files (`4f73076ed9`, 692
+  landed `nbtinsert.c` with five heap files (`bfa5966711`, 698 files,
+  expected result; the commit after it, 700 files, was not run), the rest of gin with twelve transam files (`4f73076ed9`, 692
   files, expected result), four index access methods (`ff6630f7a3`, 668 files, expected
   result), the row
   format (`6eaac7f5d2`, 624 files, expected result) and `access/common`

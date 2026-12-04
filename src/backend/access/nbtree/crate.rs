@@ -7,6 +7,8 @@
 pub mod nbtcompare;
 pub mod nbtdedup;
 pub mod nbtinsert;
+pub mod nbtpage;
+pub mod nbtreadpage;
 pub mod nbtsplitloc;
 pub mod nbtvalidate;
 pub mod nbtxlog;

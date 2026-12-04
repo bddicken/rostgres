@@ -519,3 +519,20 @@ pub unsafe fn PageIsFull(page: *const PageData) -> bool {
 pub unsafe fn PageGetPruneXid(page: *const PageData) -> TransactionId {
     (*(page as *const PageHeaderData)).pd_prune_xid
 }
+
+/* added by e51 */
+
+/// ```c
+/// static inline void
+/// PageSetFull(Page page)
+/// {
+///     ((PageHeader) page)->pd_flags |= PD_PAGE_FULL;
+/// }
+/// ```
+///
+/// Computed in int and truncated to the uint16 field.
+#[inline(always)]
+pub unsafe fn PageSetFull(page: Page) {
+    (*(page as PageHeader)).pd_flags =
+        ((*(page as PageHeader)).pd_flags as c_int | PD_PAGE_FULL) as uint16;
+}

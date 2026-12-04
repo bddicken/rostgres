@@ -117,6 +117,7 @@ mod include {
         pub mod transam;
         pub mod tupdesc;
         pub mod tupmacs;
+        pub mod valid;
         pub mod visibilitymap;
         pub mod xact;
         pub mod xlog;
@@ -443,6 +444,7 @@ pub use include::access::toast_internals::*;
 pub use include::access::transam::*;
 pub use include::access::tupdesc::*;
 pub use include::access::tupmacs::*;
+pub use include::access::valid::*;
 pub use include::access::visibilitymap::*;
 pub use include::access::xact::*;
 pub use include::access::xlog::*;

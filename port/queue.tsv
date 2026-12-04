@@ -390,7 +390,7 @@ E085	E	src/backend/access/heap	1	1755	1	done	heapam_visibility.c
 E086	E	src/backend/access/heap	1	2726	1	done	heapam_handler.c
 E087	E	src/backend/access/heap	1	2793	1	done	pruneheap.c
 E088	E	src/backend/access/heap	1	3914	1	done	vacuumlazy.c
-E089	E	src/backend/access/heap	1	9556	0	todo	heapam.c
+E089	E	src/backend/access/heap	1	9556	1	done	heapam.c
 E090	E	src/backend/access/transam	5	1147	4	partial	xlogbackup.c xlogstats.c rmgr.c transam.c subtrans.c
 E091	E	src/backend/access/transam	4	2426	4	done	generic_xlog.c xlogwait.c timeline.c varsup.c
 E092	E	src/backend/access/transam	2	1586	2	done	xlogarchive.c xlogfuncs.c

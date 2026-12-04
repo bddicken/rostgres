@@ -98,8 +98,8 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 1 file, `access/transam/xact.c`:
-**743 of 898 C files** are Rust, 89% of the lines. **Phase D is done**: `commands`,
+last commit landed 1 file, `access/heap/heapam.c`:
+**744 of 898 C files** are Rust, 90% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -112,11 +112,11 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 216 files landed (all of `storage` except
+the tree and 217 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
-`hash`, `gist`, `spgist`, `gin`, `nbtree`; twenty files of
-`access/transam`, ten of `access/heap`, all of `backup`, thirteen of
+`hash`, `gist`, `spgist`, `gin`, `nbtree`, `heap`; twenty files of
+`access/transam`, all of `backup`, thirteen of
 `replication`); the files in the table
 below are with porters. After E come F and G.
 
@@ -142,8 +142,8 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 9 minutes with three porters beside it; the Linux check
-then took 6 minutes.
+messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 12 minutes with four porters beside it; the Linux check
+then took 11 minutes.
 **The model's rate limit.** On 2026-12-04, with five porters and
 reviewers beside them, four porters failed at once with "429 ... All
 credentials for model claude-opus-5-5 are cooling down". Nothing was
@@ -174,7 +174,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-six commits before it. Two ports of this stretch have a C-variadic
+seven commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -267,16 +267,17 @@ AL = `42eeb36ea2e188b7ea4cdc9983b73268ad1688df` (commit `43c6134dae`),
 AM = `f8b9ed32e9fdf11ba2da6a567a4722a7a60b9368` (commit `ab1033a795`),
 AN = `870918149209474cc6af71a4c08203bf914005a9` (commit `f0dcf2f040`),
 AO = `6fae3fab328060b79781e30817da54da2453a33c` (commit `478d8764f9`),
-AP = `e537c6b833357361eaac50f6ea0dfbc8b761f8c2` (commit `d78c04f2b5`).
+AP = `e537c6b833357361eaac50f6ea0dfbc8b761f8c2` (commit `d78c04f2b5`),
+AQ = `715b0f50c9caa3392dfd1788d04f24986d9dd68a` (commit `bf5cc93608`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e43, e51, e61 | `heapam.c` (E089) in three parts | AE | parts 1 and 2 (C lines 1 to 6,930) are ported and reviewed: part 2's tree is `f8c65c8b7d2a554a050a88832bfaccb1f060ef18`, pinned as `refs/oxigres/pending/e51` (part 1's as `e43`). Part 3 (e61, from `FreezeMultiXactId` to the end, the last part) is with a porter. Then `take.py c14753a35ad4a7ddfc2bca146b7ed45525640dc0 <part 3's tree>`, and drop what the chain brings that the main line has: `pgstat_count_heap_getnext`; `SizeOfHeapDelete` and, if part 3 copied it, `SizeOfHeapUpdate`, each with its BLOCKLIST string; `ISUPDATE_from_mxstatus` (`e51-review.md`, section 6, has the list). The retry paths of `heap_update` and `heap_lock_tuple` taken when a row changes while its page is unlocked were reached by no porter's test: the isolation suites of the gate are their first real test | | `e43.md`, `e43-review.md`, `e51.md`, `e51-review.md`, `e61.md` |
-| e58 | `xlogrecovery.c` (E101) part 1 of 2 (C lines 1 to 2,564, through `verifyBackupPageConsistency`, and every file-level definition) | AN | ported: tree `86297e402703740fe944eff18e30162525e64ee5`, pinned as `refs/oxigres/pending/e58`; its review is running (`e58-review.md` when done). Part 2 = from `recoveryStopsBefore` to the end, the last part: to be started from the reviewed tree (test ports 54770/1). Part 1 adds the twins `XLogRecGetPrev` (`access/xlogreader.rs`) and `AllowCascadeReplication` (`replication/walreceiver.rs`) | | `e58.md` |
-| e57 | `xlog.c` (E103) part 1 of 3 (C lines 1 to 3,250, through `XLogNeedsFlush`, and every file-level definition) | AM | ported: tree `85603040f00d2623e34ee102d7069dc84a6e36f0`, pinned as `refs/oxigres/pending/e57`; its review is running (`e57-review.md` when done). Part 2 = lines 3,251 to 6,482 (`XLogFileInitInternal` to `PerformRecoveryXLogAction`): its brief is written (`session-tools/brief-e63.txt`, job e63, test ports 54760/1; put the reviewed tree in place of `TREE1`), part 3 = from `RecoveryInProgress` to the end. At the final merge: its `XLByteToPrevSeg` and `XLogMBVarToSegs` twins duplicate the main line's; it adds the cfgs `O_SYNC` and `O_DSYNC` to MANUAL_CFGS, so the Linux check must run before that commit | | `e57.md` |
+| e58, e64 | `xlogrecovery.c` (E101) in two parts | AN | part 1 (C lines 1 to 2,564) is ported and reviewed ("build on as is"): tree `86297e402703740fe944eff18e30162525e64ee5`, pinned as `refs/oxigres/pending/e58`. Part 2 (e64, from `recoveryStopsBefore` to the end, the last part; test ports 54770/1) is with a porter. Then `take.py 870918149209474cc6af71a4c08203bf914005a9 <part 2's tree>`; the ends of `access/xlogreader.rs` (the main line's `XLogRecGetOrigin` block, the chain's `XLogRecGetPrev`) will conflict: keep both, mind the braces; `AllowCascadeReplication` (`replication/walreceiver.rs`) is also copied by e65: keep one | | `e58.md`, `e58-review.md`, `e64.md` |
+| e57, e63 | `xlog.c` (E103) in three parts | AM | part 1 (C lines 1 to 3,250) is ported and reviewed ("build on as is"): tree `85603040f00d2623e34ee102d7069dc84a6e36f0`, pinned as `refs/oxigres/pending/e57`. Part 2 (e63, lines 3,251 to 6,482, `XLogFileInitInternal` to `PerformRecoveryXLogAction`; test ports 54760/1) is with a porter. Part 3 = from `RecoveryInProgress` to the end: brief to write when part 2 is reviewed. At the final merge (`take.py f8b9ed32e9fdf11ba2da6a567a4722a7a60b9368 <part 3's tree>`): the chain's `XLByteToPrevSeg` and `XLogMBVarToSegs` twins duplicate the main line's (identical code: drop the chain's); it brings a new twin file `replication/walsender.rs`; it adds the cfgs `O_SYNC` and `O_DSYNC` to MANUAL_CFGS, so the Linux check must run before that commit | | `e57.md`, `e57-review.md`, `e63.md` |
 | e62 | `logical/snapbuild.c`, `logical/logical.c` (4,444 lines) | AO | porter running; `TEST: side by side` with own builders and snapshot directories per side, the reorder buffer as stand-ins, and a test output plugin for the callback wrappers (test ports 54790/1) | | `e62.md` |
+| e65 | `walreceiver.c`, `logical/launcher.c` (3,441 lines) | AQ | porter running; `TEST: side by side` with a scripted fake connection behind the `WalReceiverFunctions` table and an own `WalRcv` and WAL directory per side; an own worker array per side with the background-worker calls as stand-ins (test ports 54800/1) | | `e65.md` |
 
 Merge notes already known for these:
 
@@ -293,9 +294,13 @@ Merge notes already known for these:
   last command's, not cargo's (until batch 49 the "clippy exit" lines
   of this session were that; the empty output was what showed those
   batches clean).
-- `e43` (`heapam.c` part 1) and the main line both have a typed
-  `SizeOfHeapDelete` and its BLOCKLIST string now: drop the copy the
-  `heapam.c` chain brings, with `pgstat_count_heap_getnext`.
+- When both sides of a merge added the SAME twin (byte for byte) at
+  the end of a file, `take.py`'s three-way merge may already have
+  joined the two copies into one and left only the lines around them
+  in conflict (`heapam.c`'s merge, batch 52: four twins). After
+  resolving, count the definitions of every name the reviewer listed
+  as a duplicate (`grep -c "pub const NAME\b"` and the like, and its
+  BLOCKLIST string): each must be there exactly once.
 - A porter can be corrected in mid-work with `t3_thread_send` (mode
   `steer`): e52 was told that way to take shared `pg_sys` pieces from
   the port that landed before it, and its merge was clean.
@@ -361,13 +366,14 @@ lists its 126 segments): every file of `access/heap` is landed or
 with a porter (`heapam.c` in three parts, one after the other), and so
 `backup` is done; `replication` has thirteen files landed (not started
 there: `logical/sequencesync.c`,
-`walreceiver.c`, `logical/applyparallelworker.c`,
-`logical/tablesync.c`, `logical/launcher.c`,
+`logical/applyparallelworker.c`,
+`logical/tablesync.c`,
 `logical/slotsync.c`, `walsender.c`,
 `logical/reorderbuffer.c`, `logical/worker.c`; the last three in parts;
-next free test ports: 54800 and up). Not
+next free test ports: 54810 and up). Not
 started, in `access/transam`: nothing; `xlogrecovery.c` and
-`xlog.c` have their first parts ported and in review (both in
+`xlog.c` have their first parts reviewed and their next parts with
+porters (both in
 parts; for `xlog.c` think first about how a part can be tested side by
 side: its state is static and it is the server's own WAL machinery),
 then `backup`, `replication`. **Skip

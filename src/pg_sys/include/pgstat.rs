@@ -166,6 +166,24 @@ pub unsafe fn pgstat_count_conn_txn_idle_time(n: PgStat_Counter) {
 }
 
 /* added by e42 */
+/* added by e43 */
+
+/// ```c
+/// #define pgstat_count_heap_scan(rel)                                 \
+///     do {                                                            \
+///         if (pgstat_should_count_relation(rel))                      \
+///             (rel)->pgstat_info->counts.numscans++;                  \
+///     } while (0)
+/// ```
+///
+/// The counter is a PgStat_Counter (int64); the increment wraps (-fwrapv).
+#[inline(always)]
+pub unsafe fn pgstat_count_heap_scan(rel: Relation) {
+    if pgstat_should_count_relation(rel) {
+        (*(*rel).pgstat_info).counts.numscans =
+            (*(*rel).pgstat_info).counts.numscans.wrapping_add(1);
+    }
+}
 
 /// ```c
 /// #define pgstat_count_heap_getnext(rel)                              \

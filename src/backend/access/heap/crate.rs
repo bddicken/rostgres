@@ -4,6 +4,7 @@
 
 #![no_std]
 
+pub mod heapam;
 pub mod heapam_handler;
 pub mod heapam_indexscan;
 pub mod heapam_visibility;

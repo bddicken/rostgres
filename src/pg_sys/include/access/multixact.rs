@@ -67,6 +67,7 @@ pub fn MultiXactIdPrecedesOrEquals(multi1: MultiXactId, multi2: MultiXactId) -> 
 
 /// `#define MaxMultiXactId ((MultiXactId) 0xFFFFFFFF)`
 pub const MaxMultiXactId: MultiXactId = 0xFFFFFFFF;
+/* added by e51 */
 
 /// does a status value correspond to a tuple update?
 ///

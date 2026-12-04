@@ -481,6 +481,19 @@ const BLOCKLIST: &[&str] = &[
     "MinSizeOfXactRelfileLocators",
     "MinSizeOfXactStatsItems",
     "MinSizeOfXactAbort",
+    // added by e43
+    // access/heapam_xlog.h
+    "SizeOfHeapInsert",
+    "SizeOfHeapMultiInsert",
+    // added by e51
+    // access/heapam_xlog.h
+    "SizeOfHeapLock",
+    "SizeOfHeapLockUpdated",
+    "SizeOfHeapConfirm",
+    "MinSizeOfHeapInplace",
+    // added by e61
+    // access/heapam_xlog.h
+    "SizeOfHeapNewCid",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen

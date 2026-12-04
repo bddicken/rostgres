@@ -1032,3 +1032,143 @@ pub unsafe fn HeapTupleHeaderSetSpeculativeToken(
         SpecTokenOffsetNumber as OffsetNumber,
     );
 }
+
+/* added by e51 */
+
+/// ```c
+/// static inline bool
+/// HEAP_XMAX_IS_SHR_LOCKED(uint16 infomask)
+/// {
+///     return (infomask & HEAP_LOCK_MASK) == HEAP_XMAX_SHR_LOCK;
+/// }
+/// ```
+///
+/// infomask is a uint16, promoted to int before the mask (an int) is applied.
+#[inline(always)]
+pub fn HEAP_XMAX_IS_SHR_LOCKED(infomask: uint16) -> bool {
+    (infomask as c_int & HEAP_LOCK_MASK) == HEAP_XMAX_SHR_LOCK
+}
+
+/// ```c
+/// static inline bool
+/// HEAP_XMAX_IS_EXCL_LOCKED(uint16 infomask)
+/// {
+///     return (infomask & HEAP_LOCK_MASK) == HEAP_XMAX_EXCL_LOCK;
+/// }
+/// ```
+///
+/// infomask is a uint16, promoted to int before the mask (an int) is applied.
+#[inline(always)]
+pub fn HEAP_XMAX_IS_EXCL_LOCKED(infomask: uint16) -> bool {
+    (infomask as c_int & HEAP_LOCK_MASK) == HEAP_XMAX_EXCL_LOCK
+}
+
+/// ```c
+/// static inline bool
+/// HEAP_XMAX_IS_KEYSHR_LOCKED(uint16 infomask)
+/// {
+///     return (infomask & HEAP_LOCK_MASK) == HEAP_XMAX_KEYSHR_LOCK;
+/// }
+/// ```
+///
+/// infomask is a uint16, promoted to int before the mask (an int) is applied.
+#[inline(always)]
+pub fn HEAP_XMAX_IS_KEYSHR_LOCKED(infomask: uint16) -> bool {
+    (infomask as c_int & HEAP_LOCK_MASK) == HEAP_XMAX_KEYSHR_LOCK
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderSetHeapOnly(HeapTupleHeaderData *tup)
+/// {
+///     tup->t_infomask2 |= HEAP_ONLY_TUPLE;
+/// }
+/// ```
+///
+/// Computed in int (t_infomask2 promoted) and converted back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderSetHeapOnly(tup: *mut HeapTupleHeaderData) {
+    (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int | HEAP_ONLY_TUPLE) as uint16;
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderClearHeapOnly(HeapTupleHeaderData *tup)
+/// {
+///     tup->t_infomask2 &= ~HEAP_ONLY_TUPLE;
+/// }
+/// ```
+///
+/// Computed in int (t_infomask2 promoted) and converted back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderClearHeapOnly(tup: *mut HeapTupleHeaderData) {
+    (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int & !HEAP_ONLY_TUPLE) as uint16;
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleSetHotUpdated(const HeapTupleData *tuple)
+/// {
+///     HeapTupleHeaderSetHotUpdated(tuple->t_data);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleSetHotUpdated(tuple: *const HeapTupleData) {
+    HeapTupleHeaderSetHotUpdated((*tuple).t_data);
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleClearHotUpdated(const HeapTupleData *tuple)
+/// {
+///     HeapTupleHeaderClearHotUpdated(tuple->t_data);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleClearHotUpdated(tuple: *const HeapTupleData) {
+    HeapTupleHeaderClearHotUpdated((*tuple).t_data);
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleSetHeapOnly(const HeapTupleData *tuple)
+/// {
+///     HeapTupleHeaderSetHeapOnly(tuple->t_data);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleSetHeapOnly(tuple: *const HeapTupleData) {
+    HeapTupleHeaderSetHeapOnly((*tuple).t_data);
+}
+
+/// ```c
+/// static inline void
+/// HeapTupleClearHeapOnly(const HeapTupleData *tuple)
+/// {
+///     HeapTupleHeaderClearHeapOnly(tuple->t_data);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleClearHeapOnly(tuple: *const HeapTupleData) {
+    HeapTupleHeaderClearHeapOnly((*tuple).t_data);
+}
+
+/* added by e61 */
+
+/// ```c
+/// static inline void
+/// HeapTupleHeaderClearDatum(HeapTupleHeaderData *tup)
+/// {
+///     /* otherwise we might clear transactionally relevant bits */
+///     Assert(HeapTupleHeaderIsDatum(tup));
+///     tup->t_infomask &= ~HEAP_IS_DATUM;
+/// }
+/// ```
+///
+/// Computed in int (t_infomask promoted) and converted back to uint16.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderClearDatum(tup: *mut HeapTupleHeaderData) {
+    /* otherwise we might clear transactionally relevant bits */
+    Assert!(HeapTupleHeaderIsDatum(tup));
+    (*tup).t_infomask = ((*tup).t_infomask as c_int & !HEAP_IS_DATUM) as uint16;
+}

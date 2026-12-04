@@ -26,3 +26,17 @@ pub const SizeOfMultiInsertTuple: usize =
 /// A size_t in C (BLOCKLIST in build.rs).
 pub const SizeOfHeapPrune: usize =
     core::mem::offset_of!(xl_heap_prune, flags) + core::mem::size_of::<uint16>();
+
+/* added by e55 */
+
+/// `#define SizeOfHeapDelete (offsetof(xl_heap_delete, flags) + sizeof(uint8))`
+///
+/// A size_t in C (BLOCKLIST in build.rs).
+pub const SizeOfHeapDelete: usize =
+    core::mem::offset_of!(xl_heap_delete, flags) + core::mem::size_of::<uint8>();
+
+/// `#define SizeOfHeapUpdate (offsetof(xl_heap_update, new_offnum) + sizeof(OffsetNumber))`
+///
+/// A size_t in C (BLOCKLIST in build.rs).
+pub const SizeOfHeapUpdate: usize =
+    core::mem::offset_of!(xl_heap_update, new_offnum) + core::mem::size_of::<OffsetNumber>();

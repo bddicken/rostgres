@@ -136,3 +136,17 @@ pub unsafe fn XLogRecGetXid(decoder: *mut XLogReaderState) -> TransactionId {
 pub unsafe fn XLogReaderHasQueuedRecordOrError(state: *mut XLogReaderState) -> bool {
     !(*state).decode_queue_head.is_null() || (*state).errormsg_deferred
 }
+
+/* added by e55 */
+
+/// `#define XLogRecGetOrigin(decoder) ((decoder)->record->record_origin)`
+#[inline(always)]
+pub unsafe fn XLogRecGetOrigin(decoder: *mut XLogReaderState) -> ReplOriginId {
+    (*(*decoder).record).record_origin
+}
+
+/// `#define XLogRecGetTopXid(decoder) ((decoder)->record->toplevel_xid)`
+#[inline(always)]
+pub unsafe fn XLogRecGetTopXid(decoder: *mut XLogReaderState) -> TransactionId {
+    (*(*decoder).record).toplevel_xid
+}

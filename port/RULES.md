@@ -79,6 +79,10 @@ behaviour is defined, including the ones that look like accidents.
   compares must not get a twin with the same body in its own crate (the port of
   `btoid8fastcmp`, the same code as `ssup_datum_unsigned_cmp`, belongs to
   another crate and must stay there).
+- fmgr entry points are found by OID or by name, never by address, so SQL
+  functions with identical bodies (`int8inc_any` and `int8inc_float8_float8`;
+  `pg_copy_logical_replication_slot_a`, `_b` and `_c`) may share an address
+  after rustc merges them.
 - An exported C-variadic function (`check_amproc_signature` in
   `amvalidate.c`) is defined as one: `unsafe extern "C" fn f(…, args: ...)`,
   which the toolchain in use (rustc 1.100) accepts without a feature gate.
@@ -320,6 +324,11 @@ C's rules apply, written out.
   CPU, and say so in the port's report. Where the code before the conversion
   keeps the value in range (a range test, as in `dtoi4`), a plain `as` is right;
   say in a comment what keeps it in range.
+- A C `bool` field of a WAL record, a page or a file is read as a Rust `bool`,
+  as the redo code does (`isCatalogRel` in `nbtxlog.rs`, `transactional` in
+  `decode.rs`). Every writer stores 0 or 1 and a record is covered by its CRC;
+  a byte other than 0 or 1 is undefined in the C as well, where the compiler
+  loads a `_Bool` on the same assumption.
 
 ## 6. Memory
 

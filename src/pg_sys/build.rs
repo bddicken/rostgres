@@ -454,6 +454,12 @@ const BLOCKLIST: &[&str] = &[
     /* added by e53 */
     // replication/message.h: offsetof(xl_logical_message, message), a size_t
     "SizeOfLogicalMessage",
+    // added by e55
+    // access/heapam_xlog.h: offsetof and sizeof, size_t in C
+    "SizeOfHeapDelete",
+    "SizeOfHeapUpdate",
+    // access/xact.h: (1U << 5)
+    "XACT_XINFO_HAS_ORIGIN",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen

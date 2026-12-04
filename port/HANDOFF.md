@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed the rest of `backup` and five files of
-  `replication` (2026-12-04): 734 of 898 C
+  the commit that landed seven more files of `replication`
+  (2026-12-04): 741 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -101,7 +101,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed the rest of `backup` with five replication files (734 files,
+  landed seven more replication files (741 files, expected result), the
+  rest of `backup` with five replication files (`f0dcf2f040`, 734 files,
   expected result; and the manifest error messages compared with the
   pristine Linux build's), ten files of `backup` (`ab1033a795`, 725
   files, expected result; and the WAL-summary error messages compared
@@ -476,7 +477,8 @@ commit.
   PickSplit, VacuumLeaf, VacuumRoot and VacuumRedirect records, the gist
   split (8 bytes) and delete (1 byte) records, the gin split and
   metapage-update records, the multixact create record (4 bytes), the
-  logical message record (3 bytes), the
+  logical message record (3 bytes), the replication origin advance
+  record (5 bytes), the
   two-phase prepare record and state file (1 byte in the header and 1 in
   each resource-manager record header).
   `xl_hash_vacuum_one_page` (1 byte) is a

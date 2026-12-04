@@ -49,3 +49,10 @@ pub const XACT_FLAGS_NEEDIMMEDIATECOMMIT: core::ffi::c_uint = 1u32 << 2;
 ///
 /// An unsigned int in C (BLOCKLIST in build.rs).
 pub const XACT_FLAGS_PIPELINING: core::ffi::c_uint = 1u32 << 3;
+
+/* added by e55 */
+
+/// `#define XACT_XINFO_HAS_ORIGIN (1U << 5)`
+///
+/// An unsigned int in C (BLOCKLIST in build.rs).
+pub const XACT_XINFO_HAS_ORIGIN: core::ffi::c_uint = 1u32 << 5;

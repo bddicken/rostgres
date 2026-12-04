@@ -15,3 +15,47 @@ pub unsafe fn get_logical_worker_type() -> LogicalRepWorkerType {
     Assert!((*MyLogicalRepWorker).in_use);
     (*MyLogicalRepWorker).type_
 }
+
+/* added by e54 */
+
+/// ```c
+/// #define isTableSyncWorker(worker) ((worker)->in_use && \
+///                                    (worker)->type == WORKERTYPE_TABLESYNC)
+/// ```
+#[inline(always)]
+pub unsafe fn isTableSyncWorker(worker: *mut LogicalRepWorker) -> bool {
+    (*worker).in_use && (*worker).type_ == WORKERTYPE_TABLESYNC
+}
+
+/// ```c
+/// #define isSequenceSyncWorker(worker) ((worker)->in_use && \
+///                                       (worker)->type == WORKERTYPE_SEQUENCESYNC)
+/// ```
+#[inline(always)]
+pub unsafe fn isSequenceSyncWorker(worker: *mut LogicalRepWorker) -> bool {
+    (*worker).in_use && (*worker).type_ == WORKERTYPE_SEQUENCESYNC
+}
+
+/// ```c
+/// static inline bool
+/// am_tablesync_worker(void)
+/// {
+///     return isTableSyncWorker(MyLogicalRepWorker);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn am_tablesync_worker() -> bool {
+    isTableSyncWorker(MyLogicalRepWorker)
+}
+
+/// ```c
+/// static inline bool
+/// am_sequencesync_worker(void)
+/// {
+///     return isSequenceSyncWorker(MyLogicalRepWorker);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn am_sequencesync_worker() -> bool {
+    isSequenceSyncWorker(MyLogicalRepWorker)
+}

@@ -2,7 +2,6 @@
 
 backend_sources += files(
   'slot.c',
-  'slotfuncs.c',
   'walreceiver.c',
   'walsender.c',
 )

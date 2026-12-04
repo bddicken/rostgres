@@ -301,3 +301,19 @@ pub const SizeOfXLogLongPHD: usize = MAXALIGN(core::mem::size_of::<XLogLongPageH
 pub unsafe fn XLByteToPrevSeg(xlrp: XLogRecPtr, logSegNo: *mut XLogSegNo, wal_segsz_bytes: c_int) {
     *logSegNo = xlrp.wrapping_sub(1) / (wal_segsz_bytes as uint64);
 }
+
+/* added by e54 */
+
+/// ```c
+/// #define XLogMBVarToSegs(mbvar, wal_segsz_bytes) \
+///     ((mbvar) / ((wal_segsz_bytes) / (1024 * 1024)))
+/// ```
+///
+/// Every caller passes two ints (a size GUC in megabytes and
+/// wal_segment_size), so the expression is an int.  wal_segment_size is at
+/// least 1 MB, so the inner quotient is never zero; the divisions cannot
+/// overflow.
+#[inline(always)]
+pub fn XLogMBVarToSegs(mbvar: c_int, wal_segsz_bytes: c_int) -> c_int {
+    mbvar.wrapping_div(wal_segsz_bytes.wrapping_div(1024 * 1024))
+}

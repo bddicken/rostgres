@@ -76,7 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `twophase.c` (2026-12-04): 713 of 898 C
+  the commit that landed `vacuumlazy.c` and `parallel.c` (2026-12-04):
+  715 of 898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -100,7 +101,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `twophase.c` (713 files, expected result), `xloginsert.c` and
+  landed `vacuumlazy.c` and `parallel.c` (715 files, expected result),
+  `twophase.c` (`f0668ac3fa`, 713 files, expected result), `xloginsert.c` and
   `xlogprefetcher.c` (`307e5c5cf2`, 711 files, expected result; the
   commit after it, 712 files, was not run), `slru.c` and `clog.c` (`8bb02c99bb`, 709 files, expected
   result),
@@ -417,6 +419,18 @@ commit.
   of batch 36; left as it is, like the `arrayfuncs.rs` item below. If the
   owner wants the x86-64 outcome everywhere, the form is a test for zero
   that raises that error.
+- **A NotificationResponse from a parallel worker crashes the leader, in
+  19.0 and here.** `ProcessParallelMessage()` (`parallel.c`, case
+  `PqMsg_NotificationResponse`) calls `pq_endmessage(msg)` on the message
+  it has just read: that sends the leader's client a malformed message
+  and frees the buffer; `NotifyMyFrontEnd()` then reads the freed
+  strings, and `ProcessParallelMessages()` calls `pfree()` on the now
+  NULL pointer. No core code makes a worker send that message (LISTEN is
+  refused in a background process, NOTIFY raises an error in a worker,
+  and nothing else calls `NotifyMyFrontEnd()` there); an extension's C
+  code in a worker could. Found by the porter of `parallel.c`, confirmed
+  in the C by its reviewer (`e49-review.md`, section 3). The port does
+  the same. A phase F item, and worth reporting upstream.
 - **Index pages after a parallel index scan are not deterministic in
   19.0.** Which index entries a scan marks `LP_DEAD` (`_bt_killitems`)
   depends on whether the heap tuple's hint bit could be set, and 19.0

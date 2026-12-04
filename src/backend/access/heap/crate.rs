@@ -12,4 +12,5 @@ pub mod heaptoast;
 pub mod hio;
 pub mod pruneheap;
 pub mod rewriteheap;
+pub mod vacuumlazy;
 pub mod visibilitymap;

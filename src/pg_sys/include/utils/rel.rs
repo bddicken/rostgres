@@ -501,3 +501,40 @@ pub unsafe fn RelationIsLogicallyLogged(relation: Relation) -> bool {
 pub unsafe fn RELATION_IS_LOCAL(relation: Relation) -> bool {
     (*relation).rd_islocaltemp || (*relation).rd_createSubid != InvalidSubTransactionId
 }
+
+/// RelationGetToastTupleTarget
+///      Returns the relation's toast_tuple_target.  Note multiple eval of
+///      argument!
+///
+/// ```c
+/// #define RelationGetToastTupleTarget(relation, defaulttarg) \
+///     ((relation)->rd_options ? \
+///      ((StdRdOptions *) (relation)->rd_options)->toast_tuple_target : (defaulttarg))
+/// ```
+///
+/// The only caller (heaptoast.c) passes TOAST_TUPLE_TARGET, a size_t, so the
+/// conditional expression has type size_t: the int toast_tuple_target is
+/// converted to it.
+#[inline(always)]
+pub unsafe fn RelationGetToastTupleTarget(relation: Relation, defaulttarg: Size) -> Size {
+    if !(*relation).rd_options.is_null() {
+        (*((*relation).rd_options as *mut StdRdOptions)).toast_tuple_target as Size
+    } else {
+        defaulttarg
+    }
+}
+
+/// RelationGetTargetPageFreeSpace
+///      Returns the relation's desired freespace per page in bytes.
+///
+/// ```c
+/// #define RelationGetTargetPageFreeSpace(relation, defaultff) \
+///     (BLCKSZ * (100 - RelationGetFillFactor(relation, defaultff)) / 100)
+/// ```
+///
+/// Computed in int; callers convert the result to Size.  The fill factor is
+/// 10 to 100 (reloptions), so the product cannot overflow.
+#[inline(always)]
+pub unsafe fn RelationGetTargetPageFreeSpace(relation: Relation, defaultff: c_int) -> c_int {
+    BLCKSZ * (100 - RelationGetFillFactor(relation, defaultff)) / 100
+}

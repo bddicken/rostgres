@@ -169,6 +169,55 @@ pub unsafe fn pg_popcount(mut buf: *const c_char, mut bytes: c_int) -> uint64 {
     return pg_popcount_optimized(buf, bytes);
 }
 
+/// Returns the number of 1-bits in buf after applying the mask to each byte.
+///
+/// Similar to pg_popcount(), we only take on the function pointer overhead
+/// when it's likely to be faster.
+///
+/// ```c
+/// static inline uint64
+/// pg_popcount_masked(const char *buf, int bytes, uint8 mask)
+/// {
+///     if (bytes < 8)
+///     {
+///         uint64      popcnt = 0;
+///
+///         while (bytes--)
+///             popcnt += pg_number_of_ones[(unsigned char) *buf++ & mask];
+///         return popcnt;
+///     }
+///
+///     return pg_popcount_masked_optimized(buf, bytes, mask);
+/// }
+/// ```
+///
+/// The byte and the mask are both promoted to int for the `&`.
+#[inline(always)]
+pub unsafe fn pg_popcount_masked(mut buf: *const c_char, mut bytes: c_int, mask: uint8) -> uint64 {
+    /*
+     * We set the threshold to the point at which we'll first use special
+     * instructions in the optimized version.
+     */
+    if bytes < 8 {
+        let mut popcnt: uint64 = 0;
+
+        /* while (bytes--): bytes is not read after the loop */
+        while bytes != 0 {
+            bytes = bytes.wrapping_sub(1);
+            popcnt +=
+                pg_number_of_ones[(*buf as c_uchar as c_int & mask as c_int) as usize] as uint64;
+            buf = buf.add(1);
+        }
+        return popcnt;
+    }
+
+    /* the same choice between a function pointer and a function as pg_popcount() */
+    #[cfg(any(HAVE_X86_64_POPCNTQ, USE_SVE_POPCNT_WITH_RUNTIME_CHECK))]
+    return pg_popcount_masked_optimized.unwrap_unchecked()(buf, bytes, mask);
+    #[cfg(not(any(HAVE_X86_64_POPCNTQ, USE_SVE_POPCNT_WITH_RUNTIME_CHECK)))]
+    return pg_popcount_masked_optimized(buf, bytes, mask);
+}
+
 /// ```c
 /// static inline uint32
 /// pg_rotate_right32(uint32 word, int n)

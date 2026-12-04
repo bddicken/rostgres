@@ -479,3 +479,17 @@ pub unsafe fn PageSetPrunable(page: Page, xid: TransactionId) {
 pub unsafe fn PageClearPrunable(page: Page) {
     (*(page as PageHeader)).pd_prune_xid = InvalidTransactionId;
 }
+
+/// ```c
+/// static inline bool
+/// PageIsAllVisible(const PageData *page)
+/// {
+///     return ((const PageHeaderData *) page)->pd_flags & PD_ALL_VISIBLE;
+/// }
+/// ```
+///
+/// pd_flags (uint16) is promoted to int; the int result converts to bool.
+#[inline(always)]
+pub unsafe fn PageIsAllVisible(page: *const PageData) -> bool {
+    ((*(page as *const PageHeaderData)).pd_flags as c_int & PD_ALL_VISIBLE) != 0
+}

@@ -960,3 +960,51 @@ pub unsafe fn HeapTupleHeaderSetHotUpdated(tup: *mut HeapTupleHeaderData) {
 pub unsafe fn HeapTupleHeaderClearHotUpdated(tup: *mut HeapTupleHeaderData) {
     (*tup).t_infomask2 = ((*tup).t_infomask2 as c_int & !HEAP_HOT_UPDATED) as uint16;
 }
+
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderIndicatesMovedPartitions(const HeapTupleHeaderData *tup)
+/// {
+///     return ItemPointerIndicatesMovedPartitions(&tup->t_ctid);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderIndicatesMovedPartitions(tup: *const HeapTupleHeaderData) -> bool {
+    ItemPointerIndicatesMovedPartitions(&raw const (*tup).t_ctid)
+}
+
+/// Note that we stop considering a tuple HOT-updated as soon as it is known
+/// aborted or the would-be updating transaction is known aborted.  For best
+/// efficiency, check tuple visibility before using this function, so that the
+/// INVALID bits will be as up to date as possible.
+///
+/// ```c
+/// static inline bool
+/// HeapTupleHeaderIsHotUpdated(const HeapTupleHeaderData *tup)
+/// {
+///     return
+///         (tup->t_infomask2 & HEAP_HOT_UPDATED) != 0 &&
+///         (tup->t_infomask & HEAP_XMAX_INVALID) == 0 &&
+///         !HeapTupleHeaderXminInvalid(tup);
+/// }
+/// ```
+///
+/// t_infomask2 and t_infomask (uint16) are promoted to int before the masks.
+#[inline(always)]
+pub unsafe fn HeapTupleHeaderIsHotUpdated(tup: *const HeapTupleHeaderData) -> bool {
+    ((*tup).t_infomask2 as c_int & HEAP_HOT_UPDATED) != 0
+        && ((*tup).t_infomask as c_int & HEAP_XMAX_INVALID) == 0
+        && !HeapTupleHeaderXminInvalid(tup)
+}
+
+/// ```c
+/// static inline bool
+/// HeapTupleIsHotUpdated(const HeapTupleData *tuple)
+/// {
+///     return HeapTupleHeaderIsHotUpdated(tuple->t_data);
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn HeapTupleIsHotUpdated(tuple: *const HeapTupleData) -> bool {
+    HeapTupleHeaderIsHotUpdated((*tuple).t_data)
+}

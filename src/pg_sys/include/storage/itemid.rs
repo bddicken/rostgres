@@ -31,6 +31,18 @@ pub unsafe fn ItemIdGetOffset(itemId: *const ItemIdData) -> c_int {
     ItemIdData::lp_off_raw(itemId) as c_int
 }
 
+/// ItemIdGetRedirect
+/// In a REDIRECT pointer, lp_off holds offset number for next line pointer
+///
+/// ```c
+/// #define ItemIdGetRedirect(itemId) \
+///    ((itemId)->lp_off)
+/// ```
+#[inline(always)]
+pub unsafe fn ItemIdGetRedirect(itemId: *const ItemIdData) -> c_int {
+    ItemIdData::lp_off_raw(itemId) as c_int
+}
+
 /// ItemIdIsUsed
 ///      True iff item identifier is in use.
 ///

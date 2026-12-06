@@ -333,11 +333,11 @@ E027	E	src/backend/storage/lmgr	1	1939	1	done	lwlock.c
 E028	E	src/backend/storage/lmgr	1	2143	1	done	proc.c
 E029	E	src/backend/storage/lmgr	1	4898	1	done	lock.c
 E030	E	src/backend/storage/lmgr	1	4993	1	done	predicate.c
-E031	E	src/backend/access/rmgrdesc	5	254	0	todo	seqdesc.c relmapdesc.c logicalmsgdesc.c committsdesc.c genericdesc.c
-E032	E	src/backend/access/rmgrdesc	5	297	0	todo	tblspcdesc.c clogdesc.c smgrdesc.c rmgrdesc_utils.c replorigindesc.c
-E033	E	src/backend/access/rmgrdesc	5	537	0	todo	dbasedesc.c mxactdesc.c brindesc.c gistdesc.c standbydesc.c
-E034	E	src/backend/access/rmgrdesc	5	1192	0	todo	spgdesc.c hashdesc.c gindesc.c nbtdesc.c xlogdesc.c
-E035	E	src/backend/access/rmgrdesc	2	992	0	todo	heapdesc.c xactdesc.c
+E031	E	src/backend/access/rmgrdesc	5	254	5	done	seqdesc.c relmapdesc.c logicalmsgdesc.c committsdesc.c genericdesc.c
+E032	E	src/backend/access/rmgrdesc	5	297	5	done	tblspcdesc.c clogdesc.c smgrdesc.c rmgrdesc_utils.c replorigindesc.c
+E033	E	src/backend/access/rmgrdesc	5	537	5	done	dbasedesc.c mxactdesc.c brindesc.c gistdesc.c standbydesc.c
+E034	E	src/backend/access/rmgrdesc	5	1192	5	done	spgdesc.c hashdesc.c gindesc.c nbtdesc.c xlogdesc.c
+E035	E	src/backend/access/rmgrdesc	2	992	2	done	heapdesc.c xactdesc.c
 E036	E	src/backend/access/common	5	815	5	done	scankey.c bufmask.c printsimple.c session.c relation.c
 E037	E	src/backend/access/common	5	1793	5	done	tupconvert.c syncscan.c attmap.c toast_compression.c printtup.c
 E038	E	src/backend/access/common	4	2453	4	done	indextuple.c tidstore.c toast_internals.c detoast.c
@@ -392,7 +392,7 @@ E086	E	src/backend/access/heap	1	2726	1	done	heapam_handler.c
 E087	E	src/backend/access/heap	1	2793	1	done	pruneheap.c
 E088	E	src/backend/access/heap	1	3914	1	done	vacuumlazy.c
 E089	E	src/backend/access/heap	1	9556	1	done	heapam.c
-E090	E	src/backend/access/transam	5	757	4	partial	twophase_rmgr.c xlogbackup.c xlogstats.c rmgr.c transam.c
+E090	E	src/backend/access/transam	5	757	5	done	twophase_rmgr.c xlogbackup.c xlogstats.c rmgr.c transam.c
 E091	E	src/backend/access/transam	4	2170	4	done	subtrans.c generic_xlog.c xlogwait.c timeline.c
 E092	E	src/backend/access/transam	3	2290	3	done	varsup.c xlogarchive.c xlogfuncs.c
 E093	E	src/backend/access/transam	2	2105	2	done	commit_ts.c xlogutils.c
@@ -433,25 +433,23 @@ F001	F	src/backend/jit	1	191	1	done	jit.c
 F002	F	src/backend/snowball	1	362	1	done	dict_snowball.c
 G001	G	src/timezone	2	1079	2	done	pgtz.c strftime.c
 G002	G	src/timezone	1	2037	0	todo	localtime.c
-G003	G	src/timezone	1	4022	0	todo	zic.c
-G004	G	src/common	5	355	0	todo	link-canary.c archive.c kwlookup.c file_perm.c username.c
-G005	G	src/common	5	658	0	todo	pgfnames.c rmtree.c percentrepl.c psprintf.c wait_error.c
-G006	G	src/common	5	879	0	todo	string.c md5_common.c restricted_token.c pg_get_line.c sprompt.c
-G007	G	src/common	5	1162	0	todo	config_info.c relpath.c checksum_helper.c base64.c ip.c
-G008	G	src/common	5	1646	0	todo	controldata_utils.c pg_prng.c scram-common.c binaryheap.c fe_memutils.c
-G009	G	src/common	5	1967	0	todo	logging.c hmac_openssl.c cryptohash_openssl.c stringinfo.c instr_time.c
-G010	G	src/common	4	2082	0	todo	unicode_case.c unicode_category.c compression.c encnames.c
-G011	G	src/common	3	2058	0	todo	unicode_norm.c hashfn.c exec.c
-G012	G	src/common	3	2440	0	todo	file_utils.c f2s.c pg_lzcompress.c
-G013	G	src/common	2	2025	0	todo	parse_manifest.c d2s.c
-G014	G	src/common	1	1239	0	todo	saslprep.c
-G015	G	src/common	1	1346	0	todo	blkreftable.c
-G016	G	src/common	1	2024	0	todo	wchar.c
-G017	G	src/common	1	2579	0	todo	jsonapi.c
-G018	G	src/port	5	257	0	todo	qsort.c quotes.c pgsleep.c pgstrsignal.c noblock.c
-G019	G	src/port	5	445	0	todo	explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c pgcheckdir.c pgstrcasecmp.c
-G020	G	src/port	5	789	0	todo	pg_getopt_ctx.c pg_numa.c pg_crc32c_armv8_choose.c pgmkdirp.c pg_strong_random.c
-G021	G	src/port	5	1162	0	todo	pg_bitutils.c pg_crc32c_armv8.c pqsignal.c tar.c inet_net_ntop.c
-G022	G	src/port	4	1535	0	todo	strerror.c pg_localeconv_r.c chklocale.c pg_popcount_aarch64.c
-G023	G	src/port	1	1165	0	todo	path.c
-G024	G	src/port	1	1515	0	todo	snprintf.c
+G003	G	src/common	5	355	0	todo	link-canary.c archive.c kwlookup.c file_perm.c username.c
+G004	G	src/common	5	658	1	partial	pgfnames.c rmtree.c percentrepl.c psprintf.c wait_error.c
+G005	G	src/common	5	947	0	todo	string.c md5_common.c pg_get_line.c config_info.c relpath.c
+G006	G	src/common	5	1341	0	todo	checksum_helper.c base64.c ip.c controldata_utils.c pg_prng.c
+G007	G	src/common	5	1860	0	todo	scram-common.c binaryheap.c hmac_openssl.c cryptohash_openssl.c stringinfo.c
+G008	G	src/common	4	1914	0	todo	instr_time.c unicode_case.c unicode_category.c compression.c
+G009	G	src/common	3	1937	0	todo	encnames.c unicode_norm.c hashfn.c
+G010	G	src/common	3	2266	0	todo	exec.c file_utils.c f2s.c
+G011	G	src/common	2	1836	0	todo	pg_lzcompress.c parse_manifest.c
+G012	G	src/common	2	2315	0	todo	d2s.c saslprep.c
+G013	G	src/common	1	1346	0	todo	blkreftable.c
+G014	G	src/common	1	2024	0	todo	wchar.c
+G015	G	src/common	1	2579	0	todo	jsonapi.c
+G016	G	src/port	5	257	1	partial	qsort.c quotes.c pgsleep.c pgstrsignal.c noblock.c
+G017	G	src/port	5	445	0	todo	explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c pgcheckdir.c pgstrcasecmp.c
+G018	G	src/port	5	789	0	todo	pg_getopt_ctx.c pg_numa.c pg_crc32c_armv8_choose.c pgmkdirp.c pg_strong_random.c
+G019	G	src/port	5	1162	0	todo	pg_bitutils.c pg_crc32c_armv8.c pqsignal.c tar.c inet_net_ntop.c
+G020	G	src/port	4	1535	0	todo	strerror.c pg_localeconv_r.c chklocale.c pg_popcount_aarch64.c
+G021	G	src/port	1	1165	0	todo	path.c
+G022	G	src/port	1	1515	0	todo	snprintf.c

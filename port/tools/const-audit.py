@@ -113,7 +113,7 @@ for name in constants:
 
 # every hand-written Rust file that could use a constant
 sources = []
-for pattern in ("src/backend/**/*.rs", "src/timezone/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs",
+for pattern in ("src/backend/**/*.rs", "src/timezone/**/*.rs", "src/common/**/*.rs", "src/port/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs",
                 "src/pl/**/*.rs"):  # src/pl: added by p1
     sources += glob.glob(os.path.join(TOP, pattern), recursive=True)
 # and the Rust that generator scripts write into the build directory for a

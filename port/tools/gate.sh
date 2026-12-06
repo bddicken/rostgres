@@ -6,7 +6,9 @@
 # In order, stopping at the first failure:
 #   1. formatting and lints
 #   2. build and install (the link step catches a ported function whose C
-#      file is still in the build, and a deleted C file with no port)
+#      file is still in the build, and a deleted C file with no port;
+#      shared-c-check, before postgres is linked, does the same for a file
+#      whose C stays for the frontend programs: port/RULES.md section 13)
 #   3. no ported file uses a macro constant whose C type bindgen lost,
 #      every PG_TRY block has the shape port/RULES.md gives, and every
 #      loadable module built from Rust exports what its exports.txt and
@@ -14,7 +16,7 @@
 #   4. wire-level replay of the regression suite against the oracle
 #   5. the behavior suite: our scenario tests, oracle against this tree
 #   6. every upstream test suite        (skipped with --quick)
-#   7. ledger and queue regenerated
+#   7. ledger and queue regenerated, and port/shared-c.tsv held against the C files
 set -eu
 
 top=$(cd "$(dirname "$0")/../.." && pwd)
@@ -68,7 +70,7 @@ if ! $quick; then
 fi
 
 step "ledger and queue"
-python3 port/tools/ledger.py >/dev/null
+python3 port/tools/ledger.py >build/ledger.log || { grep -E '^(MISSING|SHARED):' build/ledger.log; exit 1; }
 python3 port/tools/queue.py | tail -1
 echo
 echo "gate passed"

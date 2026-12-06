@@ -136,6 +136,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_common"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_executor"
 version = "19.0.0"
 dependencies = [
@@ -228,6 +235,13 @@ dependencies = [
 
 [[package]]
 name = "be_partitioning"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "be_pgport"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -673,6 +687,7 @@ dependencies = [
  "be_bootstrap",
  "be_catalog",
  "be_commands",
+ "be_common",
  "be_executor",
  "be_foreign",
  "be_jit",
@@ -687,6 +702,7 @@ dependencies = [
  "be_optimizer_util",
  "be_parser",
  "be_partitioning",
+ "be_pgport",
  "be_port",
  "be_postmaster",
  "be_regex",

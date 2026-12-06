@@ -103,6 +103,12 @@ behaviour is defined, including the ones that look like accidents.
   `va_start`; the callee consumes the copy. The callee is declared as section
   4 says. Run on arm64 macOS and arm64 Linux; right for x86-64 by the
   toolchain's own description of `VaList`, where nothing has run it.
+- Where the C calls `va_start(ap, last)` more than once and reads the list
+  itself (`replace_percent_placeholders` in `percentrepl.c`), the variadic
+  parameter is kept unread in a `ManuallyDrop<VaList>`; each `va_start` is
+  `ap = ManuallyDrop::new((*args).clone())`, each `va_arg` is
+  `ap.next_arg::<T>()`, and `va_end` is `ManuallyDrop::drop(&mut ap)` at the
+  C's place.
 
 ## 4. Headers and `pg_sys`
 
@@ -331,7 +337,7 @@ behaviour is defined, including the ones that look like accidents.
   and are re-exported from that module only. Where the main bindings keep
   the struct opaque, exported functions use `pg_sys::<name>` in their
   signatures and convert the pointer, as for a struct defined in the `.c`.
-  A crate outside `src/backend` (`src/timezone`) names `config_cfgs.rs` by
+  A crate outside `src/backend` (`src/timezone`, `src/common`, `src/port`) names `config_cfgs.rs` by
   its own relative path, is listed in the root `Cargo.toml` and
   `src/backend/Cargo.toml`, and is pulled in by `src/backend/crate.rs` like
   any other. `port/tools/try-audit.py`, `const-audit.py` and `postmerge.py`
@@ -1092,3 +1098,109 @@ every name and value, pads short initialisers with zeros as C does,
 rejects anything it does not know, and leaves the range checks to the
 Rust compiler; the twelve modules' tables were compared byte for byte
 with the C compiler's.
+
+## 13. Files that frontend programs also compile
+
+The server links the Rust port of such a file; the C file stays in the
+tree, unchanged, and is compiled only for the frontend programs and
+libraries, which are C (`port/DECISIONS.md`, decision 3). They are the
+files of `src/common` and `src/port` that the server compiles, the 22 of
+`access/rmgrdesc`, `xlogreader.c`, `xlogstats.c` and
+`src/timezone/localtime.c`. The files of those directories that the
+server does not compile at all (`zic.c`, `fe_memutils.c`, `logging.c`,
+`restricted_token.c`, `sprompt.c`: decision 4) are not ported, and
+`land.py` refuses them.
+
+**What is ported.** What the server compiles, and nothing else:
+
+- The configuration is the server's: `FRONTEND` is not defined, and
+  neither are the frontend variants' own definitions
+  (`USE_PRIVATE_ENCODING_FUNCS` of `libpgcommon`, `JSONAPI_USE_PQEXPBUFFER`
+  of `libpgcommon_shlib`). Of each `#ifdef FRONTEND` and `#ifndef
+  FRONTEND`, only the server's side is ported. Where the C has a frontend
+  arm (the `#else` of an `#ifndef FRONTEND`, an `#ifdef FRONTEND` block, a
+  function that exists only under `FRONTEND`, the `postgres_fe.h` side of
+  the includes), the Rust has this one line in its place, at its
+  indentation:
+  `// FRONTEND: not ported; the C file is kept for frontend programs (port/DECISIONS.md, 3).`
+  An `#ifdef FRONTEND` in a header (`XLogStats`'s `startptr` and
+  `endptr`) needs nothing: bindgen reads the headers as the server
+  compiles them.
+- The header comment's "Ported from" sentence says that the C file stays
+  for the frontend programs (`percentrepl.rs`).
+- Exported names are the C's, as everywhere, and no more: the Rust
+  defines exactly the global symbols that the server's build of the C
+  defines on that platform. A function that both sides call is one name;
+  in the server it is the Rust, in a frontend program the C.
+- A file that Meson compiles only on some platforms or configurations (the
+  replacement functions of `replace_funcs_neg`, the CRC files of
+  `replace_funcs_pos`, the three files of decision 14) is declared in its
+  `crate.rs` under the `cfg` of the `pg_config.h` symbol that Meson tests
+  (`#[cfg(not(HAVE_EXPLICIT_BZERO))]`, `#[cfg(USE_ARMV8_CRC32C)]`), with
+  the symbol added to `CONFIG_CFGS` in `src/pg_sys/build.rs`, so that the
+  crate compiles the Rust exactly where Meson compiled the C for the
+  server. Its name in `pgport_sources_rust` and its line in
+  `port/shared-c.tsv` are not conditional: Meson matches the list by name
+  and ignores a name that it does not compile on this platform. The Rust
+  is checked only on the platform that compiles it, so such a file is
+  built and tested on that platform (decision 14: the Linux container).
+- A file that a sub-library compiles with flags of its own gets their
+  effect from the build, never written in by hand: `config_info.c`'s
+  `VAL_*` strings through a file generated into the build directory (none
+  exists yet; its porter adds it), and the `crc` sub-library's CPU flags
+  (`cflags_crc`) as `#[target_feature(enable = "...")]` on that file's
+  functions only. A file that includes a generated table (`keywords.c`:
+  `kwlist_d.h`) takes it from the generator's Rust output
+  (`gen_keywordlist.pl --rust`), as `pl_scanner.rs` does.
+
+**Landing.** `port/tools/land.py --shared PATH.c`, once the `.rs` is
+written:
+
+- adds the file to the server's list of files it takes from Rust:
+  `backend_sources_rust` in `src/backend/meson.build` for `src/backend`
+  and `src/timezone`, `common_sources_rust` in `src/common/meson.build`,
+  `pgport_sources_rust` in `src/port/meson.build`; one list per place,
+  whichever list or sub-library of that place compiles the file. The
+  frontend programs' own lists (`rmgr_desc_sources`, `xlogreader_sources`,
+  `timezone_localtime_source`, the frontend variants of `libpgcommon` and
+  `libpgport`) are not touched;
+- adds `pub mod <name>;` to the directory's `crate.rs` (a `cfg` above it,
+  where one is needed, is added by hand);
+- adds the file, with the SHA-256 of the C file, to `port/shared-c.tsv`.
+
+The C file is neither changed nor deleted. Without `--shared`, `land.py`
+refuses a file that looks shared; with it, a file of `src/backend` or
+`src/timezone` that does not.
+
+**What the build checks.** `port/tools/shared-c-check.py` runs before
+`postgres` is linked. It reads the listed files compiled once more as the
+server compiles them, with each sub-library's own flags, into libraries
+that nothing links (`postgres_rust_c`, `libpgcommon_srv_c`,
+`libpgport_srv_c`), and fails the build when:
+
+- Meson leaves out of the server a file that `port/shared-c.tsv` does not
+  list;
+- the Rust library does not define every global symbol that the server's
+  build of a listed file defines;
+- a C library that the server links on demand (`libpgcommon_srv`,
+  `libpgport_srv`) still defines a symbol that the Rust defines: the
+  linker would take the Rust and drop the C without a word;
+- `be_common`, `be_pgport` or `be_access_rmgrdesc` defines an unmangled
+  global symbol that no listed file's C defines in this build: an export
+  the C does not have, or the Rust of a file that Meson does not compile
+  on this platform.
+
+A backend file left in `postgres_lib` beside its Rust is a duplicate
+symbol at the link.
+
+**Later changes to the C.** `port/tools/ledger.py` (and so the gate) fails
+when a listed C file differs from its checksum, is gone, or has no `.rs`
+next to it, and when a C file of `src/common` or `src/port` has a `.rs`
+next to it but is not listed. An upstream change to a listed C file is
+made to the Rust in the same commit, and the file's line in
+`port/shared-c.tsv` gets the new checksum (`shasum -a 256 PATH.c` on
+macOS, `sha256sum PATH.c` on Linux). The ledger counts a listed file with
+its `.rs` as `ported`.
+
+**To reverse** (decision 3): remove the file's name from the Meson list,
+its `pub mod` line and its line of `port/shared-c.tsv`.

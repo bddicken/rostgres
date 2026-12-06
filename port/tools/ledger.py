@@ -9,7 +9,11 @@ One line per hand-written C file of the server, tab separated:
     path          source file, as in pristine PostgreSQL
     status        c          still C
                   ported     the .c file is gone and a .rs file of the same
-                             name is in its place
+                             name is in its place; or, for a file that
+                             frontend programs also compile, it is listed
+                             in port/shared-c.tsv and its .rs is next to it
+                             (the server links the Rust, the frontend
+                             programs the C: port/DECISIONS.md, decision 3)
                   staged     the .rs file is written, but the .c file has to
                              stay because C that is not ported yet #includes
                              it (levenshtein.c, by varlena.c); the Rust comes
@@ -22,6 +26,10 @@ One line per hand-written C file of the server, tab separated:
                              file is not in the queue
                   generated  machine-generated; to be regenerated as Rust
                              rather than ported by hand
+                  frontend   not part of the server: compiled only into
+                             frontend programs or libraries; stays C
+                             (port/DECISIONS.md, decision 4); such a file
+                             is not in the queue
                   MISSING    the .c file is gone and nothing replaced it
     text_lines    lines in the C file
     exec_lines    executable lines, as the compiler counts them
@@ -36,9 +44,17 @@ coverage baseline in port/coverage.tsv (see port/tools/coverage.py), and the
 working tree.  The three hand-maintained columns are carried over from the
 existing ledger.
 
+"--check" (and the plain run, by its exit status) also fails when
+port/shared-c.tsv and the tree disagree: a listed C file is gone, or has
+no .rs next to it, or differs from the checksum the list gives (the C
+changed after the port: make the same change to the Rust, then update the
+checksum); or a C file of src/common or src/port has a .rs next to it but
+is not listed.
+
 Only the standard library is used, so this runs with any Python 3.
 """
 
+import hashlib
 import os
 import sys
 
@@ -46,6 +62,7 @@ TOP = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)
 ORACLE = os.path.join(TOP, ".oracle", "src")
 LEDGER = os.path.join(TOP, "port", "ledger.tsv")
 COVERAGE = os.path.join(TOP, "port", "coverage.tsv")
+SHARED = os.path.join(TOP, "port", "shared-c.tsv")
 
 # What "the server" means for now: the backend and the code it shares with
 # frontend programs, plus PL/pgSQL.  Client programs, libpq, contrib and the
@@ -59,6 +76,17 @@ SCOPE = [
 ]
 
 GENERATED = ["src/backend/snowball/libstemmer/"]
+
+# Files in SCOPE that are not part of the server (port/DECISIONS.md,
+# decision 4): zic is a program, the others are compiled only into the
+# frontend libraries.  They stay C.
+FRONTEND = [
+    "src/timezone/zic.c",
+    "src/common/fe_memutils.c",
+    "src/common/logging.c",
+    "src/common/restricted_token.c",
+    "src/common/sprompt.c",
+]
 
 COLUMNS = [
     "path",
@@ -97,9 +125,58 @@ def group_of(path):
     return "/".join(parts[:2])
 
 
+def read_shared():
+    """{path: sha256} from port/shared-c.tsv."""
+    rows = {}
+    if os.path.exists(SHARED):
+        with open(SHARED, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("#") or not line.strip():
+                    continue
+                fields = line.rstrip("\n").split("\t")
+                rows[fields[0]] = fields[1] if len(fields) > 1 else ""
+    return rows
+
+
+def check_shared():
+    """Problems with port/shared-c.tsv against the tree, as messages."""
+    problems = []
+    shared = read_shared()
+    for path, digest in sorted(shared.items()):
+        full = os.path.join(TOP, path)
+        if not os.path.exists(full):
+            problems.append(f"{path}: listed in port/shared-c.tsv, but the C file is gone")
+            continue
+        if not os.path.exists(full[:-2] + ".rs"):
+            problems.append(f"{path}: listed in port/shared-c.tsv, but has no .rs next to it")
+        with open(full, "rb") as f:
+            now = hashlib.sha256(f.read()).hexdigest()
+        if now != digest:
+            problems.append(
+                f"{path}: the C file changed since it was ported (sha256 {now}, "
+                f"port/shared-c.tsv has {digest}): make the same change to the Rust"
+            )
+    # A port in src/common or src/port whose C is still there but not
+    # listed: landed without --shared, or not landed at all.
+    for scope in ("src/common", "src/port"):
+        for root, dirs, files in os.walk(os.path.join(TOP, scope)):
+            dirs.sort()
+            for name in sorted(files):
+                if not name.endswith(".rs") or name in ("crate.rs", "build.rs"):
+                    continue
+                c = os.path.relpath(os.path.join(root, name[:-3] + ".c"), TOP)
+                if os.path.exists(os.path.join(TOP, c)) and c not in shared:
+                    problems.append(
+                        f"{c}: has a .rs next to it but is not in port/shared-c.tsv: "
+                        f"land it with port/tools/land.py --shared"
+                    )
+    return problems
+
+
 def build():
     coverage = {row["path"]: row for row in read_tsv(COVERAGE)}
     previous = {row["path"]: row for row in read_tsv(LEDGER)}
+    shared = read_shared()
 
     rows = []
     for scope in SCOPE:
@@ -118,6 +195,10 @@ def build():
                 cov = coverage.get(rel)
                 if not here_c:
                     status = "ported" if here_rs else "MISSING"
+                elif rel in shared and here_rs:
+                    status = "ported"
+                elif rel in FRONTEND:
+                    status = "frontend"
                 elif any(rel.startswith(g) for g in GENERATED):
                     status = "generated"
                 elif here_rs:
@@ -195,7 +276,10 @@ def summary(rows):
     missing = [r["path"] for r in rows if r["status"] == "MISSING"]
     for path in missing:
         print(f"MISSING: {path} was removed but there is no .rs file in its place")
-    return not missing
+    problems = check_shared()
+    for problem in problems:
+        print(f"SHARED: {problem}")
+    return not missing and not problems
 
 
 def main():
@@ -204,9 +288,12 @@ def main():
     rows = build()
     text = render(rows)
     if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        problems = check_shared()
         current = open(LEDGER, encoding="utf-8").read() if os.path.exists(LEDGER) else ""
         if current != text:
-            sys.exit("port/ledger.tsv is out of date: run port/tools/ledger.py")
+            problems.append("port/ledger.tsv is out of date: run port/tools/ledger.py")
+        if problems:
+            sys.exit("\n".join(problems))
         return
     with open(LEDGER, "w", encoding="utf-8") as f:
         f.write(text)

@@ -505,6 +505,9 @@ const BLOCKLIST: &[&str] = &[
     // calls pg_vfprintf through port.h's vfprintf)
     "pg_vfprintf",
     "vwrite_stderr",
+    // added by s1
+    // access/xact.h: offsetof and sizeof, size_t in C
+    "MinSizeOfXactCommit",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen

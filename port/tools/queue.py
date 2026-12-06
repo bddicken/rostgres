@@ -111,8 +111,11 @@ ORDER = [
     ("F", "src/backend/snowball/"),
     ("F", "src/backend/"),
     # G: code shared with frontend programs.  These files are compiled into
-    # client tools as well, so the C cannot be deleted until the Rust also
-    # builds for them.
+    # client tools as well, so the C is kept for them and the server links
+    # the Rust (port/DECISIONS.md, decision 3; port/tools/land.py --shared).
+    # Files of these directories that the server does not compile at all
+    # (zic.c, fe_memutils.c and the rest: decision 4) have the status
+    # "frontend" in the ledger and are not queued.
     ("G", "src/timezone/"),
     ("G", "src/common/"),
     ("G", "src/port/"),
@@ -135,7 +138,7 @@ def build():
     buckets = {}
     unassigned = []
     for row in read_ledger():
-        if row["status"] in ("not-built", "generated"):
+        if row["status"] in ("not-built", "generated", "frontend"):
             continue
         for index, (phase, prefix) in enumerate(ORDER):
             if row["path"].startswith(prefix):

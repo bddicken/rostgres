@@ -70,17 +70,49 @@ for l in L:
     out.append(l)
 open(p, "w").write("\n".join(out))
 # 5. crate.rs module lists: only where a conflict is left; unite and sort the conflict region
-for top in ("src/backend", "src/timezone", "src/pl"):  # src/pl: added by p1
+for top in ("src/backend", "src/timezone", "src/common", "src/port", "src/pl"):  # src/pl: added by p1
     for root, d, files in os.walk(top):
         if "crate.rs" in files:
             p = os.path.join(root, "crate.rs"); s = open(p).read()
             if "<<<<<<< ours" in s:
                 def f(m):
-                    lines = sorted(set((m.group(1) + m.group(2)).strip("\n").split("\n")))
-                    return "\n".join(lines) + "\n"
+                    # a #[cfg]/#[path] line stays with the module after it
+                    units, attrs = [], []
+                    for l in (m.group(1) + m.group(2)).strip("\n").split("\n"):
+                        if l.startswith("#["):
+                            attrs.append(l)
+                        else:
+                            units.append("\n".join(attrs + [l]))
+                            attrs = []
+                    units = sorted(set(units), key=lambda u: u.split("\n")[-1])
+                    return "\n".join(units + attrs) + "\n"
                 open(p, "w").write(pat.sub(f, s)); print("module list united", p)
-# 6. anything still carrying conflict markers
+# 6. shared C files (port/RULES.md section 13): port/shared-c.tsv and the
+#    three Meson lists of the files the server takes from Rust are sorted
+#    lists; a conflict left in them is united and sorted
+p = "port/shared-c.tsv"
+if os.path.exists(p):
+    s = open(p).read()
+    if "<<<<<<< ours" in s:
+        s = pat.sub(lambda m: m.group(1) + m.group(2), s)
+        head = [l for l in s.split("\n") if l.startswith("#")]
+        rows = sorted(set(l for l in s.split("\n") if l and not l.startswith("#")))
+        open(p, "w").write("\n".join(head + rows) + "\n"); print("united", p)
+entry = r"(?:  '[^']*',\n)*"
+lst = re.compile(r"<<<<<<< ours\n(" + entry + r")=======\n(" + entry + r")>>>>>>> theirs\n")
+for p, var in (("src/backend/meson.build", "backend_sources_rust"),
+               ("src/common/meson.build", "common_sources_rust"),
+               ("src/port/meson.build", "pgport_sources_rust")):
+    s = open(p).read()
+    m = re.search(r"^" + var + r" = (?:files\(|\[)\n((?:.*\n)*?)(?:\)|\])\n", s, re.M)
+    if m and "<<<<<<< ours" in m.group(1):
+        body = lst.sub(lambda c: c.group(1) + c.group(2), m.group(1))
+        if "<<<<<<<" not in body:
+            body = "".join(sorted(set(re.findall(r"  '[^']*',\n", body))))
+            s = s[: m.start(1)] + body + s[m.end(1):]
+            open(p, "w").write(s); print("united", var, "in", p)
+# 7. anything still carrying conflict markers
 import subprocess as _sp
 _out = _sp.run(["git", "grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "src", "port", "Cargo.toml"], capture_output=True, text=True).stdout.strip()
-_wt = _sp.run("grep -rlE '^(<<<<<<< |>>>>>>> )' src/pg_sys src/backend src/pl --include=*.rs --include=*.h --include=*.toml --include=*.build 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
+_wt = _sp.run("grep -rlE '^(<<<<<<< |>>>>>>> )' src/pg_sys src/backend src/timezone src/common src/port src/pl --include=*.rs --include=*.h --include=*.toml --include=*.build 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
 if _out or _wt: print("CONFLICT MARKERS LEFT IN:\n" + "\n".join(sorted(set((_out + "\n" + _wt).split()))))

@@ -72,3 +72,18 @@ const _: () = assert!(SizeOfXLogRecordBlockCompressHeader == 2);
 const _: () = assert!(MaxSizeOfXLogRecordBlockHeader == 27);
 const _: () = assert!(SizeOfXLogRecordDataHeaderShort == 2);
 const _: () = assert!(SizeOfXLogRecordDataHeaderLong == 5);
+
+/* added by s1 */
+
+/// ```c
+/// #define BKPIMAGE_COMPRESSED(info) \
+///     ((info & (BKPIMAGE_COMPRESS_PGLZ | BKPIMAGE_COMPRESS_LZ4 | \
+///               BKPIMAGE_COMPRESS_ZSTD)) != 0)
+/// ```
+///
+/// The one caller passes a uint8, promoted to int, and uses the result as a
+/// truth value.
+#[inline(always)]
+pub fn BKPIMAGE_COMPRESSED(info: uint8) -> bool {
+    (info as c_int & (BKPIMAGE_COMPRESS_PGLZ | BKPIMAGE_COMPRESS_LZ4 | BKPIMAGE_COMPRESS_ZSTD)) != 0
+}

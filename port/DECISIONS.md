@@ -18,8 +18,8 @@ the commit is named), **left** (decided not to do within this job).
 |---|---|---|---|---|
 | 1 | 2026-12-06 | The stuck test server | Killed with `kill -9`, once, on the owner's word | done |
 | 2 | 2026-12-06 | What "the rewrite is done" means | Every hand-written C file that this build compiles into `postgres` or into a module the server loads is Rust | decided |
-| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs | decided |
-| 4 | 2026-12-06 | Files in the queue that are not part of the server | Stay C: `zic.c`, `fe_memutils.c`, `logging.c`, `restricted_token.c`, `sprompt.c` | left |
+| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs. The rule and the first 25 files are landed; 73 more are with porters | decided |
+| 4 | 2026-12-06 | Files in the queue that are not part of the server | Stay C: `zic.c`, `fe_memutils.c`, `logging.c`, `restricted_token.c`, `sprompt.c`; the ledger calls them `frontend` and no longer counts them | done |
 | 5 | 2026-12-06 | Loadable modules | Built from Rust, one crate per module | decided |
 | 6 | 2026-12-06 | `elog.c` | Ported like any other file | decided |
 | 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | decided |
@@ -81,6 +81,28 @@ own.
 
 **Cost:** two versions of 95 files until the client programs are ported.
 The checksum list is the guard.
+
+**How it was done** (s1; `port/RULES.md` section 13). Meson keeps three
+lists of the files the server takes from Rust: `backend_sources_rust` in
+`src/backend/meson.build` (files of `src/backend` and `src/timezone`,
+whichever list added them), `common_sources_rust` and
+`pgport_sources_rust` (each covering the directory's sub-libraries with
+flags of their own). The server's build leaves those files out; the
+frontend programs' lists are untouched. The same files are compiled once
+more as the server would, into libraries nothing links (`postgres_rust_c`,
+and the `_srv_c` variants of `libpgcommon` and `libpgport`), and
+`port/tools/shared-c-check.py` holds the Rust library against them before
+`postgres` is linked, with four checks: every object left out is listed in
+`port/shared-c.tsv`; the Rust defines every global symbol the server's C
+of a listed file defines; no on-demand C library of the server still
+defines a symbol the Rust defines; and the crates that hold only such
+ports (`be_common`, `be_pgport`, `be_access_rmgrdesc`) define nothing the
+listed files' C does not define on that platform. `port/shared-c.tsv`
+holds each listed file with the SHA-256 the C file had when it was
+ported, and `ledger.py` fails when they differ. `port/tools/land.py
+--shared` does a landing (the Meson list, the `pub mod`, the tsv line). The
+ledger counts such a file as `ported`; the five files of decision 4 have
+the status `frontend` and are not queued.
 
 **To reverse:** per file, put its name back into the Meson source list
 for the server and remove the `pub mod` line; the C file is still there.

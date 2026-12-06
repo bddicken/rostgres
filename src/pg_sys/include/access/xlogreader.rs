@@ -160,3 +160,23 @@ pub unsafe fn XLogRecGetTopXid(decoder: *mut XLogReaderState) -> TransactionId {
 pub unsafe fn XLogRecGetPrev(decoder: *mut XLogReaderState) -> XLogRecPtr {
     (*(*decoder).record).header.xl_prev
 }
+
+/* added by s1 */
+
+/// `#define XLogRecGetTotalLen(decoder) ((decoder)->record->header.xl_tot_len)`
+#[inline(always)]
+pub unsafe fn XLogRecGetTotalLen(decoder: *mut XLogReaderState) -> uint32 {
+    (*(*decoder).record).header.xl_tot_len
+}
+
+/// ```c
+/// #define XLogRecHasBlockData(decoder, block_id)      \
+///     ((decoder)->record->blocks[block_id].has_data)
+/// ```
+#[inline(always)]
+pub unsafe fn XLogRecHasBlockData(decoder: *mut XLogReaderState, block_id: c_int) -> bool {
+    (*(&raw mut (*(*decoder).record).blocks)
+        .cast::<DecodedBkpBlock>()
+        .offset(block_id as isize))
+    .has_data
+}

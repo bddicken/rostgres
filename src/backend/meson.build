@@ -45,6 +45,72 @@ backend_link_args = []
 backend_link_depends = []
 
 
+# Files that frontend programs also compile, whose server build is their
+# Rust port (port/shared-c.tsv; port/DECISIONS.md, decision 3).  postgres
+# leaves them out of what it compiles, wherever a subdirectory added them
+# (rmgr_desc_sources, xlogreader_sources, timezone_sources and the rest),
+# and links the Rust instead; the frontend programs that name them
+# (pg_waldump, pg_rewind, initdb) still compile the C.  The same files are
+# compiled once more as the server would compile them, into a library that
+# nothing links: it is what shared_c_check below holds the Rust library
+# against.  src/common and src/port keep lists of their own
+# (common_sources_rust, pgport_sources_rust).  port/tools/land.py adds to
+# this list.
+backend_sources_rust = files(
+  'access/rmgrdesc/brindesc.c',
+  'access/rmgrdesc/clogdesc.c',
+  'access/rmgrdesc/committsdesc.c',
+  'access/rmgrdesc/dbasedesc.c',
+  'access/rmgrdesc/genericdesc.c',
+  'access/rmgrdesc/gindesc.c',
+  'access/rmgrdesc/gistdesc.c',
+  'access/rmgrdesc/hashdesc.c',
+  'access/rmgrdesc/heapdesc.c',
+  'access/rmgrdesc/logicalmsgdesc.c',
+  'access/rmgrdesc/mxactdesc.c',
+  'access/rmgrdesc/nbtdesc.c',
+  'access/rmgrdesc/relmapdesc.c',
+  'access/rmgrdesc/replorigindesc.c',
+  'access/rmgrdesc/rmgrdesc_utils.c',
+  'access/rmgrdesc/seqdesc.c',
+  'access/rmgrdesc/smgrdesc.c',
+  'access/rmgrdesc/spgdesc.c',
+  'access/rmgrdesc/standbydesc.c',
+  'access/rmgrdesc/tblspcdesc.c',
+  'access/rmgrdesc/xactdesc.c',
+  'access/rmgrdesc/xlogdesc.c',
+  'access/transam/xlogstats.c',
+)
+
+backend_sources_rust_paths = []
+foreach f : backend_sources_rust
+  backend_sources_rust_paths += f.full_path()
+endforeach
+backend_sources_c = []
+foreach f : backend_sources
+  if f.full_path() not in backend_sources_rust_paths
+    backend_sources_c += f
+  endif
+endforeach
+backend_sources = backend_sources_c
+timezone_sources_c = []
+foreach f : timezone_sources
+  if f.full_path() not in backend_sources_rust_paths
+    timezone_sources_c += f
+  endif
+endforeach
+timezone_sources = timezone_sources_c
+
+postgres_rust_c = []
+if backend_sources_rust.length() > 0
+  postgres_rust_c = static_library('postgres_rust_c',
+    backend_sources_rust,
+    dependencies: backend_build_deps,
+    kwargs: internal_lib_args,
+  )
+endif
+
+
 # The Rust half of the backend.  Every ported subsystem is a crate next to
 # the C it replaces; src/backend/crate.rs gathers them into one static
 # library.  It is linked in whole rather than on demand for two reasons: a
@@ -85,6 +151,29 @@ else
   ]
 endif
 backend_link_depends += oxigres_backend
+
+# Linking the Rust library in whole makes a function that is both C and
+# Rust in postgres_lib a duplicate symbol.  It does not do that for the
+# static libraries linked on demand (libpgcommon_srv, libpgport_srv), and a
+# shared file whose C the server no longer compiles but whose Rust is
+# missing would fail the link only if postgres itself calls it, not if only
+# loadable modules do.  This check fails the build in both cases, before
+# postgres is linked: see port/tools/shared-c-check.py.
+shared_c_check = custom_target('shared_c_check',
+  output: 'shared-c-check.stamp',
+  depend_files: files('../../port/shared-c.tsv'),
+  command: [
+    python, files('../../port/tools/shared-c-check.py'),
+    '--nm', nm,
+    '--list', files('../../port/shared-c.tsv'),
+    '--stamp', '@OUTPUT@',
+    '--rust', oxigres_backend,
+    '--ported-c', postgres_rust_c, common_srv_c, pgport_srv_c,
+    '--server-c', common_srv, pgport_srv,
+  ],
+  build_by_default: false,
+)
+backend_link_depends += shared_c_check
 
 
 # On Windows also make the backend depend on dbghelp, for backtrace support

@@ -56,6 +56,17 @@ else
   )
 endif
 
+# Files whose server build is their Rust port (port/shared-c.tsv;
+# port/DECISIONS.md, decision 3).  The _srv variant leaves them out, of
+# common_sources and of the sub-libraries with flags of their own alike,
+# and the server links src/common/crate.rs instead; the frontend variants
+# compile them as before.  The _srv_c variant compiles them as the server
+# would, for port/tools/shared-c-check.py (src/backend/meson.build) only:
+# nothing links it.  port/tools/land.py adds to this list.
+common_sources_rust = [
+  'percentrepl.c',
+]
+
 common_kwlist = custom_target('kwlist',
   input: files('../include/parser/kwlist.h'),
   output: 'kwlist_d.h',
@@ -97,6 +108,24 @@ common_sources_cflags = {
   'config_info': config_info_sources
 }
 
+# Each list of sources, split into what the server compiles (_srv) and
+# what it takes from the Rust (_srv_c).
+common_sources_split = {}
+common_sources_rust_count = 0
+foreach listname, sources : {'': common_sources} + common_sources_cflags
+  srv = []
+  srv_c = []
+  foreach f : sources
+    if fs.name(f) in common_sources_rust
+      srv_c += f
+    else
+      srv += f
+    endif
+  endforeach
+  common_sources_split += {listname: {'_srv': srv, '_srv_c': srv_c}}
+  common_sources_rust_count += srv_c.length()
+endforeach
+
 
 # A few files are currently only built for frontend, not server.
 # logging.c is excluded from OBJS_FRONTEND_SHLIB (shared library) as
@@ -137,7 +166,13 @@ common_sources_frontend_static = [
 pgcommon = {}
 pgcommon_variants = {
   '_srv': internal_lib_args + {
-    'sources': common_sources + [lwlocknames_h] + [wait_event_types_h],
+    'sources': common_sources_split['']['_srv'] + [lwlocknames_h] + [wait_event_types_h],
+    'dependencies': [backend_common_code],
+  },
+  '_srv_c': internal_lib_args + {
+    # kwlist_d.h, which keywords.c includes, is generated before this
+    # variant compiles it, as for _srv
+    'sources': common_sources_split['']['_srv_c'] + [common_kwlist] + [lwlocknames_h] + [wait_event_types_h],
     'dependencies': [backend_common_code],
   },
   '': default_lib_args + {
@@ -159,11 +194,16 @@ pgcommon_variants = {
 }
 
 foreach name, opts : pgcommon_variants
+  # (an empty static library is an error on macOS)
+  if name == '_srv_c' and common_sources_rust_count == 0
+    continue
+  endif
 
   # Build internal static libraries for sets of files that need to be built
   # with different cflags
   cflag_libs = []
   foreach cflagname, sources : common_sources_cflags
+    sources = common_sources_split[cflagname].get(name, sources)
     if sources.length() == 0
       continue
     endif
@@ -193,13 +233,14 @@ foreach name, opts : pgcommon_variants
           opts.get('include_directories', []),
         ],
         'dependencies': opts['dependencies'] + [ssl],
-        'install': install_internal_static_lib and name != '_srv',
+        'install': install_internal_static_lib and not name.startswith('_srv'),
       }
     )
   pgcommon += {name: lib}
 endforeach
 
 common_srv = pgcommon['_srv']
+common_srv_c = pgcommon.get('_srv_c', [])
 common_shlib = pgcommon['_shlib']
 common_static = pgcommon['']
 

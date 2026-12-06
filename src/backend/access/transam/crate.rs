@@ -25,5 +25,6 @@ pub mod xlogfuncs;
 pub mod xloginsert;
 pub mod xlogprefetcher;
 pub mod xlogrecovery;
+pub mod xlogstats;
 pub mod xlogutils;
 pub mod xlogwait;

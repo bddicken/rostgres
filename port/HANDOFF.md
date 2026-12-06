@@ -76,9 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed the four Linux-only backend files,
-  `pgoutput.c` and three small modules (2026-12-06): 805 of
-  906 C
+  the commit that landed the first 25 shared files (2026-12-06):
+  830 of
+  901 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -102,7 +102,10 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed the Linux-only files and four modules (805 files, expected
+  landed the first shared files (830 files, expected result: the
+  first ELF build of the rule for files whose C stays for the frontend
+  programs, with its check), the Linux-only files and four modules
+  (`d5feedc2ce`, 805 files, expected
   result: the first run of the Rust POSIX semaphores under every Linux
   server; `test_aio` 7 of 7 with io_uring allowed), the Linux bindings
   fix (`6c444fc7c4`), the first two files of `plpgsql` (`9aa6cd50a5`,
@@ -204,7 +207,11 @@ tree's own build directory.
    `IPC::Run` module (the TAP tests need it; `pg-configure.sh` points Meson
    at Homebrew's perl). Docker (OrbStack here) for the Linux check. The
    workspace has no crates.io dependencies, so `cargo --offline` works from
-   a fresh clone.
+   a fresh clone. Meson must be 1.4 or newer: the shared-C rule
+   (`port/RULES.md` section 13) uses `file.full_path()` in
+   `src/backend/meson.build` and `fs.name()` on a `custom_target` in
+   `src/common/meson.build`, which older Meson rejects at configure time
+   (Homebrew has 1.12; the Docker image, Debian trixie, has 1.7).
 2. Clone, and check out the working branch:
    ```sh
    git clone https://github.com/bddicken/oxigres.git && cd oxigres
@@ -338,7 +345,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (805 of 906 files): the owner handed the open
+**As of 2026-12-06 (830 of 901 files): the owner handed the open
 decisions to the integrator** (`port/DECISIONS.md`), and the work goes
 on: `port/INSTRUCTIONS.md` section 3 says what is in flight and what is
 not started. The rest of this section is the history of how the queue was

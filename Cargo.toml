@@ -101,8 +101,10 @@ members = [
     "src/backend/utils/resowner",
     "src/backend/utils/sort",
     "src/backend/utils/time",
+    "src/common",
     "src/pg_sys",
     "src/pl/plpgsql/src",
+    "src/port",
     "src/timezone",
 ]
 
@@ -180,6 +182,8 @@ be_storage_smgr = { path = "src/backend/storage/smgr" }
 be_storage_sync = { path = "src/backend/storage/sync" }
 be_jit = { path = "src/backend/jit" }
 be_timezone = { path = "src/timezone" }
+be_common = { path = "src/common" }
+be_pgport = { path = "src/port" }
 
 [workspace.lints.rust]
 # The port is C-shaped: nearly every statement in a ported function is an

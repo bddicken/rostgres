@@ -172,3 +172,11 @@ pub const MinSizeOfXactStatsItems: usize = core::mem::offset_of!(xl_xact_stats_i
 ///
 /// A size_t in C (BLOCKLIST in build.rs).
 pub const MinSizeOfXactAbort: usize = core::mem::size_of::<xl_xact_abort>();
+
+/* added by s1 */
+
+/// `#define MinSizeOfXactCommit (offsetof(xl_xact_commit, xact_time) + sizeof(TimestampTz))`
+///
+/// A size_t in C (BLOCKLIST in build.rs).
+pub const MinSizeOfXactCommit: usize =
+    core::mem::offset_of!(xl_xact_commit, xact_time) + core::mem::size_of::<TimestampTz>();

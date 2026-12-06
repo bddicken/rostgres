@@ -63,6 +63,19 @@ if cc.get_id() == 'msvc'
   )
 endif
 
+# Files whose server build is their Rust port (port/shared-c.tsv;
+# port/DECISIONS.md, decision 3).  The _srv variant leaves them out, of
+# pgport_sources and of the sub-libraries with flags of their own alike,
+# and the server links src/port/crate.rs instead; the frontend variants
+# compile them as before.  A replacement function or a CRC variant that is
+# listed here is still built only where the tests below choose it.  The
+# _srv_c variant compiles them as the server would, for
+# port/tools/shared-c-check.py (src/backend/meson.build) only: nothing
+# links it.  port/tools/land.py adds to this list.
+pgport_sources_rust = [
+  'quotes.c',
+]
+
 # Replacement functionality to be built if corresponding configure symbol
 # is false
 replace_funcs_neg = [
@@ -149,11 +162,32 @@ endif
 
 
 
+# Each list of sources, split into what the server compiles (_srv) and
+# what it takes from the Rust (_srv_c).
+pgport_sources_split = {}
+pgport_sources_rust_count = 0
+foreach listname, sources : {'': pgport_sources} + pgport_sources_cflags
+  srv = []
+  srv_c = []
+  foreach f : sources
+    if fs.name(f) in pgport_sources_rust
+      srv_c += f
+    else
+      srv += f
+    endif
+  endforeach
+  pgport_sources_split += {listname: {'_srv': srv, '_srv_c': srv_c}}
+  pgport_sources_rust_count += srv_c.length()
+endforeach
+
 # Build pgport once for backend, once for use in frontend binaries, and once
 # for use in shared libraries
 pgport = {}
 pgport_variants = {
   '_srv': internal_lib_args + {
+    'dependencies': [backend_port_code],
+  },
+  '_srv_c': internal_lib_args + {
     'dependencies': [backend_port_code],
   },
   '': default_lib_args + {
@@ -166,11 +200,16 @@ pgport_variants = {
 }
 
 foreach name, opts : pgport_variants
+  # (an empty static library is an error on macOS)
+  if name == '_srv_c' and pgport_sources_rust_count == 0
+    continue
+  endif
 
   # Build internal static libraries for sets of files that need to be built
   # with different cflags
   cflag_libs = []
   foreach cflagname, sources : pgport_sources_cflags
+    sources = pgport_sources_split[cflagname].get(name, sources)
     if sources.length() == 0
       continue
     endif
@@ -187,19 +226,20 @@ foreach name, opts : pgport_variants
   endforeach
 
   lib = static_library('libpgport@0@'.format(name),
-      pgport_sources,
+      pgport_sources_split[''].get(name, pgport_sources),
       link_with: cflag_libs,
       link_whole: cflag_libs,
       c_pch: pch_c_h,
       kwargs: opts + {
         'dependencies': opts['dependencies'] + [ssl],
-        'install': install_internal_static_lib and name != '_srv',
+        'install': install_internal_static_lib and not name.startswith('_srv'),
       }
     )
   pgport += {name: lib}
 endforeach
 
 pgport_srv = pgport['_srv']
+pgport_srv_c = pgport.get('_srv_c', [])
 pgport_static = pgport['']
 pgport_shlib = pgport['_shlib']
 

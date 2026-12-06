@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `logical/reorderbuffer.c`
-  (2026-12-06): 758 of
+  the commit that landed `access/transam/xlog.c`
+  (2026-12-06): 759 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,7 +102,9 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `reorderbuffer.c` (758 files, expected result), `jit.c`,
+  landed `xlog.c` (759 files, expected result: the first Linux build
+  of its `fdatasync`, `O_DSYNC` and `posix_fadvise` arms),
+  `reorderbuffer.c` (`19c2f07e1e`, 758 files, expected result), `jit.c`,
   `pgtz.c` and `strftime.c` (`453edc7987`, 757 files, expected
   result: the first Linux build of the time zone headers' own bindgen
   run), `walsender.c` (`88ce61e7e1`, 754 files, expected result),

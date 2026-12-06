@@ -17,6 +17,7 @@ pub mod transam;
 pub mod twophase;
 pub mod varsup;
 pub mod xact;
+pub mod xlog;
 pub mod xlogarchive;
 pub mod xlogbackup;
 pub mod xlogfuncs;

@@ -211,3 +211,16 @@ pub unsafe fn pg_pwrite(fd: c_int, buf: *const c_void, size: usize, offset: crat
 pub unsafe fn closesocket(fd: c_int) -> c_int {
     crate::close(fd)
 }
+/* added by e71 */
+
+/// IS_DIR_SEP
+///
+/// `#define IS_DIR_SEP(ch) IS_NONWINDOWS_DIR_SEP(ch)`
+///
+/// Only the non-WIN32 definition has a twin.  The WIN32 one,
+/// IS_WINDOWS_DIR_SEP(), also accepts a backslash.  The result is an int.
+#[cfg(not(windows))]
+#[inline(always)]
+pub fn IS_DIR_SEP(ch: c_char) -> c_int {
+    IS_NONWINDOWS_DIR_SEP(ch)
+}

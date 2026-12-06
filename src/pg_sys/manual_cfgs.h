@@ -290,6 +290,17 @@ PG_MANUAL_CFG(O_DIRECT)
 #endif
 
 /*
+ * access/transam/xlog.c (wal_sync_method_options) tests these with #ifdef:
+ * <fcntl.h>'s (included above).
+ */
+#ifdef O_SYNC
+PG_MANUAL_CFG(O_SYNC)
+#endif
+#ifdef O_DSYNC
+PG_MANUAL_CFG(O_DSYNC)
+#endif
+
+/*
  * storage/file/copydir.c: clone_file() tests COPYFILE_CLONE_FORCE (with
  * HAVE_COPYFILE, a CONFIG_CFGS symbol), which <copyfile.h> defines; the C
  * includes that header under HAVE_COPYFILE_H.  macOS only.

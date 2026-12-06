@@ -444,6 +444,7 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfXLogRecordDataHeaderLong",
     // access/xlog_internal.h: MAXALIGN(sizeof(...)), a uintptr_t
     "SizeOfXLogLongPHD",
+    "SizeOfXLogShortPHD",
     // access/xlogdefs.h: ((XLogRecPtr) 1000)
     "FirstNormalUnloggedLSN",
     // added by e50
@@ -497,7 +498,6 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfHeapNewCid",
     // added by e64
     // access/xlog_internal.h: MAXALIGN(sizeof(...)), a uintptr_t
-    "SizeOfXLogShortPHD",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen
@@ -1475,6 +1475,10 @@ const MANUAL_CFGS: &[&str] = &[
     "F_FULLFSYNC",
     "F_NOCACHE",
     "O_DIRECT",
+    // access/transam/xlog.c's wal_sync_method_options (manual_cfgs.h):
+    // <fcntl.h>'s O_SYNC and O_DSYNC.
+    "O_SYNC",
+    "O_DSYNC",
     // storage/dsm_impl.h derives them from WIN32 and HAVE_SHM_OPEN (port.h,
     // everywhere but Windows): which implementations of dynamic shared
     // memory storage/ipc/dsm_impl.c compiles, and its option table

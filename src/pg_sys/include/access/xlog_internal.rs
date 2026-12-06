@@ -354,3 +354,156 @@ const _: () = assert!(SizeOfXLogShortPHD == 24);
 pub fn XRecOffIsValid(xlrp: XLogRecPtr) -> bool {
     xlrp % (XLOG_BLCKSZ as uint64) >= SizeOfXLogShortPHD as uint64
 }
+
+/* added by e57 */
+
+/// check that the given size is a valid wal_segment_size
+///
+/// `#define IsPowerOf2(x) (x > 0 && ((x) & ((x)-1)) == 0)`
+///
+/// Every caller passes an int.  `x - 1` is evaluated only when x > 0, so it
+/// cannot overflow.  The C value is a truth value.
+#[inline(always)]
+pub fn IsPowerOf2(x: c_int) -> bool {
+    x > 0 && (x & (x - 1)) == 0
+}
+
+/// ```c
+/// #define IsValidWalSegSize(size) \
+///      (IsPowerOf2(size) && \
+///      ((size) >= WalSegMinSize && (size) <= WalSegMaxSize))
+/// ```
+///
+/// WalSegMinSize and WalSegMaxSize are the plain int products
+/// `1024 * 1024` and `1024 * 1024 * 1024`.  Every caller passes an int; the
+/// C value is a truth value.
+#[inline(always)]
+pub fn IsValidWalSegSize(size: c_int) -> bool {
+    IsPowerOf2(size) && (size >= WalSegMinSize && size <= WalSegMaxSize)
+}
+
+/// Is an XLogRecPtr within a particular XLOG segment?  For XLByteInPrevSeg,
+/// a boundary byte is taken to be in the previous segment.
+///
+/// ```c
+/// #define XLByteInPrevSeg(xlrp, logSegNo, wal_segsz_bytes) \
+///     ((((xlrp) - 1) / (wal_segsz_bytes)) == (logSegNo))
+/// ```
+///
+/// As for XLByteToPrevSeg, the subtraction wraps in uint64 and the int
+/// divisor is converted to uint64.  The C value is a truth value.
+#[inline(always)]
+pub fn XLByteInPrevSeg(xlrp: XLogRecPtr, logSegNo: XLogSegNo, wal_segsz_bytes: c_int) -> bool {
+    (xlrp.wrapping_sub(1) / (wal_segsz_bytes as uint64)) == logSegNo
+}
+
+/* added by e63 */
+
+/// ```c
+/// static inline bool
+/// IsPartialXLogFileName(const char *fname)
+/// {
+///     return (strlen(fname) == XLOG_FNAME_LEN + strlen(".partial") &&
+///             strspn(fname, "0123456789ABCDEF") == XLOG_FNAME_LEN &&
+///             strcmp(fname + XLOG_FNAME_LEN, ".partial") == 0);
+/// }
+/// ```
+///
+/// XLOG_FNAME_LEN is a plain int (24), converted to size_t where it meets
+/// strlen() and strspn().
+#[inline(always)]
+pub unsafe fn IsPartialXLogFileName(fname: *const c_char) -> bool {
+    crate::libc::strlen(fname)
+        == (XLOG_FNAME_LEN as usize) + crate::libc::strlen(c".partial".as_ptr())
+        && crate::libc::strspn(fname, c"0123456789ABCDEF".as_ptr()) == XLOG_FNAME_LEN as usize
+        && crate::libc::strcmp(fname.add(XLOG_FNAME_LEN as usize), c".partial".as_ptr()) == 0
+}
+
+/// ```c
+/// static inline bool
+/// IsBackupHistoryFileName(const char *fname)
+/// {
+///     return (strlen(fname) > XLOG_FNAME_LEN &&
+///             strspn(fname, "0123456789ABCDEF") == XLOG_FNAME_LEN &&
+///             strcmp(fname + strlen(fname) - strlen(".backup"), ".backup") == 0);
+/// }
+/// ```
+///
+/// The first test keeps fname + strlen(fname) - strlen(".backup") inside
+/// the string (a length above 24 is at least 7).
+#[inline(always)]
+pub unsafe fn IsBackupHistoryFileName(fname: *const c_char) -> bool {
+    crate::libc::strlen(fname) > XLOG_FNAME_LEN as usize
+        && crate::libc::strspn(fname, c"0123456789ABCDEF".as_ptr()) == XLOG_FNAME_LEN as usize
+        && crate::libc::strcmp(
+            fname
+                .add(crate::libc::strlen(fname))
+                .sub(crate::libc::strlen(c".backup".as_ptr())),
+            c".backup".as_ptr(),
+        ) == 0
+}
+
+/* added by e71 */
+
+/// ```c
+/// static inline void
+/// BackupHistoryFileName(char *fname, TimeLineID tli, XLogSegNo logSegNo, XLogRecPtr startpoint, int wal_segsz_bytes)
+/// {
+///     snprintf(fname, MAXFNAMELEN, "%08X%08X%08X.%08X.backup", tli,
+///              (uint32) (logSegNo / XLogSegmentsPerXLogId(wal_segsz_bytes)),
+///              (uint32) (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)),
+///              (uint32) (XLogSegmentOffset(startpoint, wal_segsz_bytes)));
+/// }
+/// ```
+#[inline(always)]
+pub unsafe fn BackupHistoryFileName(
+    fname: *mut c_char,
+    tli: TimeLineID,
+    logSegNo: XLogSegNo,
+    startpoint: XLogRecPtr,
+    wal_segsz_bytes: c_int,
+) {
+    crate::snprintf!(
+        fname,
+        MAXFNAMELEN as usize,
+        "%08X%08X%08X.%08X.backup",
+        tli,
+        (logSegNo / XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32,
+        (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32,
+        XLogSegmentOffset(startpoint, wal_segsz_bytes) as uint32
+    );
+}
+
+/// ```c
+/// static inline void
+/// BackupHistoryFilePath(char *path, TimeLineID tli, XLogSegNo logSegNo, XLogRecPtr startpoint, int wal_segsz_bytes)
+/// {
+///     snprintf(path, MAXPGPATH, XLOGDIR "/%08X%08X%08X.%08X.backup", tli,
+///              (uint32) (logSegNo / XLogSegmentsPerXLogId(wal_segsz_bytes)),
+///              (uint32) (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)),
+///              (uint32) (XLogSegmentOffset((startpoint), wal_segsz_bytes)));
+/// }
+/// ```
+///
+/// XLOGDIR ("pg_wal") is pasted into the format, which is written out in
+/// full; the assertion below checks the constant.
+#[inline(always)]
+pub unsafe fn BackupHistoryFilePath(
+    path: *mut c_char,
+    tli: TimeLineID,
+    logSegNo: XLogSegNo,
+    startpoint: XLogRecPtr,
+    wal_segsz_bytes: c_int,
+) {
+    crate::snprintf!(
+        path,
+        MAXPGPATH as usize,
+        "pg_wal/%08X%08X%08X.%08X.backup",
+        tli,
+        (logSegNo / XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32,
+        (logSegNo % XLogSegmentsPerXLogId(wal_segsz_bytes)) as uint32,
+        XLogSegmentOffset(startpoint, wal_segsz_bytes) as uint32
+    );
+}
+
+const _: () = assert!(matches!(XLOGDIR.to_bytes(), b"pg_wal"));

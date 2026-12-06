@@ -310,6 +310,7 @@ mod include {
         pub mod slot;
         pub mod syncrep;
         pub mod walreceiver;
+        pub mod walsender;
         pub mod worker_internal;
     }
     pub mod storage {
@@ -599,6 +600,7 @@ pub use include::replication::reorderbuffer::*;
 pub use include::replication::slot::*;
 pub use include::replication::syncrep::*;
 pub use include::replication::walreceiver::*;
+pub use include::replication::walsender::*;
 pub use include::replication::worker_internal::*;
 pub use include::storage::aio_internal::*;
 pub use include::storage::block::*;

@@ -789,3 +789,66 @@ pub unsafe fn pg_atomic_write_membarrier_u64(ptr: *mut pg_atomic_uint64, val: ui
     /* pg_atomic_write_membarrier_u64_impl(ptr, val) */
     let _ = AtomicU64::from_ptr(&raw mut (*ptr).value).swap(val, Ordering::SeqCst);
 }
+
+/* added by e57 */
+
+/// Monotonically advance the given variable using only atomic operations
+/// until it's at least the target value.  Returns the latest value observed,
+/// which may or may not be the target value.
+///
+/// Full barrier semantics (even when value is unchanged).
+///
+/// ```c
+/// static inline uint64
+/// pg_atomic_monotonic_advance_u64(volatile pg_atomic_uint64 *ptr, uint64 target)
+/// {
+///     uint64      currval;
+///
+/// #ifndef PG_HAVE_ATOMIC_U64_SIMULATION
+///     AssertPointerAlignment(ptr, 8);
+/// #endif
+///
+///     currval = pg_atomic_read_u64_impl(ptr);
+///     if (currval >= target)
+///     {
+///         pg_memory_barrier();
+///         return currval;
+///     }
+///
+///     while (currval < target)
+///     {
+///         if (pg_atomic_compare_exchange_u64(ptr, &currval, target))
+///             return target;
+///     }
+///
+///     return currval;
+/// }
+/// ```
+///
+/// `pg_atomic_read_u64_impl` is what pg_atomic_read_u64 calls after its
+/// alignment Assert; the twin calls pg_atomic_read_u64, which repeats the
+/// Assert made above and nothing else.
+#[inline(always)]
+pub unsafe fn pg_atomic_monotonic_advance_u64(
+    ptr: *mut pg_atomic_uint64,
+    target: uint64,
+) -> uint64 {
+    let mut currval: uint64;
+
+    /* #ifndef PG_HAVE_ATOMIC_U64_SIMULATION: AssertPointerAlignment(ptr, 8) */
+    Assert!(TYPEALIGN(8, ptr as usize) == ptr as usize);
+
+    currval = pg_atomic_read_u64(ptr);
+    if currval >= target {
+        pg_memory_barrier();
+        return currval;
+    }
+
+    while currval < target {
+        if pg_atomic_compare_exchange_u64(ptr, &raw mut currval, target) {
+            return target;
+        }
+    }
+
+    currval
+}

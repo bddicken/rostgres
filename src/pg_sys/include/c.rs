@@ -717,3 +717,25 @@ pub const InvalidOid8: Oid8 = 0;
 ///
 /// A uint64; bindgen gives an `i32` of value -1.  Blocklisted.
 pub const OID8_MAX: Oid8 = u64::MAX;
+
+/* added by e57 */
+
+/// ```c
+/// #define TYPEALIGN64(ALIGNVAL,LEN)  \
+///     (((uint64) (LEN) + ((ALIGNVAL) - 1)) & ~((uint64) ((ALIGNVAL) - 1)))
+/// ```
+///
+/// The C converts LEN to uint64 and `ALIGNVAL - 1` (an int) to uint64 for
+/// the addition, which wraps; the caller writes the conversion of LEN.
+#[inline(always)]
+pub const fn TYPEALIGN64(ALIGNVAL: c_int, LEN: uint64) -> uint64 {
+    LEN.wrapping_add(ALIGNVAL.wrapping_sub(1) as uint64) & !(ALIGNVAL.wrapping_sub(1) as uint64)
+}
+
+/// `#define MAXALIGN64(LEN) TYPEALIGN64(MAXIMUM_ALIGNOF, (LEN))`
+///
+/// MAXIMUM_ALIGNOF is a plain int in pg_config.h.
+#[inline(always)]
+pub const fn MAXALIGN64(LEN: uint64) -> uint64 {
+    TYPEALIGN64(MAXIMUM_ALIGNOF, LEN)
+}

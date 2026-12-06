@@ -68,14 +68,14 @@ A065	A	src/backend/utils/adt	1	7016	1	done	arrayfuncs.c
 A066	A	src/backend/utils/adt	1	9251	1	done	selfuncs.c
 A067	A	src/backend/utils/adt	1	12201	1	done	numeric.c
 A068	A	src/backend/utils/adt	1	13899	1	done	ruleutils.c
-A069	A	src/backend/utils/mb	5	367	0	todo	wstrcmp.c wstrncmp.c conversion_procs/utf8_and_big5/utf8_and_big5.c conversion_procs/utf8_and_euc2004/utf8_and_euc2004.c conversion_procs/utf8_and_euc_cn/utf8_and_euc_cn.c
+A069	A	src/backend/utils/mb	5	367	2	partial	wstrcmp.c wstrncmp.c conversion_procs/utf8_and_big5/utf8_and_big5.c conversion_procs/utf8_and_euc2004/utf8_and_euc2004.c conversion_procs/utf8_and_euc_cn/utf8_and_euc_cn.c
 A070	A	src/backend/utils/mb	5	405	0	todo	conversion_procs/utf8_and_euc_jp/utf8_and_euc_jp.c conversion_procs/utf8_and_euc_kr/utf8_and_euc_kr.c conversion_procs/utf8_and_euc_tw/utf8_and_euc_tw.c conversion_procs/utf8_and_gbk/utf8_and_gbk.c conversion_procs/utf8_and_johab/utf8_and_johab.c
-A071	A	src/backend/utils/mb	5	442	0	todo	conversion_procs/utf8_and_sjis/utf8_and_sjis.c conversion_procs/utf8_and_sjis2004/utf8_and_sjis2004.c conversion_procs/utf8_and_uhc/utf8_and_uhc.c stringinfo_mb.c conversion_procs/latin2_and_win1250/latin2_and_win1250.c
+A071	A	src/backend/utils/mb	5	442	1	partial	conversion_procs/utf8_and_sjis/utf8_and_sjis.c conversion_procs/utf8_and_sjis2004/utf8_and_sjis2004.c conversion_procs/utf8_and_uhc/utf8_and_uhc.c stringinfo_mb.c conversion_procs/latin2_and_win1250/latin2_and_win1250.c
 A072	A	src/backend/utils/mb	5	825	0	todo	conversion_procs/utf8_and_cyrillic/utf8_and_cyrillic.c conversion_procs/utf8_and_iso8859_1/utf8_and_iso8859_1.c conversion_procs/utf8_and_win/utf8_and_win.c conversion_procs/utf8_and_iso8859/utf8_and_iso8859.c conversion_procs/euc_tw_and_big5/euc_tw_and_big5.c
 A073	A	src/backend/utils/mb	5	1842	0	todo	conversion_procs/utf8_and_gb18030/utf8_and_gb18030.c conversion_procs/euc_jp_and_sjis/euc_jp_and_sjis.c conversion_procs/euc_tw_and_big5/big5.c conversion_procs/euc2004_sjis2004/euc2004_sjis2004.c conversion_procs/cyrillic/cyrillic.c
 A074	A	src/backend/utils/mb	1	600	1	done	conv.c
 A075	A	src/backend/utils/mb	1	1977	1	done	mbutils.c
-A076	A	src/backend/utils/sort	3	1992	3	done	sortsupport.c sharedtuplestore.c logtape.c
+A076	A	src/backend/utils/sort	4	2008	4	done	qsort_interruptible.c sortsupport.c sharedtuplestore.c logtape.c
 A077	A	src/backend/utils/sort	1	1680	1	done	tuplestore.c
 A078	A	src/backend/utils/sort	1	2109	1	done	tuplesortvariants.c
 A079	A	src/backend/utils/sort	1	3486	1	done	tuplesort.c
@@ -116,7 +116,7 @@ B022	B	src/backend/utils/misc	5	1118	5	done	conffiles.c rls.c stack_depth.c pg_c
 B023	B	src/backend/utils/misc	3	1674	3	done	tzparser.c ps_status.c injection_point.c
 B024	B	src/backend/utils/misc	2	1837	2	done	timeout.c guc_funcs.c
 B025	B	src/backend/utils/misc	1	6863	1	done	guc.c
-B026	B	src/backend/utils/init	2	1638	2	done	usercontext.c postinit.c
+B026	B	src/backend/utils/init	3	1808	3	done	usercontext.c globals.c postinit.c
 B027	B	src/backend/utils/init	1	1901	1	done	miscinit.c
 B028	B	src/backend/utils/activity	5	651	5	done	pgstat_archiver.c wait_event_funcs.c pgstat_bgwriter.c pgstat_checkpointer.c pgstat_subscription.c
 B029	B	src/backend/utils/activity	5	980	5	done	pgstat_lock.c backend_progress.c pgstat_wal.c pgstat_slru.c pgstat_function.c
@@ -391,9 +391,9 @@ E086	E	src/backend/access/heap	1	2726	1	done	heapam_handler.c
 E087	E	src/backend/access/heap	1	2793	1	done	pruneheap.c
 E088	E	src/backend/access/heap	1	3914	1	done	vacuumlazy.c
 E089	E	src/backend/access/heap	1	9556	1	done	heapam.c
-E090	E	src/backend/access/transam	5	1147	4	partial	xlogbackup.c xlogstats.c rmgr.c transam.c subtrans.c
-E091	E	src/backend/access/transam	4	2426	4	done	generic_xlog.c xlogwait.c timeline.c varsup.c
-E092	E	src/backend/access/transam	2	1586	2	done	xlogarchive.c xlogfuncs.c
+E090	E	src/backend/access/transam	5	757	4	partial	twophase_rmgr.c xlogbackup.c xlogstats.c rmgr.c transam.c
+E091	E	src/backend/access/transam	4	2170	4	done	subtrans.c generic_xlog.c xlogwait.c timeline.c
+E092	E	src/backend/access/transam	3	2290	3	done	varsup.c xlogarchive.c xlogfuncs.c
 E093	E	src/backend/access/transam	2	2105	2	done	commit_ts.c xlogutils.c
 E094	E	src/backend/access/transam	2	2232	2	done	xlogprefetcher.c clog.c
 E095	E	src/backend/access/transam	1	1451	1	done	xloginsert.c

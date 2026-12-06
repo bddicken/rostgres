@@ -98,8 +98,12 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 1 file, `replication/logical/worker.c`:
-**760 of 898 C files** are Rust, 94% of the lines. **Every file that
+last commit landed 6 small files (`wstrcmp.c`, `wstrncmp.c` and
+`stringinfo_mb.c` of `utils/mb`, `utils/init/globals.c`,
+`access/transam/twophase_rmgr.c`, `utils/sort/qsort_interruptible.c`):
+**766 of 901 C files** are Rust, 94% of the lines (901 where earlier
+commits said 898: three of the six were never in the queue; "What the
+ledger calls not-built", below). **Every file that
 could be ported without a decision of the owner's is now ported**: read
 the end of this paragraph before starting anything. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
@@ -114,10 +118,10 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 230 files landed (all of `storage` except
+the tree and 231 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
-`hash`, `gist`, `spgist`, `gin`, `nbtree`, `heap`; twenty-two files of
+`hash`, `gist`, `spgist`, `gin`, `nbtree`, `heap`; twenty-three files of
 `access/transam`, all of `backup`, twenty-four of
 `replication`); no file is with a porter. After E come F and G in the
 queue, and there
@@ -126,11 +130,18 @@ the work that needs no decision of the owner's ends: `jit.c` (F001) and
 is `dict_snowball.c` (a loadable module), `localtime.c` (also compiled
 into `initdb`), `zic.c` (a program of its own) and all of `src/common`
 and `src/port` (72 files: every one is also compiled for the frontend
-programs). `logical/worker.c` landed with this commit (760 files), and
-so EVERY remaining file of the queue (138 files, 71,183 lines) waits on
+programs). `logical/worker.c` landed on 2026-12-06 (760 files), and
+EVERY remaining file of the queue (135 files, 70,973 lines) waits on
 one of the decisions of section 8: 97 files that frontend programs also
-compile, 34 that belong to loadable modules, `elog.c` and the five
+compile, 31 that belong to loadable modules, `elog.c` and the five
 node-support files, and `zic.c`. The owner was told so on 2026-12-06.
+(The commit of `worker.c` said 138 files and 34 module files. That was
+wrong by three: `wstrcmp.c`, `wstrncmp.c` and `stringinfo_mb.c` of
+`utils/mb` are plain backend files that the queue had grouped with the
+conversion modules in A069 and A071, and they were skipped with them.
+A census of what the build still compiles found them: `ninja -C build
+-t compdb` gives every C file with the target that takes it; compare it
+with the ledger whenever a status report says "nothing is left".)
 **Do not start any of them unasked.** What a session can do without a
 decision: answer the owner, keep the gate and the Linux check passing,
 and the open items of `port/HANDOFF.md`.
@@ -153,13 +164,40 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 `geqo_mutation.c`, `geqo_ox1.c`, `geqo_ox2.c`, `geqo_pmx.c`, `geqo_px.c`;
 "not-built" in the ledger).
 
+**What the ledger calls "not-built".** The status means "the
+baseline coverage run has no line for this file". For most such files
+that is because this configuration does not compile them (other
+platforms, GSSAPI, LLVM). But 18 of them ARE compiled here and have no
+executable line of their own, and the queue, made from the ledger,
+never listed them. As of this commit:
+
+- ported now: `utils/init/globals.c` (variables only),
+  `access/transam/twophase_rmgr.c` (four callback tables) and
+  `utils/sort/qsort_interruptible.c` (all its code comes from
+  `lib/sort_template.h`);
+- **`utils/misc/guc_tables.c`** (812 lines: the option tables of the
+  enum settings, the variables behind many settings, and the table of
+  all settings, which it includes from `guc_tables.inc.c`, generated
+  from `guc_parameters.dat` by `gen_guc_tables.pl`): still C. Porting
+  it means that script emitting Rust; that is a decision of the owner's
+  (section 8);
+- empty in this configuration, and so they stay C and stay in
+  `meson.build`, like the seven of `optimizer/geqo`: `port/atomics.c`
+  (only without native 64-bit atomics), `utils/mmgr/memdebug.c` (only
+  with `RANDOMIZE_ALLOCATED_MEMORY`),
+  `storage/aio/method_io_uring.c` (only with liburing);
+- compiled for frontend programs too, so they wait with the other 97
+  (section 8): `src/common/keywords.c`, `src/port/qsort_arg.c`,
+  `src/port/pg_cpu_x86.c`, `src/port/pg_popcount_x86.c` (the last two
+  empty on arm64).
+
 **Test results on that commit.** The gate (run as `gate-loaded.sh`:
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 157 tests and 152,799 steps identical; in
-one run of 7 minutes with no porter beside it; the Linux check then
-took 6 minutes.
+one run of 7 minutes with nothing beside it; the Linux check then took
+6 minutes.
 
 **The model's rate limit.** On 2026-12-04, with five porters and
 reviewers beside them, four porters failed at once with "429 ... All
@@ -204,7 +242,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-seventeen commits before it. Two ports of this stretch have a C-variadic
+eighteen commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -310,7 +348,8 @@ AW = `b6537acbbcda7f3c399a980f5a8c7993cefcc593` (commit `b99f13e63b`),
 AX = `0ed483abf21e35a4e3eab93f8239a93f38a6feff` (commit `88ce61e7e1`),
 AY = `c551b113f36f514e4cabdc2dbd725cc7073e1427` (commit `453edc7987`),
 AZ = `1d4ceb65adb506c9ff3071f12d9d6c7dad5c7d96` (commit `19c2f07e1e`),
-BA = `f26723a9e2d886fc300f12e2112b02ada31d9dc1` (commit `a8d964eb32`).
+BA = `f26723a9e2d886fc300f12e2112b02ada31d9dc1` (commit `a8d964eb32`),
+BB = `1e05868dd781caec5e6719fe7298d3d6a59ab493` (commit `9918efe41c`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -435,12 +474,11 @@ lists its 126 segments): every file of `access/heap` is landed or
 with a porter (`heapam.c` in three parts, one after the other), and so
 `backup` is done; `replication` has twenty-four files landed and
 nothing portable left
-(next free test ports: 54870 and up; 54850 is held by the stuck server
+(next free test ports: 54890 and up; 54850 is held by the stuck server
 of section 6). Not
 started, in `access/transam`: nothing is left to start; what is still C
 there is `xlogreader.c` and `xlogstats.c` (frontend programs compile
-them: section 8) and `twophase_rmgr.c`, which this build does not
-compile (how `xlog.c` was tested in parts, as two private WAL systems
+them: section 8) (how `xlog.c` was tested in parts, as two private WAL systems
 in one module: its three reports),
 then `backup`, `replication`. **Skip
 E031 to E035** (`access/rmgrdesc`, 22 files) and, when they come up,
@@ -959,6 +997,10 @@ Do not act on these unasked; remind the owner of them in status reports.
   `readfuncs.c`, `queryjumblefuncs.c`) include code generated by
   `gen_node_support.pl`; they wait for that script to emit Rust, a job of
   its own that has not been started.
+- **`utils/misc/guc_tables.c`** is the same question for another
+  generator: it includes the table of all settings that
+  `gen_guc_tables.pl` writes from `guc_parameters.dat`. It was never in
+  the queue (section 3, "What the ledger calls not-built"). Not started.
 - **A069 to A073**, the encoding-conversion procedures: loadable modules,
   which the build cannot yet produce from Rust. Needs a build rule.
   **C071 to C074** (`src/pl/plpgsql`, five files, 14,594 lines) wait for

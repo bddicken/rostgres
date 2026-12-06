@@ -15,6 +15,7 @@ pub mod subtrans;
 pub mod timeline;
 pub mod transam;
 pub mod twophase;
+pub mod twophase_rmgr;
 pub mod varsup;
 pub mod xact;
 pub mod xlog;

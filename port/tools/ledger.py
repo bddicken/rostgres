@@ -14,8 +14,12 @@ One line per hand-written C file of the server, tab separated:
                              stay because C that is not ported yet #includes
                              it (levenshtein.c, by varlena.c); the Rust comes
                              into use when the includer is ported
-                  not-built  not compiled in the baseline configuration
-                             (other platforms, disabled features)
+                  not-built  no line in the baseline coverage run: not
+                             compiled in the baseline configuration (other
+                             platforms, disabled features), or compiled
+                             but with no executable line of its own (only
+                             data, or everything #ifdef'd out); such a
+                             file is not in the queue
                   generated  machine-generated; to be regenerated as Rust
                              rather than ported by hand
                   MISSING    the .c file is gone and nothing replaced it

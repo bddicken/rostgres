@@ -76,9 +76,10 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `replication/logical/worker.c`
-  (2026-12-06): 760 of
-  898 C
+  the commit that landed six small files (three of `utils/mb`,
+  `globals.c`, `twophase_rmgr.c`, `qsort_interruptible.c`;
+  2026-12-06): 766 of
+  901 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -102,7 +103,10 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `worker.c` (760 files, expected result), `xlog.c`
+  landed those six (766 files, expected result: the first run with
+  `char` unsigned of the two `wstr` files, and the first ELF link of
+  the global variables defined in Rust), `worker.c` (`9918efe41c`, 760
+  files, expected result), `xlog.c`
   (`a8d964eb32`, 759 files, expected result: the first Linux build
   of its `fdatasync`, `O_DSYNC` and `posix_fadvise` arms; they are
   built there but not run, because the test clusters have `fsync` off:
@@ -315,7 +319,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (760 of 898 files): nothing is next until the owner
+**As of 2026-12-06 (766 of 901 files): nothing is next until the owner
 decides.** Every file still C waits on one of the decisions listed in
 `port/INSTRUCTIONS.md`, section 8 (files that frontend programs also
 compile; loadable modules; `elog.c` and the node-support files;

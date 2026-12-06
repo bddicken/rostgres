@@ -5,6 +5,7 @@
 #![no_std]
 
 pub mod logtape;
+pub mod qsort_interruptible;
 pub mod sharedtuplestore;
 pub mod sortsupport;
 pub mod tuplesort;

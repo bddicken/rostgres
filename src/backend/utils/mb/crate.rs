@@ -6,3 +6,6 @@
 
 pub mod conv;
 pub mod mbutils;
+pub mod stringinfo_mb;
+pub mod wstrcmp;
+pub mod wstrncmp;

@@ -1,5 +1,7 @@
 /*
- * src/backend/utils/mb/wstrcmp.c
+ * src/backend/utils/mb/wstrcmp.rs
+ *
+ * Ported from wstrcmp.c.
  *
  *-
  * Copyright (c) 1990, 1993
@@ -33,15 +35,42 @@
  * SUCH DAMAGE.
  */
 /* can be used in either frontend or backend */
-#include "postgres_fe.h"
+/*
+ * The C includes postgres_fe.h and mb/pg_wchar.h here; their declarations
+ * come from pg_sys.  The file is compiled into the backend only.
+ */
 
-#include "mb/pg_wchar.h"
+use core::ffi::{c_char, c_int, c_uchar};
 
-int
-pg_char_and_wchar_strcmp(const char *s1, const pg_wchar *s2)
-{
-	while ((pg_wchar) *s1 == *s2++)
-		if (*s1++ == 0)
-			return 0;
-	return *(const unsigned char *) s1 - *(const pg_wchar *) (s2 - 1);
+use pg_sys::*;
+
+pg_check_decl!(pg_char_and_wchar_strcmp(_, _));
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_char_and_wchar_strcmp(
+    mut s1: *const c_char,
+    mut s2: *const pg_wchar,
+) -> c_int {
+    loop {
+        /*
+         * while ((pg_wchar) *s1 == *s2++): the char is converted to pg_wchar
+         * from c_char, so it is sign-extended where char is signed and
+         * zero-extended where it is unsigned, as in the C.
+         */
+        s2 = s2.offset(1);
+        if *s1 as pg_wchar != *s2.offset(-1) {
+            break;
+        }
+        /* if (*s1++ == 0) */
+        s1 = s1.offset(1);
+        if *s1.offset(-1) as c_int == 0 {
+            return 0;
+        }
+    }
+    /*
+     * *(const unsigned char *) s1 - *(const pg_wchar *) (s2 - 1): the
+     * unsigned char is promoted to int and converted to unsigned int; the
+     * subtraction is in unsigned int, and the result is converted to int.
+     */
+    (*(s1 as *const c_uchar) as c_int as pg_wchar).wrapping_sub(*s2.offset(-1)) as c_int
 }

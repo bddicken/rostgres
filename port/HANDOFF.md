@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `jit.c`, `pgtz.c` and `strftime.c`
-  (2026-12-06): 757 of
+  the commit that landed `logical/reorderbuffer.c`
+  (2026-12-06): 758 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,7 +102,8 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `jit.c`, `pgtz.c` and `strftime.c` (757 files, expected
+  landed `reorderbuffer.c` (758 files, expected result), `jit.c`,
+  `pgtz.c` and `strftime.c` (`453edc7987`, 757 files, expected
   result: the first Linux build of the time zone headers' own bindgen
   run), `walsender.c` (`88ce61e7e1`, 754 files, expected result),
   `xlogrecovery.c` (`b99f13e63b`, 753 files, expected result),
@@ -492,7 +493,10 @@ commit.
   `debug_logical_replication_streaming = immediate`, on the WAL of the
   porter's eight-session workload (`.git/oxigres-reports/e69.md`,
   "Generator restrictions"; the path confirmed in the C by its reviewer,
-  `e69-review.md`, section 4). Without assertions nothing happens:
+  `e69-review.md`, section 4; reproduced on the pristine server and at
+  the same Assert in the port by the porter of part 2, `e74.md`, "The
+  19.0 assertion": there with `debug_logical_replication_streaming =
+  immediate`). Without assertions nothing happens:
   `XLByteToSeg(0)` makes the loop empty. Not a port difference; worth
   reporting upstream.
 - **Index pages after a parallel index scan are not deterministic in

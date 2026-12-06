@@ -33,6 +33,7 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfCommitTsTruncate",
     // access/detoast.h
     "TOAST_POINTER_SIZE",
+    "INDIRECT_POINTER_SIZE",
     // access/brin_tuple.h
     "SizeOfBrinTuple",
     // access/brin_xlog.h

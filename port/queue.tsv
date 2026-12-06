@@ -426,7 +426,7 @@ E121	E	src/backend/replication	1	2324	1	done	logical/logical.c
 E122	E	src/backend/replication	1	2533	0	todo	pgoutput/pgoutput.c
 E123	E	src/backend/replication	1	3303	1	done	slot.c
 E124	E	src/backend/replication	1	4713	1	done	walsender.c
-E125	E	src/backend/replication	1	5785	0	todo	logical/reorderbuffer.c
+E125	E	src/backend/replication	1	5785	1	done	logical/reorderbuffer.c
 E126	E	src/backend/replication	1	6512	0	todo	logical/worker.c
 F001	F	src/backend/jit	1	191	1	done	jit.c
 F002	F	src/backend/snowball	1	362	0	todo	dict_snowball.c

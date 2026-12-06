@@ -15,6 +15,7 @@ pub mod message;
 pub mod origin;
 pub mod proto;
 pub mod relation;
+pub mod reorderbuffer;
 pub mod sequencesync;
 pub mod slotsync;
 pub mod snapbuild;

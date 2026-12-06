@@ -41,3 +41,14 @@ pub unsafe fn VARATT_EXTERNAL_GET_POINTER<P, T>(toast_pointer: *mut P, attr: *co
 pub const TOAST_POINTER_SIZE: Size = VARHDRSZ_EXTERNAL + size_of::<varatt_external>();
 
 const _: () = assert!(TOAST_POINTER_SIZE == 18);
+
+/* added by e74 */
+
+/// Size of an EXTERNAL datum that contains an indirection pointer
+///
+/// `#define INDIRECT_POINTER_SIZE (VARHDRSZ_EXTERNAL + sizeof(varatt_indirect))`
+///
+/// A size_t.
+pub const INDIRECT_POINTER_SIZE: Size = VARHDRSZ_EXTERNAL + size_of::<varatt_indirect>();
+
+const _: () = assert!(INDIRECT_POINTER_SIZE == 10);

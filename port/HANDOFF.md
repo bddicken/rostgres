@@ -108,10 +108,13 @@ Updated 2026-12-01, during work on the second development machine.
   the global variables defined in Rust), `worker.c` (`9918efe41c`, 760
   files, expected result), `xlog.c`
   (`a8d964eb32`, 759 files, expected result: the first Linux build
-  of its `fdatasync`, `O_DSYNC` and `posix_fadvise` arms; they are
-  built there but not run, because the test clusters have `fsync` off:
-  a short run with `fsync = on` under each `wal_sync_method` is still
-  to do),
+  of its `fdatasync`, `O_DSYNC` and `posix_fadvise` arms; the test
+  clusters have `fsync` off, so those arms were then run on purpose
+  with `port/tests/wal-sync-methods.sh`: every `wal_sync_method` with
+  `fsync = on`, commits, a segment switch, a change to every other
+  method and back, an immediate stop and crash recovery, on macOS (five
+  methods) and in the Linux container (four), the output identical to
+  pristine 19.0's on both),
   `reorderbuffer.c` (`19c2f07e1e`, 758 files, expected result), `jit.c`,
   `pgtz.c` and `strftime.c` (`453edc7987`, 757 files, expected
   result: the first Linux build of the time zone headers' own bindgen

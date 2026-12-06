@@ -742,7 +742,8 @@ commit.
   delimiter after such a character is not escaped. `copyto.rs` does the
   same reads and writes, as 19.0 does; a comment there says so.
 
-- NEEDS THE OWNER'S DECISION: the file name and line in the text of the
+- DECIDED 2026-12-06, exemption granted (`port/DECISIONS.md`, 8;
+  `compat/EXEMPTIONS.md`); the question as it stood: the file name and line in the text of the
   PANIC "stuck spinlock detected at %s, %s:%d". `LockBufHdr()` and
   `WaitBufHdrUnlocked()` (bufmgr.c) set up their spin delay with
   `init_local_spin_delay()`, which records `__FILE__`, `__LINE__` and
@@ -756,7 +757,8 @@ commit.
   in compat/EXEMPTIONS.md (`b3-review.md` section 1 has a wording), or
   the instruction to hard-code the C's file names and line numbers.
 
-- NEEDS THE OWNER'S DECISION: what the WAL summarizer carries over an
+- DECIDED 2026-12-06, exemption granted (`port/DECISIONS.md`, 8;
+  `compat/EXEMPTIONS.md`); the question as it stood: what the WAL summarizer carries over an
   error. `WalSummarizerMain` (walsummarizer.c) writes `switch_lsn`,
   `num_descendant_tlis` and `descendant_tlis` in its loop and reads them
   again after an error has longjmp'ed back to its `sigsetjmp()`; they are
@@ -798,7 +800,8 @@ commit.
   read the OpenSSL headers: the next file that uses them must convert
   them too or add the twins (`ssl1-review.md` sections 3 and 4).
 
-- NEEDS THE OWNER'S DECISION: the depth at which a stack-depth check fires.
+- DECIDED 2026-12-06, exemption granted (`port/DECISIONS.md`, 8;
+  `compat/EXEMPTIONS.md`); the question as it stood: the depth at which a stack-depth check fires.
   A ported recursive function has frames of a different size from the C's,
   so `check_stack_depth()`/`stack_is_too_deep()` trips at a different
   nesting depth: `pg_regcomp` on N nested groups gives "regular expression

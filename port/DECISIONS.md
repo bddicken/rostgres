@@ -23,7 +23,7 @@ the commit is named), **left** (decided not to do within this job).
 | 5 | 2026-12-06 | Loadable modules | Built from Rust, one crate per module | decided |
 | 6 | 2026-12-06 | `elog.c` | Ported like any other file | decided |
 | 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | decided |
-| 8 | 2026-12-06 | The four pending exemptions | Granted (three), and one made unnecessary if cheap, else granted | decided |
+| 8 | 2026-12-06 | The four pending exemptions | Granted, all four | done |
 | 9 | 2026-12-06 | OpenSSL 3.x only | Stays so | left |
 | 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generate them with it, as the C is compiled; after the queue | decided |
 | 11 | 2026-12-06 | `%llu` in translated messages | Not fixed in this job | left |
@@ -116,9 +116,10 @@ that.
 
 **Chosen:** ported like any other file. The variadic entry points
 (`errmsg` and its siblings) are C-variadic Rust definitions, which the
-compiler in use accepts (`port/RULES.md` section 3). Done by two porters
-one after the other, each part reviewed, nothing merged until the whole
-file is read; a side-by-side test of the message formatting and of the
+compiler in use accepts (`port/RULES.md` section 3). Done by one porter
+(4,295 lines; the file's functions share one error stack, and a split
+would need scaffolding that is thrown away), read by two reviewers, each
+taking half; a side-by-side test of the message formatting and of the
 log line; the gate is the test of the rest (every error of every test
 goes through it).
 
@@ -158,6 +159,9 @@ next change to a node struct makes wrong.
 4. **File name and line in the PANIC "stuck spinlock detected at %s,
    %s:%d".** Granted: it is the same kind of difference as the file and
    line fields that are exempt already, in a message no test can reach.
+
+All four are in `compat/EXEMPTIONS.md` as of 2026-12-06. None is masked
+by the comparison tools, because no test shows any of them today.
 
 ## 9. OpenSSL 3.x only
 

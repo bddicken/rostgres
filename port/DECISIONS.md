@@ -1,0 +1,217 @@
+# Decisions made for the owner
+
+On 2026-12-06, with 766 of 901 files ported and every remaining file
+waiting on a decision of the owner's, the owner wrote:
+
+> Go ahead and do it. The things pending on my decisions, you decide, but
+> log the decision so you can report them to me when the rewrite is done
+
+This file is that log. Each entry says what was open, what was chosen,
+why, and how to reverse it. The integrator adds an entry BEFORE acting on
+a decision of this kind, and reports the whole list to the owner at the
+end of the job. `port/INSTRUCTIONS.md` section 8 lists what was open.
+
+Status words: **decided** (acted on or being acted on), **done** (landed;
+the commit is named), **left** (decided not to do within this job).
+
+| # | Date | Subject | Choice | Status |
+|---|---|---|---|---|
+| 1 | 2026-12-06 | The stuck test server | Killed with `kill -9`, once, on the owner's word | done |
+| 2 | 2026-12-06 | What "the rewrite is done" means | Every hand-written C file that this build compiles into `postgres` or into a module the server loads is Rust | decided |
+| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs | decided |
+| 4 | 2026-12-06 | Files in the queue that are not part of the server | Stay C: `zic.c`, `fe_memutils.c`, `logging.c`, `restricted_token.c`, `sprompt.c` | left |
+| 5 | 2026-12-06 | Loadable modules | Built from Rust, one crate per module | decided |
+| 6 | 2026-12-06 | `elog.c` | Ported like any other file | decided |
+| 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | decided |
+| 8 | 2026-12-06 | The four pending exemptions | Granted (three), and one made unnecessary if cheap, else granted | decided |
+| 9 | 2026-12-06 | OpenSSL 3.x only | Stays so | left |
+| 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generate them with it, as the C is compiled; after the queue | decided |
+| 11 | 2026-12-06 | `%llu` in translated messages | Not fixed in this job | left |
+| 12 | 2026-12-06 | Side-by-side tests for all of phase E | No pass over the files already landed | left |
+| 13 | 2026-12-06 | Files this configuration compiles to nothing; x86-only files | Stay C | left |
+| 14 | 2026-12-06 | Seven files that only the Linux build compiles into the server | Ported, built and tested in the Linux container | decided |
+
+## 1. The stuck test server
+
+A 19.0 test server of a porter (PID 54509, port 54850) ignored
+`pg_ctl stop` in every mode. The rules forbid `kill -9`. The owner was
+asked and said "Go ahead and do it"; it was killed, its shared memory
+segment removed with `ipcrm`, its data directory deleted. The rule
+stands: this was one process, by name, on the owner's word.
+
+## 2. What "done" means
+
+**Chosen:** the job is finished when every hand-written C file that this
+build compiles into the `postgres` binary, or into a loadable module that
+the server itself loads (the conversion procedures, `plpgsql`,
+`libpqwalreceiver`, `pgoutput`, `pgrepack`, `dict_snowball`), is Rust.
+
+**Not part of it** (and said so in the final report): the client programs
+and libraries (`psql`, `libpq`, `pg_dump`, `initdb`, `zic` and the rest),
+`contrib`, the other procedural languages; generated C (the grammar and
+scanners, the Snowball stemmers, and the rest of the 67 generated files);
+JIT. `PLAN.md` puts these in phases F and G.
+
+**Why:** it is what the work queue was drawn up to cover, and what
+`PLAN.md` section 1 chose ("Backend and PL/pgSQL first; `psql`, `libpq`,
+`pg_dump` and friends stay C until the backend is done").
+
+## 3. Backend files that frontend programs also compile
+
+93 files of the queue: the 22 of `access/rmgrdesc`, `xlogreader.c`,
+`xlogstats.c`, `src/timezone/localtime.c`, 42 of `src/common`, 26 of
+`src/port`; and two that were never in the queue, `src/common/keywords.c`
+and `src/port/qsort_arg.c`.
+
+**Chosen:** the server links the Rust port; the C file stays in the tree,
+unchanged, and is compiled only for the frontend programs (which are C).
+The Rust ports what the server compiles: the side of each `#ifdef
+FRONTEND` that the server takes. `port/shared-c.tsv` lists every such C
+file with the checksum it had when it was ported, and the ledger check
+fails if a listed file changes: a change to the C (an upstream minor
+release) must be made to the Rust too.
+
+**Why not the Rust for the frontend programs too:** it would put Rust
+into every client program and into `libpq`, with a second `palloc`, no
+`ereport`, and a third variant for the shared library. That is the port
+of the client side (phase G), a job of its own with its own tests. **Why
+not leave them C:** the server would keep 93 C files for no reason of its
+own.
+
+**Cost:** two versions of 95 files until the client programs are ported.
+The checksum list is the guard.
+
+**To reverse:** per file, put its name back into the Meson source list
+for the server and remove the `pub mod` line; the C file is still there.
+
+## 4. Queue files that are not part of the server
+
+`src/timezone/zic.c` is a program (the time zone compiler).
+`src/common/fe_memutils.c`, `logging.c`, `restricted_token.c` and
+`sprompt.c` are compiled only into the frontend libraries; the queue
+listed them by mistake, and the count "97 files that frontend programs
+also compile" in earlier commits included them. **Chosen:** they stay C,
+with the client programs they belong to (decision 2). The queue marks
+them so.
+
+## 5. Loadable modules
+
+31 files: 22 conversion procedures, the five of `plpgsql`,
+`libpqwalreceiver.c`, `pgoutput.c`, `pgrepack.c`, `dict_snowball.c`.
+
+**Chosen:** each module is a Rust static-library crate of its own that
+Meson links into the same loadable module, under the same name, with the
+same exported symbols (`Pg_magic_func`, the `pg_finfo_` records, the
+functions). Generated C that belongs to a module (`pl_gram.c`, the
+Snowball stemmers) is still compiled as C into it.
+
+**Why:** the extension ABI stays alive through the port (`PLAN.md`
+section 1), so a module made from Rust must look to the server exactly
+like one made from C; a crate per module is the smallest thing that does
+that.
+
+**To reverse:** per module, restore the C file and its `meson.build`.
+
+## 6. `elog.c`
+
+**Chosen:** ported like any other file. The variadic entry points
+(`errmsg` and its siblings) are C-variadic Rust definitions, which the
+compiler in use accepts (`port/RULES.md` section 3). Done by two porters
+one after the other, each part reviewed, nothing merged until the whole
+file is read; a side-by-side test of the message formatting and of the
+log line; the gate is the test of the rest (every error of every test
+goes through it).
+
+**Why:** it was held back for a reason that no longer exists, and a
+server is not "Rust" with its error path in C.
+
+**To reverse:** revert the commit; nothing else changes shape for it.
+
+## 7. Node-support files and `guc_tables.c`
+
+`copyfuncs.c`, `equalfuncs.c`, `outfuncs.c`, `readfuncs.c`,
+`queryjumblefuncs.c` include code that `gen_node_support.pl` writes;
+`guc_tables.c` includes the table that `gen_guc_tables.pl` writes.
+
+**Chosen:** each script gains a Rust output beside its C output, written
+into the build directory and included by the hand-ported file. The C
+output for these files is no longer compiled into the server. What the
+scripts write for C headers (`nodetags.h`) is unchanged.
+
+**Why:** it is what `PLAN.md` phase B says ("teach the generator to emit
+Rust"); porting the generated C by hand would be 30,000 lines that the
+next change to a node struct makes wrong.
+
+**To reverse:** revert the commits; the scripts' C output is untouched.
+
+## 8. The four pending exemptions
+
+1. **The recursion depth at which a stack-depth check fires.** Granted.
+   Rust stack frames are not the size of the C's; it cannot be made
+   equal. Entered in `compat/EXEMPTIONS.md`.
+2. **The sign of a NaN from an operation on two NaNs.** Granted (it was
+   entered on 2026-12-01 "to be confirmed"): PostgreSQL builds already
+   differ from one another here.
+3. **What the WAL summarizer carries over an error.** Granted as the
+   port has it: it behaves as a GCC build of 19.0 does, where the macOS
+   oracle is a clang build. Both are 19.0.
+4. **File name and line in the PANIC "stuck spinlock detected at %s,
+   %s:%d".** Granted: it is the same kind of difference as the file and
+   line fields that are exempt already, in a message no test can reach.
+
+## 9. OpenSSL 3.x only
+
+Left as it is: the Rust refuses to compile against another version
+rather than misbehave. Both builds have 3.5. Supporting another version
+is work for when one is needed.
+
+## 10. `_GNU_SOURCE`
+
+**Chosen:** generate the bindings on Linux with `_GNU_SOURCE`, as the C
+is compiled, so that the Rust calls the same libc symbols as the C.
+Done after the queue, as a commit of its own, tested by the Linux
+check. If it cannot be done without touching many ports, it is left and
+this entry says so.
+
+## 11. `%llu` in translated messages
+
+Left. On Linux with translations enabled, a message with a 64-bit
+number stays in English. Neither build here has translations enabled,
+so a fix could not be tested. It is a defect to fix when a build with
+translations joins the tests, not an exemption.
+
+## 12. Side-by-side tests for phase E
+
+Left. Nearly all of phase E landed with a side-by-side test anyway
+(each commit message says what was run). No second pass over the
+files that landed without one.
+
+## 13. Files that compile to nothing here, and x86-only files
+
+`port/atomics.c`, `utils/mmgr/memdebug.c` and seven files of
+`optimizer/geqo` are compiled on both platforms and contain no code in
+either configuration (`port/INSTRUCTIONS.md` section 3, "What the ledger
+calls not-built"). `src/port/pg_cpu_x86.c` and `pg_popcount_x86.c` have
+code only on x86-64, which has never been built here. All stay C until a
+build exists that compiles their code.
+
+## 14. Files that only the Linux build compiles into the server
+
+Found on 2026-12-06 by listing what the Linux build compiles (`ninja -t
+compdb` in the container) beside the macOS list. The ledger calls them
+"not-built" because its coverage run was made on macOS, and the queue
+never had them: `libpq/be-gssapi-common.c` and `be-secure-gssapi.c`
+(GSSAPI is enabled in the container), `port/posix_sema.c` (Linux uses
+POSIX semaphores), `storage/aio/method_io_uring.c` (834 lines of code
+with liburing), and `src/port/getpeereid.c`, `pg_crc32c_sb8.c`,
+`timingsafe_bcmp.c`.
+
+**Chosen:** they are part of the server on Linux, so they are ported
+(decision 2), each under the `cfg` that selects it, built and tested in
+the Linux container only. The three of `src/port` follow decision 3.
+What cannot be run there is said in the commit: the container's default
+security profile forbids `io_uring`, so pristine 19.0 fails its three
+`test_aio` tests there too; the job that ports `method_io_uring.c` first
+tries to run the container with that profile lifted.
+
+**To reverse:** per file, as for any port.

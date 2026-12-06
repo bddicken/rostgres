@@ -52,8 +52,14 @@ Words used below:
 These were given in so many words and hold until the owner changes them.
 
 1. Keep going down the queue until the job is finished, without asking for
-   a go-ahead per file or per batch. Decisions that are the owner's
-   (section 8) are noted and left alone; the work goes around them.
+   a go-ahead per file or per batch. **Since 2026-12-06 the integrator
+   makes the decisions that were the owner's** (section 8), and logs each
+   one in `port/DECISIONS.md` BEFORE acting on it, for a report to the
+   owner when the job is done. The owner's words: "Go ahead and do it.
+   The things pending on my decisions, you decide, but log the decision
+   so you can report them to me when the rewrite is done". This does not
+   lift a safety rule (no force-push, `.oracle/` is never edited, no
+   `kill -9`: the one stuck server was killed on the owner's word, once).
 2. The main session (Claude Fable) only orchestrates: it picks the files,
    writes the briefs, merges, runs the gate, commits and pushes. Every
    porter and every reviewer is a sub-agent on **Claude Opus 5.5 at high
@@ -142,9 +148,18 @@ conversion modules in A069 and A071, and they were skipped with them.
 A census of what the build still compiles found them: `ninja -C build
 -t compdb` gives every C file with the target that takes it; compare it
 with the ledger whenever a status report says "nothing is left".)
-**Do not start any of them unasked.** What a session can do without a
-decision: answer the owner, keep the gate and the Linux check passing,
-and the open items of `port/HANDOFF.md`.
+**That stop ended the same day:** the owner handed those decisions to
+the integrator (section 2, item 1), and `port/DECISIONS.md` has them.
+In short: the server gets Rust for the files that frontend programs
+also compile, and the C file stays for those programs (93 files of the
+queue and two outside it; `port/shared-c.tsv` once the first job has
+landed); loadable modules are built from Rust, a crate per module (31
+files); `elog.c` is ported; the generators of the node-support files
+and of `guc_tables.c` emit Rust; seven files that only the Linux build
+compiles into the server are ported in the container (decision 14: a
+census of the LINUX build found them; make it whenever "nothing is
+left" is about to be said); `zic.c` and four frontend-only files of
+`src/common` stay C. The jobs are in `.git/oxigres-reports/threads.txt`.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -281,9 +296,16 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written.** Nothing: no porter and no
-reviewer was running, no port tree waits, and no ref is left under
-`refs/oxigres/pending/`. What follows is how it is done when there is
+**In flight when this was written.** The first five jobs after the
+owner's hand-over of the decisions (2026-12-06): `m1` (the build rule
+for loadable modules made from Rust, with the first twelve conversion
+procedures), `s1` (the build rule and the tools for files whose C stays
+for the frontend programs, with the 22 files of `access/rmgrdesc`,
+`xlogstats.c`), `n1` (`gen_node_support.pl` emitting Rust, and the five
+node-support files), `g1` (`gen_guc_tables.pl` emitting Rust, and
+`guc_tables.c`), `el1` (`elog.c`, first part). `threads.txt` has their
+thread ids; a job that is not listed there as reported has to be
+started again. What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
 <tree>`; delete the ref once the tree is merged and committed), so that
@@ -468,8 +490,11 @@ Merge notes already known for these:
   Linux check and the gate are started (batch 36: an initialiser the
   reviewer wrote was an unused assignment).
 
-**Next in the queue**: nothing that may be started without the owner's
-word (above, and section 8). The rest of this paragraph is the record
+**Next in the queue**: what `python3 port/tools/queue.py --next` and
+`port/DECISIONS.md` say; after the first five jobs, `src/common` and
+`src/port` wait for job `s1`'s build rule, and `plpgsql`, `pgoutput`,
+`libpqwalreceiver`, `pgrepack`, `dict_snowball` and the other ten
+conversion procedures for job `m1`'s. The rest of this paragraph is the record
 of how phase E's queue was worked: phase E (`python3 port/tools/queue.py`
 lists its 126 segments): every file of `access/heap` is landed or
 with a porter (`heapam.c` in three parts, one after the other), and so
@@ -983,7 +1008,10 @@ Say this plainly when asked.
 
 ## 8. Decisions that are the owner's
 
-Do not act on these unasked; remind the owner of them in status reports.
+**Changed on 2026-12-06:** the owner handed these to the integrator
+(section 2, item 1). What was decided is in `port/DECISIONS.md`; the
+list below is kept as the statement of each question. A NEW question of
+this kind is decided the same way: an entry in that file first.
 
 - **`elog.c`** defines variadic C functions (`errmsg` and its siblings)
   that C code calls. When this item was written stable Rust could not

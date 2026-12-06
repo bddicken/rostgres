@@ -102,7 +102,7 @@ B008	B	src/backend/utils/fmgr	1	748	1	done	dfmgr.c
 B009	B	src/backend/utils/fmgr	1	2111	1	done	funcapi.c
 B010	B	src/backend/utils/fmgr	1	2166	1	done	fmgr.c
 B011	B	src/backend/utils/error	3	629	3	done	assert.c csvlog.c jsonlog.c
-B012	B	src/backend/utils/error	1	4295	0	todo	elog.c
+B012	B	src/backend/utils/error	1	4295	1	done	elog.c
 B013	B	src/backend/utils/mmgr	3	2225	3	done	alignedalloc.c bump.c slab.c
 B014	B	src/backend/utils/mmgr	1	1247	1	done	generation.c
 B015	B	src/backend/utils/mmgr	1	1361	1	done	portalmem.c

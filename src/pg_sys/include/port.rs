@@ -224,3 +224,18 @@ pub unsafe fn closesocket(fd: c_int) -> c_int {
 pub fn IS_DIR_SEP(ch: c_char) -> c_int {
     IS_NONWINDOWS_DIR_SEP(ch)
 }
+/* added by el1 */
+
+unsafe extern "C" {
+    /// ```c
+    /// extern int pg_vfprintf(FILE *stream, const char *fmt, va_list args) pg_attribute_printf(2, 0);
+    /// ```
+    ///
+    /// Bound by hand (the name is in BLOCKLIST in build.rs) with the C
+    /// `va_list` as `core::ffi::VaList`, as appendStringInfoVA is (see
+    /// include/lib/stringinfo.rs).  port.h's `#define vfprintf pg_vfprintf`
+    /// makes it what `vfprintf()` calls in the backend (utils/error/elog.c's
+    /// vwrite_stderr()).  Nothing checks this declaration against the
+    /// header; its reviewer does.
+    pub fn pg_vfprintf(stream: *mut FILE, fmt: *const c_char, args: VaList<'_>) -> c_int;
+}

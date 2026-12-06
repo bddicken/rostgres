@@ -6,4 +6,5 @@
 
 pub mod assert;
 pub mod csvlog;
+pub mod elog;
 pub mod jsonlog;

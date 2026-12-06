@@ -104,13 +104,14 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 13 files: twelve encoding-conversion modules (the
+last commit landed 1 file, `utils/error/elog.c`; the one before it 13:
+twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**779 of 902 C files** are Rust, 94% of the lines (902 where the commit
-before said 901: `guc_tables.c` was never counted; "What the
-ledger calls not-built", below). Before that commit, **every file that
+**780 of 902 C files** are Rust, 94% of the lines (902 where earlier
+commits said 901: `guc_tables.c` was never counted; "What the
+ledger calls not-built", below). Before those commits, **every file that
 could be ported without a decision of the owner's is now ported**: read
 the end of this paragraph before starting anything. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
@@ -212,8 +213,14 @@ section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 157 tests and 152,799 steps identical; in
-one run of 11 minutes beside five porters; the Linux check then took
-9 minutes. The gate has two new steps since this
+one run of 11 minutes beside six porters; the Linux check then took
+13 minutes. For `elog.c` three things were also RUN in the container,
+on this tree and on pristine 19.0, with the same output: `postgres -D
+/nonexistent` and two more start-up failures (`write_stderr` with
+arguments and `%m`), and a server with `log_destination =
+'syslog,stderr'` and the logging collector through an ERROR, a long
+WARNING, a FATAL and a stop (the script is in the commit message's
+terms; `.git/oxigres-reports/session-tools/elog-linux.sh`). The gate has two new steps since this
 commit: it makes ninja write the generated Rust before clippy runs, and
 `port/tools/module-symbols.sh` compares each module built from Rust
 with its `exports.txt` and with the 19.0 module.
@@ -261,7 +268,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-nineteen commits before it. Two ports of this stretch have a C-variadic
+twenty commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -313,11 +320,17 @@ bindings generated as the C is compiled, `port/DECISIONS.md` 10), `m2`
 (the other nine conversion modules) and `p1` (`plpgsql` as a module that
 is part Rust; `pl_handler.c`, `pl_scanner.c`); m2 and p1 are based on
 m1's TREE, which is now in the main line with three small changes they
-were told to make too. Reported and waiting for its two reviewers:
-`el1` (`elog.c`, whole; tree pinned as `refs/oxigres/pending/el1`).
+were told to make too; `o1` (`pgoutput.c`) and `w1`
+(`libpqwalreceiver.c`, `pgrepack.c`, `dict_snowball.c`), both on B64.
+Reported, reviewed ("take") and waiting to be merged as the next batch:
+`n1` (node support; `n1-review.md` section 5 has the merge edits) and
+`m2` (pinned as `refs/oxigres/pending/n1` and `/m2`). An open question
+of the module rule: Rust's overflow checks make module code call
+`core`'s panic functions, which macOS binds to this tree's `postgres`;
+m2 turned the checks off for its crates, and p1 was asked for a general
+answer (`m2-review.md` section 2.6).
 Not started: `pl_funcs.c`, `pl_comp.c`, `pl_exec.c` (on p1's tree);
-`pgoutput.c`; `libpqwalreceiver.c` with `pgrepack.c` and
-`dict_snowball.c`; `src/common`, `src/port`, `xlogreader.c`,
+`src/common`, `src/port`, `xlogreader.c`,
 `localtime.c` (on s1's rule). `land.py` still has to learn module files:
 the text is in `m1-review.md` section 5.3, for after s1's changes.
 What follows is how it is done when there is
@@ -389,7 +402,8 @@ BA = `f26723a9e2d886fc300f12e2112b02ada31d9dc1` (commit `a8d964eb32`),
 BB = `1e05868dd781caec5e6719fe7298d3d6a59ab493` (commit `9918efe41c`),
 BC = `ee2908743bcc50c8b1744b256a1b90517324b6a0` (commit `08a7a20f1a`),
 B3 = `7f124682bb6af007bcbc98710578e3712d847f93` (commit `10b7468546`, the
-base of the jobs started after the owner's hand-over).
+base of the jobs started after the owner's hand-over),
+B64 = `cb19adb261bb8cba53cb35d6608d58eb9f86d279` (commit `127bef4636`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 

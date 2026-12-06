@@ -498,6 +498,13 @@ const BLOCKLIST: &[&str] = &[
     "SizeOfHeapNewCid",
     // added by e64
     // access/xlog_internal.h: MAXALIGN(sizeof(...)), a uintptr_t
+    // added by el1
+    // port.h and utils/elog.h: a va_list parameter, bound by hand with
+    // core::ffi::VaList in include/port.rs and include/utils/elog.rs, as
+    // appendStringInfoVA is (utils/error/elog.c defines vwrite_stderr and
+    // calls pg_vfprintf through port.h's vfprintf)
+    "pg_vfprintf",
+    "vwrite_stderr",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen
@@ -1319,6 +1326,48 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "LOG_LOCAL5",
     "LOG_LOCAL6",
     "LOG_LOCAL7",
+    // added by el1
+    // utils/error/elog.c.  <syslog.h> (system_headers.h, under HAVE_SYSLOG):
+    // syslog() (`syslog$DARWIN_EXTSN` on macOS), openlog(), closelog() and
+    // the option, facility and priority macros it passes.  <setjmp.h> (c.h):
+    // siglongjmp(), whose sigjmp_buf parameter is an int array on macOS and
+    // a struct array in glibc.  <stdio.h>: freopen(); <unistd.h>: isatty();
+    // <execinfo.h> (under HAVE_EXECINFO_H): backtrace_symbols().  <errno.h>:
+    // the error numbers errcode_for_file_access() and
+    // errcode_for_socket_access() (port.h's ALL_CONNECTION_FAILURE_ERRNOS)
+    // test that nothing else had bound; their values differ by platform.
+    "syslog",
+    "openlog",
+    "closelog",
+    "LOG_PID",
+    "LOG_NDELAY",
+    "LOG_NOWAIT",
+    // LOG_LOCAL0: with g1's names, above
+    "LOG_DEBUG",
+    "LOG_INFO",
+    "LOG_NOTICE",
+    "LOG_WARNING",
+    "LOG_ERR",
+    "LOG_CRIT",
+    "siglongjmp",
+    "freopen",
+    "isatty",
+    "backtrace_symbols",
+    "EROFS",
+    "ENOTEMPTY",
+    "EIO",
+    "ENAMETOOLONG",
+    "ECONNABORTED",
+    "EHOSTDOWN",
+    "EHOSTUNREACH",
+    "ENETDOWN",
+    "ENETRESET",
+    "ENETUNREACH",
+    "ETIMEDOUT",
+    // <libintl.h>, under ENABLE_NLS (see gettext above): elog.c's
+    // EVALUATE_MESSAGE macros translate with the message's domain
+    "dgettext",
+    "dngettext",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1641,6 +1690,8 @@ const CONFIG_CFGS: &[&str] = &[
     // GSSAPI and guc_tables.c defines as "" otherwise (#ifndef)
     "HAVE_SYSLOG",
     "PG_KRB_SRVTAB",
+    // utils/error/elog.c (el1) uses HAVE_SYSLOG too: the syslog
+    // destination, and <syslog.h> in system_headers.h
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

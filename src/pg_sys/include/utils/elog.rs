@@ -626,3 +626,29 @@ pub unsafe fn sigsetjmp_if_else<R: FnMut(), F: FnMut()>(mut recovery: R, mut bod
         (&raw mut body).cast(),
     );
 }
+
+/* added by el1 */
+
+/// Macro for unpacking SQLSTATE codes.
+///
+/// `#define PGUNSIXBIT(val) (((val) & 0x3F) + '0')`
+///
+/// An int, applied to an int; the caller converts it where the C assigns it
+/// to a `char`.  The sum is at most 0x3F + '0', so it cannot overflow.
+#[inline(always)]
+pub fn PGUNSIXBIT(val: c_int) -> c_int {
+    (val & 0x3F) + b'0' as c_int
+}
+
+unsafe extern "C" {
+    /// ```c
+    /// extern void vwrite_stderr(const char *fmt, va_list ap) pg_attribute_printf(1, 0);
+    /// ```
+    ///
+    /// Bound by hand (the name is in BLOCKLIST in build.rs) with the C
+    /// `va_list` as `core::ffi::VaList`, as appendStringInfoVA is (see
+    /// include/lib/stringinfo.rs).  utils/error/elog.rs defines it with the
+    /// same type, which its pg_check_decl! ties to this declaration; nothing
+    /// checks this declaration against the header, its reviewer does.
+    pub fn vwrite_stderr(fmt: *const c_char, ap: VaList<'_>);
+}

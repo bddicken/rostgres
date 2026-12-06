@@ -405,7 +405,16 @@ extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
 /*
  * utils/misc/guc_tables.c: <syslog.h>, under the same #ifdef (added by g1),
  * for the facility codes LOG_LOCAL0 to LOG_LOCAL7.
+ *
+ * added by el1
+ *
+ * utils/error/elog.c: the same <syslog.h>; siglongjmp() from
+ * <setjmp.h> (c.h includes it), freopen() from <stdio.h>, isatty() from
+ * <unistd.h>, backtrace_symbols() from <execinfo.h> (included above)
  */
 #ifdef HAVE_SYSLOG
 #include <syslog.h>
 #endif
+#include <setjmp.h>
+#include <stdio.h>
+#include <unistd.h>

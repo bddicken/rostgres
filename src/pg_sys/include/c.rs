@@ -755,3 +755,33 @@ pub const fn MAXALIGN64(LEN: uint64) -> uint64 {
 pub struct StaticConst<T>(pub T);
 
 unsafe impl<T> Sync for StaticConst<T> {}
+/* added by el1 */
+
+/// ```c
+/// #ifndef ENABLE_NLS
+/// #define dgettext(d,x) (x)
+/// #endif
+/// ```
+///
+/// As for gettext, the twin has the types of libintl's
+/// `char *dgettext(const char *, const char *)`, which bindgen emits when
+/// ENABLE_NLS is defined (SYSTEM_ALLOWLIST in build.rs).
+#[cfg(not(ENABLE_NLS))]
+#[inline(always)]
+pub fn dgettext(_d: *const c_char, x: *const c_char) -> *mut c_char {
+    x as *mut c_char
+}
+
+/// ```c
+/// #ifndef ENABLE_NLS
+/// #define dngettext(d,s,p,n) ((n) == 1 ? (s) : (p))
+/// #endif
+/// ```
+///
+/// As for ngettext, the twin has the types of libintl's
+/// `char *dngettext(const char *, const char *, const char *, unsigned long int)`.
+#[cfg(not(ENABLE_NLS))]
+#[inline(always)]
+pub fn dngettext(_d: *const c_char, s: *const c_char, p: *const c_char, n: c_ulong) -> *mut c_char {
+    (if n == 1 { s } else { p }) as *mut c_char
+}

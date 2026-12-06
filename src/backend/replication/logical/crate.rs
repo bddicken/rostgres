@@ -21,3 +21,4 @@ pub mod slotsync;
 pub mod snapbuild;
 pub mod syncutils;
 pub mod tablesync;
+pub mod worker;

@@ -98,8 +98,10 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 1 file, `access/transam/xlog.c`:
-**759 of 898 C files** are Rust, 93% of the lines. **Phase D is done**: `commands`,
+last commit landed 1 file, `replication/logical/worker.c`:
+**760 of 898 C files** are Rust, 94% of the lines. **Every file that
+could be ported without a decision of the owner's is now ported**: read
+the end of this paragraph before starting anything. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -112,22 +114,26 @@ module, and the build cannot produce one from Rust yet (section 8, the
 same open decision as A069 to A073). Phase D (commands, connections,
 postmaster: 97 files, 165,725 lines) is done. Phase E (storage, access
 methods, WAL, replication: 257 files, 289,662 lines) has its 28 crates in
-the tree and 229 files landed (all of `storage` except
+the tree and 230 files landed (all of `storage` except
 `aio/method_io_uring.c`, which only Linux builds and which stays C;
 `access/common`, `index`, `table`, `tablesample`, `sequence`, `brin`,
 `hash`, `gist`, `spgist`, `gin`, `nbtree`, `heap`; twenty-two files of
-`access/transam`, all of `backup`, twenty-three of
-`replication`); the files in the table
-below are with porters. After E come F and G in the queue, and there
+`access/transam`, all of `backup`, twenty-four of
+`replication`); no file is with a porter. After E come F and G in the
+queue, and there
 the work that needs no decision of the owner's ends: `jit.c` (F001) and
 `pgtz.c` with `strftime.c` (G001) are landed; what is left of F and G
 is `dict_snowball.c` (a loadable module), `localtime.c` (also compiled
 into `initdb`), `zic.c` (a program of its own) and all of `src/common`
 and `src/port` (72 files: every one is also compiled for the frontend
-programs). When
-`logical/worker.c` has landed (760 files), EVERY remaining file of the
-queue waits on one of the decisions of section 8. Say so to the owner
-and do not start any of them unasked.
+programs). `logical/worker.c` landed with this commit (760 files), and
+so EVERY remaining file of the queue (138 files, 71,183 lines) waits on
+one of the decisions of section 8: 97 files that frontend programs also
+compile, 34 that belong to loadable modules, `elog.c` and the five
+node-support files, and `zic.c`. The owner was told so on 2026-12-06.
+**Do not start any of them unasked.** What a session can do without a
+decision: answer the owner, keep the gate and the Linux check passing,
+and the open items of `port/HANDOFF.md`.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -152,8 +158,8 @@ section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 157 tests and 152,799 steps identical; in
-one run of 8 minutes with no porter beside it (one reviewer was
-reading); the Linux check then took 6 minutes.
+one run of 7 minutes with no porter beside it; the Linux check then
+took 6 minutes.
 
 **The model's rate limit.** On 2026-12-04, with five porters and
 reviewers beside them, four porters failed at once with "429 ... All
@@ -198,7 +204,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-sixteen commits before it. Two ports of this stretch have a C-variadic
+seventeen commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -237,8 +243,10 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written.** The jobs in the table were
-running. A port tree that waits (reported, not merged) is pinned by a ref
+**In flight when this was written.** Nothing: no porter and no
+reviewer was running, no port tree waits, and no ref is left under
+`refs/oxigres/pending/`. What follows is how it is done when there is
+work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
 <tree>`; delete the ref once the tree is merged and committed), so that
 `git gc` cannot remove it. Every job below was told to write its
@@ -301,13 +309,14 @@ AV = `f2e74c86f78aa42d11b4e8f7d809526c5c5741b5` (commit `4290726346`),
 AW = `b6537acbbcda7f3c399a980f5a8c7993cefcc593` (commit `b99f13e63b`),
 AX = `0ed483abf21e35a4e3eab93f8239a93f38a6feff` (commit `88ce61e7e1`),
 AY = `c551b113f36f514e4cabdc2dbd725cc7073e1427` (commit `453edc7987`),
-AZ = `1d4ceb65adb506c9ff3071f12d9d6c7dad5c7d96` (commit `19c2f07e1e`).
+AZ = `1d4ceb65adb506c9ff3071f12d9d6c7dad5c7d96` (commit `19c2f07e1e`),
+BA = `f26723a9e2d886fc300f12e2112b02ada31d9dc1` (commit `a8d964eb32`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
 | Job | Files | Base | State | Port tree | Report files |
 |---|---|---|---|---|---|
-| e70, e73, e76 | `logical/worker.c` in three parts | AV | parts 1 and 2 (C lines 1 to 4,343) are ported and reviewed ("build on as is"): part 2's tree is `8f9c8f532ed39293fb649c6243b1fecbf6f45d2c`, pinned as `refs/oxigres/pending/e73` (part 1's as `e70`). Part 3 (e76, `send_feedback` to the end, the last part, with the file's only `PG_TRY`; test ports 54850/1) is with a porter. Then `take.py f2e74c86f78aa42d11b4e8f7d809526c5c5741b5 <part 3's tree>`; the chain touches nothing under `src/pg_sys` | | `e70.md`, `e70-review.md`, `e73.md`, `e73-review.md`, `e76.md` |
+| (none) | | | every file that needs no decision is landed | | |
 
 Merge notes already known for these:
 
@@ -419,13 +428,15 @@ Merge notes already known for these:
   Linux check and the gate are started (batch 36: an initialiser the
   reviewer wrote was an unused assignment).
 
-**Next in the queue** after those: phase E (`python3 port/tools/queue.py`
+**Next in the queue**: nothing that may be started without the owner's
+word (above, and section 8). The rest of this paragraph is the record
+of how phase E's queue was worked: phase E (`python3 port/tools/queue.py`
 lists its 126 segments): every file of `access/heap` is landed or
 with a porter (`heapam.c` in three parts, one after the other), and so
-`backup` is done; `replication` has twenty-three files landed; the one
-that remains portable (`logical/worker.c`) is in the table above, its
-last part with a porter
-(next free test ports: 54870 and up). Not
+`backup` is done; `replication` has twenty-four files landed and
+nothing portable left
+(next free test ports: 54870 and up; 54850 is held by the stuck server
+of section 6). Not
 started, in `access/transam`: nothing is left to start; what is still C
 there is `xlogreader.c` and `xlogstats.c` (frontend programs compile
 them: section 8) and `twophase_rmgr.c`, which this build does not
@@ -890,6 +901,21 @@ port of that batch. Record the commit and the result in
   under the session scratchpad grow too (data directories of test
   clusters, raw coverage profiles: up to 40 GB for one job): briefs now
   tell porters to delete finished runs' data.
+- A test postmaster that no allowed command stops. The porter of
+  `worker.c` part 3 attached `lldb` to a backend of its test server (a
+  19.0 server from `.oracle/install`); the backend died while traced,
+  its zombie was re-parented to launchd, and the postmaster (PID 54509
+  on 2026-12-06, port 54850, data directory
+  `<scratchpad>/agents/e76/h/data`, shared memory segment id
+  1078788099) waits for that child for ever: `pg_ctl stop -m fast` and
+  `-m immediate` log "issuing SIGKILL to recalcitrant children" and
+  change nothing. Only a SIGKILL of the postmaster ends it, and the
+  rules forbid that to sub-agents and to the integrator; the owner was
+  told (`kill -9 54509`, then `ipcrm -m 1078788099`, then delete the
+  data directory). It costs one of the machine's 32 shared memory
+  segments and one port; a reboot clears it too. Tell porters not to
+  attach a debugger to a backend of a server they cannot afford to
+  lose: start a second server for that.
 - More, with the history behind each, in `port/HANDOFF.md`: "What goes
   wrong, and what to do" and "Open items".
 

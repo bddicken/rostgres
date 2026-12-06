@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `access/transam/xlog.c`
-  (2026-12-06): 759 of
+  the commit that landed `replication/logical/worker.c`
+  (2026-12-06): 760 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,8 +102,12 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `xlog.c` (759 files, expected result: the first Linux build
-  of its `fdatasync`, `O_DSYNC` and `posix_fadvise` arms),
+  landed `worker.c` (760 files, expected result), `xlog.c`
+  (`a8d964eb32`, 759 files, expected result: the first Linux build
+  of its `fdatasync`, `O_DSYNC` and `posix_fadvise` arms; they are
+  built there but not run, because the test clusters have `fsync` off:
+  a short run with `fsync = on` under each `wal_sync_method` is still
+  to do),
   `reorderbuffer.c` (`19c2f07e1e`, 758 files, expected result), `jit.c`,
   `pgtz.c` and `strftime.c` (`453edc7987`, 757 files, expected
   result: the first Linux build of the time zone headers' own bindgen
@@ -311,6 +315,13 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
+**As of 2026-12-06 (760 of 898 files): nothing is next until the owner
+decides.** Every file still C waits on one of the decisions listed in
+`port/INSTRUCTIONS.md`, section 8 (files that frontend programs also
+compile; loadable modules; `elog.c` and the node-support files;
+`zic.c`). The rest of this section is the history of how the queue was
+entered, phase A first.
+
 The queue continues in `src/backend/utils/adt`, where every remaining file is
 large and is ported in parts (`port/PROCESS.md`, "A file in parts"):
 
@@ -501,6 +512,16 @@ commit.
   immediate`). Without assertions nothing happens:
   `XLByteToSeg(0)` makes the loop empty. Not a port difference; worth
   reporting upstream.
+- **A damaged subxacts spool file makes 19.0's apply worker write past
+  an allocation, and this tree's too.** `subxact_info_read()`
+  (`worker.c`) sizes its array as `1 << pg_ceil_log2_32(nsubxacts)`
+  with the count read from the file. For a count above 2^31 the shift
+  is by 32, undefined in C; arm64 and x86-64 code from clang and GCC
+  gives 1, and the read of `nsubxacts` entries then runs over a
+  one-entry allocation. The port computes the same value
+  (`wrapping_shl`) and does the same read (`e76-review.md`, section
+  3.4). Only a corrupt or foreign file in the worker's own temporary
+  file set reaches it. Worth reporting upstream.
 - **Index pages after a parallel index scan are not deterministic in
   19.0.** Which index entries a scan marks `LP_DEAD` (`_bt_killitems`)
   depends on whether the heap tuple's hint bit could be set, and 19.0

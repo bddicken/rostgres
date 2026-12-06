@@ -267,10 +267,14 @@ pg_test_mod_args = pg_mod_args + {
 # shared_module of the module's name with pg_rust_mod_args[name].
 rust_modules = {
   'cyrillic': 'src/backend/utils/mb/conversion_procs/cyrillic',
+  'dict_snowball': 'src/backend/snowball',
   'euc2004_sjis2004': 'src/backend/utils/mb/conversion_procs/euc2004_sjis2004',
   'euc_jp_and_sjis': 'src/backend/utils/mb/conversion_procs/euc_jp_and_sjis',
   'euc_tw_and_big5': 'src/backend/utils/mb/conversion_procs/euc_tw_and_big5',
   'latin2_and_win1250': 'src/backend/utils/mb/conversion_procs/latin2_and_win1250',
+  'libpqwalreceiver': 'src/backend/replication/libpqwalreceiver',
+  'pgoutput': 'src/backend/replication/pgoutput',
+  'pgrepack': 'src/backend/replication/pgrepack',
   'utf8_and_big5': 'src/backend/utils/mb/conversion_procs/utf8_and_big5',
   'utf8_and_cyrillic': 'src/backend/utils/mb/conversion_procs/utf8_and_cyrillic',
   'utf8_and_euc2004': 'src/backend/utils/mb/conversion_procs/utf8_and_euc2004',

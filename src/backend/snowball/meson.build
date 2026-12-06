@@ -1,9 +1,12 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
+# dict_snowball.c is Rust, in the crate mod_dict_snowball of this directory
+# (port/RULES.md, section 12), linked in by pg_rust_mod_args['dict_snowball'];
+# the Snowball runtime and the generated stemmers stay C sources of the
+# module.
 dict_snowball_sources = files(
   'libstemmer/api.c',
   'libstemmer/utilities.c',
-  'dict_snowball.c',
 )
 
 dict_snowball_sources += files(
@@ -75,7 +78,7 @@ endif
 dict_snowball = shared_module('dict_snowball',
   dict_snowball_sources,
   c_pch: pch_postgres_h,
-  kwargs: pg_mod_args + {
+  kwargs: pg_rust_mod_args['dict_snowball'] + {
     'include_directories': [stemmer_inc],
   }
 )

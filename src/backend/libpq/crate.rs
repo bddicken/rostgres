@@ -15,10 +15,16 @@ pub mod auth_scram;
 pub mod be_fe_helpers;
 #[path = "be-fsstubs.rs"]
 pub mod be_fsstubs;
+#[cfg(ENABLE_GSS)]
+#[path = "be-gssapi-common.rs"]
+pub mod be_gssapi_common;
 #[path = "be-secure.rs"]
 pub mod be_secure;
 #[path = "be-secure-common.rs"]
 pub mod be_secure_common;
+#[cfg(ENABLE_GSS)]
+#[path = "be-secure-gssapi.rs"]
+pub mod be_secure_gssapi;
 #[cfg(USE_OPENSSL)]
 #[path = "be-secure-openssl.rs"]
 pub mod be_secure_openssl;

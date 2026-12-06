@@ -1683,3 +1683,53 @@ pub unsafe fn st_mtime_ptr(st: *mut crate::stat) -> *mut c_long {
 pub unsafe fn st_mtime_ptr(st: *mut crate::stat) -> *mut c_long {
     &raw mut (*st).st_mtim.tv_sec
 }
+
+/* added by x1 */
+
+/// `<semaphore.h>`: `#define SEM_FAILED ((sem_t *) 0)` (glibc, FreeBSD).
+#[cfg(all(
+    any(USE_UNNAMED_POSIX_SEMAPHORES, USE_NAMED_POSIX_SEMAPHORES),
+    SEM_FAILED,
+    any(target_os = "linux", target_os = "freebsd")
+))]
+pub const SEM_FAILED: *mut crate::sem_t = core::ptr::null_mut();
+/// `<semaphore.h>`: `#define SEM_FAILED ((sem_t *)-1)` (macOS).
+#[cfg(all(
+    any(USE_UNNAMED_POSIX_SEMAPHORES, USE_NAMED_POSIX_SEMAPHORES),
+    SEM_FAILED,
+    target_vendor = "apple"
+))]
+pub const SEM_FAILED: *mut crate::sem_t = -1isize as *mut crate::sem_t;
+
+/// `<gssapi/gssapi.h>`: `#define GSS_C_NO_OID ((gss_OID) 0)`
+#[cfg(ENABLE_GSS)]
+pub const GSS_C_NO_OID: crate::gss_OID = core::ptr::null_mut();
+
+/// `<gssapi/gssapi.h>`: `#define GSS_C_NULL_OID GSS_C_NO_OID`
+#[cfg(ENABLE_GSS)]
+pub const GSS_C_NULL_OID: crate::gss_OID = GSS_C_NO_OID;
+
+/// `<gssapi/gssapi.h>` (MIT Kerberos):
+///
+/// ```c
+/// #define GSS_C_CALLING_ERROR_OFFSET 24
+/// #define GSS_C_ROUTINE_ERROR_OFFSET 16
+/// #define GSS_C_CALLING_ERROR_MASK ((OM_uint32) 0377ul)
+/// #define GSS_C_ROUTINE_ERROR_MASK ((OM_uint32) 0377ul)
+/// #define GSS_ERROR(x) \
+///   ((x) & ((GSS_C_CALLING_ERROR_MASK << GSS_C_CALLING_ERROR_OFFSET) | \
+///           (GSS_C_ROUTINE_ERROR_MASK << GSS_C_ROUTINE_ERROR_OFFSET)))
+/// ```
+///
+/// Every caller passes an OM_uint32; the value is an OM_uint32, nonzero
+/// when the major status has a calling or routine error.
+#[cfg(ENABLE_GSS)]
+#[inline(always)]
+pub const fn GSS_ERROR(x: crate::OM_uint32) -> crate::OM_uint32 {
+    const GSS_C_CALLING_ERROR_OFFSET: u32 = 24;
+    const GSS_C_ROUTINE_ERROR_OFFSET: u32 = 16;
+    const GSS_C_CALLING_ERROR_MASK: crate::OM_uint32 = 0o377;
+    const GSS_C_ROUTINE_ERROR_MASK: crate::OM_uint32 = 0o377;
+    x & ((GSS_C_CALLING_ERROR_MASK << GSS_C_CALLING_ERROR_OFFSET)
+        | (GSS_C_ROUTINE_ERROR_MASK << GSS_C_ROUTINE_ERROR_OFFSET))
+}

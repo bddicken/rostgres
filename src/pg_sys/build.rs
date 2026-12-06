@@ -1365,6 +1365,52 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // EVALUATE_MESSAGE macros translate with the message's domain
     "dgettext",
     "dngettext",
+    // added by x1
+    // port/posix_sema.c: <semaphore.h> (system_headers.h, under the
+    // condition that compiles the file) and EDEADLK (<errno.h>, 35 in
+    // glibc, 11 on macOS).
+    "sem_t",
+    "sem_init",
+    "sem_destroy",
+    "sem_open",
+    "sem_close",
+    "sem_unlink",
+    "sem_wait",
+    "sem_trywait",
+    "sem_post",
+    "EDEADLK",
+    // storage/aio/method_io_uring.c: <liburing.h> (system_headers.h, under
+    // IOMETHOD_IO_URING_ENABLED).  Its static inline functions, and the
+    // IORING_SETUP_ and IOSQE_ flags (unsigned casts), have twins in
+    // include/liburing.rs; the IORING_OP_ codes are the enumerators of
+    // enum io_uring_op.
+    "io_uring",
+    "io_uring_sqe",
+    "io_uring_cqe",
+    "io_uring_params",
+    "io_uring_op",
+    "io_uring_sqe_flags_bit",
+    "io_uring_queue_init",
+    "io_uring_queue_init_mem",
+    "io_uring_queue_exit",
+    "io_uring_submit",
+    "io_uring_wait_cqes",
+    "io_uring_peek_batch_cqe",
+    // libpq/be-gssapi-common.c and be-secure-gssapi.c: <gssapi/gssapi.h>
+    // and <gssapi/gssapi_ext.h> (libpq/pg-gssapi.h, under ENABLE_GSS).
+    // GSS_C_NO_OID, GSS_C_NULL_OID (casts of 0 to a pointer) and
+    // GSS_ERROR() have twins in libc.rs.
+    "gss_display_status",
+    "gss_store_cred_into",
+    "gss_wrap",
+    "gss_unwrap",
+    "gss_wrap_size_limit",
+    "gss_key_value_element_desc",
+    "gss_key_value_set_desc",
+    "GSS_C_GSS_CODE",
+    "GSS_C_MECH_CODE",
+    "GSS_C_INITIATE",
+    "GSS_C_QOP_DEFAULT",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1555,6 +1601,14 @@ const MANUAL_CFGS: &[&str] = &[
     "WAIT_USE_SIGNALFD",
     "WAIT_USE_SELF_PIPE",
     "POLLRDHUP",
+    // added by x1
+    // From the system headers (manual_cfgs.h): <semaphore.h>'s SEM_FAILED,
+    // which port/posix_sema.c tests with #ifdef, and <liburing.h>'s
+    // IORING_SETUP_NO_MMAP, which storage/aio/method_io_uring.c tests with
+    // #if defined(); each header under the condition that compiles the
+    // file.
+    "SEM_FAILED",
+    "IORING_SETUP_NO_MMAP",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1688,6 +1742,15 @@ const CONFIG_CFGS: &[&str] = &[
     "PG_KRB_SRVTAB",
     // utils/error/elog.c (el1) uses HAVE_SYSLOG too: the syslog
     // destination, and <syslog.h> in system_headers.h
+    // added by x1
+    // src/backend/port: posix_sema.c is compiled under either of these
+    // (meson.build there; crate.rs selects the port the same way), and
+    // chooses between its two kinds with them
+    "USE_UNNAMED_POSIX_SEMAPHORES",
+    "USE_NAMED_POSIX_SEMAPHORES",
+    // storage/aio/method_io_uring.c: rings in shared memory, where liburing
+    // has io_uring_queue_init_mem()
+    "HAVE_IO_URING_QUEUE_INIT_MEM",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2274,6 +2337,10 @@ fn main() {
         ("HAVE_LIBZ", "zlib"),
         ("USE_PAM", "pam"),
         ("USE_LDAP", "ldap"),
+        // added by x1: liburing (the `liburing` variable), whose
+        // <liburing.h> system_headers.h and manual_cfgs.h include under
+        // IOMETHOD_IO_URING_ENABLED
+        ("USE_LIBURING", "liburing"),
     ] {
         if !pg_config_defines(&pg_config, symbol) {
             continue;
@@ -2546,6 +2613,98 @@ fn main() {
         }
     }
 
+    // added by w1
+    // Headers that only loadable modules include, each bound in a
+    // translation unit of its own into a module of pg_sys that is not
+    // glob-imported at the crate root, since what they declare is defined
+    // in the module or in a library the module links, never in the server:
+    // libpq's client headers (libpq_fe_wrapper.h, module pg_sys::libpq_fe,
+    // for libpqwalreceiver) and the Snowball stemmers' (snowball_wrapper.h,
+    // module pg_sys::snowball, for dict_snowball).  Only the items of the
+    // headers named are emitted (--no-recursive-allowlist); the types they
+    // refer to elsewhere (Oid, FILE, MemoryContext...) are the main
+    // bindings', which lib.rs brings into scope, so that each is one Rust
+    // type.  libpq's client lo_read() and lo_write() are left out: the
+    // server's own functions of those names (libpq/be-fsstubs.h) are in
+    // the main bindings, and in C the two never meet in one translation
+    // unit; no module calls libpq's.
+    for (wrapper, output, allowlist, blocklist, include_dirs) in [
+        (
+            "libpq_fe_wrapper.h",
+            "libpq_fe_bindings",
+            &[
+                ".*/src/interfaces/libpq/libpq-fe\\.h",
+                ".*/src/interfaces/libpq/pqexpbuffer\\.h",
+                ".*/src/include/libpq/libpq-be-fe\\.h",
+            ][..],
+            &["lo_read", "lo_write"][..],
+            &["src/interfaces/libpq"][..],
+        ),
+        (
+            "snowball_wrapper.h",
+            "snowball_bindings",
+            &[
+                ".*/src/include/snowball/libstemmer/api\\.h",
+                ".*/src/include/snowball/libstemmer/stem_[A-Za-z0-9_]*\\.h",
+            ][..],
+            &[][..],
+            &[][..],
+        ),
+    ] {
+        let wrapper = manifest_dir.join(wrapper);
+        let module_bindings = out_dir.join(format!("{output}.rs"));
+        let module_depfile = out_dir.join(format!("{output}.d"));
+        println!("cargo:rerun-if-changed={}", wrapper.display());
+        let mut cmd = Command::new(&bindgen);
+        cmd.arg(&wrapper)
+            .arg("-o")
+            .arg(&module_bindings)
+            .arg("--depfile")
+            .arg(&module_depfile)
+            .args(["--rust-target", "1.100", "--rust-edition", "2024"])
+            .arg("--use-core")
+            .arg("--generate-cstr")
+            .arg("--no-prepend-enum-name")
+            .args(["--default-macro-constant-type", "signed"])
+            .arg("--merge-extern-blocks")
+            .arg("--no-derive-debug")
+            .arg("--enable-function-attribute-detection")
+            .arg("--no-recursive-allowlist");
+        for file in allowlist {
+            cmd.args(["--allowlist-file", file]);
+        }
+        for item in blocklist {
+            cmd.args(["--blocklist-item", item]);
+        }
+        cmd.arg("--")
+            .args(&c_feature_macros)
+            .arg(format!("-I{}", src_include.display()))
+            .arg(format!("-I{}", build_include.display()));
+        for dir in include_dirs {
+            cmd.arg(format!("-I{}", source_dir.join(dir).display()));
+        }
+        if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+            && let Some(sdk) = macos_sdk_path()
+        {
+            cmd.arg("-isysroot").arg(sdk);
+        }
+        let status = cmd
+            .status()
+            .unwrap_or_else(|e| panic!("could not run {}: {e}", Path::new(&bindgen).display()));
+        assert!(
+            status.success(),
+            "bindgen failed on {}: {status}",
+            wrapper.display()
+        );
+        let deps = fs::read_to_string(&module_depfile)
+            .unwrap_or_else(|e| panic!("{}: {e}", module_depfile.display()));
+        for path in depfile_prerequisites(&deps) {
+            if !written_here(&path, &out_dir) {
+                println!("cargo:rerun-if-changed={path}");
+            }
+        }
+    }
+
     // The unsuffixed names of the ICU functions, from the typedefs of
     // icu_link_names.h.
     let text =
@@ -2759,10 +2918,11 @@ fn main() {
     // They reach the module's build script as DEP_PG_SYS_SOURCE_DIR,
     // DEP_PG_SYS_BUILD_DIR and DEP_PG_SYS_CLANG_ARGS, whose elements are
     // separated by the ASCII unit separator (0x1f).
-    let mut clang_args: Vec<String> = vec![
-        format!("-I{}", src_include.display()),
-        format!("-I{}", build_include.display()),
-    ];
+    // The C library's feature-test macros first, as every bindgen run of
+    // this script has them (c_feature_macros()).
+    let mut clang_args: Vec<String> = c_feature_macros.clone();
+    clang_args.push(format!("-I{}", src_include.display()));
+    clang_args.push(format!("-I{}", build_include.display()));
     clang_args.extend(icu_args.iter().cloned());
     clang_args.extend(lib_args.iter().cloned());
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")

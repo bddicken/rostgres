@@ -3,13 +3,6 @@
 backend_sources += files(
 )
 
-if gssapi.found()
-  backend_sources += files(
-    'be-secure-gssapi.c',
-    'be-gssapi-common.c'
-  )
-endif
-
 install_data(
   'pg_hba.conf.sample',
   'pg_ident.conf.sample',

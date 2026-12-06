@@ -76,9 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `pl_handler.c` and `pl_scanner.c`
-  (2026-12-06): 797 of
-  902 C
+  the commit that landed the four Linux-only backend files,
+  `pgoutput.c` and three small modules (2026-12-06): 805 of
+  906 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -102,7 +102,11 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed the first two files of `plpgsql` (797 files, expected result:
+  landed the Linux-only files and four modules (805 files, expected
+  result: the first run of the Rust POSIX semaphores under every Linux
+  server; `test_aio` 7 of 7 with io_uring allowed), the Linux bindings
+  fix (`6c444fc7c4`), the first two files of `plpgsql` (`9aa6cd50a5`,
+  797 files, expected result:
   the first Linux link of a module with `_PG_init`, C and Rust
   together), the node-support files (`9e93bfba94`, 795 files, expected
   result: the first
@@ -334,7 +338,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (797 of 902 files): the owner handed the open
+**As of 2026-12-06 (805 of 906 files): the owner handed the open
 decisions to the integrator** (`port/DECISIONS.md`), and the work goes
 on: `port/INSTRUCTIONS.md` section 3 says what is in flight and what is
 not started. The rest of this section is the history of how the queue was

@@ -70,6 +70,38 @@ pub mod pgtz {
 }
 pub use pgtz::{pg_open_tzfile, tzload, tzparse};
 /*
+ * added by w1
+ *
+ * libpq's client headers, libpq-fe.h and pqexpbuffer.h, with
+ * libpq/libpq-be-fe.h, bound apart from wrapper.h (see libpq_fe_wrapper.h):
+ * what libpqwalreceiver.c, a loadable module that links libpq, sees of
+ * them.  The module is not glob-imported at the crate root: the server
+ * does not link libpq, and in C no backend file includes these headers.
+ * Here PQclear and the other names libpq-be-fe.h redefines by #define
+ * are libpq's own functions; a port calls the wrapper the C's macro
+ * substitutes by the wrapper's name (libpqsrv_PQclear), and the twins of
+ * libpq-be-fe.h's and libpq-be-fe-helpers.h's inline functions are in the
+ * module's crate.
+ */
+pub mod libpq_fe {
+    #![allow(dead_code, improper_ctypes, clippy::all)]
+    use crate::*;
+    include!(concat!(env!("OUT_DIR"), "/libpq_fe_bindings.rs"));
+}
+/*
+ * added by w1
+ *
+ * The Snowball stemmers' headers, libstemmer/api.h and the stem_*.h of
+ * each stemmer, bound apart from wrapper.h (see snowball_wrapper.h): struct
+ * SN_env, SN_set_current() and each stemmer's create_env, close_env and
+ * stem functions, which only the loadable module dict_snowball defines.
+ * Not glob-imported at the crate root.
+ */
+pub mod snowball {
+    #![allow(dead_code, improper_ctypes, clippy::all)]
+    include!(concat!(env!("OUT_DIR"), "/snowball_bindings.rs"));
+}
+/*
  * The twin module of port/pg_crc32c.h (include::port::pg_crc32c), which the
  * glob re-export of include::port brings to the crate root, has the name of
  * the header's typedef.  An explicit import takes precedence over both
@@ -431,6 +463,12 @@ mod include {
         pub mod xid8;
         pub mod xml;
     }
+    /*
+     * <liburing.h>, in a build with io_uring: IOMETHOD_IO_URING_ENABLED
+     * (storage/aio.h) (added by x1)
+     */
+    #[cfg(all(USE_LIBURING, not(EXEC_BACKEND)))]
+    pub mod liburing;
     /* <zlib.h>, in a build with zlib (added by e50) */
     #[cfg(HAVE_LIBZ)]
     pub mod zlib;
@@ -542,6 +580,8 @@ pub use include::libpq::libpq::*;
 pub use include::libpq::libpq_be::*;
 pub use include::libpq::pqcomm::*;
 pub use include::libpq::pqformat::*;
+#[cfg(all(USE_LIBURING, not(EXEC_BACKEND)))]
+pub use include::liburing::*;
 #[cfg(USE_LIBXML)]
 pub use include::libxml::chvalid::*;
 #[cfg(USE_LIBXML)]

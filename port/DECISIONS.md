@@ -29,7 +29,8 @@ the commit is named), **left** (decided not to do within this job).
 | 11 | 2026-12-06 | `%llu` in translated messages | Not fixed in this job | left |
 | 12 | 2026-12-06 | Side-by-side tests for all of phase E | No pass over the files already landed | left |
 | 13 | 2026-12-06 | Files this configuration compiles to nothing; x86-only files | Stay C | left |
-| 14 | 2026-12-06 | Seven files that only the Linux build compiles into the server | Ported, built and tested in the Linux container | decided |
+| 14 | 2026-12-06 | Seven files that only the Linux build compiles into the server | Ported, built and tested in the Linux container: the four backend files are done; the three of `src/port` are with a porter | decided |
+| 15 | 2026-12-06 | Running the Linux check with Docker's security profile lifted | Not by default; the `test_aio` suite alone is run that way when a commit touches the I/O code | decided |
 
 ## 1. The stuck test server
 
@@ -299,3 +300,37 @@ security profile forbids `io_uring`, so pristine 19.0 fails its three
 tries to run the container with that profile lifted.
 
 **To reverse:** per file, as for any port.
+
+## 15. The Linux check and Docker's security profile
+
+Found by the porter of the Linux-only files: three of the six tests that
+"fail in the container for pristine 19.0 too" (`test_aio`) fail only
+because Docker's default security profile (seccomp) forbids `io_uring`;
+with `--security-opt seccomp=unconfined` they pass, on pristine 19.0 and
+on this tree. A fourth (`recovery/017_shm`) fails because the test
+runner is process 1 in the container and never reaps a killed
+postmaster; `--init` cures that. `port/docker/test.sh` now takes extra
+`docker run` arguments from `OXIGRES_DOCKER_ARGS`.
+
+**Chosen:** the Linux check keeps Docker's default profile, so its
+expected result stays "the six failures pristine 19.0 has there". When a
+commit changes the asynchronous I/O code or `method_io_uring.rs`, the
+`test_aio` suite is also run once with the profile lifted
+(`OXIGRES_DOCKER_ARGS="--init --security-opt seccomp=unconfined"
+port/docker/test.sh <tree> --suite setup --suite test_aio`), and the
+commit message says so. It was run so for the commit that landed
+`method_io_uring.c`: 7 of 7.
+
+**Why not lift it for every run:** the profile is a protection of the
+owner's machine against what runs in the container; lifting it for the
+whole check, every time, is the owner's call, and was put to the owner.
+**To change:** export the variable in
+`.git/oxigres-reports/session-tools/linux-only.sh`, and correct
+`port/BASELINE.md`'s list of expected Linux failures to the two `ecpg`
+tests.
+
+Not rerun on the merged tree: the Kerberos suite, which needs a KDC that
+the image does not have. The porter ran it (142 subtests) in an image of
+its own, on its tree, before the bindings change of decision 10 was
+merged; the merged tree's GSSAPI files were compiled and linked by the
+Linux check, not run.

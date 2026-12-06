@@ -412,3 +412,21 @@ PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 #include <setjmp.h>
 #include <stdio.h>
 #include <unistd.h>
+
+/* added by x1 */
+/*
+ * port/posix_sema.c: <semaphore.h>, under the condition that compiles the
+ * file (src/backend/port/meson.build)
+ */
+#if defined(USE_UNNAMED_POSIX_SEMAPHORES) || defined(USE_NAMED_POSIX_SEMAPHORES)
+#include <semaphore.h>
+#endif
+
+/*
+ * storage/aio/method_io_uring.c: <liburing.h>, under the same condition,
+ * IOMETHOD_IO_URING_ENABLED (storage/aio.h).  The include directories are
+ * Meson's for the liburing dependency.
+ */
+#ifdef IOMETHOD_IO_URING_ENABLED
+#include <liburing.h>
+#endif

@@ -1194,3 +1194,23 @@ macro_rules! foreach_internal {
         }
     }};
 }
+
+/* added by o1 */
+
+/// `#define foreach_xid(var, lst) foreach_internal(TransactionId, , var, lst, lfirst_xid)`
+///
+/// `foreach_xid(xid, list) { ... }` becomes
+/// `foreach_xid!(xid, xid__state, list, { ... });`.
+#[macro_export]
+macro_rules! foreach_xid {
+    ($var:ident, $state:ident, $lst:expr, $body:block) => {
+        $crate::foreach_internal!(
+            ($crate::TransactionId),
+            $var,
+            $state,
+            $lst,
+            lfirst_xid,
+            $body
+        )
+    };
+}

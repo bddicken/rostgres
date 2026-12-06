@@ -104,9 +104,13 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit ported no file: it gave the Rust on Linux the C library the
+last commit landed 8 files: the four backend files that only Linux
+compiles (`posix_sema.c`, `method_io_uring.c`, the two GSSAPI files of
+`libpq`), `pgoutput.c`, `libpqwalreceiver.c`, `pgrepack.c` and
+`dict_snowball.c` (the last four as loadable modules). The one before
+ported no file: it gave the Rust on Linux the C library the
 C sees (`port/DECISIONS.md`, 10; `port/tools/libc-symbols.py`). The one
-before it landed 2 files, `pl_handler.c` and `pl_scanner.c` of
+before that landed 2 files, `pl_handler.c` and `pl_scanner.c` of
 `src/pl/plpgsql/src` (`plpgsql` is now a module that is part Rust, and
 Rust's checks are on in every module: RULES section 12, "The Rust
 runtime in a module"); the one before it 15: the five node-support
@@ -117,8 +121,9 @@ twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**797 of 902 C files** are Rust, 95% of the lines (902 where earlier
-commits said 901: `guc_tables.c` was never counted; "What the
+**805 of 906 C files** are Rust, 95% of the lines (906 where earlier
+commits said 902 and 901: the four Linux-only files and `guc_tables.c`
+were never counted; "What the
 ledger calls not-built", below). Before those commits, **every file that
 could be ported without a decision of the owner's is now ported**: read
 the end of this paragraph before starting anything. **Phase D is done**: `commands`,
@@ -292,7 +297,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-twenty-three commits before it. Two ports of this stretch have a C-variadic
+twenty-four commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -332,37 +337,35 @@ hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
 **In flight when this was written** (2026-12-06, after the commit of
-the Linux bindings fix; `.git/oxigres-reports/threads.txt` has every
-thread id, tree and verdict, and a job that is not listed there as
-reported has to be started again). Porters, on the TREE of `p1` (in the
-main line since `9aa6cd50a5`): `pf` (`pl_funcs.c`), `pe1` (`pl_exec.c`,
-part 1 of 3; parts 2 and 3 follow on its tree). The porter of `s1` is in
-a second round (`s1b`): its rule for files whose C stays for the
-frontend programs was reviewed "sound, with eight fixes"
-(`s1-review-a.md`), its 25 ports "take as is" (`s1-review-b.md`); it
-rebases onto B67, applies the fixes, proves the rule on Linux, and
-writes its rebased tree's id early into
-`.git/oxigres-reports/s1b-interim-tree.txt`: THAT TREE IS THE BASE of
-eleven jobs whose briefs are written and wait in `session-tools`
-(`shared-common.txt`, `brief-c1.txt` to `c6`, `pt1` to `pt3`, `xr`,
-`lt`: the other 41 files of `src/common`, 30 of `src/port`,
-`xlogreader.c`, `localtime.c`): start them when the file exists, eight
-sub-agents at most, and the ones that build in the Linux container not
-all at once. Reported and reviewed "take", to be merged next: `x1` (four
-backend files only Linux compiles; `x1-review.md` section 5 has the
-merge edits; it also found that the Linux check's three `test_aio`
-failures and `017_shm` go away with `--init --security-opt
-seccomp=unconfined`: `port/docker/test.sh` gains `OXIGRES_DOCKER_ARGS`
-with it; whether to make that the default is logged in
-`port/DECISIONS.md` when decided), `o1` (`pgoutput.c`; drop its
-`[profile.cassert.package.mod_pgoutput]` section, then run the
-subscription suite: its side-by-side test ran with Rust's checks off).
-Reported, with a reviewer: `w1` (`libpqwalreceiver.c`, `pgrepack.c`,
-`dict_snowball.c`; drop its three profile sections and add
-`rust_eh_personality` to its three crates at the merge), `pc`
-(`pl_comp.c`). Trees pinned under `refs/oxigres/pending/`: `s1`, `x1`,
-`o1`, `w1`, `pc`.
-Not started: parts 2 and 3 of `pl_exec.c`; the eleven jobs above.
+the Linux-only files and four modules; `.git/oxigres-reports/threads.txt`
+has every thread id, tree and verdict, and a job that is not listed
+there as reported has to be started again).
+`plpgsql`: `pf` (`pl_funcs.c`) is with a porter; `pc` (`pl_comp.c`) is
+reviewed "take as is" and waits for it (they merge together;
+`pc-review.md` section 5); `pl_exec.c` is done in three parts on one
+tree, nothing of it landing before part 3: part 1 (`pe1`) is written
+and with a reviewer, part 2 (`pe2`) is with a porter on part 1's tree,
+part 3 follows on part 2's.
+Shared files (C kept for the frontend programs, `port/DECISIONS.md` 3):
+the porter of `s1` is in a second round (`s1b`): rule reviewed "sound,
+with eight fixes" (`s1-review-a.md`), 25 ports "take as is"
+(`s1-review-b.md`). Its rebased tree with the fixes is
+`76c7cb46bf33225b99485dcd14e440990dbd4bc8` (pinned as
+`refs/oxigres/pending/s1b-interim`; the file
+`.git/oxigres-reports/s1b-interim-tree.txt` holds the id and "How to
+port a shared file"); it goes on to its tests and the Linux proof and
+reports as `s1b.md`. ON THAT TREE eleven jobs port the other 73 shared
+files; their briefs are in `session-tools` (`shared-common.txt`,
+`brief-c1.txt` to `c6`, `pt1` to `pt3`, `xr`, `lt`). Started: `pt1`
+(`snprintf.c`, `path.c`, `strerror.c`, the sorts), `xr`
+(`xlogreader.c`), `c1` (`jsonapi.c`, `parse_manifest.c`). Not started:
+`c2` to `c6`, `pt2`, `pt3`, `lt`: start them as slots free, eight
+sub-agents at most, and not all the Linux-building ones at once.
+Nothing of the shared files lands before `s1b` has reported and its
+tree is merged; then each job's tree is taken with its base (the
+interim tree) as the ancestor.
+Trees pinned under `refs/oxigres/pending/`: `s1`, `s1b-interim`, `pc`,
+`pe1`.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
@@ -436,7 +439,8 @@ base of the jobs started after the owner's hand-over),
 B64 = `cb19adb261bb8cba53cb35d6608d58eb9f86d279` (commit `127bef4636`),
 B65 = `6985f479ab9388c792359bcef1179e5487ca083c` (commit `aaf63e440a`),
 B66 = `e24af46f668b636c6106c0c2e5ff26745374d0f2` (commit `9e93bfba94`),
-B67 = `3419dd8bbee8beec2322348466760586a1d44271` (commit `9aa6cd50a5`).
+B67 = `3419dd8bbee8beec2322348466760586a1d44271` (commit `9aa6cd50a5`),
+B68 = `cabc72c546d0945ede8e6e63bd70250d4a35c5a2` (commit `6c444fc7c4`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 

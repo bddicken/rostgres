@@ -1,0 +1,6 @@
+# Symbols the module exports: exactly those of the C module (nm -gU of the
+# 19.0 module), which are Pg_magic_func (PG_MODULE_MAGIC_EXT) and
+# _PG_output_plugin_init.  The numbers are ignored except on Windows
+# (src/tools/gen_export.pl).
+Pg_magic_func 1
+_PG_output_plugin_init 2

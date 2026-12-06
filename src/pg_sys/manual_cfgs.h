@@ -408,4 +408,31 @@ PG_MANUAL_CFG(WAIT_USE_SELF_PIPE)
 PG_MANUAL_CFG(POLLRDHUP)
 #endif
 
+
+/* added by x1 */
+/*
+ * port/posix_sema.c: <semaphore.h>'s SEM_FAILED, which the named-semaphore
+ * code tests with #ifdef.  The header is included under the condition that
+ * compiles posix_sema.c (src/backend/port/meson.build).
+ */
+#if defined(USE_UNNAMED_POSIX_SEMAPHORES) || defined(USE_NAMED_POSIX_SEMAPHORES)
+#include <semaphore.h>
+#ifdef SEM_FAILED
+PG_MANUAL_CFG(SEM_FAILED)
+#endif
+#endif
+
+/*
+ * storage/aio/method_io_uring.c: <liburing.h>'s IORING_SETUP_NO_MMAP, which
+ * the file tests with #if defined().  The header is included under the
+ * C's condition, IOMETHOD_IO_URING_ENABLED (storage/aio.h).
+ */
+#include "storage/aio.h"
+#ifdef IOMETHOD_IO_URING_ENABLED
+#include <liburing.h>
+#ifdef IORING_SETUP_NO_MMAP
+PG_MANUAL_CFG(IORING_SETUP_NO_MMAP)
+#endif
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

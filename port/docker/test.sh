@@ -18,7 +18,12 @@ fi
 # One build volume per source tree.
 volume=oxigres-build-$(printf '%s' "$src" | cksum | cut -d' ' -f1)
 
-exec docker run --rm \
+# OXIGRES_DOCKER_ARGS: extra arguments for docker run, none by default.
+# Docker's default seccomp profile refuses io_uring_setup(), so the tests
+# that use io_method = io_uring fail under it;
+# OXIGRES_DOCKER_ARGS="--security-opt seccomp=unconfined" lets them run.
+# shellcheck disable=SC2086
+exec docker run --rm ${OXIGRES_DOCKER_ARGS:-} \
 	--volume "$src":/src:ro \
 	--volume "$top/port/tools":/tools:ro \
 	--volume "$volume":/work \

@@ -43,11 +43,23 @@ if os.path.exists(tz_bindings):
     with open(tz_bindings, encoding="utf-8") as f:
         for m in CONST.finditer(f.read()):
             constants.setdefault(m.group(1), m.group(2))
+# added by p1: plpgsql.h and pl_gram.h, bound by the module crate's own
+# build script (src/pl/plpgsql/src/build.rs); the newest of each name
+module_bindings = {}
+for path in glob.glob(os.path.join(build, "rust-target", "*", "build", "mod_*", "**", "*_bindings.rs"), recursive=True):
+    name = os.path.basename(path)
+    if name not in module_bindings or os.path.getmtime(path) > os.path.getmtime(module_bindings[name]):
+        module_bindings[name] = path
+for path in module_bindings.values():
+    with open(path, encoding="utf-8") as f:
+        for m in CONST.finditer(f.read()):
+            constants.setdefault(m.group(1), m.group(2))
 
 # name -> definition body, from every header bindgen could have read
 defines = {}
 DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.*)$")
-for root in (os.path.join(TOP, "src", "include"), os.path.join(build, "src", "include"), os.path.join(TOP, "src", "timezone")):
+for root in (os.path.join(TOP, "src", "include"), os.path.join(build, "src", "include"), os.path.join(TOP, "src", "timezone"),
+             os.path.join(TOP, "src", "pl"), os.path.join(build, "src", "pl")):  # src/pl: added by p1
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
             if not name.endswith(".h"):
@@ -101,11 +113,14 @@ for name in constants:
 
 # every hand-written Rust file that could use a constant
 sources = []
-for pattern in ("src/backend/**/*.rs", "src/timezone/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs"):
+for pattern in ("src/backend/**/*.rs", "src/timezone/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs",
+                "src/pl/**/*.rs"):  # src/pl: added by p1
     sources += glob.glob(os.path.join(TOP, pattern), recursive=True)
 # and the Rust that generator scripts write into the build directory for a
 # ported file to include (gen_guc_tables.pl's guc_tables.inc.rs)
 sources += glob.glob(os.path.join(build, "src", "include", "**", "*.rs"), recursive=True)
+# added by p1: the Rust the keyword-list generator writes for src/pl
+sources += glob.glob(os.path.join(build, "src", "pl", "**", "*.rs"), recursive=True)
 
 WORD = re.compile(r"\b[A-Za-z_]\w*\b")
 problems = []

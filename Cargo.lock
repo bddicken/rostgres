@@ -504,6 +504,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mod_plpgsql"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "mod_utf8_and_big5"
 version = "19.0.0"
 dependencies = [

@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed the node-support files and nine conversion
-  modules (2026-12-06): 795 of
+  the commit that landed `pl_handler.c` and `pl_scanner.c`
+  (2026-12-06): 797 of
   902 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,7 +102,10 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed the node-support files (795 files, expected result: the first
+  landed the first two files of `plpgsql` (797 files, expected result:
+  the first Linux link of a module with `_PG_init`, C and Rust
+  together), the node-support files (`9e93bfba94`, 795 files, expected
+  result: the first
   Linux run of the generated node functions and of all 21 conversion
   modules), `elog.c` (`aaf63e440a`, 780 files, expected result; and the
   error path run
@@ -331,7 +334,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (795 of 902 files): the owner handed the open
+**As of 2026-12-06 (797 of 902 files): the owner handed the open
 decisions to the integrator** (`port/DECISIONS.md`), and the work goes
 on: `port/INSTRUCTIONS.md` section 3 says what is in flight and what is
 not started. The rest of this section is the history of how the queue was

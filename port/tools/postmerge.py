@@ -70,7 +70,7 @@ for l in L:
     out.append(l)
 open(p, "w").write("\n".join(out))
 # 5. crate.rs module lists: only where a conflict is left; unite and sort the conflict region
-for top in ("src/backend", "src/timezone"):
+for top in ("src/backend", "src/timezone", "src/pl"):  # src/pl: added by p1
     for root, d, files in os.walk(top):
         if "crate.rs" in files:
             p = os.path.join(root, "crate.rs"); s = open(p).read()
@@ -82,5 +82,5 @@ for top in ("src/backend", "src/timezone"):
 # 6. anything still carrying conflict markers
 import subprocess as _sp
 _out = _sp.run(["git", "grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "src", "port", "Cargo.toml"], capture_output=True, text=True).stdout.strip()
-_wt = _sp.run("grep -rlE '^(<<<<<<< |>>>>>>> )' src/pg_sys src/backend --include=*.rs --include=*.h --include=*.toml --include=*.build 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
+_wt = _sp.run("grep -rlE '^(<<<<<<< |>>>>>>> )' src/pg_sys src/backend src/pl --include=*.rs --include=*.h --include=*.toml --include=*.build 2>/dev/null", shell=True, capture_output=True, text=True).stdout.strip()
 if _out or _wt: print("CONFLICT MARKERS LEFT IN:\n" + "\n".join(sorted(set((_out + "\n" + _wt).split()))))

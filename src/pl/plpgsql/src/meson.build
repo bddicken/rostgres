@@ -1,11 +1,11 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
+# pl_handler.c and pl_scanner.c are Rust, in the crate mod_plpgsql of this
+# directory (port/RULES.md, section 12), built by plpgsql_rust below.
 plpgsql_sources = files(
   'pl_comp.c',
   'pl_exec.c',
   'pl_funcs.c',
-  'pl_handler.c',
-  'pl_scanner.c',
 )
 
 pl_gram = custom_target('gram',
@@ -25,23 +25,38 @@ pl_errcodes = custom_target('plerrcodes',
 generated_sources += pl_errcodes
 plpgsql_sources += pl_errcodes
 
+# The keyword lists, also as Rust (--rust), which pl_scanner.rs includes;
+# no C file of the module includes them any more.
 pl_reserved = custom_target('pl_reserved_kwlist',
   input: ['pl_reserved_kwlist.h'],
-  output: ['pl_reserved_kwlist_d.h'],
+  output: ['pl_reserved_kwlist_d.h', 'pl_reserved_kwlist_d.rs'],
   depend_files: gen_kwlist_deps,
-  command: [gen_kwlist_cmd, '--varname', 'ReservedPLKeywords'],
+  command: [gen_kwlist_cmd, '--varname', 'ReservedPLKeywords', '--rust'],
 )
-generated_sources += pl_reserved
-plpgsql_sources += pl_reserved
+generated_sources += pl_reserved.to_list()
 
 pl_unreserved = custom_target('pl_unreserved_kwlist',
   input: ['pl_unreserved_kwlist.h'],
-  output: ['pl_unreserved_kwlist_d.h'],
+  output: ['pl_unreserved_kwlist_d.h', 'pl_unreserved_kwlist_d.rs'],
   depend_files: gen_kwlist_deps,
-  command: [gen_kwlist_cmd, '--varname', 'UnreservedPLKeywords'],
+  command: [gen_kwlist_cmd, '--varname', 'UnreservedPLKeywords', '--rust'],
 )
-generated_sources += pl_unreserved
-plpgsql_sources += pl_unreserved
+generated_sources += pl_unreserved.to_list()
+
+# The Rust part of the module, the static library of the crate mod_plpgsql
+# (src/backend/meson.build, rust_modules_own_target): its own cargo
+# invocation, which runs after the files generated above, since the
+# crate's build script binds pl_gram.h and pl_scanner.rs includes the
+# keyword lists' Rust.  Cargo locks its target directory, and the console
+# pool runs one cargo target at a time.
+plpgsql_rust = custom_target('oxigres_mod_plpgsql',
+  output: 'libmod_plpgsql.a',
+  depfile: 'libmod_plpgsql.d',
+  command: rust_module_cargo_command + ['mod_plpgsql', '@OUTPUT@'],
+  depends: oxigres_rust_depends + [pl_gram, pl_errcodes, pl_reserved, pl_unreserved],
+  console: true,
+  build_by_default: false,
+)
 
 if host_system == 'windows'
   plpgsql_sources += rc_lib_gen.process(win32ver_rc, extra_args: [
@@ -49,11 +64,22 @@ if host_system == 'windows'
     '--FILEDESC', 'PL/pgSQL - procedural language',])
 endif
 
+# pl_handler.rs uses PG_TRY.
+plpgsql_sources += rust_mod_try_sources
+
+plpgsql_link_args = pg_rust_mod_link_args['plpgsql'] + {'link_with': plpgsql_rust}
+if rust_mod_load_fmt != ''
+  plpgsql_link_args += {
+    'link_args': plpgsql_link_args['link_args'] +
+      [rust_mod_load_fmt.format(plpgsql_rust.full_path())],
+  }
+endif
+
 plpgsql = shared_module('plpgsql',
   plpgsql_sources,
   c_pch: pch_postgres_h,
   include_directories: include_directories('.'),
-  kwargs: pg_mod_args,
+  kwargs: plpgsql_link_args,
 )
 pl_targets += plpgsql
 

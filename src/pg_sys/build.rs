@@ -2684,6 +2684,33 @@ fn main() {
     // pg_sys's Cargo.toml is for.
     println!("cargo:config_cfgs={}", all_cfgs.join(","));
     println!("cargo:config_cfgs_defined={}", defined.join(","));
+
+    // added by p1
+    // For the build script of a loadable module's crate that binds a header
+    // of its own (src/pl/plpgsql/src: plpgsql.h and the bison-generated
+    // pl_gram.h, which belong to the module, not to the server): the
+    // source and build directories found above, and the arguments after
+    // "--" of the bindgen runs here (include directories, the compiler
+    // arguments of the libraries the headers include, the SDK), so that
+    // clang reads src/include exactly as it does for the main bindings.
+    // They reach the module's build script as DEP_PG_SYS_SOURCE_DIR,
+    // DEP_PG_SYS_BUILD_DIR and DEP_PG_SYS_CLANG_ARGS, whose elements are
+    // separated by the ASCII unit separator (0x1f).
+    let mut clang_args: Vec<String> = vec![
+        format!("-I{}", src_include.display()),
+        format!("-I{}", build_include.display()),
+    ];
+    clang_args.extend(icu_args.iter().cloned());
+    clang_args.extend(lib_args.iter().cloned());
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && let Some(sdk) = macos_sdk_path()
+    {
+        clang_args.push("-isysroot".to_owned());
+        clang_args.push(sdk);
+    }
+    println!("cargo:source_dir={}", source_dir.display());
+    println!("cargo:build_dir={}", build_dir.display());
+    println!("cargo:clang_args={}", clang_args.join("\x1f"));
 }
 
 /// The compiler arguments of Meson's ICU dependencies (the `icu` and

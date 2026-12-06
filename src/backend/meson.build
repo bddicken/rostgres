@@ -289,7 +289,22 @@ rust_modules = {
   'utf8_and_win': 'src/backend/utils/mb/conversion_procs/utf8_and_win',
 }
 
-rust_module_command = [
+# Loadable modules built from Rust whose crate needs files that the
+# module's own meson.build generates, after this point (plpgsql's crate
+# binds pl_gram.h and includes the Rust of the two keyword lists).  Each
+# has a cargo target of its own in its meson.build, defined after those
+# files, with rust_module_cargo_command and `depends: oxigres_rust_depends
+# + [<the generated targets>]`, and links its static library into its
+# shared_module with pg_rust_mod_link_args[name] + {'link_with': <that
+# target>}, plus rust_mod_load_fmt (below) with the library's path where
+# that is not empty.
+rust_modules_own_target = {
+  'plpgsql': 'src/pl/plpgsql/src',
+}
+
+# The start of the command of every cargo target for modules; pairs of a
+# package and its output follow (port/tools/cargo-build.sh).
+rust_module_cargo_command = [
   files('../../port/tools/cargo-build.sh'),
   cargo,
   meson.project_source_root(),
@@ -297,6 +312,7 @@ rust_module_command = [
   get_option('cassert') ? 'cassert' : 'release',
   '@DEPFILE@',
 ]
+rust_module_command = rust_module_cargo_command
 rust_module_outputs = []
 foreach name, dir : rust_modules
   rust_module_command += ['mod_' + name, '@OUTPUT@0@@'.format(rust_module_outputs.length())]
@@ -324,16 +340,43 @@ oxigres_modules = custom_target('oxigres_modules',
 # -fvisibility=hidden does for the C.  Dead-stripping then drops every
 # function and object that no export reaches, so that nothing of pg_sys or
 # core stays in the module unless the module calls it.
+#
+# rust_mod_load_fmt: the archive once more, by path, on macOS with
+# -force_load (added where the library is known, below and in a module's
+# own meson.build).  Modules there are linked with -bundle_loader
+# postgres, and ld64 binds an undefined symbol to the bundle loader's
+# definition rather than load the archive member that defines it, whatever
+# the order of the two on the line, with -load_hidden, and without
+# -undefined dynamic_lookup.  This tree's postgres exports the Rust core
+# library and rust_eh_personality, so a module's calls into Rust's own
+# runtime (the panic functions that bounds and overflow checks call under
+# the cassert profile) were bound to postgres, and 19.0's postgres cannot
+# satisfy them (port/RULES.md, section 12).  With every member loaded, the
+# module's own copy is the definition; dead-stripping then drops what no
+# export reaches, except compiler-rt's outline-atomic helpers (lse_*.o,
+# objects without subsections), which ld64 keeps, hidden and unreferenced.
+# GNU ld has no loader on the link line and takes the archive's members
+# for every symbol they define, so nothing is added there.
 if host_system == 'darwin'
   rust_mod_undefined_fmt = '-Wl,-u,_@0@'
   rust_mod_gc_args = ['-Wl,-dead_strip']
+  rust_mod_load_fmt = '-Wl,-force_load,@0@'
 else
   rust_mod_undefined_fmt = '-Wl,--require-defined=@0@'
   rust_mod_gc_args = ['-Wl,--gc-sections']
+  rust_mod_load_fmt = ''
 endif
 
-pg_rust_mod_args = {}
-foreach name, dir : rust_modules
+# The C half of PG_TRY (src/pg_sys/pg_rust_try.c), compiled into a module
+# whose Rust uses PG_TRY, so that the module does not call this tree's
+# postgres for it: 19.0's has no pg_rust_try() (port/RULES.md, section
+# 12).  The export list hides it, as -fvisibility=hidden does.
+rust_mod_try_sources = files('../pg_sys/pg_rust_try.c')
+
+# pg_rust_mod_link_args[name]: the shared_module arguments of every module
+# built from Rust except the static library (link_with).
+pg_rust_mod_link_args = {}
+foreach name, dir : rust_modules + rust_modules_own_target
   exports = meson.project_source_root() / dir / 'exports.txt'
   export_file = custom_target(name + '.exports',
     kwargs: gen_export_kwargs + {
@@ -350,13 +393,24 @@ foreach name, dir : rust_modules
     endif
   endforeach
 
-  pg_rust_mod_args += {
+  pg_rust_mod_link_args += {
     name: pg_mod_args + {
-      'link_with': oxigres_modules[pg_rust_mod_args.keys().length()],
       'link_args': link_args,
       'link_depends': pg_mod_args['link_depends'] + [export_file],
     },
   }
+endforeach
+
+# pg_rust_mod_args[name]: those of a module in rust_modules, with its
+# static library from oxigres_modules.
+pg_rust_mod_args = {}
+foreach name, dir : rust_modules
+  lib = oxigres_modules[pg_rust_mod_args.keys().length()]
+  args = pg_rust_mod_link_args[name] + {'link_with': lib}
+  if rust_mod_load_fmt != ''
+    args += {'link_args': args['link_args'] + [rust_mod_load_fmt.format(lib.full_path())]}
+  endif
+  pg_rust_mod_args += {name: args}
 endforeach
 
 

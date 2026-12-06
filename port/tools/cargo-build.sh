@@ -5,7 +5,8 @@
 # the build directory: once for the Rust half of the backend
 # (liboxigres_backend.a, linked into postgres), and once for all the
 # loadable modules built from Rust (one static library per module, each
-# linked into its module; port/RULES.md section 12).  Each call is one
+# linked into its module; port/RULES.md section 12); and by the target of
+# each module that has one of its own (src/pl/plpgsql/src/meson.build).  Each call is one
 # cargo invocation, for every package it names.  Cargo decides what needs
 # recompiling; the dependency files it writes are merged and passed on to
 # ninja, so that this script only runs when a Rust source, a file a build

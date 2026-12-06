@@ -28,7 +28,10 @@ step "format and lints"
 cargo fmt --all --check
 # Rust that generator scripts write into the build directory (port/RULES.md
 # section 4) must exist before any cargo run against it.
-ninja -C build src/include/generated-backend-headers-stamp.h >build/generated.log 2>&1 || { tail -20 build/generated.log; exit 1; }
+ninja -C build src/include/generated-backend-headers-stamp.h \
+	src/pl/plpgsql/src/pl_gram.h src/pl/plpgsql/src/plerrcodes.h \
+	src/pl/plpgsql/src/pl_reserved_kwlist_d.rs src/pl/plpgsql/src/pl_unreserved_kwlist_d.rs \
+	>build/generated.log 2>&1 || { tail -20 build/generated.log; exit 1; }
 PG_BUILD_DIR=$top/build cargo clippy --quiet --offline --workspace -- -D warnings
 
 step "build and install"

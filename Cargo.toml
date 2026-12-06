@@ -98,6 +98,7 @@ members = [
     "src/backend/utils/sort",
     "src/backend/utils/time",
     "src/pg_sys",
+    "src/pl/plpgsql/src",
     "src/timezone",
 ]
 
@@ -286,48 +287,6 @@ inherits = "release"
 debug-assertions = true
 overflow-checks = true
 
-# A loadable module built from Rust (port/RULES.md, section 12) whose code
-# does arithmetic or dereferences pointers is compiled without overflow
-# checks and debug assertions, here too.  Both put calls to core's panic
-# functions into the module, and on macOS Meson links a module against the
-# postgres executable (-bundle_loader) ahead of its static library, so those
-# calls would bind to the copies that this tree's postgres exports: the
-# module would not load into a 19.0 server, and its undefined symbols would
-# not be the C module's.  The C module has no such checks; its arithmetic
-# wraps (-fwrapv), as Rust's does without them.  The twelve modules of the
-# first batch have no such code and no entry here.
-[profile.cassert.package.mod_cyrillic]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_euc2004_sjis2004]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_euc_jp_and_sjis]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_euc_tw_and_big5]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_utf8_and_cyrillic]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_utf8_and_gb18030]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_utf8_and_iso8859]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_utf8_and_iso8859_1]
-debug-assertions = false
-overflow-checks = false
-
-[profile.cassert.package.mod_utf8_and_win]
-debug-assertions = false
-overflow-checks = false
+# No package of a loadable module has a section of its own here: Rust's
+# checks stay on in module crates too (port/RULES.md, section 12, "The Rust
+# runtime in a module").

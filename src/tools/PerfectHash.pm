@@ -69,6 +69,14 @@ my $case_fold = 0;
 # hash function signature will be just "int f(const void *key)"
 # rather than "int f(const void *key, size_t keylen)".
 #
+# rust => bool
+# If specified as true, the function is returned as Rust rather than C
+# (Oxigres: port/DECISIONS.md, decision 7): the same parameters and the
+# same table, as a private `unsafe extern "C" fn` with the C function's
+# signature, whose address can be stored where the C stores the C
+# function's.  The text refers to pg_sys's types by path, so it compiles
+# wherever it is included.  The C output is unchanged.
+#
 sub generate_hash_function
 {
 	my ($keys_ref, $funcname, %options) = @_;
@@ -111,6 +119,12 @@ sub generate_hash_function
 	my @hashtab = @{ $subresult[1] };
 	my $nhash = scalar(@hashtab);
 
+	return _rust_hash_function(
+		$funcname, $elemtype, \@hashtab,
+		$hash_mult1, $hash_mult2, $hash_seed1,
+		$hash_seed2, $options{fixed_key_length})
+	  if $options{rust};
+
 	# OK, construct the hash function definition including the hash table.
 	my $f = '';
 	$f .= sprintf "int\n";
@@ -149,6 +163,68 @@ sub generate_hash_function
 	$f .= sprintf "\t}\n";
 	$f .= sprintf "\treturn h[a %% %d] + h[b %% %d];\n", $nhash, $nhash;
 	$f .= sprintf "}\n";
+
+	return $f;
+}
+
+
+# The Rust twin of the C function generate_hash_function() writes: the same
+# function, statement for statement, in the form port/RULES.md asks of a
+# port.  The C's uint32 arithmetic wraps, so the Rust's does too; the
+# C's "h[a % N] + h[b % N]" adds two promoted table elements in int.
+sub _rust_hash_function
+{
+	my ($funcname, $elemtype, $hashtab_ref, $hash_mult1, $hash_mult2,
+		$hash_seed1, $hash_seed2, $fixed_key_length)
+	  = @_;
+	my @hashtab = @{$hashtab_ref};
+	my $nhash = scalar(@hashtab);
+
+	my $f = '';
+	$f .= "#[allow(non_snake_case, non_upper_case_globals)]\n";
+	if (defined $fixed_key_length)
+	{
+		$f .= sprintf
+		  "unsafe extern \"C\" fn %s(key: *const ::core::ffi::c_void) -> ::core::ffi::c_int {\n",
+		  $funcname;
+	}
+	else
+	{
+		$f .= sprintf
+		  "unsafe extern \"C\" fn %s(key: *const ::core::ffi::c_void, mut keylen: usize) -> ::core::ffi::c_int {\n",
+		  $funcname;
+	}
+	$f .= sprintf "    static h: [pg_sys::%s; %d] = [\n", $elemtype, $nhash;
+	for (my $i = 0; $i < $nhash; $i++)
+	{
+		$f .= "       " if ($i % 8 == 0);
+		$f .= sprintf " %d,", $hashtab[$i];
+		$f .= "\n" if ($i % 8 == 7 || $i == $nhash - 1);
+	}
+	$f .= "    ];\n\n";
+	$f .= "    let mut k: *const ::core::ffi::c_uchar = key as *const ::core::ffi::c_uchar;\n";
+	$f .= sprintf "    let mut keylen: usize = %d;\n", $fixed_key_length
+	  if (defined $fixed_key_length);
+	$f .= sprintf "    let mut a: pg_sys::uint32 = %d;\n", $hash_seed1;
+	$f .= sprintf "    let mut b: pg_sys::uint32 = %d;\n\n", $hash_seed2;
+	$f .= "    /* while (keylen--); keylen is not read after the loop */\n";
+	$f .= "    while keylen > 0 {\n";
+	$f .= "        keylen -= 1;\n";
+	$f .= "        let c: ::core::ffi::c_uchar = *k";
+	$f .= " | 0x20" if $case_fold;    # see _calc_hash
+	$f .= ";\n";
+	$f .= "        k = k.add(1);\n\n";
+	$f .= sprintf
+	  "        a = a.wrapping_mul(%d).wrapping_add(c as pg_sys::uint32);\n",
+	  $hash_mult1;
+	$f .= sprintf
+	  "        b = b.wrapping_mul(%d).wrapping_add(c as pg_sys::uint32);\n",
+	  $hash_mult2;
+	$f .= "    }\n";
+	$f .= sprintf
+	  "    (h[(a %% %d) as usize] as ::core::ffi::c_int).wrapping_add(h[(b %% %d) as usize] as ::core::ffi::c_int)\n",
+	  $nhash, $nhash;
+	$f .= "}\n";
 
 	return $f;
 }

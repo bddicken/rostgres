@@ -755,6 +755,7 @@ pub const fn MAXALIGN64(LEN: uint64) -> uint64 {
 pub struct StaticConst<T>(pub T);
 
 unsafe impl<T> Sync for StaticConst<T> {}
+
 /* added by el1 */
 
 /// ```c

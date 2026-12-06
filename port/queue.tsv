@@ -238,7 +238,7 @@ C067	C	src/backend/executor	1	4885	1	done	nodeAgg.c
 C068	C	src/backend/executor	1	5089	1	done	execExpr.c
 C069	C	src/backend/executor	1	5592	1	done	nodeModifyTable.c
 C070	C	src/backend/executor	1	6033	1	done	execExprInterp.c
-C071	C	src/pl/plpgsql	2	1207	0	todo	src/pl_handler.c src/pl_scanner.c
+C071	C	src/pl/plpgsql	2	1207	2	done	src/pl_handler.c src/pl_scanner.c
 C072	C	src/pl/plpgsql	1	1694	0	todo	src/pl_funcs.c
 C073	C	src/pl/plpgsql	1	2352	0	todo	src/pl_comp.c
 C074	C	src/pl/plpgsql	1	9341	0	todo	src/pl_exec.c

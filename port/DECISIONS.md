@@ -137,19 +137,30 @@ four smaller choices made on the way:
   not rearranged for it.
 - The gate checks every module built from Rust against its export list
   and against the 19.0 module (`port/tools/module-symbols.sh`).
-- **Overflow checks are off in some module crates, for now.** In the
-  assert-enabled build Rust traps arithmetic overflow, and the trap calls
-  a function of Rust's runtime. In a module, the macOS linker takes that
-  function from this tree's `postgres` rather than from the module's own
-  copy, and then the module cannot be loaded by a 19.0 server (which the
-  tests rely on, to try each module in both servers). Job m2 turned the
-  checks off for its nine conversion crates; its reviewer went through
-  every operator in them and found none that can overflow. Accepted for
-  those. The reviewer advised doing the same for every module crate; not
-  adopted yet, because it would take the trap away from `plpgsql` and
-  `pgoutput`, which have real arithmetic: the `plpgsql` set-up job was
-  asked for a way to link a module so that the checks can stay on. This
-  entry is updated when it reports.
+- **Overflow checks in module crates: off for one commit, then back
+  on.** In the assert-enabled build Rust traps arithmetic overflow, and
+  the trap calls a function of Rust's runtime. In a module, the macOS
+  linker took that function from this tree's `postgres` rather than from
+  the module's own copy, and then the module could not be loaded by a
+  19.0 server (which the tests rely on, to try each module in both
+  servers). Job m2 turned the checks off for its nine conversion crates
+  (commit `9e93bfba94`); its reviewer advised doing that everywhere. Not
+  adopted: job p1 found that passing the module's library to the macOS
+  linker with `-force_load` makes every such reference resolve inside
+  the module, and its reviewer confirmed it from the linker's documented
+  behaviour. So the checks are on again in every module crate, each
+  module carries its own small copy of the runtime pieces it reaches,
+  and a module's undefined symbols may exceed the C module's only by
+  `write_stderr`, `getpid`, `abort` and `bzero`/`memset`, which a 19.0
+  server or the C library provides (RULES section 12, "The Rust runtime
+  in a module"). Checked at the merge: all 22 modules built that way
+  pass the symbol check, and a pristine 19.0 server loads and runs all
+  22.
+- `plpgsql`'s header is bound by the module's own build script, and the
+  module has its own copies of the error-reporting macros, because in C
+  every message of the module carries the module's translation domain.
+- Rust's `PG_TRY` shim (`pg_rust_try.c`) is compiled into a module that
+  needs it; a 19.0 server has no such function to lend.
 
 ## 6. `elog.c`
 

@@ -920,8 +920,8 @@ the first twelve, the conversion procedures (`utf8_and_*`,
   magic block, a table of function pointers) is a
   `static X: StaticConst<T> = StaticConst(T { ... })` (`include/c.rs`),
   its address `&raw const X.0`.
-- Code the module calls in the server (`LocalToUtf`, `elog`, `palloc`,
-  `pg_rust_try`) is declared by `pg_sys` and stays undefined in the module,
+- Code the module calls in the server (`LocalToUtf`, `elog`, `palloc`)
+  is declared by `pg_sys` and stays undefined in the module,
   to be resolved against `postgres` when it is loaded, exactly as the C
   module's calls are. No state of the server is compiled into a module;
   copies of `pg_sys` twins can be, as a header's inline functions are
@@ -929,7 +929,8 @@ the first twelve, the conversion procedures (`utf8_and_*`,
 
 **What a module may need from outside.** Its undefined symbols are the C
 module's, each bound to the same library (`nm -m`: `from executable`,
-`from libpq`), and nothing more. In particular, none that only this
+`from libpq`), and nothing more than the panic path's symbols listed
+under "The Rust runtime in a module". In particular, none that only this
 tree's `postgres` defines: `rust_eh_personality`, `rust_begin_unwind`,
 `_Unwind_*`, `__rust_*`, a mangled Rust name, or a shim the C module does
 not call. A module must load into a 19.0 server. If `core` code the
@@ -939,24 +940,56 @@ module may have `NEEDED libc.so.6` and a versioned `__cxa_finalize` where
 the C module has none (`port/DECISIONS.md`, 5); any other extra `NEEDED`
 entry or versioned symbol is a finding.
 
-**Checks (an interim rule, 2026-12-06).** A module crate whose code
-would otherwise reference `core`'s panic functions (an overflow check, a
-null or alignment check on a raw-pointer dereference, a `ptr`
-precondition) has a `[profile.cassert.package.mod_<module>]` section in
-the root `Cargo.toml` with `debug-assertions = false` and
-`overflow-checks = false`. Both checks put calls to `core`'s panic
-functions into the module. On macOS ld64 binds them to this tree's
-`postgres` (the module is linked with `-bundle_loader`), so the module
-would not load into a 19.0 server; on any platform its undefined symbols
-would no longer be the C module's. Without the checks a plain operator
-wraps, as the C does under `-fwrapv`, and nothing traps. In such a
-module, section 5's list of plain operators, with what bounds each one,
-is therefore the only guard, and the reviewer checks it operator by
-operator. The section does not reach `pg_sys` code that the module
-inlines; `port/tools/module-symbols.sh` catches a `core` symbol that
-comes back that way. A way to keep the checks on (every reference to
-Rust's own runtime resolved inside the module) is being looked for;
-`port/DECISIONS.md`, 5.
+**The Rust runtime in a module.** The checks stay on in every module
+crate (no `[profile.cassert.package.mod_*]` section): a module keeps its
+own copy of whatever of Rust's runtime its code reaches (`core`'s panic
+functions, which bounds, overflow, null and alignment checks call;
+`pg_sys::panic::rust_panic` and the panic handler; compiler-rt helpers),
+and none of it is resolved against `postgres`. On macOS every module's
+static library is passed a second time as `-Wl,-force_load,<archive>`
+(`rust_mod_load_fmt` in `src/backend/meson.build`, applied in the
+`pg_rust_mod_args` loop and, for a module with its own cargo target, in
+its `meson.build`): ld64 otherwise binds a symbol that the
+`-bundle_loader` exports to `postgres` instead of loading the archive
+member that defines it, whatever the order of the two on the line;
+force-loaded members are objects of the link, whose definitions always
+win, and `-dead_strip` then drops whatever no export reaches. On Linux
+nothing is added: `postgres` is not on the link line and GNU ld takes the
+archive's members. Every module crate's `crate.rs` defines
+`rust_eh_personality` as `src/backend/crate.rs` does, next to
+`pg_sys::pg_panic_handler!();` (the `core` code a module keeps refers to
+it; `exports.txt` never lists it; unreferenced, it is dead-stripped). A
+module whose Rust uses `PG_TRY`, `sigsetjmp_block` or `sigsetjmp_if_else`
+adds `rust_mod_try_sources` (`src/pg_sys/pg_rust_try.c`) to its C
+sources, since 19.0's `postgres` has no `pg_rust_try`. A module's
+undefined symbols are then the C module's plus at most what the panic
+path needs: `write_stderr` (exported by 19.0's `postgres`) and the C
+library's `getpid`, `abort`, and `bzero` (macOS) or `memset`; never a
+mangled Rust name, `rust_eh_personality`, `rust_begin_unwind`,
+`_Unwind_*` or `pg_rust_*`. `port/tools/module-symbols.sh` (run by the
+gate) fails on anything else, and on a symbol that the 19.0 module takes
+from `postgres` and the Rust module does not. Accepted cost: on arm64
+macOS ld64 keeps compiler-rt's outline-atomic helpers (`lse_*.o`, about
+100 hidden, unreferenced functions, and the flag
+`__aarch64_have_lse_atomics`, which nothing initialises and nothing in a
+module reads). A panic in module code reports exactly as one in the
+server (same function body, through the server's `write_stderr`, then
+`abort()`). Section 5's rules on plain operators apply to module crates
+as to the backend.
+
+**A module's own header.** A header that belongs to the module
+(`plpgsql.h`, and the generated `pl_gram.h`) is bound by the module
+crate's own build script, with `pg_sys`'s clang arguments (handed over
+through cargo's `links` metadata) and everything under `src/include`
+blocklisted, so that a server type is `pg_sys`'s one type. Its twins live
+in the module crate, in a file named after the header. Where the header
+defines `TEXTDOMAIN`, the crate has its own `ereport!`, `elog!`,
+`errsave!`, `ereturn!`, `errcontext!` and `GUC_check_err*!` (the bodies of
+`pg_sys`'s with the module's domain), and no file of the module takes
+those from `pg_sys`; `_(x)` is `dgettext(TEXTDOMAIN.as_ptr(), x)`. Both
+globs in scope make a name that both crates have (`yytokentype`,
+`YYSTYPE`, `TEXTDOMAIN`) an ambiguity error: import such a name
+explicitly from the module crate.
 
 **What a module may export.** Exactly the 19.0 module's exports, as
 `exports.txt`, written from `nm` of the module under `.oracle/install`,

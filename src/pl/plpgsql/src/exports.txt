@@ -1,0 +1,21 @@
+# Symbols the module exports: exactly those of the C module, which are
+# Pg_magic_func (PG_MODULE_MAGIC_EXT), _PG_init, for each
+# PG_FUNCTION_INFO_V1 the function and its pg_finfo_ record function, and
+# the functions plpgsql.h declares PGDLLEXPORT, for instrumentation
+# plugins (the C files that define the last seven are still C).  The
+# numbers are ignored except on Windows (src/tools/gen_export.pl).
+Pg_magic_func 1
+_PG_init 2
+pg_finfo_plpgsql_call_handler 3
+plpgsql_call_handler 4
+pg_finfo_plpgsql_inline_handler 5
+plpgsql_inline_handler 6
+pg_finfo_plpgsql_validator 7
+plpgsql_validator 8
+plpgsql_build_datatype 9
+plpgsql_compile 10
+plpgsql_exec_get_datum_type 11
+plpgsql_ns_lookup 12
+plpgsql_parser_setup 13
+plpgsql_recognize_err_condition 14
+plpgsql_stmt_typename 15

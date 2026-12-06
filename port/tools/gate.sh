@@ -31,9 +31,17 @@ cargo fmt --all --check
 # Rust that generator scripts write into the build directory (port/RULES.md
 # section 4) must exist before any cargo run against it.
 ninja -C build src/include/generated-backend-headers-stamp.h \
-	src/pl/plpgsql/src/pl_gram.h src/pl/plpgsql/src/plerrcodes.h \
+	src/pl/plpgsql/src/pl_gram.h src/pl/plpgsql/src/plerrcodes.h src/pl/plpgsql/src/plerrcodes.rs \
 	src/pl/plpgsql/src/pl_reserved_kwlist_d.rs src/pl/plpgsql/src/pl_unreserved_kwlist_d.rs \
 	>build/generated.log 2>&1 || { tail -20 build/generated.log; exit 1; }
+# A module with a text domain of its own (plpgsql) has its own
+# error-reporting macros; one taken from pg_sys would report under the
+# server's domain (port/RULES.md, section 12, "A module's own header").
+# Comment lines are excluded.
+m4re='pg_sys::(ereport|elog|errsave|ereturn|errcontext|GUC_check_err(msg|detail|hint))([^A-Za-z0-9_]|$)|use (::)?pg_sys::\{([^}]*[^A-Za-z0-9_])?(ereport|elog|errsave|ereturn|errcontext|GUC_check_err(msg|detail|hint))([^A-Za-z0-9_]|$)'
+if git grep -nE "$m4re" -- 'src/pl/*.rs' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|/\*|\*([[:space:]]|$))'; then
+	echo "a TEXTDOMAIN macro taken from pg_sys in src/pl (use crate::plpgsql's)"; exit 1
+fi
 PG_BUILD_DIR=$top/build cargo clippy --quiet --offline --workspace -- -D warnings
 
 step "build and install"

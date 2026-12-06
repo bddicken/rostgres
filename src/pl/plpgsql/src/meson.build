@@ -1,11 +1,10 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
-# pl_handler.c and pl_scanner.c are Rust, in the crate mod_plpgsql of this
-# directory (port/RULES.md, section 12), built by plpgsql_rust below.
+# pl_comp.c, pl_funcs.c, pl_handler.c and pl_scanner.c are Rust, in the
+# crate mod_plpgsql of this directory (port/RULES.md, section 12), built
+# by plpgsql_rust below.
 plpgsql_sources = files(
-  'pl_comp.c',
   'pl_exec.c',
-  'pl_funcs.c',
 )
 
 pl_gram = custom_target('gram',
@@ -15,15 +14,16 @@ pl_gram = custom_target('gram',
 generated_sources += pl_gram.to_list()
 plpgsql_sources += pl_gram
 
+# The condition names, also as Rust (--rust), which pl_comp.rs includes;
+# no C file of the module includes plerrcodes.h any more.
 gen_plerrcodes = files('generate-plerrcodes.pl')
 pl_errcodes = custom_target('plerrcodes',
   input: ['../../../../src/backend/utils/errcodes.txt'],
-  output: ['plerrcodes.h'],
-  command: [perl, gen_plerrcodes, '@INPUT0@'],
-  capture: true,
+  output: ['plerrcodes.h', 'plerrcodes.rs'],
+  command: [perl, gen_plerrcodes, '--outfile', '@OUTPUT0@',
+    '--rust', '@OUTPUT1@', '@INPUT0@'],
 )
-generated_sources += pl_errcodes
-plpgsql_sources += pl_errcodes
+generated_sources += pl_errcodes.to_list()
 
 # The keyword lists, also as Rust (--rust), which pl_scanner.rs includes;
 # no C file of the module includes them any more.

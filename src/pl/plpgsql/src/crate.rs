@@ -28,6 +28,8 @@ pg_sys::pg_panic_handler!();
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
+pub mod pl_comp;
+pub mod pl_funcs;
 pub mod pl_handler;
 pub mod pl_scanner;
 pub mod plpgsql;

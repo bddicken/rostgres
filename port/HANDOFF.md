@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `replication/walsender.c`
-  (2026-12-04): 754 of
+  the commit that landed `jit.c`, `pgtz.c` and `strftime.c`
+  (2026-12-06): 757 of
   898 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -102,7 +102,9 @@ Updated 2026-12-01, during work on the second development machine.
   309,177 protocol messages. The Linux check (`port/docker/test.sh`) was run
   after the commits that touched platform code and every fifth segment,
   last, before they were committed, on the trees of the commits that
-  landed `walsender.c` (754 files, expected result),
+  landed `jit.c`, `pgtz.c` and `strftime.c` (757 files, expected
+  result: the first Linux build of the time zone headers' own bindgen
+  run), `walsender.c` (`88ce61e7e1`, 754 files, expected result),
   `xlogrecovery.c` (`b99f13e63b`, 753 files, expected result),
   `applyparallelworker.c` and `tablesync.c` (`4290726346`, 752 files,
   expected result), `slotsync.c` and `sequencesync.c` (`d18aac3188`,
@@ -449,6 +451,32 @@ commit.
   code in a worker could. Found by the porter of `parallel.c`, confirmed
   in the C by its reviewer (`e49-review.md`, section 3). The port does
   the same. A phase F item, and worth reporting upstream.
+- **19.0 hands a partition's map entry to the wrong remote relation.**
+  `logicalrep_partition_open()` (`relation.c`) keeps its entries in a
+  hash keyed by the partition's OID alone, and returns a valid entry
+  without comparing its `remoterel.remoteid` with the root's. An entry
+  built for one remote relation (its attribute map, remote column names
+  and types, replica identity, usable index) is then used for another.
+  It is reachable with a real publisher when two published relations
+  route changes into one leaf partition of the subscriber within one
+  worker's lifetime (a partitioned table and its sub-partitioned child
+  both published; or a published partitioned table dropped and created
+  again under its name): values go to the wrong columns, or "logical
+  replication column %d not found in tuple" is raised for no reason.
+  With tuples wider than their RELATION message, which pgoutput never
+  sends, `apply_error_callback()` also reads
+  `remoterel.attnames[remote_attnum]` past the end of the array: the
+  porter's generator sent such tuples and the pristine C crashed
+  (`.git/oxigres-reports/e73.md`; the mechanism confirmed and corrected
+  by its reviewer, `e73-review.md`, section 3.3). The port does the
+  same. Worth reporting upstream.
+- **The SQLSTATE of a short read of a spooled streamed transaction is
+  whatever `errno` was left over, in 19.0.** `BufFileReadCommon()`
+  reports "read only %zu of %zu bytes" through
+  `errcode_for_file_access()` after a `pread` that succeeded with fewer
+  bytes, so no call has set `errno`: the code is 58P01, 53100 or XX000
+  by what an unrelated earlier call left (`e73-review.md`, section
+  3.2). A comparison with 19.0 must not count that code.
 - **An assert-enabled 19.0 aborts in the reorder buffer's spill
   clean-up, and so will this tree.** `ReorderBufferSerializeTXN()`
   recurses into every subtransaction, the empty ones too, and marks each

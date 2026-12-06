@@ -44,6 +44,29 @@ pub mod gramparse {
 }
 pub use gramparse::{base_yy_extra_type, base_yylex, base_yyparse, parser_init, yytokentype};
 /*
+ * added by e75
+ *
+ * src/timezone/pgtz.h, tzfile.h and private.h, the time zone library's
+ * private headers, bound apart from wrapper.h (see tz_wrapper.h): struct
+ * state, the full struct pg_tz, the prototypes of pg_open_tzfile(), tzload()
+ * and tzparse(), and the headers' constants, with the twins of private.h's
+ * macros (include/timezone/private.rs).  The module is not glob-imported at
+ * the crate root: its `state` is not regex/regguts.h's `struct state`, which
+ * the main bindings hold, its `pg_tz` is the struct that pgtime.h leaves
+ * opaque, and its `isleap` is private.h's.  In C these never meet in one
+ * translation unit.  The three prototypes are re-exported by name below, so
+ * that pg_check_decl! finds pg_open_tzfile at the crate root.
+ */
+pub mod pgtz {
+    #![allow(dead_code, improper_ctypes, clippy::all)]
+    use crate::*;
+    include!(concat!(env!("OUT_DIR"), "/tz_bindings.rs"));
+    pub use crate::include::timezone::private::{
+        INT_STRLEN_MAXIMUM, TYPE_BIT, TYPE_SIGNED, TzIntegerType, isleap, isleap_sum,
+    };
+}
+pub use pgtz::{pg_open_tzfile, tzload, tzparse};
+/*
  * The twin module of port/pg_crc32c.h (include::port::pg_crc32c), which the
  * glob re-export of include::port brings to the crate root, has the name of
  * the header's typedef.  An explicit import takes precedence over both
@@ -75,6 +98,10 @@ mod include {
     pub mod postgres;
     pub mod varatt;
     pub mod windowapi;
+    /* src/timezone/private.h; added by e75 */
+    pub mod timezone {
+        pub mod private;
+    }
 
     pub mod access {
         pub mod attnum;

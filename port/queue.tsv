@@ -428,9 +428,9 @@ E123	E	src/backend/replication	1	3303	1	done	slot.c
 E124	E	src/backend/replication	1	4713	1	done	walsender.c
 E125	E	src/backend/replication	1	5785	0	todo	logical/reorderbuffer.c
 E126	E	src/backend/replication	1	6512	0	todo	logical/worker.c
-F001	F	src/backend/jit	1	191	0	todo	jit.c
+F001	F	src/backend/jit	1	191	1	done	jit.c
 F002	F	src/backend/snowball	1	362	0	todo	dict_snowball.c
-G001	G	src/timezone	2	1079	0	todo	pgtz.c strftime.c
+G001	G	src/timezone	2	1079	2	done	pgtz.c strftime.c
 G002	G	src/timezone	1	2037	0	todo	localtime.c
 G003	G	src/timezone	1	4022	0	todo	zic.c
 G004	G	src/common	5	355	0	todo	link-canary.c archive.c kwlookup.c file_perm.c username.c

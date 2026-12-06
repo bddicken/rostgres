@@ -76,6 +76,8 @@ be_storage_lmgr.workspace = true
 be_storage_page.workspace = true
 be_storage_smgr.workspace = true
 be_storage_sync.workspace = true
+be_jit.workspace = true
+be_timezone.workspace = true
 
 [lints]
 workspace = true

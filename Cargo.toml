@@ -30,6 +30,7 @@ members = [
     "src/backend/commands",
     "src/backend/executor",
     "src/backend/foreign",
+    "src/backend/jit",
     "src/backend/lib",
     "src/backend/libpq",
     "src/backend/main",
@@ -74,6 +75,7 @@ members = [
     "src/backend/utils/sort",
     "src/backend/utils/time",
     "src/pg_sys",
+    "src/timezone",
 ]
 
 [workspace.package]
@@ -148,6 +150,8 @@ be_storage_lmgr = { path = "src/backend/storage/lmgr" }
 be_storage_page = { path = "src/backend/storage/page" }
 be_storage_smgr = { path = "src/backend/storage/smgr" }
 be_storage_sync = { path = "src/backend/storage/sync" }
+be_jit = { path = "src/backend/jit" }
+be_timezone = { path = "src/timezone" }
 
 [workspace.lints.rust]
 # The port is C-shaped: nearly every statement in a ported function is an
@@ -189,6 +193,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(HASH_STATISTICS)',
     'cfg(HJDEBUG)',
     'cfg(ILIST_DEBUG)',
+    'cfg(KITCHEN_SINK)',
     'cfg(LBDEBUG)',
     'cfg(LINUX_PROFILE)',
     'cfg(LWLOCK_STATS)',

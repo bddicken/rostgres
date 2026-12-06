@@ -70,14 +70,15 @@ for l in L:
     out.append(l)
 open(p, "w").write("\n".join(out))
 # 5. crate.rs module lists: only where a conflict is left; unite and sort the conflict region
-for root, d, files in os.walk("src/backend"):
-    if "crate.rs" in files:
-        p = os.path.join(root, "crate.rs"); s = open(p).read()
-        if "<<<<<<< ours" in s:
-            def f(m):
-                lines = sorted(set((m.group(1) + m.group(2)).strip("\n").split("\n")))
-                return "\n".join(lines) + "\n"
-            open(p, "w").write(pat.sub(f, s)); print("module list united", p)
+for top in ("src/backend", "src/timezone"):
+    for root, d, files in os.walk(top):
+        if "crate.rs" in files:
+            p = os.path.join(root, "crate.rs"); s = open(p).read()
+            if "<<<<<<< ours" in s:
+                def f(m):
+                    lines = sorted(set((m.group(1) + m.group(2)).strip("\n").split("\n")))
+                    return "\n".join(lines) + "\n"
+                open(p, "w").write(pat.sub(f, s)); print("module list united", p)
 # 6. anything still carrying conflict markers
 import subprocess as _sp
 _out = _sp.run(["git", "grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "src", "port", "Cargo.toml"], capture_output=True, text=True).stdout.strip()

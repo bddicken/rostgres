@@ -37,11 +37,17 @@ bindings = max(candidates, key=os.path.getmtime)
 CONST = re.compile(r"^pub const (\w+): (i32|i64|u32|u64) = ", re.MULTILINE)
 with open(bindings, encoding="utf-8") as f:
     constants = {m.group(1): m.group(2) for m in CONST.finditer(f.read())}
+# the time zone library's private headers, bound apart (src/pg_sys/tz_wrapper.h)
+tz_bindings = os.path.join(os.path.dirname(bindings), "tz_bindings.rs")
+if os.path.exists(tz_bindings):
+    with open(tz_bindings, encoding="utf-8") as f:
+        for m in CONST.finditer(f.read()):
+            constants.setdefault(m.group(1), m.group(2))
 
 # name -> definition body, from every header bindgen could have read
 defines = {}
 DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.*)$")
-for root in (os.path.join(TOP, "src", "include"), os.path.join(build, "src", "include")):
+for root in (os.path.join(TOP, "src", "include"), os.path.join(build, "src", "include"), os.path.join(TOP, "src", "timezone")):
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
             if not name.endswith(".h"):
@@ -95,7 +101,7 @@ for name in constants:
 
 # every hand-written Rust file that could use a constant
 sources = []
-for pattern in ("src/backend/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs"):
+for pattern in ("src/backend/**/*.rs", "src/timezone/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs"):
     sources += glob.glob(os.path.join(TOP, pattern), recursive=True)
 
 WORD = re.compile(r"\b[A-Za-z_]\w*\b")

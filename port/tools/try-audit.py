@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the shape of every PG_TRY block, and every sigsetjmp block, in ported Rust.
 
-usage: try-audit.py [FILE.rs ...]        (default: every .rs under src/backend)
+usage: try-audit.py [FILE.rs ...]        (default: every .rs under src/backend and src/timezone)
 
 In C a malformed PG_TRY block does not compile, because the macros open and
 close braces.  The Rust form (port/RULES.md, section 7) is ordinary function
@@ -241,8 +241,9 @@ def closes_fn_body(text, close_brace):
 def main():
     files = sys.argv[1:]
     if not files:
-        for root, _, names in os.walk(os.path.join(TOP, "src", "backend")):
-            files += [os.path.join(root, n) for n in names if n.endswith(".rs")]
+        for sub in ("backend", "timezone"):
+            for root, _, names in os.walk(os.path.join(TOP, "src", sub)):
+                files += [os.path.join(root, n) for n in names if n.endswith(".rs")]
     problems = []
     blocks = 0
     sjblocks = 0

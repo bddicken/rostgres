@@ -255,6 +255,26 @@ behaviour is defined, including the ones that look like accidents.
   bison 3 gives `c_int`. No token number is written by hand. The Rust target
   depends on the bison target in Meson (`backend_parser` in
   `oxigres_backend`'s `depends:`).
+- A private header outside `src/include` whose names clash with the main
+  bindings (`src/timezone/pgtz.h` defines a `struct state`, as
+  `regex/regguts.h` does, and the full `struct pg_tz` that `pgtime.h`
+  leaves opaque) is bound the same way: a run of its own
+  (`src/pg_sys/tz_wrapper.h`, module `pg_sys::pgtz`) with the header's
+  directory on the include path, `.*/src/include/.*` blocklisted, and its
+  typed constants blocklisted as `BLOCKLIST` would. The module is not
+  glob-exported. Ported files import its names from `pg_sys::pgtz`, and
+  only the prototypes that `pg_check_decl!` needs are re-exported at the
+  crate root by name. Twins of such a header's macros go in
+  `src/pg_sys/include/<dir>/<header>.rs` (`include/timezone/private.rs`)
+  and are re-exported from that module only. Where the main bindings keep
+  the struct opaque, exported functions use `pg_sys::<name>` in their
+  signatures and convert the pointer, as for a struct defined in the `.c`.
+  A crate outside `src/backend` (`src/timezone`) names `config_cfgs.rs` by
+  its own relative path, is listed in the root `Cargo.toml` and
+  `src/backend/Cargo.toml`, and is pulled in by `src/backend/crate.rs` like
+  any other. `port/tools/try-audit.py`, `const-audit.py` and `postmerge.py`
+  name the directories they scan: a crate in a new place is added there in
+  the same change.
 - A message whose format is a variable in the C (`errmsg(errormsg, relname)`
   in `pg_publication.c`) calls the C `errmsg()` directly, since the
   `errmsg!` macro takes a literal and checks it at compile time. Say in a

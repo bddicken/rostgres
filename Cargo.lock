@@ -150,6 +150,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_jit"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_lib"
 version = "19.0.0"
 dependencies = [
@@ -353,6 +360,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "be_timezone"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "be_tsearch"
 version = "19.0.0"
 dependencies = [
@@ -479,6 +493,7 @@ dependencies = [
  "be_commands",
  "be_executor",
  "be_foreign",
+ "be_jit",
  "be_lib",
  "be_libpq",
  "be_main",
@@ -508,6 +523,7 @@ dependencies = [
  "be_storage_smgr",
  "be_storage_sync",
  "be_tcop",
+ "be_timezone",
  "be_tsearch",
  "be_utils_activity",
  "be_utils_adt",

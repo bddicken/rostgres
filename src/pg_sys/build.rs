@@ -1209,6 +1209,8 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "EOPNOTSUPP",
     "EBADF",
     "EISDIR",
+    // timezone/strftime.c: 84 on macOS and FreeBSD, 75 in glibc; added by e75
+    "EOVERFLOW",
     "RLIMIT_NOFILE",
     // storage/file/copydir.c: copyfile() and COPYFILE_CLONE_FORCE from
     // <copyfile.h> (macOS, HAVE_COPYFILE_H), copy_file_range() from
@@ -1612,6 +1614,10 @@ const CONFIG_CFGS: &[&str] = &[
     // backup/basebackup_gzip.c: the gzip sink, and <zlib.h> in
     // system_headers.h
     "HAVE_LIBZ",
+    // added by e75
+    // timezone/pgtz.c: pg_TZDIR() returns the system's time zone directory
+    // when the build is configured with -Dsystem_tzdata
+    "SYSTEMTZDIR",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2336,6 +2342,63 @@ fn main() {
     );
     let deps = fs::read_to_string(&gram_depfile)
         .unwrap_or_else(|e| panic!("{}: {e}", gram_depfile.display()));
+    for path in depfile_prerequisites(&deps) {
+        println!("cargo:rerun-if-changed={path}");
+    }
+
+    // added by e75
+    // src/timezone's private headers, pgtz.h (with the tzfile.h it
+    // includes) and private.h, are bound in a translation unit of their own,
+    // as pgtz.c and strftime.c include them: pgtz.h defines `struct state`,
+    // and so does regex/regguts.h, which wrapper.h includes.  Only the items
+    // of the three headers are emitted (struct state, pg_tz, ttinfo, lsinfo,
+    // tzhead, pg_open_tzfile(), tzload(), tzparse(), and the constants);
+    // what they refer to in src/include (pg_time_t...) is the main
+    // bindings', which lib.rs brings into scope in the module pg_sys::pgtz.
+    // The constants of private.h whose definition has a cast or a suffix
+    // are left out (RULES.md, section 4); none is used yet.
+    let tz_wrapper = manifest_dir.join("tz_wrapper.h");
+    let tz_bindings = out_dir.join("tz_bindings.rs");
+    let tz_depfile = out_dir.join("tz_bindings.d");
+    println!("cargo:rerun-if-changed={}", tz_wrapper.display());
+    let mut cmd = Command::new(&bindgen);
+    cmd.arg(&tz_wrapper)
+        .arg("-o")
+        .arg(&tz_bindings)
+        .arg("--depfile")
+        .arg(&tz_depfile)
+        .args(["--rust-target", "1.100", "--rust-edition", "2024"])
+        .arg("--use-core")
+        .arg("--generate-cstr")
+        .arg("--no-prepend-enum-name")
+        .args(["--default-macro-constant-type", "signed"])
+        .arg("--merge-extern-blocks")
+        .arg("--no-derive-debug")
+        .arg("--enable-function-attribute-detection")
+        .args(["--allowlist-file", ".*/src/timezone/pgtz\\.h"])
+        .args(["--allowlist-file", ".*/src/timezone/tzfile\\.h"])
+        .args(["--allowlist-file", ".*/src/timezone/private\\.h"])
+        .args(["--blocklist-file", ".*/src/include/.*"])
+        .args(["--blocklist-item", "SECSPERDAY"])
+        .args(["--blocklist-item", "AVGSECSPERYEAR"])
+        .args(["--blocklist-item", "SECSPERREPEAT"])
+        .args(["--blocklist-item", "TIME_T_MIN"])
+        .args(["--blocklist-item", "TIME_T_MAX"])
+        .arg("--")
+        .arg(format!("-I{}", src_include.display()))
+        .arg(format!("-I{}", build_include.display()))
+        .arg(format!("-I{}", source_dir.join("src/timezone").display()));
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+        && let Some(sdk) = macos_sdk_path()
+    {
+        cmd.arg("-isysroot").arg(sdk);
+    }
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("could not run {}: {e}", Path::new(&bindgen).display()));
+    assert!(status.success(), "bindgen failed on tz_wrapper.h: {status}");
+    let deps =
+        fs::read_to_string(&tz_depfile).unwrap_or_else(|e| panic!("{}: {e}", tz_depfile.display()));
     for path in depfile_prerequisites(&deps) {
         println!("cargo:rerun-if-changed={path}");
     }

@@ -3,8 +3,6 @@
 # files to build into backend
 timezone_sources = files(
   'localtime.c',
-  'pgtz.c',
-  'strftime.c',
 )
 
 

@@ -98,8 +98,9 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 1 file, `replication/walsender.c`:
-**754 of 898 C files** are Rust, 92% of the lines. **Phase D is done**: `commands`,
+last commit landed 3 files (`backend/jit/jit.c`, `timezone/pgtz.c`,
+`timezone/strftime.c`):
+**757 of 898 C files** are Rust, 92% of the lines. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
 this build compiles: what remains there is the two GSSAPI files of
 `libpq`, which are not built here, and the bootstrap grammar and scanner,
@@ -118,7 +119,16 @@ the tree and 227 files landed (all of `storage` except
 `hash`, `gist`, `spgist`, `gin`, `nbtree`, `heap`; twenty-one files of
 `access/transam`, all of `backup`, twenty-two of
 `replication`); the files in the table
-below are with porters. After E come F and G.
+below are with porters. After E come F and G in the queue, and there
+the work that needs no decision of the owner's ends: `jit.c` (F001) and
+`pgtz.c` with `strftime.c` (G001) are landed; what is left of F and G
+is `dict_snowball.c` (a loadable module), `localtime.c` (also compiled
+into `initdb`), `zic.c` (a program of its own) and all of `src/common`
+and `src/port` (72 files: every one is also compiled for the frontend
+programs). When `xlog.c`, `logical/reorderbuffer.c` and
+`logical/worker.c` have landed (760 files), EVERY remaining file of the
+queue waits on one of the decisions of section 8. Say so to the owner
+and do not start any of them unasked.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -142,7 +152,9 @@ compiled out stay C and stay in `meson.build`: `geqo_cx.c`, `geqo_misc.c`,
 section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
-messages; the behavior suite 156 tests and 152,656 steps identical; in one run of 10 minutes with three porters beside it; the Linux check
+messages; the behavior suite 157 tests and 152,799 steps identical
+(one test more than before: `settings/time_zones`, 143 steps, written
+for this commit); in one run of 12 minutes with three porters beside it; the Linux check
 then took 7 minutes.
 **The model's rate limit.** On 2026-12-04, with five porters and
 reviewers beside them, four porters failed at once with "429 ... All
@@ -153,7 +165,20 @@ with "continue where you left off; check the state of your files, logs
 and servers first" resumes it. But nothing wakes the integrator when
 the limit lifts: the porters stood idle for about two hours until the
 session was next given a turn. Four porters plus reviewers has not hit
-the limit.
+that limit.
+There is a second, longer limit. On 2026-12-04 at about 17:30 all four
+porters failed within half an hour with "429 ... This request would
+exceed your account's rate limit ... (reset after 28h...)": the
+account's allowance for the model was used up, and the reset was more
+than a day away. Again nothing was lost and nothing woke the
+integrator: the porters stood idle for thirty hours, until the owner
+gave the session a turn on 2026-12-05 at 23:18, an hour after the
+reset. They were resumed the same way. Their test servers had kept
+running all that time; a resumed porter is told to look at its files,
+logs and servers first and to rerun whatever was cut off. Running
+fewer agents does not avoid this limit, it only spreads the same work
+over more hours; when it is reached, say so to the owner, with the
+time of the reset.
 Hold the sub-agents that build and test at 4 or 5 while a gate runs
 (reviewers only read and cost little), and do not run a gate and a
 Linux check together beside more than three or four of them: the load
@@ -174,7 +199,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-thirteen commits before it. Two ports of this stretch have a C-variadic
+fourteen commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -274,7 +299,8 @@ AS = `7068e5535f4205d7f4e9066faa453dd1fd745f3e` (commit `80b4967ce8`),
 AT = `ef04688ab6143199a5fba154a73647a36040b607` (commit `51a4b3aec7`),
 AU = `b68138fbdab5ecfecc9a387c6a843de503a8ad59` (commit `d18aac3188`),
 AV = `f2e74c86f78aa42d11b4e8f7d809526c5c5741b5` (commit `4290726346`),
-AW = `b6537acbbcda7f3c399a980f5a8c7993cefcc593` (commit `b99f13e63b`).
+AW = `b6537acbbcda7f3c399a980f5a8c7993cefcc593` (commit `b99f13e63b`),
+AX = `0ed483abf21e35a4e3eab93f8239a93f38a6feff` (commit `88ce61e7e1`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -282,7 +308,7 @@ A porter started after this commit starts from this commit's tree
 |---|---|---|---|---|---|
 | e57, e63, e71 | `xlog.c` (E103) in three parts | AM | parts 1 and 2 (C lines 1 to 6,482) are ported and reviewed ("build on as is"): part 2's tree is `71ebc96073de5734e1f6779c25c4cc1170a49753`, pinned as `refs/oxigres/pending/e63` (part 1's as `e57`). Part 3 (e71, from `RecoveryInProgress` to the end, the last part; test ports 54760/1) is with a porter; it also has to settle the errno question of part 2 (two non-repeating differences of `errno` after a successful start-up; the reviewer's reading: the harness's side order and the macOS allocator, not the port: `e63-review.md`, section 3). Then `take.py f8b9ed32e9fdf11ba2da6a567a4722a7a60b9368 <part 3's tree>`, and drop what the chain brings that the main line has, all identical: `SizeOfXLogShortPHD` with its BLOCKLIST string, `XRecOffIsValid`, `XLogMBVarToSegs`, `XLByteToPrevSeg`. The chain creates the twin file `replication/walsender.rs` under `pg_sys` (it calls `WalSndWakeup` and reads `wake_wal_senders`, which `walsender.rs` of the backend defines) with two `lib.rs` lines: keep them. It adds the cfgs `O_SYNC` and `O_DSYNC` to MANUAL_CFGS: the Linux check must run before that commit | | `e57.md`, `e57-review.md`, `e63.md`, `e63-review.md`, `e71.md` |
 | e69, e74 | `logical/reorderbuffer.c` in two parts | AU | part 1 (the top of the file through `ReorderBufferProcessTXN`, about C lines 1 to 2,833) is ported and reviewed ("build on as is"; the seven `volatile` locals of its 600-line `PG_TRY` meet RULES section 7): tree `bfc8ed1fc66ca1c90beb7eb6ca242d6aef3984ce`, pinned as `refs/oxigres/pending/e69`. Part 2 (e74, from `ReorderBufferReplay` to the end, the last part; test ports 54840/1) is with a porter. Then `take.py b68138fbdab5ecfecc9a387c6a843de503a8ad59 <part 2's tree>` | | `e69.md`, `e69-review.md`, `e74.md` |
-| e70, e73 | `logical/worker.c` in three parts | AV | part 1 (C lines 1 to 2,577, 29 functions) is ported and reviewed ("build on as is"): tree `90c2264707972786baa4caf644c2492ee514fd0f`, pinned as `refs/oxigres/pending/e70`. Part 2 (e73, `apply_handle_relation` through `LogicalRepApplyLoop`; test ports 54850/1) is with a porter; it must first correct part 1's test harness, whose emulated `CommitTransactionCommand` switched to a made-up top memory context where real 19.0 returns to the context current at the transaction's start (`e70-review.md`, section 3: the port itself was unaffected). Part 3 = `send_feedback` to the end (the file's only `PG_TRY`): brief to write when part 2 is reviewed. Then `take.py f2e74c86f78aa42d11b4e8f7d809526c5c5741b5 <part 3's tree>` | | `e70.md`, `e70-review.md`, `e73.md` |
+| e70, e73, e76 | `logical/worker.c` in three parts | AV | parts 1 and 2 (C lines 1 to 4,343) are ported and reviewed ("build on as is"): part 2's tree is `8f9c8f532ed39293fb649c6243b1fecbf6f45d2c`, pinned as `refs/oxigres/pending/e73` (part 1's as `e70`). Part 3 (e76, `send_feedback` to the end, the last part, with the file's only `PG_TRY`; test ports 54850/1) is with a porter. Then `take.py f2e74c86f78aa42d11b4e8f7d809526c5c5741b5 <part 3's tree>`; the chain touches nothing under `src/pg_sys` | | `e70.md`, `e70-review.md`, `e73.md`, `e73-review.md`, `e76.md` |
 
 Merge notes already known for these:
 
@@ -930,7 +956,13 @@ Do not act on these unasked; remind the owner of them in status reports.
 - **Whether storage, access-method and WAL files (phase E) all get
   side-by-side tests.** The current rule tests on-disk formats that way
   and nothing else.
-- **Backend files that frontend programs also compile.** The 22 files of
+- **Backend files that frontend programs also compile** (now the
+  largest open item: 97 files, and the one that decides whether the
+  queue can go on after phase E). Besides the files named below it
+  covers `src/timezone/localtime.c` (compiled into `initdb`) and all of
+  `src/common` and `src/port` (72 files, 29,328 lines: phase G in the
+  queue), each of which Meson builds for the server and again for the
+  frontend programs. The 22 files of
   `src/backend/access/rmgrdesc` (E031 to E035, 3,272 lines) are compiled
   into `pg_waldump` as well (`rmgr_desc_sources` in their `meson.build`);
   `access/transam/xlogreader.c` is compiled into `pg_waldump` and

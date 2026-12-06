@@ -1,0 +1,38 @@
+# Explained differences between the C library symbols this tree's postgres
+# imports and those pristine 19.0's imports.  Read by port/tools/libc-symbols.py;
+# see its docstring.  Columns: platform, side (oracle: only 19.0 imports it;
+# ours: only this tree does), symbol without version, reason.  Measured on
+# linux-aarch64 (oxigres-dev image, glibc 2.41, GCC 14).  Every entry is a
+# call the compiler or an inline function of a header makes differently, with
+# the same result; a redirect or a symbol taken away from the C library never
+# belongs here.
+linux-aarch64	oracle	__getauxval	aarch64 outline atomics: the C's __aarch64_cas* helpers come from libgcc, whose init_have_lse_atomics() calls __getauxval(); in this tree they come from Rust's compiler_builtins, which calls getauxval(); both test the same HWCAP bit
+linux-aarch64	oracle	sincos	GCC merges sin(x) and cos(x) of one argument into sincos(); LLVM calls sin() and cos(); glibc computes each with the same code
+linux-aarch64	oracle	stpcpy	GCC turns strcpy() followed by strlen() of the result into stpcpy(); no function of the C library is called that the source does not name
+linux-aarch64	ours	atof	glibc <stdlib.h> defines atof() inline as strtod(s, NULL) when the C is optimized (__USE_EXTERN_INLINES); the Rust calls glibc's atof(), which is that call
+linux-aarch64	ours	atoi	glibc <stdlib.h> defines atoi() inline as (int) strtol(s, NULL, 10) when optimized: the C calls __isoc23_strtol; glibc's atoi() calls its own strtol; the C23 change is the 0b prefix, which base 10 does not read
+linux-aarch64	ours	atol	as atoi: strtol(s, NULL, 10)
+linux-aarch64	ours	bcmp	LLVM calls bcmp() for a memcmp() whose result is only compared with zero; glibc's bcmp is memcmp
+linux-aarch64	ours	bsearch	glibc <bits/stdlib-bsearch.h> defines bsearch() inline when optimized; the exported function is compiled from the same header
+linux-aarch64	ours	exp2	LLVM rewrites pow(2.0, x) as exp2(x) (geqo_main.c, network_selfuncs.c, hyperloglog.c); x is an integer there, and both are exact for integer x
+linux-aarch64	ours	isalnum	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isalpha	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isblank	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isprint	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	ispunct	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isspace	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isupper	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isxdigit	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	isalnum_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isalpha_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isdigit_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isgraph_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	islower_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isprint_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	ispunct_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isspace_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isupper_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	isxdigit_l	glibc <ctype.h> makes it a macro reading (l)->__ctype_b[c]; glibc's function reads the same table
+linux-aarch64	ours	tolower	glibc <ctype.h> defines tolower() inline when optimized, reading (*__ctype_tolower_loc())[c]; glibc's function reads the same table
+linux-aarch64	ours	tolower_l	glibc <ctype.h> makes it a macro when optimized; the function is the one the macro calls for a non-constant argument (__tolower_l)
+linux-aarch64	ours	toupper_l	as tolower_l

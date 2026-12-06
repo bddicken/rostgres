@@ -215,6 +215,17 @@ behaviour is defined, including the ones that look like accidents.
   `SYSTEM_ALLOWLIST` in `src/pg_sys/build.rs`. A macro that names a struct field
   (`st_mtime`) becomes a per-platform accessor twin in `libc.rs`; a platform with no
   twin must fail to compile.
+- Bindgen sees the system headers with the feature-test macros Meson gives the C
+  (`-D_GNU_SOURCE`, `-D_FILE_OFFSET_BITS=64` on Linux; build.rs reads them from
+  `compile_commands.json`), so constants, layouts, prototypes and link names are
+  the C's. A function glibc redirects (`strtol` is `__isoc23_strtol` under
+  `_GNU_SOURCE`, `fopen` is `fopen64` under `_FILE_OFFSET_BITS=64`) must not be
+  declared by hand in `libc.rs` for glibc: bind it (`SYSTEM_ALLOWLIST`, or
+  `GLIBC_ALLOWLIST` where adding it for macOS would change the macOS bindings)
+  and re-export it from `libc.rs`. After a Linux build,
+  `port/tools/libc-symbols.py` compares the C library symbols `postgres`
+  imports with 19.0's; a difference that is not in `port/libc-symbols.tsv`
+  fails it. A redirect is never an explained difference.
 - String literals that C pastes together with a macro (`XLOGDIR "/archive_status"`)
   are written out in full, with a compile-time check against the constant.
 - Where bindgen's type for a system function's parameter differs by platform

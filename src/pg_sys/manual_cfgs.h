@@ -281,11 +281,10 @@ PG_MANUAL_CFG(F_FULLFSYNC)
 PG_MANUAL_CFG(F_NOCACHE)
 #endif
 /*
- * Meson compiles the C with -D_GNU_SOURCE on Linux, and glibc then defines
- * O_DIRECT as __O_DIRECT; bindgen runs without it, so glibc's own name is
- * tested there.
+ * glibc defines O_DIRECT under _GNU_SOURCE, which Meson gives the C on Linux
+ * and build.rs gives bindgen.
  */
-#if defined(O_DIRECT) || (defined(__linux__) && defined(__GLIBC__) && defined(__O_DIRECT))
+#if defined(O_DIRECT)
 PG_MANUAL_CFG(O_DIRECT)
 #endif
 
@@ -402,11 +401,10 @@ PG_MANUAL_CFG(WAIT_USE_SELF_PIPE)
 #endif
 
 /*
- * Meson compiles the C with -D_GNU_SOURCE on Linux, and glibc's <poll.h>
- * then defines POLLRDHUP; bindgen runs without it, so glibc itself is
- * tested there (as for O_DIRECT in other ports).
+ * glibc's <poll.h> defines POLLRDHUP under _GNU_SOURCE, which Meson gives
+ * the C on Linux and build.rs gives bindgen.
  */
-#if defined(POLLRDHUP) || (defined(__linux__) && defined(__GLIBC__))
+#if defined(POLLRDHUP)
 PG_MANUAL_CFG(POLLRDHUP)
 #endif
 

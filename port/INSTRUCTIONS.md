@@ -104,7 +104,9 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 2 files, `pl_handler.c` and `pl_scanner.c` of
+last commit ported no file: it gave the Rust on Linux the C library the
+C sees (`port/DECISIONS.md`, 10; `port/tools/libc-symbols.py`). The one
+before it landed 2 files, `pl_handler.c` and `pl_scanner.c` of
 `src/pl/plpgsql/src` (`plpgsql` is now a module that is part Rust, and
 Rust's checks are on in every module: RULES section 12, "The Rust
 runtime in a module"); the one before it 15: the five node-support
@@ -219,9 +221,18 @@ section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 157 tests and 152,799 steps identical; in
-one run of 13 minutes beside six porters; the Linux check then took
-7 minutes, and `port/tools/module-symbols.sh`, run in the container on
-that build, passed for all 22 modules (there it compares each module
+one run of 12 minutes beside four porters; the Linux check then took
+8 minutes. After it, in the container, on this tree and on pristine
+19.0 (volume `oxigres-build-3862720101`): `postgres --describe-config`
+is IDENTICAL (it differed in two lines before this commit); a server
+with `io_max_combine_limit = 128` accepts `SET work_mem =
+'0b10000000'` and `'0b101'::xid`, and the cube roots of 200,000 values
+hash the same; `port/tools/libc-symbols.py` finds every difference in
+imported C library symbols explained (`port/libc-symbols.tsv`). Run
+that script after the Linux check of every commit that adds calls of C
+library functions (`session-tools/gnu-linux.sh` has the other cases).
+For the commit before, `port/tools/module-symbols.sh`, run in the
+container on its build, passed for all 22 modules (there it compares each module
 with its `exports.txt` and looks for Rust runtime symbols left
 undefined; no 19.0 module is laid out there to compare with). The
 commit before needed two tries on Linux: the first was killed while
@@ -281,7 +292,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-twenty-two commits before it. Two ports of this stretch have a C-variadic
+twenty-three commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -321,33 +332,37 @@ hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
 **In flight when this was written** (2026-12-06, after the commit of
-the `plpgsql` set-up; `.git/oxigres-reports/threads.txt` has every
+the Linux bindings fix; `.git/oxigres-reports/threads.txt` has every
 thread id, tree and verdict, and a job that is not listed there as
-reported has to be started again). Porters: `w1`
-(`libpqwalreceiver.c`, `pgrepack.c`, `dict_snowball.c`; on B64), and on
-the TREE of `p1` (now in the main line with the fixes of its review):
-`pc` (`pl_comp.c`), `pf` (`pl_funcs.c`), `pe1` (`pl_exec.c`, part 1 of
-3; parts 2 and 3 follow on its tree). Reported, reviewed "take", to be
-merged next, in this order: `gnu1` (the Linux bindings generated as the
-C is compiled, `port/DECISIONS.md` 10: it fixes four Linux-only
-differences from 19.0 that are in the main line today, among them the
-maximum of `io_combine_limit`; `gnu1-review.md` section 5 has the merge
-edits and section 4 what the Linux check must show). Reported, with a
-reviewer: `s1` (the rule and tools for files whose C stays for the
-frontend programs, and 25 ports: the ports are reviewed "take as is",
-`s1-review-b.md`; the rule's review `s1-review-a` is running), `x1`
-(four backend files only Linux compiles; it also found that the Linux
-check's three `test_aio` failures and `017_shm` go away with `--init
---security-opt seccomp=unconfined`: `x1.md`), `o1` (`pgoutput.c`; its
-tree still has a `[profile.cassert.package.mod_pgoutput]` section, which
-goes at the merge). Trees pinned under `refs/oxigres/pending/`: `gnu1`,
-`s1`, `x1`, `o1`.
-Not started: parts 2 and 3 of `pl_exec.c`; `src/common` (41 files),
-`src/port` (25, and three more that only Linux compiles),
-`xlogreader.c`, `localtime.c`, `keywords.c`, `qsort_arg.c` (all on s1's
-rule, once reviewed). `land.py` still has to learn module files under
-`rust_modules` (the text is in `m1-review.md` section 5.3, for after
-s1's changes; plain `land.py` already works for `plpgsql`'s files).
+reported has to be started again). Porters, on the TREE of `p1` (in the
+main line since `9aa6cd50a5`): `pf` (`pl_funcs.c`), `pe1` (`pl_exec.c`,
+part 1 of 3; parts 2 and 3 follow on its tree). The porter of `s1` is in
+a second round (`s1b`): its rule for files whose C stays for the
+frontend programs was reviewed "sound, with eight fixes"
+(`s1-review-a.md`), its 25 ports "take as is" (`s1-review-b.md`); it
+rebases onto B67, applies the fixes, proves the rule on Linux, and
+writes its rebased tree's id early into
+`.git/oxigres-reports/s1b-interim-tree.txt`: THAT TREE IS THE BASE of
+eleven jobs whose briefs are written and wait in `session-tools`
+(`shared-common.txt`, `brief-c1.txt` to `c6`, `pt1` to `pt3`, `xr`,
+`lt`: the other 41 files of `src/common`, 30 of `src/port`,
+`xlogreader.c`, `localtime.c`): start them when the file exists, eight
+sub-agents at most, and the ones that build in the Linux container not
+all at once. Reported and reviewed "take", to be merged next: `x1` (four
+backend files only Linux compiles; `x1-review.md` section 5 has the
+merge edits; it also found that the Linux check's three `test_aio`
+failures and `017_shm` go away with `--init --security-opt
+seccomp=unconfined`: `port/docker/test.sh` gains `OXIGRES_DOCKER_ARGS`
+with it; whether to make that the default is logged in
+`port/DECISIONS.md` when decided), `o1` (`pgoutput.c`; drop its
+`[profile.cassert.package.mod_pgoutput]` section, then run the
+subscription suite: its side-by-side test ran with Rust's checks off).
+Reported, with a reviewer: `w1` (`libpqwalreceiver.c`, `pgrepack.c`,
+`dict_snowball.c`; drop its three profile sections and add
+`rust_eh_personality` to its three crates at the merge), `pc`
+(`pl_comp.c`). Trees pinned under `refs/oxigres/pending/`: `s1`, `x1`,
+`o1`, `w1`, `pc`.
+Not started: parts 2 and 3 of `pl_exec.c`; the eleven jobs above.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
@@ -420,7 +435,8 @@ B3 = `7f124682bb6af007bcbc98710578e3712d847f93` (commit `10b7468546`, the
 base of the jobs started after the owner's hand-over),
 B64 = `cb19adb261bb8cba53cb35d6608d58eb9f86d279` (commit `127bef4636`),
 B65 = `6985f479ab9388c792359bcef1179e5487ca083c` (commit `aaf63e440a`),
-B66 = `e24af46f668b636c6106c0c2e5ff26745374d0f2` (commit `9e93bfba94`).
+B66 = `e24af46f668b636c6106c0c2e5ff26745374d0f2` (commit `9e93bfba94`),
+B67 = `3419dd8bbee8beec2322348466760586a1d44271` (commit `9aa6cd50a5`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -1114,11 +1130,10 @@ this kind is decided the same way: an entry in that file first.
   supports; both our builds have 3.5. Supporting another version means
   checking the twins in `src/pg_sys/include/openssl/` against its
   headers.
-- **The bindings are generated without `_GNU_SOURCE`** on Linux, where
-  the C build defines it: a few libc functions then bind to another
-  glibc symbol than the C calls (`sscanf` against `__isoc23_sscanf`).
-  No effect is known for the calls made so far (`e2-review.md` section
-  1); whether to pass `-D_GNU_SOURCE` to bindgen is a build decision.
+- **The bindings and `_GNU_SOURCE`**: done (`port/DECISIONS.md`, 10).
+  The bindings see the C's feature-test macros; on Linux, run
+  `port/tools/libc-symbols.py` after a build of each tree to compare the
+  C library symbols of `postgres` with 19.0's (RULES section 4).
 - **`%llu` in translated messages**: RULES section 7 writes the C's
   `PRIu64` as `%llu`; on Linux with translations enabled the message id
   would not match the catalog and the message would stay in English. Not

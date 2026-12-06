@@ -339,16 +339,10 @@ PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 
 /*
  * storage/file/copydir.c: copy_file_range() from <unistd.h>, under
- * HAVE_COPY_FILE_RANGE (Linux, FreeBSD).  glibc declares it only under
- * _GNU_SOURCE, which Meson defines for the C on Linux (meson.build) but
- * which bindgen is not given; the prototype is glibc's <unistd.h>, under
- * glibc's own condition.  FreeBSD's <unistd.h> declares it unconditionally.
+ * HAVE_COPY_FILE_RANGE (Linux, FreeBSD), included above.  glibc declares it
+ * only under _GNU_SOURCE, which Meson defines for the C on Linux and
+ * build.rs gives bindgen; FreeBSD's <unistd.h> declares it unconditionally.
  */
-#if defined(HAVE_COPY_FILE_RANGE) && defined(__GLIBC__) && !defined(__USE_GNU)
-extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
-							   int __outfd, __off64_t *__poutoff,
-							   size_t __length, unsigned int __flags);
-#endif
 
 /*
  * storage/ipc/waiteventset.c: the headers it includes, under the same

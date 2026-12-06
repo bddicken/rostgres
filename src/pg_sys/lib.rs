@@ -23,6 +23,9 @@ compile_error!("the Rust port only supports 64-bit targets so far");
 
 mod bindings {
     #![allow(dead_code, improper_ctypes, clippy::all)]
+    /* glibc's transparent unions, which build.rs leaves to libc.rs */
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    use crate::libc::{__CONST_SOCKADDR_ARG, __SOCKADDR_ARG};
     include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
 }
 pub use bindings::*;

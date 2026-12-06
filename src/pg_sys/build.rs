@@ -1064,8 +1064,8 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // glibc declares each as an enumerator and a macro of the same name.
     // <sys/signalfd.h> (under HAVE_SYS_SIGNALFD_H): signalfd(); SFD_* are in
     // libc.rs for the same reason.  <poll.h> (under HAVE_POLL_H, port.h's):
-    // poll(), struct pollfd and the POLL* events (POLLRDHUP: libc.rs for
-    // glibc, which declares it only under _GNU_SOURCE).
+    // poll(), struct pollfd and the POLL* events (POLLRDHUP: glibc declares
+    // it only under _GNU_SOURCE, which the bindings see on Linux).
     "SIGURG",
     "kqueue",
     "kevent",
@@ -1172,13 +1172,10 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // check of PG_O_DIRECT (macOS), posix_fadvise() with POSIX_FADV_DONTNEED
     // and POSIX_FADV_WILLNEED, and posix_fallocate() (glibc), and glibc's
     // __O_DIRECT (0200000 on arm64, 040000 on x86-64), which is what O_DIRECT
-    // is under _GNU_SOURCE.  Meson compiles the C with -D_GNU_SOURCE on
-    // Linux and the bindings are made without it (with it glibc turns
-    // RLIMIT_*, RUSAGE_SELF and ITIMER_* into enumerators that bindgen then
-    // emits twice, and changes the parameter types of getrlimit(),
-    // getrusage() and setitimer() that other ports call), so O_DIRECT,
-    // sync_file_range(), SYNC_FILE_RANGE_WRITE and syncfs() are in libc.rs
-    // by hand.  <errno.h>: EOPNOTSUPP (102 on macOS, 95 in glibc), EBADF and
+    // is under _GNU_SOURCE.  The bindings see the C's -D_GNU_SOURCE on Linux
+    // (c_feature_macros()); sync_file_range(), SYNC_FILE_RANGE_WRITE and
+    // syncfs(), which glibc declares only under it, are in GLIBC_ALLOWLIST.
+    // <errno.h>: EOPNOTSUPP (102 on macOS, 95 in glibc), EBADF and
     // EISDIR.  <sys/resource.h>: RLIMIT_NOFILE (8 on macOS, 7 in glibc).
     // _SC_PAGESIZE is in libc.rs: glibc declares it as an enumerator and as
     // a macro.
@@ -1523,9 +1520,8 @@ const MANUAL_CFGS: &[&str] = &[
     // storage/fd.h's PG_O_DIRECT_USE_F_NOCACHE, and the system headers'
     // POSIX_FADV_DONTNEED, POSIX_FADV_WILLNEED (glibc), MS_ASYNC (macOS and
     // glibc), F_FULLFSYNC, F_NOCACHE (macOS) and O_DIRECT (glibc, under
-    // _GNU_SOURCE, which Meson defines on Linux: manual_cfgs.h tests
-    // glibc's __O_DIRECT there), which fd.c and fd.h test with #if
-    // defined().
+    // _GNU_SOURCE, which Meson defines on Linux and the bindings see), which
+    // fd.c and fd.h test with #if defined().
     "USE_POSIX_FADVISE",
     "HAVE_FSYNC_WRITETHROUGH",
     "PG_O_DIRECT_USE_F_NOCACHE",
@@ -1551,7 +1547,7 @@ const MANUAL_CFGS: &[&str] = &[
     // the file chooses with #if blocks of its own, from HAVE_SYS_EPOLL_H,
     // HAVE_KQUEUE, HAVE_POLL (port.h) and HAVE_SYS_SIGNALFD_H; manual_cfgs.h
     // makes the choice with the C's two blocks, unchanged.  POLLRDHUP is
-    // <poll.h>'s (glibc's under _GNU_SOURCE: see manual_cfgs.h).
+    // <poll.h>'s (glibc's under _GNU_SOURCE).
     "WAIT_USE_EPOLL",
     "WAIT_USE_KQUEUE",
     "WAIT_USE_POLL",
@@ -2165,6 +2161,30 @@ const OPENSSL_ALLOWLIST: &[&str] = &[
     "X509_verify_cert_error_string",
 ];
 
+/// Items of the C library's headers bound on glibc only (target_os linux,
+/// target_env gnu), in addition to SYSTEM_ALLOWLIST.
+///
+/// glibc chooses the symbol of some functions by the feature-test macros the
+/// C is compiled with: under _GNU_SOURCE (glibc 2.38 and later) strtol() is
+/// `__isoc23_strtol`, which accepts C23's `0b` prefix, and guc.c's
+/// parse_int() reads integers with base 0.  So on glibc these come from the
+/// headers, as the C sees them (c_feature_macros(), redirect_duplicates()),
+/// and libc.rs re-exports them; elsewhere libc.rs declares them by hand.
+/// They are not in SYSTEM_ALLOWLIST so that the other platforms' bindings
+/// stay as they are.  sscanf() and strtoul() are in SYSTEM_ALLOWLIST.
+///
+/// The last three exist only under _GNU_SOURCE (and only in glibc).
+const GLIBC_ALLOWLIST: &[&str] = &[
+    // <stdlib.h>: utils/misc/guc.c and others
+    "strtol",
+    "strtoll",
+    "strtoull",
+    // <fcntl.h> and <unistd.h>, under __USE_GNU: storage/file/fd.c
+    "sync_file_range",
+    "SYNC_FILE_RANGE_WRITE",
+    "syncfs",
+];
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -2201,6 +2221,19 @@ fn main() {
     let pg_config = fs::read_to_string(&pg_config_h)
         .unwrap_or_else(|e| panic!("{}: {e}", pg_config_h.display()));
     let use_icu = pg_config_defines(&pg_config, "USE_ICU");
+
+    // The C library's feature-test macros as Meson defines them for the C
+    // of the server (-D_GNU_SOURCE and -D_FILE_OFFSET_BITS=64 on Linux, none
+    // on macOS), so that every bindgen run sees the system headers as the C
+    // does: the same constants, types, prototypes and symbols.
+    let compile_commands = build_dir.join("compile_commands.json");
+    println!("cargo:rerun-if-changed={}", compile_commands.display());
+    let c_feature_macros = fs::read_to_string(&compile_commands)
+        .map_err(|e| e.to_string())
+        .and_then(|text| c_feature_macros(&text))
+        .unwrap_or_else(|e| panic!("{}: {e}", compile_commands.display()));
+    let glibc = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
 
     // The compiler arguments (include directories) of the ICU the build
     // uses, as Meson found it.  system_headers.h includes the ICU headers
@@ -2322,7 +2355,26 @@ fn main() {
     for item in BLOCKLIST {
         cmd.args(["--blocklist-item", item]);
     }
+    if glibc {
+        for item in GLIBC_ALLOWLIST {
+            cmd.args(["--allowlist-item", item]);
+        }
+    }
+    // glibc under _GNU_SOURCE.  The parameter of getrlimit(), getrusage()
+    // and setitimer() is then an enum whose enumerators each have a macro
+    // of the same name (`#define RLIMIT_STACK RLIMIT_STACK`); the macros
+    // stay at the top level, an int as in C, and the enumerators go into a
+    // module, so that the name is not emitted twice.  The address parameter
+    // of bind(), connect(), accept() and getsockname() is a transparent
+    // union, passed as its first member, which libc.rs gives instead.
+    // Neither exists on macOS.
+    cmd.args([
+        "--constified-enum-module",
+        "__rlimit_resource|__rusage_who|__itimer_which",
+    ])
+    .args(["--blocklist-type", "__SOCKADDR_ARG|__CONST_SOCKADDR_ARG"]);
     cmd.arg("--")
+        .args(&c_feature_macros)
         .arg(format!("-I{}", src_include.display()))
         .arg(format!("-I{}", build_include.display()))
         .arg(format!("-I{}", out_dir.display()))
@@ -2338,6 +2390,15 @@ fn main() {
         .status()
         .unwrap_or_else(|e| panic!("could not run {}: {e}", Path::new(&bindgen).display()));
     assert!(status.success(), "bindgen failed: {status}");
+
+    // glibc's redirected functions (see redirect_duplicates()).
+    let text =
+        fs::read_to_string(&bindings).unwrap_or_else(|e| panic!("{}: {e}", bindings.display()));
+    let redirected =
+        redirect_duplicates(&text).unwrap_or_else(|e| panic!("{}: {e}", bindings.display()));
+    if redirected != text {
+        fs::write(&bindings, redirected).unwrap();
+    }
 
     // Rebuild when any header bindgen actually read changes.  Cargo copies
     // these paths into the dependency file Meson hands to ninja, so editing
@@ -2392,6 +2453,7 @@ fn main() {
         .args(["--allowlist-type", "yytokentype"])
         .args(["--constified-enum-module", "yytokentype"])
         .arg("--")
+        .args(&c_feature_macros)
         .arg(format!("-I{}", src_include.display()))
         .arg(format!("-I{}", build_include.display()))
         .arg(format!(
@@ -2463,6 +2525,7 @@ fn main() {
         .args(["--blocklist-item", "TIME_T_MIN"])
         .args(["--blocklist-item", "TIME_T_MAX"])
         .arg("--")
+        .args(&c_feature_macros)
         .arg(format!("-I{}", src_include.display()))
         .arg(format!("-I{}", build_include.display()))
         .arg(format!("-I{}", source_dir.join("src/timezone").display()));
@@ -3693,4 +3756,163 @@ fn macos_sdk_path() -> Option<String> {
 /// outputs and ninja did not reach a no-op.
 fn written_here(path: &str, out_dir: &Path) -> bool {
     Path::new(path).starts_with(out_dir)
+}
+
+/// The options of the C compiler that define or undefine a feature-test
+/// macro of the C library (`-D_GNU_SOURCE`, `-D_FILE_OFFSET_BITS=64`: a
+/// name that begins with an underscore and a capital letter, which no
+/// Postgres macro does), as Meson gives them to the C files of the server
+/// (`src/backend/postgres_lib.a.p/`), from the build's
+/// compile_commands.json.  Meson defines `_GNU_SOURCE` on Linux
+/// (meson.build) and `_FILE_OFFSET_BITS=64` everywhere but macOS and MSVC
+/// (its large-file default); none on macOS.  Every one of those files must
+/// have the same set: the bindings can see the headers only one way.
+fn c_feature_macros(json: &str) -> Result<Vec<String>, String> {
+    const SERVER_OBJECTS: &str = "src/backend/postgres_lib.a.p/";
+    let Json::Array(entries) = parse_json(json)? else {
+        return Err("not a JSON array".into());
+    };
+    let mut first: Option<(String, Vec<String>)> = None;
+    for entry in &entries {
+        if !entry
+            .get("output")
+            .and_then(Json::as_str)
+            .is_some_and(|o| o.starts_with(SERVER_OBJECTS))
+        {
+            continue;
+        }
+        let file = entry.get("file").and_then(Json::as_str).unwrap_or("?");
+        let command = entry
+            .get("command")
+            .and_then(Json::as_str)
+            .ok_or_else(|| format!("{file}: no command"))?;
+        let mut macros: Vec<String> = Vec::new();
+        for word in command.split_whitespace() {
+            let name = match word.strip_prefix("-D").or_else(|| word.strip_prefix("-U")) {
+                Some(name) => name,
+                None => continue,
+            };
+            let mut chars = name.chars();
+            if chars.next() == Some('_')
+                && chars.next().is_some_and(|c| c.is_ascii_uppercase())
+                && !macros.iter().any(|m| m == word)
+            {
+                macros.push(word.to_owned());
+            }
+        }
+        match &first {
+            None => first = Some((file.to_owned(), macros)),
+            Some((first_file, first_macros)) => {
+                let mut a = first_macros.clone();
+                let mut b = macros.clone();
+                a.sort();
+                b.sort();
+                if a != b {
+                    return Err(format!(
+                        "{first_file} is compiled with {first_macros:?} and {file} with \
+                         {macros:?}; the bindings can only see the C library one way"
+                    ));
+                }
+            }
+        }
+    }
+    first
+        .map(|(_, macros)| macros)
+        .ok_or_else(|| format!("no C file of the server ({SERVER_OBJECTS})"))
+}
+
+/// glibc declares some functions twice when the C's feature-test macros ask
+/// for another version of them: plainly, then again under the same name
+/// with an asm label naming the symbol to call (`extern int __REDIRECT
+/// (sscanf, (...), __isoc23_sscanf)`).  The C compiler binds every call to
+/// the label.  Bindgen emits the second declaration as `sscanf1`, with a
+/// `link_name`, and leaves `sscanf` bound to the plain symbol.  This gives
+/// the first declaration the same `link_name`, once it has checked that the
+/// two declare the same parameters and result, so that a call of `sscanf`
+/// calls what the C calls.  Bindings with no such pair (macOS: no
+/// `link_name` at all on arm64) come back unchanged.
+fn redirect_duplicates(text: &str) -> Result<String, String> {
+    const ATTR: &str = "link_name = \"\\u{1}";
+    // The declaration `pub fn <name>` that begins at `at`, up to its `;`,
+    // without whitespace: its parameters and result.
+    fn signature(text: &str, at: usize, name: &str) -> Option<String> {
+        let rest = &text[at..];
+        let open = rest.find('(')?;
+        let end = rest.find(';')?;
+        (open < end && rest[..open].split_whitespace().collect::<Vec<_>>() == ["pub", "fn", name])
+            .then(|| rest[open..end].split_whitespace().collect())
+    }
+    let mut inserts: Vec<(usize, String)> = Vec::new();
+    let mut pos = 0;
+    while let Some(found) = text[pos..].find(ATTR) {
+        let start = pos + found + ATTR.len();
+        let len = text[start..]
+            .find('"')
+            .ok_or("unterminated link_name attribute")?;
+        let symbol = &text[start..start + len];
+        pos = start + len;
+        // `"]`, then the declaration it labels
+        let after = text[pos + 1..].trim_start();
+        let Some(decl) = after.strip_prefix(']') else {
+            return Err(format!("link_name {symbol}: no closing bracket"));
+        };
+        let decl_at = text.len() - decl.trim_start().len();
+        let Some(rest) = decl.trim_start().strip_prefix("pub fn") else {
+            continue;
+        };
+        let ident: String = rest
+            .trim_start()
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        // Bindgen names a second declaration of `name` `name1`, and the
+        // label of a glibc redirect ends with the name (`__isoc23_sscanf`);
+        // a function whose own name ends in digits (log10, exp2) is no pair.
+        let Some(name) = ident.strip_suffix('1') else {
+            continue;
+        };
+        if name.is_empty() || !symbol.ends_with(name) {
+            continue;
+        }
+        // The plain declaration of `name`, if there is one.
+        let mut plain: Vec<usize> = Vec::new();
+        for (at, _) in text.match_indices("pub fn") {
+            if signature(text, at, name).is_some() {
+                plain.push(at);
+            }
+        }
+        let [plain_at] = plain[..] else {
+            if plain.is_empty() {
+                continue;
+            }
+            return Err(format!("{name} is declared {} times", plain.len()));
+        };
+        // Its attributes: from the end of the previous declaration or the
+        // start of the block (a `{` alone could be the one of `\u{1}`).
+        let before = &text[..plain_at];
+        let item_start = [
+            before.rfind(';').map(|p| p + 1),
+            before.rfind("extern \"C\" {").map(|p| p + 12),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or(0);
+        if text[item_start..plain_at].contains("link_name") {
+            continue;
+        }
+        // A function whose name only looks like such a pair (atan, atan2)
+        // differs here; it is left alone.
+        let ours = signature(text, decl_at, &ident);
+        if ours.is_none() || ours != signature(text, plain_at, name) {
+            continue;
+        }
+        inserts.push((plain_at, format!("#[link_name = \"\\u{{1}}{symbol}\"] ")));
+    }
+    let mut out = text.to_owned();
+    inserts.sort();
+    for (at, attr) in inserts.into_iter().rev() {
+        out.insert_str(at, &attr);
+    }
+    Ok(out)
 }

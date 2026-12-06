@@ -62,7 +62,7 @@ pub unsafe extern "C" fn fork_process() -> pid_t {
          * timer setting.  This is a waste of time if not profiling, however, so
          * only do it if commanded by specific -DLINUX_PROFILE switch.
          */
-        getitimer(ITIMER_PROF as c_int, prof_itimer.as_mut_ptr());
+        getitimer(ITIMER_PROF as _, prof_itimer.as_mut_ptr());
     }
 
     /*
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn fork_process() -> pid_t {
         MyProcPid = getpid();
         #[cfg(LINUX_PROFILE)]
         {
-            setitimer(ITIMER_PROF as c_int, prof_itimer.as_ptr(), null_mut());
+            setitimer(ITIMER_PROF as _, prof_itimer.as_ptr(), null_mut());
         }
 
         /*

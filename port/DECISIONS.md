@@ -25,7 +25,7 @@ the commit is named), **left** (decided not to do within this job).
 | 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | decided |
 | 8 | 2026-12-06 | The four pending exemptions | Granted, all four | done |
 | 9 | 2026-12-06 | OpenSSL 3.x only | Stays so | left |
-| 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generate them with it, as the C is compiled; moved up, a real defect was found | decided |
+| 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generated with the C's feature-test macros; it closed four Linux-only differences from 19.0 | done |
 | 11 | 2026-12-06 | `%llu` in translated messages | Not fixed in this job | left |
 | 12 | 2026-12-06 | Side-by-side tests for all of phase E | No pass over the files already landed | left |
 | 13 | 2026-12-06 | Files this configuration compiles to nothing; x86-only files | Stay C | left |
@@ -239,6 +239,23 @@ sized by it while the (then still C) table of settings let
 could write past those arrays with that setting above 16. Job `gnu1`
 measures every such difference and closes the gap, with a check that
 keeps it closed.
+
+Brought forward on 2026-12-06 (job gnu1), when a reviewer found a real
+case: without `_GNU_SOURCE` glibc's `<limits.h>` has no `IOV_MAX`, so
+`PG_IOV_MAX` and `MAX_IO_COMBINE_LIMIT` were 16 in the bindings and 128
+in the C, and `io_combine_limit = 128` tripped an Assert in
+`StartReadBuffers` (an array overrun in a build without assertions).
+What was done: build.rs gives every bindgen run the feature-test macros
+Meson gives the C of the server, read from `compile_commands.json`
+(`-D_GNU_SOURCE` and `-D_FILE_OFFSET_BITS=64` on Linux, none on macOS,
+whose bindings are byte-identical); it binds a function that glibc
+redeclares with an asm label to the label, as the C compiler does
+(`sscanf` to `__isoc23_sscanf`, `strtol` to `__isoc23_strtol`); and
+`port/tools/cargo-build.sh` stops Rust's compiler_builtins from taking
+`cbrt`, `sqrt`, `fmod` and their kin away from glibc. Two ports changed
+(`ITIMER_* as _`). `port/tools/libc-symbols.py` compares the C library
+symbols of the server with 19.0's, against the explained list
+`port/libc-symbols.tsv`.
 
 ## 11. `%llu` in translated messages
 

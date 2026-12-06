@@ -443,7 +443,7 @@ unsafe fn schedule_alarm(now: TimestampTz) {
         write_volatile(&raw mut signal_pending, true as sig_atomic_t);
 
         /* Set the alarm timer */
-        if setitimer(ITIMER_REAL as c_int, &raw const timeval, null_mut()) != 0 {
+        if setitimer(ITIMER_REAL as _, &raw const timeval, null_mut()) != 0 {
             /*
              * Clearing signal_pending here is a bit pro forma, but not
              * entirely so, since something in the FATAL exit path could try

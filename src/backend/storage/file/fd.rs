@@ -90,8 +90,8 @@ use core::ptr::null_mut;
 
 #[cfg(all(not(windows), MS_ASYNC))]
 use pg_sys::libc::{_SC_PAGESIZE, MAP_FAILED, SSIZE_MAX};
-/* glibc declares them only under _GNU_SOURCE, which the C has (Meson) and
- * the bindings do not: libc.rs */
+/* glibc declares them only under _GNU_SOURCE, which Meson gives the C and
+ * build.rs the bindings; libc.rs re-exports them */
 #[cfg(HAVE_SYNCFS)]
 use pg_sys::libc::syncfs;
 use pg_sys::libc::{

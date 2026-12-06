@@ -44,6 +44,32 @@ PG_SOURCE_DIR=$source_root PG_BUILD_DIR=$build_root \
 	--target-dir "$target_dir" \
 	--offline
 
+# On Linux the Rust standard library's compiler_builtins, which every static
+# library built here carries, defines a set of the C library's math
+# functions (cbrt, sqrt, floor, fmod, rint, fma and their float variants)
+# as weak symbols.  The backend links its library in whole, and a
+# definition in the program wins over the C library's, so every call of
+# these, from the Rust and from the C, would go to compiler_builtins
+# instead of glibc, as 19.0's do not: its cbrt() differs from glibc's in
+# the last bit for about half of all arguments.  A module's library is
+# linked as an ordinary archive, but a call from the module would still be
+# resolved by the archive's weak definition before the C library's.  Make
+# them local to their objects.  The names of compiler_builtins' own helpers
+# begin with "__" and are left alone.  macOS has no such definitions.
+localize_builtins() {
+	case $(uname -s) in
+	Linux)
+		localize=$(nm -A "$1" 2>/dev/null |
+			awk '$2 == "W" && $1 ~ /compiler_builtins/ && $3 !~ /^__/ { print "--localize-symbol=" $3 }' |
+			sort -u)
+		if [ -n "$localize" ]; then
+			# shellcheck disable=SC2086 # one option per word
+			objcopy $localize "$1"
+		fi
+		;;
+	esac
+}
+
 # Cargo names the output directory after the profile, except that the
 # built-in "dev" profile builds into "debug".
 case $profile in
@@ -59,6 +85,7 @@ deps=""
 while [ $# -gt 0 ]; do
 	package=$1; output=$2; shift 2
 	cp "$target_dir/$dir/lib$package.a" "$output"
+	localize_builtins "$output"
 	[ -n "$first" ] || first=$output
 	deps="$deps $target_dir/$dir/lib$package.d"
 done

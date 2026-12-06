@@ -306,13 +306,11 @@ pub const SFD_CLOEXEC: c_int = 0o2000000;
 pub const SFD_NONBLOCK: c_int = 0o0004000;
 
 /// `<poll.h>`, glibc: `# define POLLRDHUP 0x2000` in bits/poll.h, under
-/// __USE_GNU.  Meson compiles the C with -D_GNU_SOURCE on Linux; the
-/// bindings are made without it, so they lack the name, and it is written
-/// here (manual_cfgs.h reports the cfg POLLRDHUP for glibc).  Read in the
-/// oxigres-dev image (aarch64, glibc 2.41).  Other platforms that have it
-/// get it from the bindings.
+/// __USE_GNU, which the bindings see as the C does (build.rs,
+/// c_feature_macros()); re-exported here, where ports on glibc import it.
+/// Other platforms that have it get it from the bindings too.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub const POLLRDHUP: c_int = 0x2000;
+pub use crate::POLLRDHUP;
 
 /// `<sys/event.h>`: `#define NOTE_EXIT 0x80000000` in the macOS SDK and
 /// FreeBSD, a hexadecimal constant that does not fit an int and so is an
@@ -730,30 +728,14 @@ pub const _SC_PAGESIZE: c_int = 29;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub const _SC_PAGESIZE: c_int = 30;
 
-/// `<fcntl.h>`, glibc: `# define O_DIRECT __O_DIRECT` under __USE_GNU.
-/// Meson compiles the C with -D_GNU_SOURCE on Linux; the bindings are made
-/// without it, so it is given here as the bound `__O_DIRECT` (an int,
-/// `0200000` on arm64 and `040000` on x86-64, from bits/fcntl.h).
+/// glibc, under __USE_GNU, which the bindings see as the C does (build.rs,
+/// c_feature_macros()): `<fcntl.h>`'s `# define O_DIRECT __O_DIRECT` (an
+/// int, `0200000` on arm64 and `040000` on x86-64, from bits/fcntl.h),
+/// `#define SYNC_FILE_RANGE_WRITE 2` and sync_file_range(), and
+/// `<unistd.h>`'s syncfs().  Re-exported here, where ports on glibc import
+/// them; the last three are in build.rs's GLIBC_ALLOWLIST.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub const O_DIRECT: c_int = crate::__O_DIRECT;
-
-/// `<fcntl.h>`, glibc, under __USE_GNU (see O_DIRECT):
-/// `#define SYNC_FILE_RANGE_WRITE 2`, an int.
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub const SYNC_FILE_RANGE_WRITE: c_int = 2;
-
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-unsafe extern "C" {
-    /// `<fcntl.h>`, glibc, under __USE_GNU (see O_DIRECT):
-    /// `int sync_file_range (int __fd, __off64_t __offset, __off64_t __count,
-    /// unsigned int __flags)`.  The link name is the same with and without
-    /// _FILE_OFFSET_BITS=64 on 64-bit targets.
-    pub fn sync_file_range(fd: c_int, offset: i64, count: i64, flags: c_uint) -> c_int;
-
-    /// `<unistd.h>`, glibc, under __USE_GNU (see O_DIRECT):
-    /// `int syncfs (int __fd)`.
-    pub fn syncfs(fd: c_int) -> c_int;
-}
+pub use crate::{O_DIRECT, SYNC_FILE_RANGE_WRITE, sync_file_range, syncfs};
 
 /// `<errno.h>`: errno is a macro for an lvalue, `(*__error())` on macOS and
 /// FreeBSD and `(*__errno_location())` in glibc and musl.  The twin returns
@@ -1594,7 +1576,9 @@ unsafe extern "C" {
     pub fn fflush(stream: *mut FILE) -> c_int;
 
     /// `<stdio.h>`.  Variadic: the format checker does not cover it, so each
-    /// call's arguments must be checked against its format by hand.
+    /// call's arguments must be checked against its format by hand.  From
+    /// the bindings on glibc (see strtol).
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     pub fn sscanf(s: *const c_char, format: *const c_char, ...) -> c_int;
 
     pub fn strcat(dest: *mut c_char, src: *const c_char) -> *mut c_char;
@@ -1635,14 +1619,44 @@ unsafe extern "C" {
     /// `<stdlib.h>`.
     pub fn strtof(nptr: *const c_char, endptr: *mut *mut c_char) -> c_float;
 
+    /// `<stdlib.h>`.  From the bindings on glibc, below.
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     pub fn strtol(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_long;
 
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     pub fn strtoul(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulong;
 
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     pub fn strtoull(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_ulonglong;
 
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
     pub fn strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_longlong;
 }
+
+/// `<stdio.h>` and `<stdlib.h>`, glibc: under the feature-test macros the
+/// C is compiled with (_GNU_SOURCE; glibc 2.38 and later), the headers
+/// redeclare these with an asm label, `__isoc23_sscanf` and
+/// `__isoc23_strtol`, whose integer conversions accept C23's `0b` prefix
+/// (guc.c's parse_int() reads with base 0).  The bindings see the headers
+/// as the C does and bind each name to the symbol the C calls (build.rs:
+/// c_feature_macros(), redirect_duplicates(), GLIBC_ALLOWLIST); the
+/// prototypes are those above.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub use crate::{sscanf, strtol, strtoll, strtoul, strtoull};
+
+/// `<sys/socket.h>`, glibc under __USE_GNU: the address parameter of
+/// bind(), connect(), accept() and getsockname() has a transparent union
+/// type, `__CONST_SOCKADDR_ARG` or `__SOCKADDR_ARG`, of pointers to every
+/// sockaddr type.  A transparent union is passed as its first member,
+/// `const struct sockaddr *` and `struct sockaddr *__restrict`, which is
+/// what glibc declares without __USE_GNU and what the C passes.  Bindgen
+/// would make it an ordinary union, built by every caller; build.rs
+/// blocklists the two and the bindings use these.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub type __CONST_SOCKADDR_ARG = *const crate::sockaddr;
+/// See __CONST_SOCKADDR_ARG.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub type __SOCKADDR_ARG = *mut crate::sockaddr;
 
 /// `<handleapi.h>` (Windows):
 /// `#define INVALID_HANDLE_VALUE ((HANDLE)(LONG_PTR)-1)`

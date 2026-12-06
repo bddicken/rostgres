@@ -266,6 +266,37 @@ behaviour is defined, including the ones that look like accidents.
   it needs and is compiled once under `--cfg` (section 8). Any cargo run
   against a build directory (clippy, `cargo check`) needs `ninja` to have
   written the generated file first (the gate does it).
+- Where the C `#include`s generated code inside a function or a `switch`
+  (`copyfuncs.switch.c` and the other `*.switch.c` of
+  `gen_node_support.pl`), the Rust output cannot be included there: a
+  `match` cannot take its arms from `include!`. The script writes instead
+  a `macro_rules!` that expands to the whole `match`: the generated arms
+  first, in the C's order, then the arms the ported file passes as tokens,
+  which are the C's `case`s after the `#include` and its `default:` as `_`
+  (`copyfuncs_switch!(from, retval, T_List => { ... } _ => { ... })`). A
+  generated list of statements (`readfuncs.switch.c`) becomes a macro that
+  expands to them. The ported file includes the macro's file with
+  `pg_sys::include_from_build_dir!` at item level before the function and
+  invokes the macro where the C has the `#include`.
+- The Rust output mirrors the C output line for line: beside each `print`
+  of the C stands the `print` of its Rust twin, at the same point of the
+  script, so that the two files can be held side by side. A macro of the
+  C file that the generated code calls and that uses the generated
+  function's locals implicitly (`COPY_SCALAR_FIELD(fld)` uses `newnode` and
+  `from`) becomes a `macro_rules!` of the same name in the ported file
+  that takes those locals first (`COPY_SCALAR_FIELD!(newnode, from, fld)`),
+  as the fmgr macros take `fcinfo`. One that declares locals
+  (`READ_LOCALS`) is given their names, and a name the C pastes together
+  is spelled out by the script (`T_Alias`; `_jumbleRangeTblEntry_eref` in
+  `JUMBLE_CUSTOM!`).
+- Generated code, and the macros it calls, reach a struct field as
+  `node_field!(p, f)` (`src/backend/nodes/crate.rs`), with `f` spelled as
+  in the C and dotted for a field of a field (`plan.targetlist`,
+  `val.node.type`). The macro maps a field name that is a Rust keyword to
+  the bindings' name (`type_`, `override_`); the C's spelling is also the
+  label that `outfuncs` writes and `readfuncs` reads (`stringify!`).
+  `sizeof(p->f)` is `size_of_pointee(&raw const node_field!(p, f))`, which
+  makes no reference.
 - A backend-private header that includes a bison-generated one
   (`src/backend/parser/gramparse.h` includes `gram.h`) is bound in a bindgen
   run of its own (`src/pg_sys/gram_wrapper.h`, module `pg_sys::gramparse`),
@@ -907,6 +938,25 @@ module keeps references `rust_eh_personality`, the crate defines it as
 module may have `NEEDED libc.so.6` and a versioned `__cxa_finalize` where
 the C module has none (`port/DECISIONS.md`, 5); any other extra `NEEDED`
 entry or versioned symbol is a finding.
+
+**Checks (an interim rule, 2026-12-06).** A module crate whose code
+would otherwise reference `core`'s panic functions (an overflow check, a
+null or alignment check on a raw-pointer dereference, a `ptr`
+precondition) has a `[profile.cassert.package.mod_<module>]` section in
+the root `Cargo.toml` with `debug-assertions = false` and
+`overflow-checks = false`. Both checks put calls to `core`'s panic
+functions into the module. On macOS ld64 binds them to this tree's
+`postgres` (the module is linked with `-bundle_loader`), so the module
+would not load into a 19.0 server; on any platform its undefined symbols
+would no longer be the C module's. Without the checks a plain operator
+wraps, as the C does under `-fwrapv`, and nothing traps. In such a
+module, section 5's list of plain operators, with what bounds each one,
+is therefore the only guard, and the reviewer checks it operator by
+operator. The section does not reach `pg_sys` code that the module
+inlines; `port/tools/module-symbols.sh` catches a `core` symbol that
+comes back that way. A way to keep the checks on (every reference to
+Rust's own runtime resolved inside the module) is being looked for;
+`port/DECISIONS.md`, 5.
 
 **What a module may export.** Exactly the 19.0 module's exports, as
 `exports.txt`, written from `nm` of the module under `.oracle/install`,

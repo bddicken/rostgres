@@ -469,6 +469,34 @@ name = "compat"
 version = "19.0.0"
 
 [[package]]
+name = "mod_cyrillic"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_euc2004_sjis2004"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_euc_jp_and_sjis"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_euc_tw_and_big5"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "mod_latin2_and_win1250"
 version = "19.0.0"
 dependencies = [
@@ -477,6 +505,13 @@ dependencies = [
 
 [[package]]
 name = "mod_utf8_and_big5"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_cyrillic"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -518,7 +553,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mod_utf8_and_gb18030"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "mod_utf8_and_gbk"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_iso8859"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_iso8859_1"
 version = "19.0.0"
 dependencies = [
  "pg_sys",
@@ -547,6 +603,13 @@ dependencies = [
 
 [[package]]
 name = "mod_utf8_and_uhc"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_win"
 version = "19.0.0"
 dependencies = [
  "pg_sys",

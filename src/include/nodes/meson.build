@@ -38,9 +38,22 @@ node_support_output = [
   'copyfuncs.funcs.c', 'copyfuncs.switch.c',
   'equalfuncs.funcs.c', 'equalfuncs.switch.c',
   'queryjumblefuncs.funcs.c', 'queryjumblefuncs.switch.c',
+  # the Rust twins of the .c files, which the Rust ports of copyfuncs.c and
+  # the four others in src/backend/nodes include (the .c files are no
+  # longer compiled into the server)
+  'copyfuncs.funcs.rs', 'equalfuncs.funcs.rs',
+  'copyfuncs.switch.rs', 'equalfuncs.switch.rs',
+  'outfuncs.funcs.rs', 'readfuncs.funcs.rs',
+  'outfuncs.switch.rs', 'readfuncs.switch.rs',
+  'queryjumblefuncs.funcs.rs', 'queryjumblefuncs.switch.rs',
 ]
 node_support_install = [
   dir_include_server / 'nodes',
+  false, false,
+  false, false,
+  false, false,
+  false, false,
+  false, false,
   false, false,
   false, false,
   false, false,
@@ -60,6 +73,11 @@ generated_nodes = custom_target('nodetags.h',
   install_dir: node_support_install,
 )
 generated_headers += generated_nodes[0]
+
+# Oxigres: the .rs outputs, which the Rust in src/backend/nodes includes,
+# come from the same custom target as nodetags.h, a generated header, so
+# they are written before cargo runs (oxigres_rust_depends holds the
+# generated headers' stamp; port/RULES.md, section 4).
 
 # autoconf generates the file there, ensure we get a conflict
 generated_sources_ac += {'src/backend/nodes': node_support_output + ['node-support-stamp']}

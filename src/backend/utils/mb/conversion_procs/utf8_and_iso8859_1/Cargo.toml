@@ -1,0 +1,17 @@
+[package]
+name = "mod_utf8_and_iso8859_1"
+description = "The loadable module utf8_and_iso8859_1 (ISO8859_1 <--> UTF8), as the static library Meson links into it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "crate.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+pg_sys.workspace = true
+
+[lints]
+workspace = true

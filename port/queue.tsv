@@ -71,8 +71,8 @@ A068	A	src/backend/utils/adt	1	13899	1	done	ruleutils.c
 A069	A	src/backend/utils/mb	5	367	5	done	wstrcmp.c wstrncmp.c conversion_procs/utf8_and_big5/utf8_and_big5.c conversion_procs/utf8_and_euc2004/utf8_and_euc2004.c conversion_procs/utf8_and_euc_cn/utf8_and_euc_cn.c
 A070	A	src/backend/utils/mb	5	405	5	done	conversion_procs/utf8_and_euc_jp/utf8_and_euc_jp.c conversion_procs/utf8_and_euc_kr/utf8_and_euc_kr.c conversion_procs/utf8_and_euc_tw/utf8_and_euc_tw.c conversion_procs/utf8_and_gbk/utf8_and_gbk.c conversion_procs/utf8_and_johab/utf8_and_johab.c
 A071	A	src/backend/utils/mb	5	442	5	done	conversion_procs/utf8_and_sjis/utf8_and_sjis.c conversion_procs/utf8_and_sjis2004/utf8_and_sjis2004.c conversion_procs/utf8_and_uhc/utf8_and_uhc.c stringinfo_mb.c conversion_procs/latin2_and_win1250/latin2_and_win1250.c
-A072	A	src/backend/utils/mb	5	825	0	todo	conversion_procs/utf8_and_cyrillic/utf8_and_cyrillic.c conversion_procs/utf8_and_iso8859_1/utf8_and_iso8859_1.c conversion_procs/utf8_and_win/utf8_and_win.c conversion_procs/utf8_and_iso8859/utf8_and_iso8859.c conversion_procs/euc_tw_and_big5/euc_tw_and_big5.c
-A073	A	src/backend/utils/mb	5	1842	0	todo	conversion_procs/utf8_and_gb18030/utf8_and_gb18030.c conversion_procs/euc_jp_and_sjis/euc_jp_and_sjis.c conversion_procs/euc_tw_and_big5/big5.c conversion_procs/euc2004_sjis2004/euc2004_sjis2004.c conversion_procs/cyrillic/cyrillic.c
+A072	A	src/backend/utils/mb	5	825	5	done	conversion_procs/utf8_and_cyrillic/utf8_and_cyrillic.c conversion_procs/utf8_and_iso8859_1/utf8_and_iso8859_1.c conversion_procs/utf8_and_win/utf8_and_win.c conversion_procs/utf8_and_iso8859/utf8_and_iso8859.c conversion_procs/euc_tw_and_big5/euc_tw_and_big5.c
+A073	A	src/backend/utils/mb	5	1842	5	done	conversion_procs/utf8_and_gb18030/utf8_and_gb18030.c conversion_procs/euc_jp_and_sjis/euc_jp_and_sjis.c conversion_procs/euc_tw_and_big5/big5.c conversion_procs/euc2004_sjis2004/euc2004_sjis2004.c conversion_procs/cyrillic/cyrillic.c
 A074	A	src/backend/utils/mb	1	600	1	done	conv.c
 A075	A	src/backend/utils/mb	1	1977	1	done	mbutils.c
 A076	A	src/backend/utils/sort	4	2008	4	done	qsort_interruptible.c sortsupport.c sharedtuplestore.c logtape.c
@@ -91,9 +91,9 @@ A088	A	src/backend/tsearch	5	2046	5	done	dict_synonym.c regis.c ts_selfuncs.c wp
 A089	A	src/backend/tsearch	3	2316	3	done	ts_parse.c to_tsany.c dict_thesaurus.c
 A090	A	src/backend/tsearch	1	2698	1	done	wparser_def.c
 A091	A	src/backend/tsearch	1	2730	1	done	spell.c
-B001	B	src/backend/nodes	5	864	3	partial	value.c extensible.c multibitmapset.c copyfuncs.c equalfuncs.c
-B002	B	src/backend/nodes	4	2135	3	partial	params.c print.c read.c readfuncs.c
-B003	B	src/backend/nodes	2	1757	0	todo	outfuncs.c queryjumblefuncs.c
+B001	B	src/backend/nodes	5	864	5	done	value.c extensible.c multibitmapset.c copyfuncs.c equalfuncs.c
+B002	B	src/backend/nodes	4	2135	4	done	params.c print.c read.c readfuncs.c
+B003	B	src/backend/nodes	2	1757	2	done	outfuncs.c queryjumblefuncs.c
 B004	B	src/backend/nodes	2	2477	2	done	makefuncs.c bitmapset.c
 B005	B	src/backend/nodes	1	1623	1	done	tidbitmap.c
 B006	B	src/backend/nodes	1	1709	1	done	list.c

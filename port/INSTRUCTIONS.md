@@ -104,12 +104,14 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 1 file, `utils/error/elog.c`; the one before it 13:
+last commit landed 15 files: the five node-support files of `nodes`
+(`gen_node_support.pl` writes Rust now) and the last nine conversion
+modules; the one before it `utils/error/elog.c`; the one before that
 twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**780 of 902 C files** are Rust, 94% of the lines (902 where earlier
+**795 of 902 C files** are Rust, 95% of the lines (902 where earlier
 commits said 901: `guc_tables.c` was never counted; "What the
 ledger calls not-built", below). Before those commits, **every file that
 could be ported without a decision of the owner's is now ported**: read
@@ -213,8 +215,11 @@ section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 157 tests and 152,799 steps identical; in
-one run of 11 minutes beside six porters; the Linux check then took
-13 minutes. For `elog.c` three things were also RUN in the container,
+one run of 12 minutes beside six porters; the Linux check then took
+9 minutes, at the second try: the first was killed while compiling
+`pg_sys`, because the Docker virtual machine (5.8 GB) ran out of memory
+while a porter's container was building in it (section 6, "The Docker
+VM's memory"). For `elog.c`, the commit before, three things were also RUN in the container,
 on this tree and on pristine 19.0, with the same output: `postgres -D
 /nonexistent` and two more start-up failures (`write_stderr` with
 arguments and `%m`), and a server with `log_destination =
@@ -268,7 +273,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-twenty commits before it. Two ports of this stretch have a C-variadic
+twenty-one commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -308,30 +313,29 @@ hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
 **In flight when this was written** (2026-12-06, after the commit of
-the first module batch; `.git/oxigres-reports/threads.txt` has every
+the node-support batch; `.git/oxigres-reports/threads.txt` has every
 thread id, tree and verdict, and a job that is not listed there as
 reported has to be started again). Porters: `s1` (the build rule and the
 tools for files whose C stays for the frontend programs: `land.py`,
 `ledger.py`, `queue.py`, `port/shared-c.tsv`; with the 22 files of
-`access/rmgrdesc`, `xlogstats.c`, `percentrepl.c`, `quotes.c`), `n1`
-(`gen_node_support.pl` emitting Rust, and the five node-support files),
-`x1` (four backend files only Linux compiles), `gnu1` (the Linux
-bindings generated as the C is compiled, `port/DECISIONS.md` 10), `m2`
-(the other nine conversion modules) and `p1` (`plpgsql` as a module that
-is part Rust; `pl_handler.c`, `pl_scanner.c`); m2 and p1 are based on
-m1's TREE, which is now in the main line with three small changes they
-were told to make too; `o1` (`pgoutput.c`) and `w1`
-(`libpqwalreceiver.c`, `pgrepack.c`, `dict_snowball.c`), both on B64.
-Reported, reviewed ("take") and waiting to be merged as the next batch:
-`n1` (node support; `n1-review.md` section 5 has the merge edits) and
-`m2` (pinned as `refs/oxigres/pending/n1` and `/m2`). An open question
-of the module rule: Rust's overflow checks make module code call
-`core`'s panic functions, which macOS binds to this tree's `postgres`;
-m2 turned the checks off for its crates, and p1 was asked for a general
-answer (`m2-review.md` section 2.6).
-Not started: `pl_funcs.c`, `pl_comp.c`, `pl_exec.c` (on p1's tree);
-`src/common`, `src/port`, `xlogreader.c`,
-`localtime.c` (on s1's rule). `land.py` still has to learn module files:
+`access/rmgrdesc`, `xlogstats.c`, `percentrepl.c`, `quotes.c`), `x1`
+(four backend files only Linux compiles), `o1` (`pgoutput.c`) and `w1`
+(`libpqwalreceiver.c`, `pgrepack.c`, `dict_snowball.c`), `pc`
+(`pl_comp.c`) and `pe1` (`pl_exec.c`, part 1 of 3), the last two on the
+TREE of `p1`. Reported and with a reviewer: `gnu1` (the Linux bindings
+generated as the C is compiled, `port/DECISIONS.md` 10; it found and
+fixed three more Linux-only differences: read `gnu1.md`) and `p1`
+(`plpgsql` as a module that is part Rust; `pl_handler.c`,
+`pl_scanner.c`; and the answer to the open question of the module rule:
+`-force_load` of the module's archive on macOS, so that Rust's overflow
+checks can stay on in modules; if its reviewer agrees, RULES section
+12's interim "Checks" paragraph and the nine `[profile.cassert.package]`
+sections of the root `Cargo.toml` go). Trees pinned under
+`refs/oxigres/pending/`: `gnu1`, `p1`.
+Not started: `pl_funcs.c` (brief written: `session-tools/brief-pf.txt`),
+parts 2 and 3 of `pl_exec.c` (after `pe1`); `src/common`, `src/port`,
+`xlogreader.c`, `localtime.c` and the three Linux-only files of
+`src/port` (on s1's rule). `land.py` still has to learn module files:
 the text is in `m1-review.md` section 5.3, for after s1's changes.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
@@ -403,7 +407,8 @@ BB = `1e05868dd781caec5e6719fe7298d3d6a59ab493` (commit `9918efe41c`),
 BC = `ee2908743bcc50c8b1744b256a1b90517324b6a0` (commit `08a7a20f1a`),
 B3 = `7f124682bb6af007bcbc98710578e3712d847f93` (commit `10b7468546`, the
 base of the jobs started after the owner's hand-over),
-B64 = `cb19adb261bb8cba53cb35d6608d58eb9f86d279` (commit `127bef4636`).
+B64 = `cb19adb261bb8cba53cb35d6608d58eb9f86d279` (commit `127bef4636`),
+B65 = `6985f479ab9388c792359bcef1179e5487ca083c` (commit `aaf63e440a`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -995,6 +1000,15 @@ port of that batch. Record the commit and the result in
   under the session scratchpad grow too (data directories of test
   clusters, raw coverage profiles: up to 40 GB for one job): briefs now
   tell porters to delete finished runs' data.
+- **The Docker VM's memory.** Docker Desktop's virtual machine has
+  5.8 GB and 4 CPUs here. One `rustc` for `pg_sys` needs about 3 GB, so
+  two cargo builds in containers at once end with `signal: 9, SIGKILL`
+  in the build log. It happened to the Linux check on 2026-12-06 while a
+  porter's container was building. Porters who build on Linux are told
+  to use `-j2`; the Linux check alone can be rerun with
+  `.git/oxigres-reports/session-tools/linux-only.sh NN`, which waits
+  until the other containers use little memory. The owner was told that
+  a larger VM would let them run side by side.
 - A test postmaster that no allowed command stops. The porter of
   `worker.c` part 3 attached `lldb` to a backend of its test server (a
   19.0 server from `.oracle/install`); the backend died while traced,

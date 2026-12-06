@@ -1,0 +1,29 @@
+# Symbols the module exports: exactly those of the C module, which are
+# Pg_magic_func (PG_MODULE_MAGIC_EXT) and, for each PG_FUNCTION_INFO_V1,
+# the function and its pg_finfo_ record function.  The numbers are
+# ignored except on Windows (src/tools/gen_export.pl).
+Pg_magic_func 1
+iso_to_koi8r 2
+iso_to_win1251 3
+iso_to_win866 4
+koi8r_to_iso 5
+koi8r_to_win1251 6
+koi8r_to_win866 7
+pg_finfo_iso_to_koi8r 8
+pg_finfo_iso_to_win1251 9
+pg_finfo_iso_to_win866 10
+pg_finfo_koi8r_to_iso 11
+pg_finfo_koi8r_to_win1251 12
+pg_finfo_koi8r_to_win866 13
+pg_finfo_win1251_to_iso 14
+pg_finfo_win1251_to_koi8r 15
+pg_finfo_win1251_to_win866 16
+pg_finfo_win866_to_iso 17
+pg_finfo_win866_to_koi8r 18
+pg_finfo_win866_to_win1251 19
+win1251_to_iso 20
+win1251_to_koi8r 21
+win1251_to_win866 22
+win866_to_iso 23
+win866_to_koi8r 24
+win866_to_win1251 25

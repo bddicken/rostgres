@@ -137,6 +137,19 @@ four smaller choices made on the way:
   not rearranged for it.
 - The gate checks every module built from Rust against its export list
   and against the 19.0 module (`port/tools/module-symbols.sh`).
+- **Overflow checks are off in some module crates, for now.** In the
+  assert-enabled build Rust traps arithmetic overflow, and the trap calls
+  a function of Rust's runtime. In a module, the macOS linker takes that
+  function from this tree's `postgres` rather than from the module's own
+  copy, and then the module cannot be loaded by a 19.0 server (which the
+  tests rely on, to try each module in both servers). Job m2 turned the
+  checks off for its nine conversion crates; its reviewer went through
+  every operator in them and found none that can overflow. Accepted for
+  those. The reviewer advised doing the same for every module crate; not
+  adopted yet, because it would take the trap away from `plpgsql` and
+  `pgoutput`, which have real arithmetic: the `plpgsql` set-up job was
+  asked for a way to link a module so that the checks can stay on. This
+  entry is updated when it reports.
 
 ## 6. `elog.c`
 

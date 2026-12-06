@@ -266,18 +266,27 @@ pg_test_mod_args = pg_mod_args + {
 # all of them; the module's own meson.build links its library into the
 # shared_module of the module's name with pg_rust_mod_args[name].
 rust_modules = {
+  'cyrillic': 'src/backend/utils/mb/conversion_procs/cyrillic',
+  'euc2004_sjis2004': 'src/backend/utils/mb/conversion_procs/euc2004_sjis2004',
+  'euc_jp_and_sjis': 'src/backend/utils/mb/conversion_procs/euc_jp_and_sjis',
+  'euc_tw_and_big5': 'src/backend/utils/mb/conversion_procs/euc_tw_and_big5',
   'latin2_and_win1250': 'src/backend/utils/mb/conversion_procs/latin2_and_win1250',
   'utf8_and_big5': 'src/backend/utils/mb/conversion_procs/utf8_and_big5',
+  'utf8_and_cyrillic': 'src/backend/utils/mb/conversion_procs/utf8_and_cyrillic',
   'utf8_and_euc2004': 'src/backend/utils/mb/conversion_procs/utf8_and_euc2004',
   'utf8_and_euc_cn': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_cn',
   'utf8_and_euc_jp': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_jp',
   'utf8_and_euc_kr': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_kr',
   'utf8_and_euc_tw': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_tw',
+  'utf8_and_gb18030': 'src/backend/utils/mb/conversion_procs/utf8_and_gb18030',
   'utf8_and_gbk': 'src/backend/utils/mb/conversion_procs/utf8_and_gbk',
+  'utf8_and_iso8859': 'src/backend/utils/mb/conversion_procs/utf8_and_iso8859',
+  'utf8_and_iso8859_1': 'src/backend/utils/mb/conversion_procs/utf8_and_iso8859_1',
   'utf8_and_johab': 'src/backend/utils/mb/conversion_procs/utf8_and_johab',
   'utf8_and_sjis': 'src/backend/utils/mb/conversion_procs/utf8_and_sjis',
   'utf8_and_sjis2004': 'src/backend/utils/mb/conversion_procs/utf8_and_sjis2004',
   'utf8_and_uhc': 'src/backend/utils/mb/conversion_procs/utf8_and_uhc',
+  'utf8_and_win': 'src/backend/utils/mb/conversion_procs/utf8_and_win',
 }
 
 rust_module_command = [

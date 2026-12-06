@@ -1,0 +1,13 @@
+# Symbols the module exports: exactly those of the C module, which are
+# Pg_magic_func (PG_MODULE_MAGIC_EXT) and, for each PG_FUNCTION_INFO_V1,
+# the function and its pg_finfo_ record function.  The numbers are
+# ignored except on Windows (src/tools/gen_export.pl).
+Pg_magic_func 1
+koi8r_to_utf8 2
+koi8u_to_utf8 3
+pg_finfo_koi8r_to_utf8 4
+pg_finfo_koi8u_to_utf8 5
+pg_finfo_utf8_to_koi8r 6
+pg_finfo_utf8_to_koi8u 7
+utf8_to_koi8r 8
+utf8_to_koi8u 9

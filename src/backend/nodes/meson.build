@@ -3,19 +3,8 @@
 backend_sources += files(
 )
 
-# these include .c files generated in ../../include/nodes, seems nicer to not
-# add that as an include path for the whole backend
-nodefunc_sources = files(
-  'copyfuncs.c',
-  'equalfuncs.c',
-  'queryjumblefuncs.c',
-  'outfuncs.c',
-  'readfuncs.c',
-)
-nodefuncs = static_library('nodefuncs',
-  nodefunc_sources,
-  dependencies: [backend_code],
-  include_directories: include_directories('../../include/nodes'),
-  kwargs: internal_lib_args,
-)
-backend_link_with += nodefuncs
+# copyfuncs.c, equalfuncs.c, queryjumblefuncs.c, outfuncs.c and readfuncs.c,
+# which include .c files generated in ../../include/nodes, were compiled
+# into a static library of their own, nodefuncs, for that include path.
+# They are Rust now, and include the generated .rs files beside those
+# (src/include/nodes/meson.build), so the library is gone.

@@ -1308,6 +1308,17 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // backup/basebackup.c: <unistd.h>: getegid() (geteuid() is listed above,
     // for miscinit.c), for the tar header of an injected file.
     "getegid",
+    // added by g1
+    // utils/misc/guc_tables.c: <syslog.h>'s facility codes, the values of
+    // syslog_facility_options[] under HAVE_SYSLOG (system_headers.h)
+    "LOG_LOCAL0",
+    "LOG_LOCAL1",
+    "LOG_LOCAL2",
+    "LOG_LOCAL3",
+    "LOG_LOCAL4",
+    "LOG_LOCAL5",
+    "LOG_LOCAL6",
+    "LOG_LOCAL7",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1623,6 +1634,13 @@ const CONFIG_CFGS: &[&str] = &[
     // timezone/pgtz.c: pg_TZDIR() returns the system's time zone directory
     // when the build is configured with -Dsystem_tzdata
     "SYSTEMTZDIR",
+    // added by g1
+    // utils/misc/guc_tables.c: <syslog.h> and syslog_facility_options[]
+    // (#ifdef HAVE_SYSLOG); PG_KRB_SRVTAB, the boot value of
+    // krb_server_keyfile, which pg_config.h defines when the build has
+    // GSSAPI and guc_tables.c defines as "" otherwise (#ifndef)
+    "HAVE_SYSLOG",
+    "PG_KRB_SRVTAB",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2276,7 +2294,9 @@ fn main() {
     let deps =
         fs::read_to_string(&depfile).unwrap_or_else(|e| panic!("{}: {e}", depfile.display()));
     for path in depfile_prerequisites(&deps) {
-        println!("cargo:rerun-if-changed={path}");
+        if !written_here(&path, &out_dir) {
+            println!("cargo:rerun-if-changed={path}");
+        }
     }
 
     // src/backend/parser/gramparse.h, the raw parser's private header
@@ -2348,7 +2368,9 @@ fn main() {
     let deps = fs::read_to_string(&gram_depfile)
         .unwrap_or_else(|e| panic!("{}: {e}", gram_depfile.display()));
     for path in depfile_prerequisites(&deps) {
-        println!("cargo:rerun-if-changed={path}");
+        if !written_here(&path, &out_dir) {
+            println!("cargo:rerun-if-changed={path}");
+        }
     }
 
     // added by e75
@@ -2405,7 +2427,9 @@ fn main() {
     let deps =
         fs::read_to_string(&tz_depfile).unwrap_or_else(|e| panic!("{}: {e}", tz_depfile.display()));
     for path in depfile_prerequisites(&deps) {
-        println!("cargo:rerun-if-changed={path}");
+        if !written_here(&path, &out_dir) {
+            println!("cargo:rerun-if-changed={path}");
+        }
     }
 
     // The unsuffixed names of the ICU functions, from the typedefs of
@@ -2541,6 +2565,36 @@ fn main() {
     let funcs = pgstat_wait_event_functions(&text)
         .unwrap_or_else(|e| panic!("{}: {e}", pgstat_wait_event_c.display()));
     fs::write(out_dir.join("pgstat_wait_event.rs"), funcs).unwrap();
+
+    // added by g1
+    // A file the Meson build generates for a ported file to include (Rust
+    // that a generator script writes beside its C output, as
+    // gen_guc_tables.pl writes guc_tables.inc.rs for guc_tables.rs), named
+    // by its path in the build directory found above.  The macro carries
+    // the build directory as a literal, so the including crate needs
+    // neither PG_BUILD_DIR nor a build script of its own, and finds the
+    // same directory the bindings were generated from.  rustc lists the
+    // included file in the including crate's dep-info, so Cargo rebuilds
+    // that crate when the file changes, and cargo-build.sh hands the file
+    // on to ninja in its dependency file.
+    let build_dir_str = build_dir
+        .to_str()
+        .unwrap_or_else(|| panic!("PG_BUILD_DIR {}: not UTF-8", build_dir.display()));
+    fs::write(
+        out_dir.join("build_dir.rs"),
+        format!(
+            "/// `include!` of a file generated in the Meson build directory,\n\
+             /// by its path relative to the top of that directory.\n\
+             #[macro_export]\n\
+             macro_rules! include_from_build_dir {{\n\
+             \x20   ($path:literal) => {{\n\
+             \x20       include!(concat!({:?}, \"/\", $path));\n\
+             \x20   }};\n\
+             }}\n",
+            build_dir_str
+        ),
+    )
+    .unwrap();
 
     // Whether the C side was built with assertions.  The Rust Assert! macro
     // must agree with it, independently of the Cargo profile.
@@ -3549,4 +3603,16 @@ fn macos_sdk_path() -> Option<String> {
     let path = String::from_utf8(out.stdout).ok()?;
     let path = path.trim();
     (!path.is_empty()).then(|| path.to_owned())
+}
+
+/// Whether `path` is a file this script itself writes into OUT_DIR
+/// (icu_link_names.h, which the headers bindgen reads include), and so no
+/// input of the script: it is a function of build.rs alone, whose changes
+/// rerun the script anyway.  (added by m1) Listed as rerun-if-changed, it was
+/// always newer than the run that wrote it, so every cargo invocation ran
+/// this script again and rebuilt every crate; with two invocations in one
+/// build (the backend, the loadable modules) each dirtied the other's
+/// outputs and ninja did not reach a no-op.
+fn written_here(path: &str, out_dir: &Path) -> bool {
+    Path::new(path).starts_with(out_dir)
 }

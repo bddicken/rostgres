@@ -2,7 +2,9 @@
 #
 # One crate per backend subsystem, each next to the C it replaces.  They are
 # all linked into src/backend's static library, which Meson links into the
-# postgres binary.
+# postgres binary.  A loadable module ported to Rust is a crate of its own,
+# a static library that Meson links into the module (port/RULES.md, section
+# 12).
 
 [workspace]
 resolver = "3"
@@ -69,6 +71,18 @@ members = [
     "src/backend/utils/hash",
     "src/backend/utils/init",
     "src/backend/utils/mb",
+    "src/backend/utils/mb/conversion_procs/latin2_and_win1250",
+    "src/backend/utils/mb/conversion_procs/utf8_and_big5",
+    "src/backend/utils/mb/conversion_procs/utf8_and_euc2004",
+    "src/backend/utils/mb/conversion_procs/utf8_and_euc_cn",
+    "src/backend/utils/mb/conversion_procs/utf8_and_euc_jp",
+    "src/backend/utils/mb/conversion_procs/utf8_and_euc_kr",
+    "src/backend/utils/mb/conversion_procs/utf8_and_euc_tw",
+    "src/backend/utils/mb/conversion_procs/utf8_and_gbk",
+    "src/backend/utils/mb/conversion_procs/utf8_and_johab",
+    "src/backend/utils/mb/conversion_procs/utf8_and_sjis",
+    "src/backend/utils/mb/conversion_procs/utf8_and_sjis2004",
+    "src/backend/utils/mb/conversion_procs/utf8_and_uhc",
     "src/backend/utils/misc",
     "src/backend/utils/mmgr",
     "src/backend/utils/resowner",

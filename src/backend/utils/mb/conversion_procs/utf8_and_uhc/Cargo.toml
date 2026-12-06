@@ -1,0 +1,18 @@
+[package]
+name = "mod_utf8_and_uhc"
+description = "The loadable module utf8_and_uhc (UHC <--> UTF8), as the static library Meson links into it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+path = "crate.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+pg_sys.workspace = true
+
+[lints]
+workspace = true

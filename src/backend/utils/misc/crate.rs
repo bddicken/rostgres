@@ -7,6 +7,7 @@
 pub mod conffiles;
 pub mod guc;
 pub mod guc_funcs;
+pub mod guc_tables;
 pub mod help_config;
 pub mod injection_point;
 pub mod pg_config;

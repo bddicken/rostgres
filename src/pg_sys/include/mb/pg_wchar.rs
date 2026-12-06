@@ -174,3 +174,37 @@ pub unsafe fn unicode_to_utf8(c: char32_t, utf8string: *mut c_uchar) -> *mut c_u
 pub unsafe fn pg_utf_mblen(s: *const c_uchar) -> c_int {
     pg_utf_mblen_private(s)
 }
+
+/* added by m1 */
+
+/// Support macro for encoding conversion functions to validate their
+/// arguments.  (This could be made more compact if we included fmgr.h
+/// here, but we don't want to do that because this header file is also
+/// used by frontends.)
+///
+/// ```c
+/// #define CHECK_ENCODING_CONVERSION_ARGS(srcencoding,destencoding) \
+///     check_encoding_conversion_args(PG_GETARG_INT32(0), \
+///                                    PG_GETARG_INT32(1), \
+///                                    PG_GETARG_INT32(4), \
+///                                    (srcencoding), \
+///                                    (destencoding))
+/// ```
+///
+/// `fcinfo`, implicit in the C, is passed explicitly (port/RULES.md section
+/// 4).  The callers pass `pg_enc` enumerators, `int` constants in C, as
+/// `c_int`.
+#[inline(always)]
+pub unsafe fn CHECK_ENCODING_CONVERSION_ARGS(
+    fcinfo: FunctionCallInfo,
+    srcencoding: c_int,
+    destencoding: c_int,
+) {
+    check_encoding_conversion_args(
+        PG_GETARG_INT32(fcinfo, 0),
+        PG_GETARG_INT32(fcinfo, 1),
+        PG_GETARG_INT32(fcinfo, 4),
+        srcencoding,
+        destencoding,
+    )
+}

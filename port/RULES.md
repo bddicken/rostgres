@@ -246,6 +246,26 @@ behaviour is defined, including the ones that look like accidents.
   an error or change `errno` is bound to a local before the macro. A C call
   whose computed format contains no `%` (`b ? "true" : "false"`) becomes one
   literal call per branch; a computed format with a `%` is not allowed.
+- A C file that `#include`s what a generator script writes at build time
+  (`guc_tables.c` includes `guc_tables.inc.c` from `gen_guc_tables.pl`;
+  `port/DECISIONS.md`, decision 7): the script gains a Rust output beside
+  its C output, in the same Meson custom target, and the C output stays
+  byte for byte what it was. The Rust output is a generated header for
+  Meson, so it is written before cargo runs. The ported file includes it
+  where the C has the `#include`, with
+  `pg_sys::include_from_build_dir!("src/include/...")`, which names the
+  file in the build directory the bindings come from; rustc lists it in the
+  crate's dep-info, so Cargo and ninja rebuild when it changes. The
+  generated items resolve names through the ported file's imports, as the
+  C's do through its headers. `const-audit.py` scans these files too. The
+  C values the script copies (`boot_val => 'INT_MAX / 2'`) are translated
+  by the script, not by hand; see its comment for the rules.
+  The including crate uses `src/pg_sys/config_cfgs.rs` as its build
+  script, so that the generated `#[cfg]`s mean what the C's `#ifdef`s do.
+  Every developer-only `#ifdef` arm of the generated output gets the twins
+  it needs and is compiled once under `--cfg` (section 8). Any cargo run
+  against a build directory (clippy, `cargo check`) needs `ninja` to have
+  written the generated file first (the gate does it).
 - A backend-private header that includes a bison-generated one
   (`src/backend/parser/gramparse.h` includes `gram.h`) is bound in a bindgen
   run of its own (`src/pg_sys/gram_wrapper.h`, module `pg_sys::gramparse`),
@@ -819,3 +839,162 @@ for uncovered branches) are deferred; see PLAN.md, section 5.
 4. `compat/run-regress.sh` reports the recordings identical.
 5. `port/docker/test.sh` passes on Linux.
 6. `port/tools/ledger.py` has been run and the ledger shows the file as `ported`.
+
+## 12. Loadable modules
+
+A C file that the build links into a loadable module rather than into
+`postgres` (the conversion procedures, `plpgsql`, `pgoutput`, `pgrepack`,
+`libpqwalreceiver`, `dict_snowball`: `port/DECISIONS.md`, decision 5) is
+ported into a crate of its own per module, which Meson links into the same
+`shared_module`, under the same name and installed in the same place. The
+server must not be able to tell the module from the C one. Written from
+the first twelve, the conversion procedures (`utf8_and_*`,
+`latin2_and_win1250`).
+
+**The crate.** In the module's directory, next to the C it replaces:
+
+- `Cargo.toml`: package `mod_<module>`, `crate-type = ["staticlib"]`,
+  `path = "crate.rs"`, `[dependencies] pg_sys.workspace = true` and
+  nothing else of the backend; listed in the root `Cargo.toml`.
+- `crate.rs`: `#![no_std]`, `pg_sys::pg_panic_handler!();` (a static
+  library must have its own panic handler; the body is
+  `pg_sys::panic::rust_panic()`, the server's own, which holds no state),
+  and `pub mod <file>;` for each ported file.
+- `exports.txt`: the symbols the module exports, one per line with a
+  number (`src/tools/gen_export.pl` format, as libpq's; no blank lines,
+  `gen_export.pl` rejects them), exactly the C
+  module's: `nm -gU` of the 19.0 module on macOS, `nm -D --defined-only`
+  on Linux. For a C module that is `Pg_magic_func`, each function of a
+  `PG_FUNCTION_INFO_V1` and its `pg_finfo_` function, `_PG_init` or
+  `_PG_output_plugin_init` where the C defines it, and every function the
+  module's header declares `PGDLLEXPORT` (`plpgsql.h`). Everything else is
+  hidden, as `-fvisibility=hidden` hides it in the C; a `#[no_mangle]`
+  function that is not in the list is local to the module, like a C
+  function without `PGDLLEXPORT`.
+- `build.rs` only where the module needs generated Rust (the conversion
+  maps, below).
+
+**The ported file.** As any other, plus:
+
+- `PG_MODULE_MAGIC_EXT!(.name = c"<module>", .version = PG_VERSION);` at
+  the C's place (twin in `include/fmgr.rs`). It defines `Pg_magic_func`
+  returning a static `Pg_magic_struct` with the C's bytes.
+- `PG_FUNCTION_INFO_V1!(f);` at the C's place for each SQL-callable
+  function: it checks that `f` has the type `PG_FUNCTION_ARGS` gives and
+  exports `pg_finfo_f`, whose record is `{ 1 }`. The function itself is
+  `#[unsafe(no_mangle)] pub unsafe extern "C" fn f(fcinfo:
+  FunctionCallInfo) -> Datum`. No header declares it, so there is no
+  `pg_check_decl!` for it.
+- A `static const` object whose type holds pointers (a radix tree, the
+  magic block, a table of function pointers) is a
+  `static X: StaticConst<T> = StaticConst(T { ... })` (`include/c.rs`),
+  its address `&raw const X.0`.
+- Code the module calls in the server (`LocalToUtf`, `elog`, `palloc`,
+  `pg_rust_try`) is declared by `pg_sys` and stays undefined in the module,
+  to be resolved against `postgres` when it is loaded, exactly as the C
+  module's calls are. No state of the server is compiled into a module;
+  copies of `pg_sys` twins can be, as a header's inline functions are
+  into each C file.
+
+**What a module may need from outside.** Its undefined symbols are the C
+module's, each bound to the same library (`nm -m`: `from executable`,
+`from libpq`), and nothing more. In particular, none that only this
+tree's `postgres` defines: `rust_eh_personality`, `rust_begin_unwind`,
+`_Unwind_*`, `__rust_*`, a mangled Rust name, or a shim the C module does
+not call. A module must load into a 19.0 server. If `core` code the
+module keeps references `rust_eh_personality`, the crate defines it as
+`src/backend/crate.rs` does (the export list hides it). On Linux, a Rust
+module may have `NEEDED libc.so.6` and a versioned `__cxa_finalize` where
+the C module has none (`port/DECISIONS.md`, 5); any other extra `NEEDED`
+entry or versioned symbol is a finding.
+
+**What a module may export.** Exactly the 19.0 module's exports, as
+`exports.txt`, written from `nm` of the module under `.oracle/install`,
+never from reading the C. Never a symbol that `postgres` also defines: on
+ELF the module's own calls would then go to the server's copy, and on
+macOS to the module's. The link fails if `exports.txt` names a symbol the
+module does not define. `port/tools/module-symbols.sh`, run by the gate,
+compares the installed module with `exports.txt` and with the 19.0
+module.
+
+**State in a module.** A variable at file scope with external linkage
+that C of the module references (`pl_gram.c`) is `#[unsafe(no_mangle)]
+static mut` in the crate. One the C declares `static` is a plain `static
+mut`. Neither is in `exports.txt` unless the 19.0 module exports it. A
+function-local `static` in a `pg_sys` macro or twin expands into the
+module crate, as a header's `static` does into each C file: list each in
+the report. Nothing relies on `#[used]` or a constructor (on ELF `#[used]`
+does not survive `--gc-sections`; on macOS it does): whatever must stay
+is reached from an export. A callback the module registers with the
+server and later cancels or compares (`before_shmem_exit` and
+`cancel_before_shmem_exit`) is a function of the module crate, never of
+`pg_sys`.
+
+**Swap test, both ways.** The Rust-built module loaded by a 19.0 server,
+and the 19.0 module loaded by this tree's server; each loads (the magic
+block is checked) and does its work. This shows an undefined symbol that
+only this tree defines.
+
+**The build.** `src/backend/meson.build` lists every Rust module in
+`rust_modules` (name: crate directory), defines one custom target,
+`oxigres_modules`, that builds all their static libraries in one cargo
+invocation for the modules under `src/backend`
+(`port/tools/cargo-build.sh`; a module whose crate needs files generated
+in its own directory, as plpgsql's needs `pl_gram.h`, has a cargo target
+of its own in its `meson.build`, defined after those files, with
+`depends: oxigres_rust_depends + [<generated targets>]`), and gives each module its
+`shared_module` arguments in `pg_rust_mod_args[name]`: `pg_mod_args`, the
+static library as `link_with`, and link arguments that
+
+- make the export list from `exports.txt` (`gen_export_kwargs`,
+  `export_fmt`),
+- name each export with `-u` (macOS) or `--require-defined` (Linux),
+  which pulls the module's own code out of the archive (ld64 would do it
+  for the export list alone, GNU ld does not) and fails the link when
+  `exports.txt` names a symbol the crate does not define,
+- and dead-strip (`-dead_strip`, `--gc-sections`).
+
+The archive holds the crate and, after it, all of `pg_sys`, `core` and
+`compiler_builtins`; linked as an ordinary archive, only the members
+reachable from the exports are taken, and dead-stripping then drops each
+function and object that no export reaches. What remains of `pg_sys` and
+`core` is what the module calls: functions and constant tables, never
+mutable state (`pg_sys` defines no `static mut` and no `#[no_mangle]`
+item; its `static mut` items are declarations of the server's variables,
+which stay undefined in the module). The module's own `meson.build`
+then has
+
+```meson
+backend_targets += shared_module('<module>', <C sources, if any>,
+  kwargs: pg_rust_mod_args['<module>'],
+)
+```
+
+with any argument of its own added to the dictionary (`'name_prefix':
+'lib'`, `'dependencies': pg_rust_mod_args[n]['dependencies'] + [libpq]`,
+`'include_directories'`). C that belongs to the module (generated code:
+`pl_gram.c`, the Snowball stemmers) stays in its sources and is compiled
+as before; the Rust and the C call each other by their symbols inside the
+module, and the export list hides them as the C's
+`-fvisibility=hidden` did.
+
+**Checks for each module** (the porter's, and the reviewer's): the
+exported symbols of the C-built and the Rust-built module are equal, name
+for name; so are the undefined ones, each from the same library
+(`nm -m` on macOS says `from executable`, `from libpq`); every symbol the
+Rust module defines is listed in the report, with what it is; the bytes
+of `Pg_magic_struct` and of each data object the C defines are the C's.
+The integrator runs the module's tests after `meson install` (the
+`setup` suite installs the modules into `tmp_install`).
+
+**Generated tables.** The conversion maps
+(`src/backend/utils/mb/Unicode/*.map`) are C initialisers written by
+`UCS_to_*.pl` and stay the only source of the tables. A conversion
+module's `build.rs` includes `src/backend/utils/mb/Unicode/map_to_rust.rs`
+and calls `map_to_rust(&["<name>.map", ...])` with the maps the C
+`#include`s; each becomes `OUT_DIR/<name>.rs`, included by the port at the
+C's `#include`. Nothing generated is checked in. The translation keeps
+every name and value, pads short initialisers with zeros as C does,
+rejects anything it does not know, and leaves the range checks to the
+Rust compiler; the twelve modules' tables were compared byte for byte
+with the C compiler's.

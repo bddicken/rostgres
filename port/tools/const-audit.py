@@ -103,6 +103,9 @@ for name in constants:
 sources = []
 for pattern in ("src/backend/**/*.rs", "src/timezone/**/*.rs", "src/pg_sys/include/**/*.rs", "src/pg_sys/*.rs"):
     sources += glob.glob(os.path.join(TOP, pattern), recursive=True)
+# and the Rust that generator scripts write into the build directory for a
+# ported file to include (gen_guc_tables.pl's guc_tables.inc.rs)
+sources += glob.glob(os.path.join(build, "src", "include", "**", "*.rs"), recursive=True)
 
 WORD = re.compile(r"\b[A-Za-z_]\w*\b")
 problems = []
@@ -116,7 +119,7 @@ for path in sorted(set(sources)):
                 continue
             for word in WORD.findall(code):
                 if word in suspect:
-                    problems.append((os.path.relpath(path, TOP), number, word))
+                    problems.append((os.path.relpath(path, TOP) if path.startswith(TOP) else path, number, word))
 
 for path, number, word in problems:
     print(f"{path}:{number}: {word} is {constants[word]} in the bindings, but C defines it as: {suspect[word]}")

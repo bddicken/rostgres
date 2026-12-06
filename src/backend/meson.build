@@ -53,6 +53,11 @@ backend_link_depends = []
 # symbol error instead of a silent choice between the two.
 cargo = find_program('cargo')
 
+# Every cargo invocation builds pg_sys, whose bindings are generated from
+# the C headers, some of them generated (gram.h by backend_parser): each
+# custom target that runs cargo depends on all of them.
+oxigres_rust_depends = [generated_backend_headers_stamp, backend_parser]
+
 oxigres_backend = custom_target('oxigres_backend',
   output: 'liboxigres_backend.a',
   depfile: 'liboxigres_backend.d',
@@ -62,12 +67,12 @@ oxigres_backend = custom_target('oxigres_backend',
     meson.project_source_root(),
     meson.project_build_root(),
     get_option('cassert') ? 'cassert' : 'release',
-    '@OUTPUT@',
     '@DEPFILE@',
+    'oxigres_backend', '@OUTPUT@',
   ],
   # The bindings are generated from the C headers, some of which are
   # themselves generated (gram.h, for gram_wrapper.h, by backend_parser).
-  depends: [generated_backend_headers_stamp, backend_parser],
+  depends: oxigres_rust_depends,
   console: true,
   build_by_default: false,
 )
@@ -252,6 +257,98 @@ pg_test_mod_args = pg_mod_args + {
   'install': false
 }
 
+
+
+# Loadable modules built from Rust (port/RULES.md, section 12;
+# port/DECISIONS.md, decision 5): the module's name, and the directory,
+# relative to the top of the source tree, of its crate, whose package is
+# 'mod_' + the name.  One cargo invocation builds the static libraries of
+# all of them; the module's own meson.build links its library into the
+# shared_module of the module's name with pg_rust_mod_args[name].
+rust_modules = {
+  'latin2_and_win1250': 'src/backend/utils/mb/conversion_procs/latin2_and_win1250',
+  'utf8_and_big5': 'src/backend/utils/mb/conversion_procs/utf8_and_big5',
+  'utf8_and_euc2004': 'src/backend/utils/mb/conversion_procs/utf8_and_euc2004',
+  'utf8_and_euc_cn': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_cn',
+  'utf8_and_euc_jp': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_jp',
+  'utf8_and_euc_kr': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_kr',
+  'utf8_and_euc_tw': 'src/backend/utils/mb/conversion_procs/utf8_and_euc_tw',
+  'utf8_and_gbk': 'src/backend/utils/mb/conversion_procs/utf8_and_gbk',
+  'utf8_and_johab': 'src/backend/utils/mb/conversion_procs/utf8_and_johab',
+  'utf8_and_sjis': 'src/backend/utils/mb/conversion_procs/utf8_and_sjis',
+  'utf8_and_sjis2004': 'src/backend/utils/mb/conversion_procs/utf8_and_sjis2004',
+  'utf8_and_uhc': 'src/backend/utils/mb/conversion_procs/utf8_and_uhc',
+}
+
+rust_module_command = [
+  files('../../port/tools/cargo-build.sh'),
+  cargo,
+  meson.project_source_root(),
+  meson.project_build_root(),
+  get_option('cassert') ? 'cassert' : 'release',
+  '@DEPFILE@',
+]
+rust_module_outputs = []
+foreach name, dir : rust_modules
+  rust_module_command += ['mod_' + name, '@OUTPUT@0@@'.format(rust_module_outputs.length())]
+  rust_module_outputs += 'libmod_@0@.a'.format(name)
+endforeach
+
+# Cargo locks its target directory, so this and oxigres_backend run one
+# after the other when both need building.
+oxigres_modules = custom_target('oxigres_modules',
+  output: rust_module_outputs,
+  depfile: 'oxigres_modules.d',
+  command: rust_module_command,
+  depends: oxigres_rust_depends,
+  console: true,
+  build_by_default: false,
+)
+
+# How a module's static library is linked.  The library holds the module's
+# crate and, after it, all of pg_sys, core and compiler_builtins.  It is
+# linked as an ordinary archive, so only the members that are needed are
+# pulled in, starting from the module's exports, which -u names (ld64
+# would pull them in for the export list alone; GNU ld does not).  The
+# export list, made from exports.txt in the crate's directory (the C
+# module's exports, name for name), hides every other symbol, as
+# -fvisibility=hidden does for the C.  Dead-stripping then drops every
+# function and object that no export reaches, so that nothing of pg_sys or
+# core stays in the module unless the module calls it.
+if host_system == 'darwin'
+  rust_mod_undefined_fmt = '-Wl,-u,_@0@'
+  rust_mod_gc_args = ['-Wl,-dead_strip']
+else
+  rust_mod_undefined_fmt = '-Wl,--require-defined=@0@'
+  rust_mod_gc_args = ['-Wl,--gc-sections']
+endif
+
+pg_rust_mod_args = {}
+foreach name, dir : rust_modules
+  exports = meson.project_source_root() / dir / 'exports.txt'
+  export_file = custom_target(name + '.exports',
+    kwargs: gen_export_kwargs + {
+      'input': exports,
+      'output': name + '.' + export_file_suffix,
+    },
+  )
+
+  link_args = [export_fmt.format(export_file.full_path())] + rust_mod_gc_args
+  foreach line : fs.read(exports).split('\n')
+    words = line.strip().split()
+    if words.length() > 0 and not words[0].startswith('#')
+      link_args += rust_mod_undefined_fmt.format(words[0])
+    endif
+  endforeach
+
+  pg_rust_mod_args += {
+    name: pg_mod_args + {
+      'link_with': oxigres_modules[pg_rust_mod_args.keys().length()],
+      'link_args': link_args,
+      'link_depends': pg_mod_args['link_depends'] + [export_file],
+    },
+  }
+endforeach
 
 
 # Shared modules that, on some system, link against the server binary. Only

@@ -83,6 +83,8 @@ pub mod builtins;
 pub mod cconv;
 pub mod libc;
 pub mod printf;
+/* added by m1 */
+pub mod panic;
 
 mod include {
     pub mod c;
@@ -138,6 +140,7 @@ mod include {
         pub mod spgist_private;
         pub mod spgxlog;
         pub mod stratnum;
+        pub mod syncscan;
         pub mod tableam;
         pub mod toast_compression;
         pub mod toast_internals;
@@ -467,6 +470,10 @@ pub use include::access::slru::*;
 pub use include::access::spgist_private::*;
 pub use include::access::spgxlog::*;
 pub use include::access::stratnum::*;
+// access/syncscan.rs holds one declaration, under a developer-only cfg;
+// without the cfg the glob would be an unused import.
+#[cfg(TRACE_SYNCSCAN)]
+pub use include::access::syncscan::*;
 pub use include::access::tableam::*;
 pub use include::access::toast_compression::*;
 pub use include::access::toast_internals::*;
@@ -579,6 +586,9 @@ pub use include::pgtar::*;
 pub use include::port::atomics::*;
 pub use include::port::pg_bitutils::*;
 pub use include::port::pg_bswap::*;
+// utils/guc.rs: macros, and one declaration under a developer-only cfg.
+#[cfg(DEBUG_BOUNDED_SORT)]
+pub use include::utils::guc::*;
 // port/pg_cpu.h declares nothing outside x86 (see include/port/pg_cpu.rs)
 #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
 pub use include::port::pg_cpu::*;
@@ -706,3 +716,13 @@ pub use include::windowapi::*;
 pub use include::zlib::*;
 #[cfg(USE_ZSTD)]
 pub use include::zstd::*;
+
+/*
+ * added by g1
+ *
+ * include_from_build_dir!(path): include! of a file the Meson build
+ * generates, by its path in the build directory (see build.rs).
+ * utils/misc/guc_tables.rs includes src/include/utils/guc_tables.inc.rs
+ * with it.
+ */
+include!(concat!(env!("OUT_DIR"), "/build_dir.rs"));

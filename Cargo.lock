@@ -469,6 +469,90 @@ name = "compat"
 version = "19.0.0"
 
 [[package]]
+name = "mod_latin2_and_win1250"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_big5"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_euc2004"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_euc_cn"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_euc_jp"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_euc_kr"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_euc_tw"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_gbk"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_johab"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_sjis"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_sjis2004"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
+name = "mod_utf8_and_uhc"
+version = "19.0.0"
+dependencies = [
+ "pg_sys",
+]
+
+[[package]]
 name = "oxigres_backend"
 version = "19.0.0"
 dependencies = [

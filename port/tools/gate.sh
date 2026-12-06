@@ -7,8 +7,10 @@
 #   1. formatting and lints
 #   2. build and install (the link step catches a ported function whose C
 #      file is still in the build, and a deleted C file with no port)
-#   3. no ported file uses a macro constant whose C type bindgen lost, and
-#      every PG_TRY block has the shape port/RULES.md gives
+#   3. no ported file uses a macro constant whose C type bindgen lost,
+#      every PG_TRY block has the shape port/RULES.md gives, and every
+#      loadable module built from Rust exports what its exports.txt and
+#      the 19.0 module do (port/RULES.md section 12)
 #   4. wire-level replay of the regression suite against the oracle
 #   5. the behavior suite: our scenario tests, oracle against this tree
 #   6. every upstream test suite        (skipped with --quick)
@@ -24,6 +26,9 @@ step() { printf '\n== %s ==\n' "$1"; }
 
 step "format and lints"
 cargo fmt --all --check
+# Rust that generator scripts write into the build directory (port/RULES.md
+# section 4) must exist before any cargo run against it.
+ninja -C build src/include/generated-backend-headers-stamp.h >build/generated.log 2>&1 || { tail -20 build/generated.log; exit 1; }
 PG_BUILD_DIR=$top/build cargo clippy --quiet --offline --workspace -- -D warnings
 
 step "build and install"
@@ -33,6 +38,9 @@ ninja -C build install >build/install.log 2>&1 || { tail -20 build/install.log; 
 step "constants whose C type bindgen lost"
 python3 port/tools/const-audit.py
 python3 port/tools/try-audit.py
+
+step "symbols of the modules built from Rust"
+sh port/tools/module-symbols.sh build/install
 
 step "regression replay against the oracle"
 compat/run-regress.sh

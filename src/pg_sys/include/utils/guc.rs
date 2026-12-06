@@ -56,3 +56,22 @@ macro_rules! GUC_check_errhint {
             $crate::__pg_printf!(($crate::format_elog_string) () $($args)+);
     }};
 }
+
+/* added at the merge of g1 (g1-review.md, R1) */
+
+/*
+ * ```c
+ * #ifdef DEBUG_BOUNDED_SORT
+ * extern PGDLLIMPORT bool optimize_bounded_sort;
+ * #endif
+ * ```
+ *
+ * DEBUG_BOUNDED_SORT is a developer-only symbol that no supported build
+ * defines, so bindgen never sees this declaration.  It is written out here
+ * under the cfg of the same name for the optimize_bounded_sort entry of the
+ * table utils/misc/guc_tables.rs includes.
+ */
+#[cfg(DEBUG_BOUNDED_SORT)]
+unsafe extern "C" {
+    pub static mut optimize_bounded_sort: bool;
+}

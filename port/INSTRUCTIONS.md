@@ -104,12 +104,13 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 6 small files (`wstrcmp.c`, `wstrncmp.c` and
-`stringinfo_mb.c` of `utils/mb`, `utils/init/globals.c`,
-`access/transam/twophase_rmgr.c`, `utils/sort/qsort_interruptible.c`):
-**766 of 901 C files** are Rust, 94% of the lines (901 where earlier
-commits said 898: three of the six were never in the queue; "What the
-ledger calls not-built", below). **Every file that
+last commit landed 13 files: twelve encoding-conversion modules (the
+first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
+`utils/misc/guc_tables.c` (the first file that includes GENERATOR
+output: RULES section 4):
+**779 of 902 C files** are Rust, 94% of the lines (902 where the commit
+before said 901: `guc_tables.c` was never counted; "What the
+ledger calls not-built", below). Before that commit, **every file that
 could be ported without a decision of the owner's is now ported**: read
 the end of this paragraph before starting anything. **Phase D is done**: `commands`,
 `tcop`, `libpq`, `postmaster`, `main` and `bootstrap` have no C left that
@@ -211,8 +212,11 @@ section 6, "Too much load") passed: 378 upstream test suites OK, 0
 failed, 18 skipped; the wire-level replay of the regression suite
 identical to the oracle over 586 recordings and 309,177 protocol
 messages; the behavior suite 157 tests and 152,799 steps identical; in
-one run of 7 minutes with nothing beside it; the Linux check then took
-6 minutes.
+one run of 11 minutes beside five porters; the Linux check then took
+9 minutes. The gate has two new steps since this
+commit: it makes ninja write the generated Rust before clippy runs, and
+`port/tools/module-symbols.sh` compares each module built from Rust
+with its `exports.txt` and with the 19.0 module.
 
 **The model's rate limit.** On 2026-12-04, with five porters and
 reviewers beside them, four porters failed at once with "429 ... All
@@ -257,7 +261,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-eighteen commits before it. Two ports of this stretch have a C-variadic
+nineteen commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -296,16 +300,27 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written.** The first five jobs after the
-owner's hand-over of the decisions (2026-12-06): `m1` (the build rule
-for loadable modules made from Rust, with the first twelve conversion
-procedures), `s1` (the build rule and the tools for files whose C stays
-for the frontend programs, with the 22 files of `access/rmgrdesc`,
-`xlogstats.c`), `n1` (`gen_node_support.pl` emitting Rust, and the five
-node-support files), `g1` (`gen_guc_tables.pl` emitting Rust, and
-`guc_tables.c`), `el1` (`elog.c`, first part). `threads.txt` has their
-thread ids; a job that is not listed there as reported has to be
-started again. What follows is how it is done when there is
+**In flight when this was written** (2026-12-06, after the commit of
+the first module batch; `.git/oxigres-reports/threads.txt` has every
+thread id, tree and verdict, and a job that is not listed there as
+reported has to be started again). Porters: `s1` (the build rule and the
+tools for files whose C stays for the frontend programs: `land.py`,
+`ledger.py`, `queue.py`, `port/shared-c.tsv`; with the 22 files of
+`access/rmgrdesc`, `xlogstats.c`, `percentrepl.c`, `quotes.c`), `n1`
+(`gen_node_support.pl` emitting Rust, and the five node-support files),
+`x1` (four backend files only Linux compiles), `gnu1` (the Linux
+bindings generated as the C is compiled, `port/DECISIONS.md` 10), `m2`
+(the other nine conversion modules) and `p1` (`plpgsql` as a module that
+is part Rust; `pl_handler.c`, `pl_scanner.c`); m2 and p1 are based on
+m1's TREE, which is now in the main line with three small changes they
+were told to make too. Reported and waiting for its two reviewers:
+`el1` (`elog.c`, whole; tree pinned as `refs/oxigres/pending/el1`).
+Not started: `pl_funcs.c`, `pl_comp.c`, `pl_exec.c` (on p1's tree);
+`pgoutput.c`; `libpqwalreceiver.c` with `pgrepack.c` and
+`dict_snowball.c`; `src/common`, `src/port`, `xlogreader.c`,
+`localtime.c` (on s1's rule). `land.py` still has to learn module files:
+the text is in `m1-review.md` section 5.3, for after s1's changes.
+What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
 <tree>`; delete the ref once the tree is merged and committed), so that
@@ -372,7 +387,9 @@ AY = `c551b113f36f514e4cabdc2dbd725cc7073e1427` (commit `453edc7987`),
 AZ = `1d4ceb65adb506c9ff3071f12d9d6c7dad5c7d96` (commit `19c2f07e1e`),
 BA = `f26723a9e2d886fc300f12e2112b02ada31d9dc1` (commit `a8d964eb32`),
 BB = `1e05868dd781caec5e6719fe7298d3d6a59ab493` (commit `9918efe41c`),
-BC = `ee2908743bcc50c8b1744b256a1b90517324b6a0` (commit `08a7a20f1a`).
+BC = `ee2908743bcc50c8b1744b256a1b90517324b6a0` (commit `08a7a20f1a`),
+B3 = `7f124682bb6af007bcbc98710578e3712d847f93` (commit `10b7468546`, the
+base of the jobs started after the owner's hand-over).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 
@@ -500,8 +517,7 @@ lists its 126 segments): every file of `access/heap` is landed or
 with a porter (`heapam.c` in three parts, one after the other), and so
 `backup` is done; `replication` has twenty-four files landed and
 nothing portable left
-(next free test ports: 54890 and up; 54850 is held by the stuck server
-of section 6). Not
+(next free test ports: 54970 and up). Not
 started, in `access/transam`: nothing is left to start; what is still C
 there is `xlogreader.c` and `xlogstats.c` (frontend programs compile
 them: section 8) (how `xlog.c` was tested in parts, as two private WAL systems
@@ -975,9 +991,11 @@ port of that batch. Record the commit and the result in
   `-m immediate` log "issuing SIGKILL to recalcitrant children" and
   change nothing. Only a SIGKILL of the postmaster ends it, and the
   rules forbid that to sub-agents and to the integrator; the owner was
-  told (`kill -9 54509`, then `ipcrm -m 1078788099`, then delete the
-  data directory). It costs one of the machine's 32 shared memory
-  segments and one port; a reboot clears it too. Tell porters not to
+  told, said "Go ahead and do it" on 2026-12-06, and the integrator ran
+  `kill -9 54509`, `ipcrm -m 1078788099` and deleted the data
+  directory: that one process, on the owner's word (`port/DECISIONS.md`,
+  1). Until then it cost one of the machine's 32 shared memory segments
+  and one port; a reboot would have cleared it too. Tell porters not to
   attach a debugger to a backend of a server they cannot afford to
   lose: start a second server for that.
 - More, with the history behind each, in `port/HANDOFF.md`: "What goes

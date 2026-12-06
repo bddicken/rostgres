@@ -739,3 +739,19 @@ pub const fn TYPEALIGN64(ALIGNVAL: c_int, LEN: uint64) -> uint64 {
 pub const fn MAXALIGN64(LEN: uint64) -> uint64 {
     TYPEALIGN64(MAXIMUM_ALIGNOF, LEN)
 }
+
+/* added by m1 */
+
+/// A `static const` object of the C whose type holds pointers.
+///
+/// A raw pointer is not `Sync`, so Rust refuses a `static` of such a type
+/// (`Pg_magic_struct`, `pg_mb_radix_tree`), and the type is pg_sys's, so a
+/// crate that ports such an object cannot implement `Sync` for it.  The C
+/// object is `const` and nothing writes it; neither does anything write
+/// this.  `#[repr(transparent)]`: the static has the bytes, size and
+/// alignment of the C object; its address is that of field 0, taken as
+/// `&raw const X.0`.
+#[repr(transparent)]
+pub struct StaticConst<T>(pub T);
+
+unsafe impl<T> Sync for StaticConst<T> {}

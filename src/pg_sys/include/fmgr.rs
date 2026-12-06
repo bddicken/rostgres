@@ -729,3 +729,115 @@ const fn abi_extra_init(s: &CStr) -> [c_char; 32] {
     }
     a
 }
+
+/* added by m1 */
+
+/// ```c
+/// #define PG_FUNCTION_INFO_V1(funcname) \
+/// extern PGDLLEXPORT Datum funcname(PG_FUNCTION_ARGS); \
+/// extern PGDLLEXPORT const Pg_finfo_record * CppConcat(pg_finfo_,funcname)(void); \
+/// const Pg_finfo_record * \
+/// CppConcat(pg_finfo_,funcname) (void) \
+/// { \
+///     static const Pg_finfo_record my_finfo = { 1 }; \
+///     return &my_finfo; \
+/// } \
+/// extern int no_such_variable
+/// ```
+///
+/// Macro to build an info function associated with the given function
+/// name, for a loadable module.  Written `PG_FUNCTION_INFO_V1!(funcname);`
+/// at the C's place.  A macro because it defines items.
+///
+/// * The C's extern declaration of `funcname` becomes a compile-time check
+///   that `funcname` has the type `PG_FUNCTION_ARGS` gives a function
+///   returning `Datum`; the function itself is defined by the port as
+///   `#[unsafe(no_mangle)] pub unsafe extern "C" fn funcname(fcinfo:
+///   FunctionCallInfo) -> Datum`.
+/// * The info function is exported under the name `pg_finfo_<funcname>`
+///   that the C pastes together, through `export_name`, so the caller
+///   writes `funcname` once, as in the C; its Rust name is private.  It
+///   returns the address of a static record `{ 1 }`, as the C does.
+/// * PGDLLEXPORT (default visibility) has no Rust counterpart: a module's
+///   exports are set by its `exports.txt` (port/RULES.md, section 12).
+#[macro_export]
+macro_rules! PG_FUNCTION_INFO_V1 {
+    ($funcname:ident) => {
+        /* extern PGDLLEXPORT Datum funcname(PG_FUNCTION_ARGS); */
+        const _: unsafe extern "C" fn($crate::FunctionCallInfo) -> $crate::Datum = $funcname;
+
+        const _: () = {
+            #[unsafe(export_name = concat!("pg_finfo_", stringify!($funcname)))]
+            extern "C" fn pg_finfo() -> *const $crate::Pg_finfo_record {
+                static my_finfo: $crate::Pg_finfo_record =
+                    $crate::Pg_finfo_record { api_version: 1 };
+                &raw const my_finfo
+            }
+        };
+    };
+}
+
+/// ```c
+/// #define PG_MODULE_MAGIC_DATA(...) \
+/// { \
+///     .len = sizeof(Pg_magic_struct), \
+///     .abi_fields = PG_MODULE_ABI_DATA, \
+///     __VA_ARGS__ \
+/// }
+///
+/// #define PG_MODULE_MAGIC_EXT(...) \
+/// extern PGDLLEXPORT const Pg_magic_struct *PG_MAGIC_FUNCTION_NAME(void); \
+/// const Pg_magic_struct * \
+/// PG_MAGIC_FUNCTION_NAME(void) \
+/// { \
+///     static const Pg_magic_struct Pg_magic_data = \
+///         PG_MODULE_MAGIC_DATA(__VA_ARGS__); \
+///     return &Pg_magic_data; \
+/// } \
+/// extern int no_such_variable
+/// ```
+///
+/// The module magic block, with additional fields given as field
+/// initializers.  Written as in the C, each value a C string literal:
+///
+/// ```ignore
+/// PG_MODULE_MAGIC_EXT!(
+///     .name = c"utf8_and_big5",
+///     .version = PG_VERSION
+/// );
+/// ```
+///
+/// A macro because it defines items.  `Pg_magic_func`
+/// (`PG_MAGIC_FUNCTION_NAME`) returns the address of a static
+/// `Pg_magic_struct` whose bytes are the C's: `len` is
+/// `sizeof(Pg_magic_struct)` converted to `int`, `abi_fields` is
+/// `PG_MODULE_ABI_DATA`, the fields given point at the strings, and the
+/// remaining fields are zero, as a C designated initializer leaves them.
+/// The struct has no padding (72 bytes on the 64-bit targets the port
+/// supports).  Only `const char *` fields can be given, as the only ones
+/// fmgr.h has (`name`, `version`); a NULL value, as the plain
+/// `PG_MODULE_MAGIC` writes, is not accepted (no twin of that yet).
+#[macro_export]
+macro_rules! PG_MODULE_MAGIC_EXT {
+    ($(. $field:ident = $value:expr),* $(,)?) => {
+        /* extern PGDLLEXPORT const Pg_magic_struct *PG_MAGIC_FUNCTION_NAME(void); */
+        #[unsafe(no_mangle)]
+        pub extern "C" fn Pg_magic_func() -> *const $crate::Pg_magic_struct {
+            static Pg_magic_data: $crate::StaticConst<$crate::Pg_magic_struct> =
+                $crate::StaticConst({
+                    /* zero, then the fields PG_MODULE_MAGIC_DATA() sets */
+                    let mut m: $crate::Pg_magic_struct = unsafe { ::core::mem::zeroed() };
+                    m.len = ::core::mem::size_of::<$crate::Pg_magic_struct>() as ::core::ffi::c_int;
+                    m.abi_fields = $crate::PG_MODULE_ABI_DATA;
+                    $(
+                        m.$field = {
+                            let s: &'static ::core::ffi::CStr = $value;
+                            s.as_ptr()
+                        };
+                    )*
+                    m
+                });
+            &raw const Pg_magic_data.0
+        }
+    };
+}

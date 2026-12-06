@@ -1,7 +1,6 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
 backend_sources += files(
-  'guc_tables.c',
 )
 
 guc_scan = custom_target('guc_scan',

@@ -25,7 +25,7 @@ the commit is named), **left** (decided not to do within this job).
 | 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | decided |
 | 8 | 2026-12-06 | The four pending exemptions | Granted, all four | done |
 | 9 | 2026-12-06 | OpenSSL 3.x only | Stays so | left |
-| 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generate them with it, as the C is compiled; after the queue | decided |
+| 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generate them with it, as the C is compiled; moved up, a real defect was found | decided |
 | 11 | 2026-12-06 | `%llu` in translated messages | Not fixed in this job | left |
 | 12 | 2026-12-06 | Side-by-side tests for all of phase E | No pass over the files already landed | left |
 | 13 | 2026-12-06 | Files this configuration compiles to nothing; x86-only files | Stay C | left |
@@ -112,6 +112,32 @@ that.
 
 **To reverse:** per module, restore the C file and its `meson.build`.
 
+**How it was done** (job m1, reviewed; `port/RULES.md` section 12), and
+four smaller choices made on the way:
+
+- A module's static library also holds all of `pg_sys` and Rust's
+  `core`. It is linked as an ordinary archive with an export list, one
+  "this symbol must be defined" argument per export, and dead-stripping,
+  so that only what the module's exports reach stays, and only the 19.0
+  module's symbols are exported. C modules are not dead-stripped; no
+  difference can be seen from outside.
+- **On Linux a module built from Rust lists the C library as a
+  dependency (`NEEDED libc.so.6`, and a versioned `__cxa_finalize`)
+  where the same module built from C lists none.** Accepted: the server
+  has loaded the C library already, nothing resolves differently, and
+  one C module of 19.0 (`utf8_and_win`) has the same entry. `ldd` and a
+  packaging tool can see it; no client can. The alternative (leave the
+  Rust runtime pieces undefined and take them from the server) would
+  make the modules unloadable by a 19.0 server.
+- The panic handler's body moved from the backend library into `pg_sys`
+  so that modules and the server share one text.
+- `plpgsql` gets a cargo target of its own in its own `meson.build`,
+  because its Rust needs `pl_gram.h`, which bison writes after the
+  target for the other modules is defined. Upstream's build layout is
+  not rearranged for it.
+- The gate checks every module built from Rust against its export list
+  and against the 19.0 module (`port/tools/module-symbols.sh`).
+
 ## 6. `elog.c`
 
 **Chosen:** ported like any other file. The variadic entry points
@@ -145,6 +171,12 @@ next change to a node struct makes wrong.
 
 **To reverse:** revert the commits; the scripts' C output is untouched.
 
+**How it was done** for `guc_tables.c` (job g1, reviewed; RULES section
+4): `gen_guc_tables.pl` takes a third argument, the Rust output; the
+values in `guc_parameters.dat` are C expressions, which the script
+parses and writes as Rust; the ported file includes the output from the
+build directory with `pg_sys::include_from_build_dir!`.
+
 ## 8. The four pending exemptions
 
 1. **The recursion depth at which a stack-depth check fires.** Granted.
@@ -173,9 +205,16 @@ is work for when one is needed.
 
 **Chosen:** generate the bindings on Linux with `_GNU_SOURCE`, as the C
 is compiled, so that the Rust calls the same libc symbols as the C.
-Done after the queue, as a commit of its own, tested by the Linux
-check. If it cannot be done without touching many ports, it is left and
-this entry says so.
+It was to wait until after the queue. **Moved up on 2026-12-06:** the
+review of `guc_tables.c` found a real case. Without `_GNU_SOURCE`
+glibc does not define `IOV_MAX`, PostgreSQL's header falls back to 16,
+and the bindings have `MAX_IO_COMBINE_LIMIT` = 16 where the C on Linux
+has 128. Rust arrays in `bufmgr.rs`, `md.rs` and `aio_funcs.rs` are
+sized by it while the (then still C) table of settings let
+`io_max_combine_limit` go to 128: on Linux, a build without assertions
+could write past those arrays with that setting above 16. Job `gnu1`
+measures every such difference and closes the gap, with a check that
+keeps it closed.
 
 ## 11. `%llu` in translated messages
 

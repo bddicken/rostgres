@@ -30,12 +30,18 @@ errcodes = custom_target('errcodes',
 )
 generated_headers += errcodes
 
+# Oxigres: the script also writes the table as Rust, guc_tables.inc.rs,
+# which src/backend/utils/misc/guc_tables.rs includes from here.  As a
+# generated header it is made before the Rust half of the backend is
+# built (oxigres_backend depends on generated_backend_headers_stamp, which
+# depends on generated_headers_stamp).
 guc_tables = custom_target('guc_tables',
   input: files('../../backend/utils/misc/guc_parameters.dat'),
-  output: ['guc_tables.inc.c'],
+  output: ['guc_tables.inc.c', 'guc_tables.inc.rs'],
   depend_files: catalog_pm,
-  command: [perl, files('../../backend/utils/misc/gen_guc_tables.pl'), '@INPUT@', '@OUTPUT@'])
-generated_headers += guc_tables
+  command: [perl, files('../../backend/utils/misc/gen_guc_tables.pl'), '@INPUT@', '@OUTPUT0@', '@OUTPUT1@'])
+generated_headers += guc_tables[0]
+generated_headers += guc_tables[1]
 
 if dtrace.found()
   probes_tmp = custom_target('probes.h.tmp',

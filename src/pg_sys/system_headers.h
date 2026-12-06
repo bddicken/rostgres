@@ -401,3 +401,11 @@ extern ssize_t copy_file_range(int __infd, __off64_t *__pinoff,
 #ifdef USE_LZ4
 #include <lz4frame.h>
 #endif
+
+/*
+ * utils/misc/guc_tables.c: <syslog.h>, under the same #ifdef (added by g1),
+ * for the facility codes LOG_LOCAL0 to LOG_LOCAL7.
+ */
+#ifdef HAVE_SYSLOG
+#include <syslog.h>
+#endif

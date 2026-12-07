@@ -33,6 +33,7 @@ cargo fmt --all --check
 ninja -C build src/include/generated-backend-headers-stamp.h \
 	src/pl/plpgsql/src/pl_gram.h src/pl/plpgsql/src/plerrcodes.h src/pl/plpgsql/src/plerrcodes.rs \
 	src/pl/plpgsql/src/pl_reserved_kwlist_d.rs src/pl/plpgsql/src/pl_unreserved_kwlist_d.rs \
+	src/common/kwlist_d.rs \
 	>build/generated.log 2>&1 || { tail -20 build/generated.log; exit 1; }
 # A module with a text domain of its own (plpgsql) has its own
 # error-reporting macros; one taken from pg_sys would report under the

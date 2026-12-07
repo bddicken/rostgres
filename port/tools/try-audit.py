@@ -42,6 +42,10 @@ stack (RULES.md section 7), whose two closures are checked the same way:
   - sigsetjmp_block must be the last statement of its function: when the
     rest returns, PG_exception_stack points into a frame that is gone
 
+and sigsetjmp_into(<buffer>, || { body }), the sigsetjmp() into a buffer
+the caller owns (pg_get_line.c's; added by c3), whose one closure is
+checked as a PG_TRY body is.
+
 What it cannot see: a `&mut` to a local the body writes, handed to a Rust
 function or method inside the body, and a local that both closures of a
 sigsetjmp block use without going through a raw pointer (the compiler
@@ -214,12 +218,34 @@ def audit_sigsetjmp(path):
             brace = re.match(r"\s*\}", text[after:])
             if not brace or not closes_fn_body(text, after + brace.end() - 1):
                 say(second_end, "sigsetjmp_block is not the last statement of its function")
+    # added by c3: sigsetjmp_into(jmpbuf, || { body }), the sigsetjmp() of
+    # pg_get_line_append() into its caller's buffer (src/pg_sys/pg_rust_try.c):
+    # one closure, under the conditions of a PG_TRY body.
+    for m in re.finditer(r"\bsigsetjmp_into\(", text):
+        open_ = re.match(r"(?:[^(){};]|\([^(){};]*\))*,\s*\|\|\s*\{", text[m.end() :])
+        if not open_:
+            say(m.start(), "sigsetjmp_into not spelled `sigsetjmp_into(<buffer>, || { ... })`")
+            continue
+        if not re.search(r"\bif\s+$", text[max(0, m.start() - 16) : m.start()]):
+            say(m.start(), "sigsetjmp_into is not the condition of an `if`")
+        brace = m.end() + open_.end() - 1
+        end = body_end(text, brace)
+        if end < 0:
+            say(m.start(), "cannot find the end of the closure of sigsetjmp_into")
+            continue
+        r = re.search(r"\breturn\b", text[brace + 1 : end])
+        if r:
+            say(brace + 1 + r.start(), "`return` inside the closure of sigsetjmp_into")
+        if not re.match(r"\s*,?\s*\)\s*\{", text[end + 1 :]):
+            say(end, "the closure of sigsetjmp_into is not followed by `) {`")
     # The C halves are called only through the twins, and the twins only by
     # their own names, so that every use is seen above.
-    for m in re.finditer(r"\b(?:pg_rust_sigsetjmp_block|pg_rust_sigsetjmp_if_else|pg_rust_try)\b", text):
+    for m in re.finditer(
+        r"\b(?:pg_rust_sigsetjmp_block|pg_rust_sigsetjmp_if_else|pg_rust_sigsetjmp_into|pg_rust_try)\b", text
+    ):
         say(m.start(), "the C half of a PG_TRY or sigsetjmp twin used directly")
-    for m in re.finditer(r"\bsigsetjmp_(?:block|if_else)\b(?!\s*\()", text):
-        say(m.start(), "sigsetjmp_block or sigsetjmp_if_else named other than in a call")
+    for m in re.finditer(r"\bsigsetjmp_(?:block|if_else|into)\b(?!\s*\()", text):
+        say(m.start(), "sigsetjmp_block, sigsetjmp_if_else or sigsetjmp_into named other than in a call")
     return problems
 
 
@@ -250,7 +276,7 @@ def main():
     for path in sorted(files):
         raw = open(path, encoding="utf-8").read()
         if "sigsetjmp_" in raw or "pg_rust_try" in raw:
-            sjblocks += len(re.findall(r"\bsigsetjmp_(?:block|if_else)\(", blank(raw)))
+            sjblocks += len(re.findall(r"\bsigsetjmp_(?:block|if_else|into)\(", blank(raw)))
             problems += audit_sigsetjmp(path)
         if "PG_TRY" not in raw:
             continue

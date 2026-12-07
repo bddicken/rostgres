@@ -79,6 +79,7 @@ backend_sources_rust = files(
   'access/rmgrdesc/tblspcdesc.c',
   'access/rmgrdesc/xactdesc.c',
   'access/rmgrdesc/xlogdesc.c',
+  'access/transam/xlogreader.c',
   'access/transam/xlogstats.c',
 )
 
@@ -123,6 +124,8 @@ cargo = find_program('cargo')
 # the C headers, some of them generated (gram.h by backend_parser): each
 # custom target that runs cargo depends on all of them.
 oxigres_rust_depends = [generated_backend_headers_stamp, backend_parser]
+# kwlist_d.rs, which src/common/keywords.rs includes
+oxigres_rust_depends += common_kwlist
 
 oxigres_backend = custom_target('oxigres_backend',
   output: 'liboxigres_backend.a',

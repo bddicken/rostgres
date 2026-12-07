@@ -24,6 +24,7 @@ pub mod xlogbackup;
 pub mod xlogfuncs;
 pub mod xloginsert;
 pub mod xlogprefetcher;
+pub mod xlogreader;
 pub mod xlogrecovery;
 pub mod xlogstats;
 pub mod xlogutils;

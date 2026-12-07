@@ -19,4 +19,9 @@ extern void pg_rust_sigsetjmp_if_else(void (*recovery) (void *arg),
 									  void (*body) (void *arg),
 									  void *body_arg);
 
+/* added by c3 */
+extern bool pg_rust_sigsetjmp_into(void *jmpbuf,
+								   void (*body) (void *arg),
+								   void *arg);
+
 #endif							/* PG_RUST_TRY_H */

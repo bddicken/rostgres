@@ -18,7 +18,7 @@ the commit is named), **left** (decided not to do within this job).
 |---|---|---|---|---|
 | 1 | 2026-12-06 | The stuck test server | Killed with `kill -9`, once, on the owner's word | done |
 | 2 | 2026-12-06 | What "the rewrite is done" means | Every hand-written C file that this build compiles into `postgres` or into a module the server loads is Rust | decided |
-| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs. The rule and the first 25 files are landed; 73 more are with porters | decided |
+| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs. The rule and 64 files are landed (2026-12-07); the last 30 are with porters and reviewers | decided |
 | 4 | 2026-12-06 | Files in the queue that are not part of the server | Stay C: `zic.c`, `fe_memutils.c`, `logging.c`, `restricted_token.c`, `sprompt.c`; the ledger calls them `frontend` and no longer counts them | done |
 | 5 | 2026-12-06 | Loadable modules | Built from Rust, one crate per module | decided |
 | 6 | 2026-12-06 | `elog.c` | Ported like any other file | decided |

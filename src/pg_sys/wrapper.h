@@ -438,6 +438,7 @@
 #include "partitioning/partbounds.h"
 #include "partitioning/partdesc.h"
 #include "partitioning/partprune.h"
+#include "pg_config_paths.h"
 #include "pg_rust_try.h"
 #include "pgstat.h"
 #include "pgtar.h"

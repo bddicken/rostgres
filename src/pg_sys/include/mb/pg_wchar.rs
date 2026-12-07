@@ -231,3 +231,34 @@ pub fn ISSJISHEAD(c: c_uchar) -> bool {
 pub fn ISSJISTAIL(c: c_uchar) -> bool {
     (c as c_int >= 0x40 && c as c_int <= 0x7e) || (c as c_int >= 0x80 && c as c_int <= 0xfc)
 }
+
+/* added by c3 */
+
+/// Number of bytes needed to represent the given char in UTF8.
+///
+/// ```c
+/// static inline int
+/// unicode_utf8len(char32_t c)
+/// {
+///     if (c <= 0x7F)
+///         return 1;
+///     else if (c <= 0x7FF)
+///         return 2;
+///     else if (c <= 0xFFFF)
+///         return 3;
+///     else
+///         return 4;
+/// }
+/// ```
+#[inline(always)]
+pub fn unicode_utf8len(c: char32_t) -> c_int {
+    if c <= 0x7F {
+        1
+    } else if c <= 0x7FF {
+        2
+    } else if c <= 0xFFFF {
+        3
+    } else {
+        4
+    }
+}

@@ -239,3 +239,38 @@ unsafe extern "C" {
     /// header; its reviewer does.
     pub fn pg_vfprintf(stream: *mut FILE, fmt: *const c_char, args: VaList<'_>) -> c_int;
 }
+
+/* added by pt1 */
+
+unsafe extern "C" {
+    /// ```c
+    /// extern int pg_vsnprintf(char *str, size_t count, const char *fmt, va_list args) pg_attribute_printf(3, 0);
+    /// ```
+    ///
+    /// Bound by hand (the name is in BLOCKLIST in build.rs) with the C
+    /// `va_list` as `core::ffi::VaList`, as pg_vfprintf above.  port.h's
+    /// `#define vsnprintf pg_vsnprintf` makes it what `vsnprintf()` calls in
+    /// the backend.  src/port/snprintf.rs defines it with the same type, and
+    /// its check ties the two; nothing checks this declaration against the
+    /// header, its reviewer does.
+    pub fn pg_vsnprintf(
+        str_: *mut c_char,
+        count: usize,
+        fmt: *const c_char,
+        args: VaList<'_>,
+    ) -> c_int;
+
+    /// ```c
+    /// extern int pg_vsprintf(char *str, const char *fmt, va_list args) pg_attribute_printf(2, 0);
+    /// ```
+    ///
+    /// As pg_vsnprintf; port.h's `#define vsprintf pg_vsprintf`.
+    pub fn pg_vsprintf(str_: *mut c_char, fmt: *const c_char, args: VaList<'_>) -> c_int;
+
+    /// ```c
+    /// extern int pg_vprintf(const char *fmt, va_list args) pg_attribute_printf(1, 0);
+    /// ```
+    ///
+    /// As pg_vsnprintf; port.h's `#define vprintf pg_vprintf`.
+    pub fn pg_vprintf(fmt: *const c_char, args: VaList<'_>) -> c_int;
+}

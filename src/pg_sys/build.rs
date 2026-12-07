@@ -508,6 +508,23 @@ const BLOCKLIST: &[&str] = &[
     // added by s1
     // access/xact.h: offsetof and sizeof, size_t in C
     "MinSizeOfXactCommit",
+    // added by pt1
+    // port.h: a va_list parameter, bound by hand with core::ffi::VaList in
+    // include/port.rs, as pg_vfprintf is (src/port/snprintf.rs defines all
+    // four, and the C-variadic pg_snprintf, pg_sprintf, pg_fprintf and
+    // pg_printf pass their own list on to them)
+    "pg_vsnprintf",
+    "pg_vsprintf",
+    "pg_vprintf",
+    // (pg_vsnprintf is also what access/transam/xlogreader.rs's
+    // report_invalid_record and common/psprintf.rs's pvsnprintf call,
+    // through port.h's vsnprintf)
+    // added by c3
+    // port.h and utils/palloc.h: a va_list parameter, bound by hand with
+    // core::ffi::VaList in include/port.rs and include/utils/palloc.rs, as
+    // appendStringInfoVA is (common/psprintf.c defines pvsnprintf and calls
+    // pg_vsnprintf through port.h's vsnprintf)
+    "pvsnprintf",
 ];
 
 /// Items of system headers that ported code uses directly and that bindgen
@@ -1414,6 +1431,61 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "GSS_C_MECH_CODE",
     "GSS_C_INITIATE",
     "GSS_C_QOP_DEFAULT",
+    // added by pt1
+    // port/strerror.c: the platform's strerror_r() (<string.h>; an int on
+    // macOS, STRERROR_R_INT, a char * in glibc under _GNU_SOURCE), which
+    // the C reaches after #undef strerror_r; Rust code that means port.h's
+    // strerror_r calls pg_strerror_r by that name.  get_errno_symbol()
+    // names every <errno.h> code below; their values differ by platform.
+    "strerror_r",
+    "E2BIG",
+    "EACCES",
+    "EADDRNOTAVAIL",
+    "EAFNOSUPPORT",
+    "EALREADY",
+    "EBADMSG",
+    "EBUSY",
+    "ECHILD",
+    "ECONNREFUSED",
+    "EDOM",
+    "EEXIST",
+    "EFAULT",
+    "EINPROGRESS",
+    "EINVAL",
+    "EISCONN",
+    "ELOOP",
+    "EMLINK",
+    "EMSGSIZE",
+    "ENOBUFS",
+    "ENODEV",
+    "ENOENT",
+    "ENOEXEC",
+    "ENOTCONN",
+    "ENOTDIR",
+    "ENOTSOCK",
+    "ENOTSUP",
+    "ENOTTY",
+    "ENXIO",
+    "EPERM",
+    "EPROTONOSUPPORT",
+    "ERANGE",
+    "ESRCH",
+    "ETXTBSY",
+    "EXDEV",
+    // port/snprintf.c: strchrnul() (<string.h>; glibc declares it under
+    // _GNU_SOURCE, macOS since 15.4), which dopr() calls where
+    // HAVE_DECL_STRCHRNUL is 1
+    "strchrnul",
+    // port/path.c: getcwd() (<unistd.h>) in make_absolute_path()
+    "getcwd",
+    // added by xr
+    // <zstd.h> (access/transam/xlogreader.c, under USE_ZSTD): RestoreBlockImage()
+    "ZSTD_decompress",
+    // added by c5
+    // common/compression.c (validate_compress_specification(), under
+    // USE_ZSTD): <zstd.h>
+    "ZSTD_maxCLevel",
+    "ZSTD_minCLevel",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1612,6 +1684,23 @@ const MANUAL_CFGS: &[&str] = &[
     // file.
     "SEM_FAILED",
     "IORING_SETUP_NO_MMAP",
+    // added by pt1
+    // port/snprintf.c (manual_cfgs.h): `#if !HAVE_DECL_STRCHRNUL`, a test
+    // of the value pg_config.h gives (0 or 1), not of a definition
+    "HAVE_DECL_STRCHRNUL",
+    // port/strerror.c's get_errno_symbol() (manual_cfgs.h): the <errno.h>
+    // codes it names under #ifdef, and its three tests of one code
+    // against another (the C's #if, unchanged)
+    "EALREADY",
+    "EBADMSG",
+    "ELOOP",
+    "ENOTSUP",
+    "EOVERFLOW",
+    "EROFS",
+    "ETXTBSY",
+    "ENOTEMPTY_NOT_EEXIST",
+    "EOPNOTSUPP_NOT_ENOTSUP",
+    "EWOULDBLOCK_NOT_EAGAIN",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1754,6 +1843,10 @@ const CONFIG_CFGS: &[&str] = &[
     // storage/aio/method_io_uring.c: rings in shared memory, where liburing
     // has io_uring_queue_init_mem()
     "HAVE_IO_URING_QUEUE_INIT_MEM",
+    // added by pt1
+    // port/strerror.c: which strerror_r() the platform has, if any
+    "HAVE_STRERROR_R",
+    "STRERROR_R_INT",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.

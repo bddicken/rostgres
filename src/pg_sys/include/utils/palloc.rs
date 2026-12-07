@@ -145,3 +145,18 @@ macro_rules! __pg_psprintf_ngettext {
             $($rest),*)
     };
 }
+
+/* added by c3 */
+
+unsafe extern "C" {
+    /// ```c
+    /// extern size_t pvsnprintf(char *buf, size_t len, const char *fmt, va_list args) pg_attribute_printf(3, 0);
+    /// ```
+    ///
+    /// Bound by hand (the name is in BLOCKLIST in build.rs) with the C
+    /// `va_list` as `core::ffi::VaList`, as appendStringInfoVA is (see
+    /// include/lib/stringinfo.rs).  common/psprintf.rs defines it with the
+    /// same type, which its check ties to this declaration; nothing checks
+    /// this declaration against the header, its reviewer does.
+    pub fn pvsnprintf(buf: *mut c_char, len: usize, fmt: *const c_char, args: VaList<'_>) -> usize;
+}

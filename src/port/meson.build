@@ -73,7 +73,13 @@ endif
 # port/tools/shared-c-check.py (src/backend/meson.build) only: nothing
 # links it.  port/tools/land.py adds to this list.
 pgport_sources_rust = [
+  'bsearch_arg.c',
+  'path.c',
+  'qsort.c',
+  'qsort_arg.c',
   'quotes.c',
+  'snprintf.c',
+  'strerror.c',
 ]
 
 # Replacement functionality to be built if corresponding configure symbol

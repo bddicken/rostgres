@@ -27,3 +27,13 @@ pub fn RmgrIdIsBuiltin(rmid: c_int) -> bool {
 pub fn RmgrIdIsCustom(rmid: c_int) -> bool {
     rmid >= RM_MIN_CUSTOM_ID && rmid <= RM_MAX_CUSTOM_ID
 }
+
+/* added by xr */
+
+/// `#define RmgrIdIsValid(rmid) (RmgrIdIsBuiltin((rmid)) || RmgrIdIsCustom((rmid)))`
+///
+/// An int used as a truth value; the callers pass an int.
+#[inline(always)]
+pub fn RmgrIdIsValid(rmid: c_int) -> bool {
+    RmgrIdIsBuiltin(rmid) || RmgrIdIsCustom(rmid)
+}

@@ -507,3 +507,20 @@ pub unsafe fn BackupHistoryFilePath(
 }
 
 const _: () = assert!(matches!(XLOGDIR.to_bytes(), b"pg_wal"));
+
+/* added by xr */
+
+/// ```c
+/// #define XLogPageHeaderSize(hdr)     \
+///     (((hdr)->xlp_info & XLP_LONG_HEADER) ? SizeOfXLogLongPHD : SizeOfXLogShortPHD)
+/// ```
+///
+/// Both arms are size_t (MAXALIGN(sizeof(...))), so the result is a size_t.
+#[inline(always)]
+pub unsafe fn XLogPageHeaderSize(hdr: XLogPageHeader) -> usize {
+    if ((*hdr).xlp_info as c_int & XLP_LONG_HEADER) != 0 {
+        SizeOfXLogLongPHD
+    } else {
+        SizeOfXLogShortPHD
+    }
+}

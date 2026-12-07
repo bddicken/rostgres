@@ -109,6 +109,15 @@ behaviour is defined, including the ones that look like accidents.
   `ap = ManuallyDrop::new((*args).clone())`, each `va_arg` is
   `ap.next_arg::<T>()`, and `va_end` is `ManuallyDrop::drop(&mut ap)` at the
   C's place.
+- A `static` C-variadic function (`report_invalid_record` in `xlogreader.c`)
+  is defined as one too: a private `unsafe extern "C" fn f(…, args: ...)`,
+  with no `pg_check_decl!`, that treats its list as the bullets above say.
+  Where the C gives it `pg_attribute_printf`, the file has a local
+  `macro_rules!` of the function's name that expands to
+  `pg_sys::__pg_printf!((f) (fixed arguments) "format", arguments…)`, and
+  every call goes through it, so that each format is checked against its
+  arguments as the C compiler checks them. Ports made earlier in the macro
+  form of section 4 stay as they are.
 
 ## 4. Headers and `pg_sys`
 
@@ -246,7 +255,8 @@ behaviour is defined, including the ones that look like accidents.
   call by hand.
 - A static variadic function of the C (`appendJSONKeyValueFmt` in
   `jsonlog.c`) could not be defined in stable Rust when it was ported (see
-  section 3 for the form an exported one takes now). It became a private macro
+  section 3 for the form an exported or static one takes now). It became a
+  private macro
   with the function's name that formats through the checked twin of the
   function the C's body is built on (`psprintf!` there) and passes the
   result to a private function holding the rest of the body. Allowed only
@@ -421,6 +431,21 @@ C's rules apply, written out.
   `decode.rs`). Every writer stores 0 or 1 and a record is covered by its CRC;
   a byte other than 0 or 1 is undefined in the C as well, where the compiler
   loads a `_Bool` on the same assumption.
+- A field that the C reads in place from bytes of WAL, a page or a file is
+  read with a plain `(*p).f` only where every input that reaches the read
+  leaves `p` aligned for it: a page header at the start of a `palloc`ed page
+  buffer, a record header in `readRecordBuf`, a decoded record's own
+  `header`. Where the offset comes from the data or from a caller, the C's
+  load can be misaligned (`XLogDecodeNextRecord` reads `xl_tot_len`, and
+  `ValidXLogRecordHeader` the rest of the header, at whatever page offset
+  `XLogBeginRead` was given). arm64 and x86-64 perform such a load, and the
+  cassert profile traps on it in Rust. Such a field is read with
+  `(&raw const (*p).f).read_unaligned()`, and a whole struct (the C's
+  `x = *p`) with `p.read_unaligned()`, never through a reference, under a
+  comment naming the input that misaligns it. Where the C copies with
+  `memcpy` (`COPY_HEADER_FIELD` in `DecodeXLogRecord`), so does the port. The
+  bytes read are the C's, including any the C reads past the end of its
+  buffer.
 
 ## 6. Memory
 
@@ -804,6 +829,40 @@ code after;
 
 It cannot see the locals, or whether the if/else blocks reset
 `PG_exception_stack`. The reviewer checks both, site by site.
+
+### A `sigsetjmp()` into a buffer the caller owns
+
+`pg_get_line_append()` (`src/common/pg_get_line.c`) calls
+`sigsetjmp(*((sigjmp_buf *) prompt_ctx->jmpbuf), 1)` into its caller's
+`PromptInterruptContext` buffer, which the caller's SIGINT handler
+`siglongjmp()`s to while `*(prompt_ctx->enabled)` is true, and then runs
+its read loop in the same frame. Not an error, and not
+`PG_exception_stack`. The `sigsetjmp()` stays in C, in
+`pg_rust_sigsetjmp_into()` (`src/pg_sys/pg_rust_try.c`); the twin is
+`sigsetjmp_into(buffer, || { body })` in `include/utils/elog.rs`, which
+runs `body` with the buffer set and is true when control came back
+through it:
+
+```rust
+if sigsetjmp_into((*prompt_ctx).jmpbuf, || {
+    got_newline = read_loop(stream, buf, prompt_ctx, orig_len);
+}) {
+    what the C does after the jump
+}
+```
+
+The closure is under the conditions of a `PG_TRY` body (no `move`, no
+`return`, no `&mut` to a captured local handed to a Rust function in
+it), and `try-audit.py` checks the spelling. Where the C runs the same
+code with and without the `sigsetjmp()` (`prompt_ctx` may be NULL), that
+code becomes one private function that both paths call, so it is
+written once. The handler jumps only while the body has `*enabled` set:
+during its `fgets()` call and, as in C, in the few instructions on either
+side of it, between the store of `true` and the call and between the
+call's return and the store of `false`. Those instructions are Rust, not
+a C call; a jump there abandons the closure as a jump out of `fgets()`
+does, and nothing they write is read after the jump. The result must be
+the condition of an `if`, as above; `try-audit.py` rejects any other use.
 
 ## 8. Control flow
 
@@ -1208,3 +1267,7 @@ its `.rs` as `ported`.
 
 **To reverse** (decision 3): remove the file's name from the Meson list,
 its `pub mod` line and its line of `port/shared-c.tsv`.
+
+Twins of a private header of `src/common` or `src/port` that only that
+directory's files include (`ryu_common.h`, `d2s_intrinsics.h`) are private
+modules of the crate, listed after its `pub mod` lines.

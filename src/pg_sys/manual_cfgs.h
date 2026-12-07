@@ -435,4 +435,50 @@ PG_MANUAL_CFG(IORING_SETUP_NO_MMAP)
 #endif
 #endif
 
+/* added by pt1 */
+/*
+ * port/snprintf.c: "#if !HAVE_DECL_STRCHRNUL".  pg_config.h defines the
+ * symbol as 0 or 1, so the C tests its value; the cfg is set where it is 1.
+ */
+#if HAVE_DECL_STRCHRNUL
+PG_MANUAL_CFG(HAVE_DECL_STRCHRNUL)
+#endif
+
+/*
+ * port/strerror.c, get_errno_symbol(): the <errno.h> codes it names only
+ * where they are defined, and the three it names only where they differ
+ * from another code it names.  Each test is the C's own #if; the last three
+ * cfgs are named for the comparison.
+ */
+#ifdef EALREADY
+PG_MANUAL_CFG(EALREADY)
+#endif
+#ifdef EBADMSG
+PG_MANUAL_CFG(EBADMSG)
+#endif
+#ifdef ELOOP
+PG_MANUAL_CFG(ELOOP)
+#endif
+#ifdef ENOTSUP
+PG_MANUAL_CFG(ENOTSUP)
+#endif
+#ifdef EOVERFLOW
+PG_MANUAL_CFG(EOVERFLOW)
+#endif
+#ifdef EROFS
+PG_MANUAL_CFG(EROFS)
+#endif
+#ifdef ETXTBSY
+PG_MANUAL_CFG(ETXTBSY)
+#endif
+#if defined(ENOTEMPTY) && (ENOTEMPTY != EEXIST) /* same code on AIX */
+PG_MANUAL_CFG(ENOTEMPTY_NOT_EEXIST)
+#endif
+#if defined(EOPNOTSUPP) && (!defined(ENOTSUP) || (EOPNOTSUPP != ENOTSUP))
+PG_MANUAL_CFG(EOPNOTSUPP_NOT_ENOTSUP)
+#endif
+#if defined(EWOULDBLOCK) && (!defined(EAGAIN) || (EWOULDBLOCK != EAGAIN))
+PG_MANUAL_CFG(EWOULDBLOCK_NOT_EAGAIN)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

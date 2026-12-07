@@ -1733,3 +1733,47 @@ pub const fn GSS_ERROR(x: crate::OM_uint32) -> crate::OM_uint32 {
     x & ((GSS_C_CALLING_ERROR_MASK << GSS_C_CALLING_ERROR_OFFSET)
         | (GSS_C_ROUTINE_ERROR_MASK << GSS_C_ROUTINE_ERROR_OFFSET))
 }
+
+/* added by pt1 */
+
+unsafe extern "C" {
+    /// `<stdio.h>`: the C library's own snprintf(), which src/port/snprintf.c
+    /// calls after `#undef snprintf` (fmtptr() and fmtfloat(), for `%p` and
+    /// the conversion of a double).  Everywhere else port.h's `#define
+    /// snprintf pg_snprintf` applies, which is pg_sys's `snprintf!`; this one
+    /// is reached only by its full path.  Variadic: the format checker does
+    /// not cover it, so each call's arguments must be checked against its
+    /// format by hand.  The same symbol on macOS and in glibc.
+    pub fn snprintf(s: *mut c_char, n: usize, format: *const c_char, ...) -> c_int;
+
+    /// `<string.h>`: the C library's own strerror(), which src/port/strerror.c
+    /// calls after `#undef strerror` where the platform has no strerror_r()
+    /// (`!HAVE_STRERROR_R`, neither macOS nor glibc).  Everywhere else
+    /// port.h's `#define strerror pg_strerror` applies; this one is reached
+    /// only by its full path.
+    pub fn strerror(errnum: c_int) -> *mut c_char;
+}
+
+/* added by c5 */
+
+/// `<dirent.h>`: the `d_type` values that common/file_utils.c's
+/// get_dirent_type() tests (under `#if defined(DT_REG) && defined(DT_DIR) &&
+/// defined(DT_LNK)`).  `#define DT_DIR 4`, `DT_REG 8` and `DT_LNK 10` in the
+/// macOS SDK's sys/dirent.h and FreeBSD's; in glibc enumerators of an
+/// anonymous enum, each followed by `# define DT_REG DT_REG` (so not
+/// allowlisted: bindgen emits each twice there, as an i32 macro constant and
+/// as the enumerator; checked with the bindgen of the Linux container), with
+/// the same values (dirent.h of the container's glibc).  An int on all of
+/// them (a C enumeration constant is an int).
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const DT_DIR: c_int = 4;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const DT_REG: c_int = 8;
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+pub const DT_LNK: c_int = 10;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const DT_DIR: c_int = 4;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const DT_REG: c_int = 8;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const DT_LNK: c_int = 10;

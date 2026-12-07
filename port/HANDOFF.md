@@ -76,9 +76,9 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed five shared files of `src/common`
-  (2026-12-06): 837 of
-  901 C
+  the commit that landed `xlogreader.c`, `snprintf.c` and 32 more
+  shared files (2026-12-07): 871 of
+  903 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -345,7 +345,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (837 of 901 files): the owner handed the open
+**As of 2026-12-07 (871 of 903 files): the owner handed the open
 decisions to the integrator** (`port/DECISIONS.md`), and the work goes
 on: `port/INSTRUCTIONS.md` section 3 says what is in flight and what is
 not started. The rest of this section is the history of how the queue was
@@ -404,6 +404,32 @@ commit.
 
 ## Open items
 
+- Faults of 19.0 itself that the ports keep, found by side-by-side
+  tests and reviews of the shared files (commit of 2026-12-07). None is
+  reported upstream yet. `xlogreader.c`: when a record starts at page
+  offset 8189, 8190 or 8191, `XLogDecodeNextRecord` reads `xl_tot_len`
+  (four bytes) up to three bytes past the end of `readBuf`; the value is
+  then discarded, and the port reads the same bytes
+  (`.git/oxigres-reports/xr.md`, `xr-review.md`). `controldata_utils.c`:
+  the two ERRORs after `OpenTransientFile` in the server's arm of
+  `get_controlfile_by_exact_path` leave the descriptor open until the
+  end of the (sub)transaction (not a leak in real use, where the
+  transaction aborts; a harness that catches the error in one
+  transaction runs out of descriptors). `blkreftable.c`: a caller that goes
+  on calling `BlockRefTableReaderGetBlocks` after its error callback
+  returned reads and writes past `chunk_data`, and
+  `BlockRefTableEntryGetBlocks` with `stop_blkno` beyond the last chunk
+  reads past the bitmap in a build without assertions (no caller in the
+  server does either with the default segment size). `binaryheap.c`:
+  `binaryheap_allocate` with a capacity of 536870908 or more, or a
+  negative one, computes a small size in `int` and writes its header
+  past the chunk (no caller can pass one). `scram-common.c` is in the same class
+  (a key longer than the digest), with job `c6`.
+- A test server did not stop after one of its children crashed, three
+  times, each in a porter's own harness (macOS, pristine 19.0; Linux,
+  this tree; Linux, pristine 19.0 with a test module). Not looked into
+  yet: is it 19.0's behaviour with a crashed child under those
+  harnesses, or something of this tree's.
 - `PG_TRY` in Rust works through one C function, `src/pg_sys/pg_rust_try.c`,
   which holds the `sigsetjmp()`. It is not part of the port and goes away in
   phase F. Its behaviour was tested on macOS (arm64); on Linux it is built

@@ -64,21 +64,50 @@ endif
 # would, for port/tools/shared-c-check.py (src/backend/meson.build) only:
 # nothing links it.  port/tools/land.py adds to this list.
 common_sources_rust = [
+  'base64.c',
+  'binaryheap.c',
+  'blkreftable.c',
+  'checksum_helper.c',
+  'compression.c',
+  'controldata_utils.c',
+  'd2s.c',
   'encnames.c',
+  'f2s.c',
+  'file_perm.c',
+  'file_utils.c',
+  'hashfn.c',
+  'instr_time.c',
   'jsonapi.c',
+  'keywords.c',
+  'kwlookup.c',
+  'md5_common.c',
   'parse_manifest.c',
   'percentrepl.c',
+  'pg_get_line.c',
+  'pg_lzcompress.c',
+  'pg_prng.c',
+  'pgfnames.c',
+  'psprintf.c',
+  'relpath.c',
+  'rmtree.c',
   'saslprep.c',
+  'string.c',
+  'stringinfo.c',
+  'unicode_case.c',
+  'unicode_category.c',
+  'unicode_norm.c',
   'wchar.c',
 ]
 
+# kwlist_d.rs is the same list in Rust, for keywords.rs (the server's
+# keywords.c; port/RULES.md, section 13).  Only the header is a C source.
 common_kwlist = custom_target('kwlist',
   input: files('../include/parser/kwlist.h'),
-  output: 'kwlist_d.h',
+  output: ['kwlist_d.h', 'kwlist_d.rs'],
   depend_files: gen_kwlist_deps,
-  command: [gen_kwlist_cmd, '--extern'])
-generated_sources += common_kwlist
-common_sources += common_kwlist
+  command: [gen_kwlist_cmd, '--extern', '--rust'])
+generated_sources += common_kwlist.to_list()
+common_sources += common_kwlist[0]
 
 # The code imported from Ryu gets a pass on declaration-after-statement,
 # in order to keep it more closely aligned with its upstream.
@@ -177,7 +206,7 @@ pgcommon_variants = {
   '_srv_c': internal_lib_args + {
     # kwlist_d.h, which keywords.c includes, is generated before this
     # variant compiles it, as for _srv
-    'sources': common_sources_split['']['_srv_c'] + [common_kwlist] + [lwlocknames_h] + [wait_event_types_h],
+    'sources': common_sources_split['']['_srv_c'] + [common_kwlist[0]] + [lwlocknames_h] + [wait_event_types_h],
     'dependencies': [backend_common_code],
   },
   '': default_lib_args + {

@@ -130,8 +130,9 @@ twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**837 of 901 C files** are Rust, 97% of the lines (the total went
-901, 902, 906 and back to 901: `guc_tables.c` and the four Linux-only
+**871 of 903 C files** are Rust, 98.4% of the lines (the total went
+901, 902, 906, back to 901 and then to 903 when `keywords.c` and
+`qsort_arg.c` began to count as files of their own: `guc_tables.c` and the four Linux-only
 files were never counted, and five files that are not the server's,
 `zic.c` and four frontend-only ones, have left the count; "What the
 ledger calls not-built", below). Before those commits, **every file that
@@ -346,45 +347,47 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written** (2026-12-06, late, after the
-commit of five shared files of `src/common`;
+**In flight when this was written** (2026-12-07, after the commit of
+`xlogreader.c`, `snprintf.c` and 32 more shared files;
 `.git/oxigres-reports/threads.txt` has every thread id, tree and
 verdict, and a job that is not listed there as reported has to be
 started again; a thread that the model's rate limit stopped is resumed
 with `t3_thread_send`, mode `auto`: it happened to all eight on
 2026-12-06).
-`plpgsql`: `pl_exec.c` is done in three parts on one tree, nothing of it
-landing before part 3: parts 1 and 2 are written and reviewed "take"
-(`pe1-review.md`, `pe2-review.md`; trees pinned `pe1`, `pe2`); part 3
-(`pe3`), which removes the seam and lands the file, is with a porter on
-part 2's tree. At the merge: `crate.rs` list, `elog.rs` twins (both
-blocks), the `exports.txt` comment; then the Linux check and the
-module's side-by-side run on the merged tree.
-Shared files (64 left, all of them), each job on the tree
+EVERY remaining file (32, 17,705 lines) is with a porter or a reviewer;
+nothing is left to start.
+`plpgsql`: `pl_exec.c` (9,341 lines) was done in three parts on one
+tree. All three are written (trees pinned `pe1`, `pe2`, `pe3`; `pe3` is
+the whole file with the seam gone and the C removed); parts 1 and 2 are
+reviewed "take" (`pe1-review.md`, `pe2-review.md`), part 3 is with a
+reviewer (`pe3-review.md`, which is asked for the final merge notes).
+The chain is taken with p1's tree
+`7cd309340e2396eeb24720335d64ecf22ebef875` as the ancestor. At the
+merge: `crate.rs` list, `elog.rs` twins (both blocks), the
+`exports.txt` comment, the module's `meson.build` (no hand-written C is
+left: an empty list); then the Linux check and the module's
+side-by-side run (`agents/pe3/` in the session's scratch) on the merged
+tree.
+Shared files (30 left), each job on the tree
 `76c7cb46bf33225b99485dcd14e440990dbd4bc8` (pinned `s1b-interim`),
 taken with it as the ancestor (`take.py 76c7cb46... <tree>`, then
-`postmerge.py`). REVIEWED "take", to be merged next as one batch (28
-files): `pt1` (`snprintf.c`, `path.c`, `strerror.c`, `qsort.c`,
-`qsort_arg.c`, `bsearch_arg.c`), `xr` (`xlogreader.c`), `c5`
-(`blkreftable.c` and eight file and compression utilities), `c3`
-(twelve small files of `src/common`, with a new `sigsetjmp_into` form).
-Their reviews say what the merge needs by hand: `pt1-review.md` section
-5 (`manual_cfgs.h` loses one `#endif` in a union: it goes right after
-x1's `IORING_SETUP_NO_MMAP` block, NOT at the end; `libc.rs` blocks
-each need their own closing brace; `EDEADLK` twice), `xr-review.md`
-sections 3 and 5 and `c3-review.md` section 5 (`pg_vsnprintf` is
-declared by all three: pt1's stays; the exact merged
-`src/common/build.rs`, which c2, c3 and c4 each extend;
-`pg_wchar.rs` twins of c2 and c3; the tested tightening of
-`try-audit.py`; two RULES sentences from xr's review). With a reviewer:
-`c4` (`d2s.c`, `f2s.c`, `pg_lzcompress.c`, `pg_prng.c`, `binaryheap.c`,
-`instr_time.c`). With porters: `c6` (ten files of `src/common`), `pt3`
-(twelve of `src/port`), `pt2` (the CPU- and platform-chosen files of
-`src/port` and the three only Linux compiles), `lt` (`localtime.c`).
-Review briefs follow `session-tools/shared-review-common.txt` plus a
-short brief per job.
+`postmerge.py`). With a reviewer: `c6` (ten files of `src/common`:
+`exec.c`, `config_info.c`, `ip.c`, the SCRAM and OpenSSL hash files;
+tree pinned `c6`; its `<sys/personality.h>` include is untested on
+Linux until its batch's Linux check). With porters: `pt3` (twelve of
+`src/port`), `pt2` (the CPU- and platform-chosen files of `src/port`
+and the three only Linux compiles), `lt` (`localtime.c`).
+What the merges of shared-file jobs need by hand, every time:
+`manual_cfgs.h` loses one `#endif` in a union (it goes right after
+x1's `IORING_SETUP_NO_MMAP` block, NOT at the end; count `#if` against
+`#endif`); `libc.rs` blocks each need their own closing brace;
+`src/common/crate.rs` keeps c4's two private `mod` lines after the
+`pub mod` list (`postmerge.py` sorts them into it); `src/common/build.rs`
+is one file that c2, c3 and c4 extended, each translator in a module of
+its own. Review briefs follow `session-tools/shared-review-common.txt`
+plus a short brief per job.
 Trees pinned under `refs/oxigres/pending/`: `s1b-interim`, `pe1`,
-`pe2`, `pt1`, `xr`, `c3`, `c4`, `c5`.
+`pe2`, `pe3`, `c6`.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>

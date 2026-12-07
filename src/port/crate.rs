@@ -16,4 +16,10 @@
 
 #![no_std]
 
+pub mod bsearch_arg;
+pub mod path;
+pub mod qsort;
+pub mod qsort_arg;
 pub mod quotes;
+pub mod snprintf;
+pub mod strerror;

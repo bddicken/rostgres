@@ -652,3 +652,37 @@ unsafe extern "C" {
     /// checks this declaration against the header, its reviewer does.
     pub fn vwrite_stderr(fmt: *const c_char, ap: VaList<'_>);
 }
+
+/* added by c3 */
+
+/// The `sigsetjmp()` of `pg_get_line_append()` (src/common/pg_get_line.c),
+/// into a buffer that its caller owns: `PromptInterruptContext.jmpbuf`, which
+/// the caller's SIGINT handler `siglongjmp()`s to while
+/// `*(prompt_ctx->enabled)` is true.  Not PG_exception_stack, and not an
+/// error: the jump is the caller's own way of cancelling a read.
+///
+/// ```ignore
+/// if sigsetjmp_into((*prompt_ctx).jmpbuf, || {
+///     body
+/// }) {
+///     what the C does when sigsetjmp() returns nonzero
+/// }
+/// ```
+///
+/// The C sets the buffer and then runs the body in the same frame; here
+/// `pg_rust_sigsetjmp_into()` (src/pg_sys/pg_rust_try.c) sets it and calls
+/// `body`, and the result is false when `body` returns, true when control
+/// came back through the buffer (the signal mask restored to the one in
+/// force at this call, as `sigsetjmp(..., 1)` saves it).  The jump abandons
+/// the activations of `body` and of what it called, as an error does a
+/// `PG_TRY` body's, and it can only start inside a C call the body makes
+/// (`fgets()`), the one place the body lets the handler jump.  So the
+/// closure is under the same conditions as a `PG_TRY` body (port/RULES.md,
+/// section 7): no `move`, no `return`, `break` or `continue` out of it, and
+/// no `&mut` to a captured local handed to a Rust function in it;
+/// `port/tools/try-audit.py` checks the spelling.
+#[must_use = "true when control came back through the buffer: the C's code after the jump is the block of the `if`"]
+#[inline(always)]
+pub unsafe fn sigsetjmp_into<F: FnMut()>(jmpbuf: *mut c_void, mut body: F) -> bool {
+    pg_rust_sigsetjmp_into(jmpbuf, Some(pg_try_body::<F>), (&raw mut body).cast())
+}

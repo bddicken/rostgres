@@ -203,3 +203,34 @@ pg_rust_sigsetjmp_if_else(void (*recovery) (void *arg), void *recovery_arg,
 		body(body_arg);
 	}
 }
+
+/* added by c3 */
+
+/*
+ * The sigsetjmp() of src/common/pg_get_line.c's pg_get_line_append(), for
+ * its Rust port (src/common/pg_get_line.rs; the twin is sigsetjmp_into() in
+ * include/utils/elog.rs).  Unlike the blocks above, the buffer is not ours
+ * and not PG_exception_stack: it is the caller's PromptInterruptContext
+ * jmpbuf, which a SIGINT handler of the caller's siglongjmp()s to while
+ * *(prompt_ctx->enabled) is true.  The C sets it, with the signal mask
+ * saved, and then runs its read loop in the same frame; when the handler
+ * jumps, sigsetjmp() returns again, nonzero, and the C returns false after
+ * restoring the buffer.
+ *
+ * Here: sigsetjmp() into jmpbuf, then body(arg), the read loop; return
+ * false when it returns, true when control came back through jmpbuf, and
+ * the caller then does what the C does after the jump.  Nothing else is
+ * touched, and the arguments are not modified after the sigsetjmp().  As
+ * in C, jmpbuf points at a dead frame once this returns; the caller's
+ * enabled flag is false by then (the read loop clears it after each
+ * fgets()), so the handler never jumps there.  The call of body is not a
+ * tail call: false is returned after it.
+ */
+pg_noinline bool
+pg_rust_sigsetjmp_into(void *jmpbuf, void (*body) (void *arg), void *arg)
+{
+	if (sigsetjmp(*((sigjmp_buf *) jmpbuf), 1) != 0)
+		return true;
+	body(arg);
+	return false;
+}

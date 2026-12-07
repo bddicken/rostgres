@@ -405,6 +405,20 @@ commit.
 
 ## Open items
 
+- Tooling left undone when the queue emptied. `port/docker/test.sh`
+  does not run `port/tools/libc-symbols.py` or
+  `port/tools/module-symbols.sh`: the integrator ran the first by hand
+  in the container after each Linux check (the command is in
+  `port/INSTRUCTIONS.md`), and the second needs a writable install
+  there. The Linux image lacks a Kerberos KDC (the `kerberos` suite was
+  never run on a merged tree), `clippy` and `rustfmt`, and `qemu-user`
+  (the SVE test of `pg_popcount_aarch64.rs` was run in an image of the
+  porter's own, `agents/pt2/` in the session's scratch, now gone with
+  its volume). Left on the machine: seven Docker volumes of old jobs
+  (`oxigres-e4-target`, `-e8-`, `-e9-`, `-e10-`, `-xml1-`, `-xml2-`,
+  `-xml3-`), about thirty sub-agent worktrees under
+  `~/.t3/worktrees/oxigres`, and one System V shared memory segment
+  whose creator is gone (seen by four porters; none could say whose).
 - The queue is empty, and these are what "done" (`port/DECISIONS.md`,
   2) does NOT cover. x86-64: never built; the binding headers were
   guarded for it by reading only (`<asm/hwcap.h>`), and

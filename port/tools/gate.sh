@@ -28,6 +28,10 @@ step() { printf '\n== %s ==\n' "$1"; }
 
 step "format and lints"
 cargo fmt --all --check
+# #[rustfmt::skip] on a `mod` line of a crate.rs (a cfg too long for one
+# line otherwise) keeps cargo fmt out of that module's file: check those
+# files by name (port/RULES.md, section 2).
+rustfmt --edition 2024 --check src/port/pg_crc32c_sb8.rs
 # Rust that generator scripts write into the build directory (port/RULES.md
 # section 4) must exist before any cargo run against it.
 ninja -C build src/include/generated-backend-headers-stamp.h \

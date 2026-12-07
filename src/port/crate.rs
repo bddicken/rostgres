@@ -18,20 +18,39 @@
 
 pub mod bsearch_arg;
 pub mod chklocale;
+#[cfg(not(HAVE_EXPLICIT_BZERO))]
+pub mod explicit_bzero;
+#[cfg(not(HAVE_GETPEEREID))]
+pub mod getpeereid;
 pub mod inet_net_ntop;
 pub mod noblock;
 pub mod path;
+pub mod pg_bitutils;
+#[cfg(any(USE_ARMV8_CRC32C, USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK))]
+pub mod pg_crc32c_armv8;
+#[cfg(any(USE_ARMV8_CRC32C, USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK))]
+pub mod pg_crc32c_armv8_choose;
+#[rustfmt::skip]
+#[cfg(any(USE_SSE42_CRC32C_WITH_RUNTIME_CHECK, USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK, USE_SLICING_BY_8_CRC32C))]
+pub mod pg_crc32c_sb8;
 pub mod pg_getopt_ctx;
 pub mod pg_localeconv_r;
+pub mod pg_numa;
+pub mod pg_popcount_aarch64;
+pub mod pg_strong_random;
 pub mod pgcheckdir;
 pub mod pgmkdirp;
 pub mod pgsleep;
 pub mod pgstrcasecmp;
 pub mod pgstrsignal;
 pub mod pqsignal;
+#[cfg(all(not(windows), not(HAVE_PTHREAD_BARRIER_WAIT)))]
+pub mod pthread_barrier_wait;
 pub mod qsort;
 pub mod qsort_arg;
 pub mod quotes;
 pub mod snprintf;
 pub mod strerror;
 pub mod tar;
+#[cfg(not(HAVE_TIMINGSAFE_BCMP))]
+pub mod timingsafe_bcmp;

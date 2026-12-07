@@ -1913,3 +1913,25 @@ pub const N_SEP_BY_SPACE: crate::nl_item = crate::__N_SEP_BY_SPACE as crate::nl_
 pub const P_SIGN_POSN: crate::nl_item = crate::__P_SIGN_POSN as crate::nl_item;
 #[cfg(MON_THOUSANDS_SEP)]
 pub const N_SIGN_POSN: crate::nl_item = crate::__N_SIGN_POSN as crate::nl_item;
+
+/* added by pt2 */
+
+unsafe extern "C" {
+    /// `<string.h>`, C11 Annex K, which src/port/explicit_bzero.c calls
+    /// where HAVE_DECL_MEMSET_S is 1 (macOS):
+    /// `errno_t memset_s(void *__s, rsize_t __smax, int __c, rsize_t __n);`
+    /// (errno_t is an int, rsize_t a size_t).  The C file defines
+    /// `__STDC_WANT_LIB_EXT1__` before its includes to see the declaration;
+    /// the bindings are made without it, so it is declared here.
+    pub fn memset_s(s: *mut c_void, smax: usize, c: c_int, n: usize) -> c_int;
+}
+
+/// `<sys/ucred.h>` (macOS, FreeBSD): `#define cr_gid cr_groups[0]`, a macro
+/// that names a field of struct xucred, read by src/port/getpeereid.c's
+/// LOCAL_PEERCRED arm (`peercred.cr_gid`).  An accessor per platform, as for
+/// st_mtime; a platform with no twin fails to compile.
+#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+#[inline(always)]
+pub unsafe fn cr_gid(cred: *const crate::xucred) -> crate::gid_t {
+    (*cred).cr_groups[0]
+}

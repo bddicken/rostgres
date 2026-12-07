@@ -76,9 +76,10 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `localtime.c` and twelve files of
-  `src/port` (2026-12-06): 895 of
-  903 C
+  the commit that landed the last eleven files, the CPU- and
+  platform-chosen ones of `src/port` (2026-12-06), THE QUEUE IS EMPTY:
+  906 of
+  906 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
   (`src/backend/lib`, all of `src/backend/utils/adt`, and the first files
@@ -345,7 +346,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (895 of 903 files): the owner handed the open
+**As of 2026-12-06 the queue is empty (906 of 906 files): the owner handed the open
 decisions to the integrator** (`port/DECISIONS.md`), and the work goes
 on: `port/INSTRUCTIONS.md` section 3 says what is in flight and what is
 not started. The rest of this section is the history of how the queue was
@@ -404,6 +405,18 @@ commit.
 
 ## Open items
 
+- The queue is empty, and these are what "done" (`port/DECISIONS.md`,
+  2) does NOT cover. x86-64: never built; the binding headers were
+  guarded for it by reading only (`<asm/hwcap.h>`), and
+  `pg_cpu_x86.c`, `pg_popcount_x86.c`, `pg_crc32c_sse42*.c` and the
+  other x86-only files are still C (decision 13). SVE: the popcount
+  functions are inline assembly that has run under `qemu-aarch64` only,
+  never on a CPU that has SVE. NLS, `EXEC_BACKEND`, Windows, libnuma, a
+  build without OpenSSL: never compiled or never linked
+  (`port/INSTRUCTIONS.md`, section 7). The Linux check keeps six
+  failures that pristine 19.0 has in the container. The frontend
+  programs, libpq, ecpg, the grammars and scanners, and every generated
+  file are C, as before.
 - The Linux image has Meson 1.7 and this Mac 1.12, and they differ:
   1.12 normalizes `files('../timezone/localtime.c')` to the path
   `src/timezone/meson.build` gives the same file, 1.7 does not. The

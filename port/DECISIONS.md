@@ -17,19 +17,19 @@ the commit is named), **left** (decided not to do within this job).
 | # | Date | Subject | Choice | Status |
 |---|---|---|---|---|
 | 1 | 2026-12-06 | The stuck test server | Killed with `kill -9`, once, on the owner's word | done |
-| 2 | 2026-12-06 | What "the rewrite is done" means | Every hand-written C file that this build compiles into `postgres` or into a module the server loads is Rust | decided |
-| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs. The rule and 87 files are landed (2026-12-06); the last eight server files (and three that only Linux compiles) are reviewed and merged next | decided |
+| 2 | 2026-12-06 | What "the rewrite is done" means | Every hand-written C file that this build compiles into `postgres` or into a module the server loads is Rust. Reached on 2026-12-06 on arm64 macOS and arm64 Linux: 906 of 906 | done |
+| 3 | 2026-12-06 | Backend files that frontend programs also compile | Rust for the server; the C file stays for the frontend programs. All 98 are landed (2026-12-06) | done |
 | 4 | 2026-12-06 | Files in the queue that are not part of the server | Stay C: `zic.c`, `fe_memutils.c`, `logging.c`, `restricted_token.c`, `sprompt.c`; the ledger calls them `frontend` and no longer counts them | done |
-| 5 | 2026-12-06 | Loadable modules | Built from Rust, one crate per module | decided |
-| 6 | 2026-12-06 | `elog.c` | Ported like any other file | decided |
-| 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | decided |
+| 5 | 2026-12-06 | Loadable modules | Built from Rust, one crate per module: 26 modules, each loads into a pristine 19.0 server | done |
+| 6 | 2026-12-06 | `elog.c` | Ported like any other file | done |
+| 7 | 2026-12-06 | Node-support files and `guc_tables.c` | The generator scripts emit Rust | done |
 | 8 | 2026-12-06 | The four pending exemptions | Granted, all four | done |
 | 9 | 2026-12-06 | OpenSSL 3.x only | Stays so | left |
 | 10 | 2026-12-06 | Bindings without `_GNU_SOURCE` on Linux | Generated with the C's feature-test macros; it closed four Linux-only differences from 19.0 | done |
 | 11 | 2026-12-06 | `%llu` in translated messages | Not fixed in this job | left |
 | 12 | 2026-12-06 | Side-by-side tests for all of phase E | No pass over the files already landed | left |
 | 13 | 2026-12-06 | Files this configuration compiles to nothing; x86-only files | Stay C | left |
-| 14 | 2026-12-06 | Seven files that only the Linux build compiles into the server | Ported, built and tested in the Linux container: the four backend files are done; the three of `src/port` are with a porter | decided |
+| 14 | 2026-12-06 | Seven files that only the Linux build compiles into the server | Ported, built and tested in the Linux container: all seven are landed | done |
 | 15 | 2026-12-06 | Running the Linux check with Docker's security profile lifted | Not by default; the `test_aio` suite alone is run that way when a commit touches the I/O code | decided |
 
 ## 1. The stuck test server

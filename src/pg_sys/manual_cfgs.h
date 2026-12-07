@@ -500,4 +500,58 @@ PG_MANUAL_CFG(SA_NOCLDSTOP)
 PG_MANUAL_CFG(MON_THOUSANDS_SEP)
 #endif
 
+/* added by pt2 */
+/*
+ * port/explicit_bzero.c: "#elif HAVE_DECL_MEMSET_S".  pg_config.h defines
+ * the symbol as 0 or 1, so the C tests its value; the cfg is set where it
+ * is 1.
+ */
+#if HAVE_DECL_MEMSET_S
+PG_MANUAL_CFG(HAVE_DECL_MEMSET_S)
+#endif
+
+/*
+ * port/getpeereid.c: "#if defined(SO_PEERCRED)" (Linux) and
+ * "#elif defined(LOCAL_PEERCRED)" (Debian GNU/kFreeBSD), from the headers
+ * the C includes, under its #ifdefs.  Not on Windows, which never compiles
+ * the file.
+ */
+#ifndef WIN32
+#include <sys/param.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#ifdef HAVE_UCRED_H
+#include <ucred.h>
+#endif
+#ifdef HAVE_SYS_UCRED_H
+#include <sys/ucred.h>
+#endif
+#ifdef SO_PEERCRED
+PG_MANUAL_CFG(SO_PEERCRED)
+#endif
+#ifdef LOCAL_PEERCRED
+PG_MANUAL_CFG(LOCAL_PEERCRED)
+#endif
+#endif
+
+/*
+ * port/pg_crc32c_armv8_choose.c: pg_pmull_available() tests
+ * "defined(HWCAP_PMULL)", from <sys/auxv.h> (and <asm/hwcap.h> on an
+ * ancient glibc), which the C includes under this #if, in a file that
+ * Meson compiles only under the outer one: <asm/hwcap.h> exists only on
+ * some CPUs, and this header is read on all of them.
+ */
+#if defined(USE_ARMV8_CRC32C) || defined(USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK)
+#if defined(HAVE_ELF_AUX_INFO) || defined(HAVE_GETAUXVAL)
+#include <sys/auxv.h>
+#if defined(__linux__) && (defined(__aarch64__) ? !defined(HWCAP_CRC32) : !defined(HWCAP2_CRC32))
+#include <asm/hwcap.h>
+#endif
+#endif
+#endif
+#ifdef HWCAP_PMULL
+PG_MANUAL_CFG(HWCAP_PMULL)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

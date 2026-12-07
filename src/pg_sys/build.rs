@@ -1554,6 +1554,57 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     "__N_SEP_BY_SPACE",
     "__P_SIGN_POSN",
     "__N_SIGN_POSN",
+    // added by pt2
+    // port/pg_crc32c_armv8_choose.c and port/pg_popcount_aarch64.c: the
+    // CPU feature tests, getauxval() (glibc) or elf_aux_info() (FreeBSD,
+    // OpenBSD) from <sys/auxv.h> with AT_HWCAP and the HWCAP bits
+    // (system_headers.h, under the C's #if); AT_HWCAP2 and HWCAP2_CRC32 are
+    // 32-bit ARM's
+    "getauxval",
+    "elf_aux_info",
+    "AT_HWCAP",
+    "AT_HWCAP2",
+    "HWCAP_CRC32",
+    "HWCAP_PMULL",
+    "HWCAP_SVE",
+    "HWCAP2_CRC32",
+    // port/getpeereid.c: struct ucred and SO_PEERCRED (Linux, glibc's
+    // <sys/socket.h> under _GNU_SOURCE); struct xucred, LOCAL_PEERCRED and
+    // XUCRED_VERSION (<sys/ucred.h>, Debian GNU/kFreeBSD); getpeerucred()
+    // and its accessors (<ucred.h>, Solaris).  getsockopt() and SOL_SOCKET
+    // are above.
+    "ucred",
+    "SO_PEERCRED",
+    "xucred",
+    "LOCAL_PEERCRED",
+    "XUCRED_VERSION",
+    "ucred_t",
+    "getpeerucred",
+    "ucred_geteuid",
+    "ucred_getegid",
+    "ucred_free",
+    // port/pthread_barrier_wait.c (<pthread.h>, which port/pg_pthread.h
+    // includes): the mutex and condition variable the replacement barrier
+    // is built on
+    "pthread_cond_init",
+    "pthread_cond_destroy",
+    "pthread_cond_broadcast",
+    "pthread_cond_wait",
+    "pthread_mutex_init",
+    "pthread_mutex_destroy",
+    "pthread_mutex_lock",
+    "pthread_mutex_unlock",
+    // port/explicit_bzero.c: memset_explicit() (C23) and explicit_memset()
+    // (NetBSD) from <string.h>, where the C library has them; macOS's
+    // memset_s() is declared in libc.rs (see there)
+    "memset_explicit",
+    "explicit_memset",
+    // port/pg_numa.c, under USE_LIBNUMA: <numa.h> and <numaif.h>
+    // (system_headers.h)
+    "get_mempolicy",
+    "numa_available",
+    "numa_move_pages",
+    "numa_max_node",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1775,6 +1826,18 @@ const MANUAL_CFGS: &[&str] = &[
     // port/pg_localeconv_r.c: `#ifdef MON_THOUSANDS_SEP` (<langinfo.h>;
     // glibc defines it under __USE_GNU), its TRANSLATE_FROM_LANGINFO
     "MON_THOUSANDS_SEP",
+    // added by pt2
+    // port/explicit_bzero.c (manual_cfgs.h): `#elif HAVE_DECL_MEMSET_S`, a
+    // test of the value pg_config.h gives (0 or 1), not of a definition
+    "HAVE_DECL_MEMSET_S",
+    // port/getpeereid.c (manual_cfgs.h): which way the peer's credentials
+    // are read, from the system headers it includes
+    "SO_PEERCRED",
+    "LOCAL_PEERCRED",
+    // port/pg_crc32c_armv8_choose.c (manual_cfgs.h): pg_pmull_available()
+    // tests `defined(HWCAP_PMULL)`, from <sys/auxv.h> where the C includes
+    // it
+    "HWCAP_PMULL",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1935,6 +1998,28 @@ const CONFIG_CFGS: &[&str] = &[
     // port/pg_localeconv_r.c: localeconv_l(), where nl_langinfo_l() has
     // no lconv items
     "HAVE_LOCALECONV_L",
+    // added by pt2
+    // src/port/meson.build's replace_funcs_neg: the replacement is compiled
+    // where the C library lacks the function (src/port/crate.rs)
+    "HAVE_EXPLICIT_BZERO",
+    "HAVE_GETPEEREID",
+    "HAVE_PTHREAD_BARRIER_WAIT",
+    "HAVE_TIMINGSAFE_BCMP",
+    // src/port/meson.build's replace_funcs_pos: the CRC-32C variants
+    // compiled (src/port/crate.rs; USE_SSE42_CRC32C_WITH_RUNTIME_CHECK and
+    // USE_ARMV8_CRC32C* are above), and the PMULL part of
+    // port/pg_crc32c_armv8.c
+    "USE_SLICING_BY_8_CRC32C",
+    "USE_PMULL_CRC32C_WITH_RUNTIME_CHECK",
+    // port/pg_crc32c_armv8_choose.c, port/pg_popcount_aarch64.c: how the
+    // CPU's features are read
+    "HAVE_GETAUXVAL",
+    "HAVE_ELF_AUX_INFO",
+    // port/explicit_bzero.c: which zeroing function the C library has
+    "HAVE_MEMSET_EXPLICIT",
+    "HAVE_EXPLICIT_MEMSET",
+    // port/getpeereid.c: Solaris's getpeerucred()
+    "HAVE_GETPEERUCRED",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2426,6 +2511,13 @@ const OPENSSL_ALLOWLIST: &[&str] = &[
     "HMAC_Final",
     "HMAC_Init_ex",
     "HMAC_Update",
+    // added by pt2
+    // openssl/rand.h: port/pg_strong_random.c (system_headers.h)
+    "RAND_bytes",
+    "RAND_poll",
+    "RAND_status",
+    // openssl/crypto.h: port/timingsafe_bcmp.c (system_headers.h)
+    "CRYPTO_memcmp",
 ];
 
 /// Items of the C library's headers bound on glibc only (target_os linux,
@@ -2545,6 +2637,9 @@ fn main() {
         // <liburing.h> system_headers.h and manual_cfgs.h include under
         // IOMETHOD_IO_URING_ENABLED
         ("USE_LIBURING", "liburing"),
+        // added by pt2: libnuma (the `libnuma` variable), whose <numa.h> and
+        // <numaif.h> system_headers.h includes under USE_LIBNUMA
+        ("USE_LIBNUMA", "libnuma"),
     ] {
         if !pg_config_defines(&pg_config, symbol) {
             continue;

@@ -103,6 +103,19 @@ These were given in so many words and hold until the owner changes them.
 
 Update this section at every commit.
 
+**THE QUEUE IS EMPTY (2026-12-06).** `python3 port/tools/queue.py --next`
+prints "the queue is empty": 906 of 906 C files are Rust, every
+hand-written C file that this build compiles into `postgres` or into a
+module the server loads (`port/DECISIONS.md`, 2), on arm64 macOS and
+arm64 Linux. No porter or reviewer is running and no tree is waiting.
+What is left is not porting: the open items of `port/HANDOFF.md` (the
+first one lists what "done" does not cover), the owner's answers to the
+two questions that were put and not answered (more memory for Docker
+Desktop, which has 5.8 GB; lifting Docker's security profile for the
+Linux check: `port/DECISIONS.md`, 15), and
+then phase F of `PLAN.md`. The rest of this section is the history of
+how the queue was worked, kept for the next job of this kind.
+
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
 last commit landed 5 shared files of `src/common` (`jsonapi.c`,
 `parse_manifest.c`, `wchar.c`, `encnames.c`, `saslprep.c`). The one
@@ -130,7 +143,7 @@ twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**895 of 903 C files** are Rust, 99.9% of the lines (the total went
+**906 of 906 C files** are Rust, all of the lines the ledger counts (the total went
 901, 902, 906, back to 901 and then to 903 when `keywords.c` and
 `qsort_arg.c` began to count as files of their own: `guc_tables.c` and the four Linux-only
 files were never counted, and five files that are not the server's,
@@ -347,33 +360,22 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written** (2026-12-06, late, after the
-commit of `localtime.c` and twelve files of `src/port`;
-`.git/oxigres-reports/threads.txt` has every thread id, tree and
-verdict).
-ONE job is left, written and reviewed "take", to be merged as the last
-batch: `pt2` (tree `f3b7487d50f0e365bd135fa3cf43602dca50dfd8`, pinned
-`pt2`; ancestor for the take `76c7cb46bf33225b99485dcd14e440990dbd4bc8`,
-pinned `s1b-interim`): the eight CPU- and platform-chosen files of
-`src/port` that this Mac compiles and three that only Linux compiles
-(`pg_bitutils.c`, `pg_popcount_aarch64.c`, `pg_crc32c_armv8.c`,
-`pg_crc32c_armv8_choose.c`, `pg_crc32c_sb8.c`, `pg_strong_random.c`,
-`pg_numa.c`, `explicit_bzero.c`, `pthread_barrier_wait.c`,
-`getpeereid.c`, `timingsafe_bcmp.c`). `pt2-review.md` has what the
-merge needs: finding 1 (a MUST FIX: `<asm/hwcap.h>` guarded in
-`system_headers.h` and `manual_cfgs.h`, or x86-64 Linux cannot
-generate its bindings), section 5 (`manual_cfgs.h` by hand, each
-block with its own `#endif`; in `build.rs` pt2's four OpenSSL names go
-after `"HMAC_Update",`, NOT into `GLIBC_ALLOWLIST`, where
-`postmerge.py` would put them), section 3 (three paragraphs for
-`port/RULES.md`: sections 2, 3 and 4). After the commit: check
-`pg_crc32c_sb8.rs` with `rustfmt --edition 2024 --check` (the
-`#[rustfmt::skip]` on its `mod` line keeps `cargo fmt` out of it).
-`pg_cpu_x86.c` and `pg_popcount_x86.c` stay C (decision 13), so
-`libpgport_srv` stays, with those two objects.
-When the queue is empty: the open items of `port/HANDOFF.md`, then the
-final report to the owner (section 2, item 1; `port/DECISIONS.md`).
-Trees pinned under `refs/oxigres/pending/`: `s1b-interim`, `pt2`.
+**In flight: nothing** (2026-12-06, after the commit of the last eleven
+files, the CPU- and platform-chosen ones of `src/port`).
+`.git/oxigres-reports/threads.txt` has every job's thread id, tree and
+verdict, and the reports and reviews are beside it. The only ref left
+under `refs/oxigres/pending/` is `s1b-interim`
+(`76c7cb46bf33225b99485dcd14e440990dbd4bc8`, the ancestor every
+shared-file job was taken with); it can be deleted.
+What the merges of shared-file jobs needed by hand, every time, for
+whoever merges such a job again: `manual_cfgs.h` and
+`system_headers.h` lose one `#endif` in a union (count `#if` against
+`#endif`, and check that every "added by" block starts at depth 1);
+`libc.rs` blocks each need their own closing brace; in `build.rs` a
+list that is followed by another list (`OPENSSL_ALLOWLIST`, then
+`GLIBC_ALLOWLIST`) gets a conflict region that runs into the next
+list, and `postmerge.py` appends at the wrong end; `src/common/crate.rs`
+keeps its two private `mod` lines after the `pub mod` list.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>

@@ -39,6 +39,14 @@ behaviour is defined, including the ones that look like accidents.
   `/* uninitialized in the C */` on the declaration (`jsonpath_exec.rs`,
   `numeric.rs`); it is still passed on as `&raw mut x`.
 - `use pg_sys::*;` and then use the same identifiers the C uses.
+- A table that the C writes out (`pg_bitutils.rs`, `pg_crc32c_sb8.rs`) keeps
+  the C's rows under `#[rustfmt::skip]` on that item. A `#[cfg]` above a
+  `pub mod` line in a `crate.rs` stays on one line, as `land.py` and
+  `postmerge.py` need; where it is longer than rustfmt's 100 columns,
+  `#[rustfmt::skip]` goes on the line above it. That attribute also keeps
+  `cargo fmt` out of the module's file altogether, so such a file is checked
+  with `rustfmt --edition 2024 --check <file>.rs` before each commit that
+  touches it (`pg_crc32c_sb8.rs`; `port/tools/gate.sh` does it).
 
 ## 3. Functions
 
@@ -118,6 +126,27 @@ behaviour is defined, including the ones that look like accidents.
   every call goes through it, so that each format is checked against its
   arguments as the C compiler checks them. Ports made earlier in the macro
   form of section 4 stay as they are.
+- A function the C compiles for a CPU extension
+  (`pg_attribute_target("arch=armv8-a+sve")`, `"+crypto"`, or the `crc`
+  sub-library's `cflags_crc`) gets `#[target_feature(enable = "...")]` with
+  the Rust name of that extension (`"sve"`, `"aes"` for PMULL, `"crc"`) and
+  is reached only after the C's run-time check. Where `core::arch` has no
+  stable intrinsics for it (the SVE intrinsics of `<arm_sve.h>`, behind
+  `stdarch_aarch64_sve` in rustc 1.100), the function's body is one
+  `core::arch::asm!` block that holds the C's loops, one instruction per
+  intrinsic as the C compiler emits it, each under a comment quoting the C
+  statement. Every register the block writes is an operand or a clobber
+  (vector registers by their `z` names, `out("z0") _`, which Rust treats as
+  `v0`; predicates as `out("p0") _`; `ffr` if it is written), and its
+  options are only those true of it (`readonly` when it reads memory, never
+  `nomem` then; `pure` only for a block with outputs and no side effects;
+  `preserves_flags` only without `cmp`/`whilelt`). Such a function is tested
+  under `qemu-aarch64 -cpu max,sve-default-vector-length=N` for N = 16, 64,
+  128 and 256 (128 to 2048 bits) and with `sve=off`, because no machine here
+  has SVE. A C `__asm` is carried over as `asm!` with the same template:
+  `"=w"` is `lateout(vreg)`, `"=&w"` `out(vreg)`, `"+w"` `inout(vreg)`,
+  `"w"` `in(vreg)`; an `__asm` that is neither `volatile` nor clobbers
+  `"memory"` is `options(pure, nomem, nostack)`.
 
 ## 4. Headers and `pg_sys`
 
@@ -230,6 +259,12 @@ behaviour is defined, including the ones that look like accidents.
   `SYSTEM_ALLOWLIST` in `src/pg_sys/build.rs`. A macro that names a struct field
   (`st_mtime`) becomes a per-platform accessor twin in `libc.rs`; a platform with no
   twin must fail to compile.
+- An `#include` that a C file makes under its own `#if` goes into
+  `system_headers.h` or `manual_cfgs.h` under that `#if` and also under the
+  condition that makes Meson compile the file (or, for an `#ifdef` arm inside
+  a file every platform compiles, the arm's condition): those headers are read
+  on every platform, and a header that exists only on one CPU
+  (`<asm/hwcap.h>`) breaks bindgen everywhere else.
 - Bindgen sees the system headers with the feature-test macros Meson gives the C
   (`-D_GNU_SOURCE`, `-D_FILE_OFFSET_BITS=64` on Linux; build.rs reads them from
   `compile_commands.json`), so constants, layouts, prototypes and link names are

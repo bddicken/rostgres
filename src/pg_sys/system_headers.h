@@ -467,3 +467,70 @@ PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 #include <langinfo.h>
 #endif
 #include <locale.h>
+
+/*
+ * added by pt2
+ *
+ * port/pg_crc32c_armv8_choose.c and port/pg_popcount_aarch64.c:
+ * getauxval() or elf_aux_info(), AT_HWCAP and the HWCAP bits, with the
+ * includes both files make, under their #ifs (an ancient glibc lacks the
+ * HWCAPxxx macros in <sys/auxv.h>; then they include <asm/hwcap.h>).
+ * manual_cfgs.h includes the same headers earlier.  Each group is also
+ * under the condition that makes Meson compile the file (or the arm of
+ * it): <asm/hwcap.h> exists only on some CPUs.
+ */
+#if defined(USE_ARMV8_CRC32C) || defined(USE_ARMV8_CRC32C_WITH_RUNTIME_CHECK)
+#if defined(HAVE_ELF_AUX_INFO) || defined(HAVE_GETAUXVAL)
+#include <sys/auxv.h>
+#if defined(__linux__) && (defined(__aarch64__) ? !defined(HWCAP_CRC32) : !defined(HWCAP2_CRC32))
+#include <asm/hwcap.h>
+#endif
+#endif
+#endif
+#if defined(__aarch64__) && defined(__ARM_NEON) && defined(USE_SVE_POPCNT_WITH_RUNTIME_CHECK)
+#if defined(HAVE_ELF_AUX_INFO) || defined(HAVE_GETAUXVAL)
+#include <sys/auxv.h>
+#if defined(__linux__) && !defined(HWCAP_SVE)
+#include <asm/hwcap.h>
+#endif
+#endif
+#endif
+
+/*
+ * port/getpeereid.c: struct ucred and SO_PEERCRED from <sys/socket.h>
+ * (glibc, under _GNU_SOURCE), and the headers it includes under its
+ * #ifdefs (manual_cfgs.h includes them earlier)
+ */
+#ifndef WIN32
+#include <sys/param.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#ifdef HAVE_UCRED_H
+#include <ucred.h>
+#endif
+#ifdef HAVE_SYS_UCRED_H
+#include <sys/ucred.h>
+#endif
+#endif
+
+/*
+ * port/pg_strong_random.c: <openssl/rand.h>, under USE_OPENSSL;
+ * port/timingsafe_bcmp.c: <openssl/crypto.h>, under USE_SSL (which
+ * USE_OPENSSL implies).  The names are in OPENSSL_ALLOWLIST.
+ */
+#ifdef USE_OPENSSL
+#include <openssl/rand.h>
+#endif
+#ifdef USE_SSL
+#include <openssl/crypto.h>
+#endif
+
+/*
+ * port/pg_numa.c: <numa.h> and <numaif.h>, under USE_LIBNUMA.  The include
+ * directories are Meson's for the libnuma dependency.
+ */
+#ifdef USE_LIBNUMA
+#include <numa.h>
+#include <numaif.h>
+#endif

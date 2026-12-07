@@ -446,10 +446,11 @@ G012	G	src/common	2	2315	2	done	d2s.c saslprep.c
 G013	G	src/common	1	1346	1	done	blkreftable.c
 G014	G	src/common	1	2024	1	done	wchar.c
 G015	G	src/common	1	2579	1	done	jsonapi.c
-G016	G	src/port	5	205	5	done	qsort_arg.c qsort.c quotes.c pgsleep.c pgstrsignal.c
-G017	G	src/port	5	386	3	partial	noblock.c explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c pgcheckdir.c
-G018	G	src/port	5	735	3	partial	pgstrcasecmp.c pg_getopt_ctx.c pg_numa.c pg_crc32c_armv8_choose.c pgmkdirp.c
-G019	G	src/port	5	1045	2	partial	pg_strong_random.c pg_bitutils.c pg_crc32c_armv8.c pqsignal.c tar.c
-G020	G	src/port	5	1831	4	partial	inet_net_ntop.c strerror.c pg_localeconv_r.c chklocale.c pg_popcount_aarch64.c
-G021	G	src/port	1	1165	1	done	path.c
-G022	G	src/port	1	1515	1	done	snprintf.c
+G016	G	src/port	5	187	5	done	qsort_arg.c qsort.c timingsafe_bcmp.c quotes.c pgsleep.c
+G017	G	src/port	5	355	5	done	pgstrsignal.c noblock.c explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c
+G018	G	src/port	5	574	5	done	getpeereid.c pgcheckdir.c pgstrcasecmp.c pg_getopt_ctx.c pg_numa.c
+G019	G	src/port	5	921	5	done	pg_crc32c_armv8_choose.c pgmkdirp.c pg_strong_random.c pg_bitutils.c pg_crc32c_armv8.c
+G020	G	src/port	5	1431	5	done	pqsignal.c tar.c inet_net_ntop.c strerror.c pg_localeconv_r.c
+G021	G	src/port	3	2020	3	done	chklocale.c pg_popcount_aarch64.c path.c
+G022	G	src/port	1	1169	1	done	pg_crc32c_sb8.c
+G023	G	src/port	1	1515	1	done	snprintf.c

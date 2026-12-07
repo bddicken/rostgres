@@ -450,6 +450,7 @@
 #include "port/pg_crc32c.h"
 #include "port/pg_getopt_ctx.h"
 #include "port/pg_numa.h"
+#include "port/pg_pthread.h"
 #include "portability/mem.h"
 #include "postmaster/autovacuum.h"
 #include "postmaster/auxprocess.h"

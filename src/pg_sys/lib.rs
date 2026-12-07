@@ -406,6 +406,7 @@ mod include {
         pub mod acl;
         pub mod array;
         pub mod arrayaccess;
+        pub mod ascii; /* added by c2 */
         pub mod backend_status;
         pub mod builtins;
         pub mod cash;
@@ -696,6 +697,7 @@ pub use include::unicode::utypes::*;
 pub use include::utils::acl::*;
 pub use include::utils::array::*;
 pub use include::utils::arrayaccess::*;
+pub use include::utils::ascii::*; /* added by c2 */
 pub use include::utils::backend_status::*;
 pub use include::utils::builtins::*;
 pub use include::utils::cash::*;

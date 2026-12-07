@@ -439,13 +439,13 @@ G005	G	src/common	5	947	0	todo	string.c md5_common.c pg_get_line.c config_info.c
 G006	G	src/common	5	1341	0	todo	checksum_helper.c base64.c ip.c controldata_utils.c pg_prng.c
 G007	G	src/common	5	1860	0	todo	scram-common.c binaryheap.c hmac_openssl.c cryptohash_openssl.c stringinfo.c
 G008	G	src/common	4	1914	0	todo	instr_time.c unicode_case.c unicode_category.c compression.c
-G009	G	src/common	3	1937	0	todo	encnames.c unicode_norm.c hashfn.c
+G009	G	src/common	3	1937	1	partial	encnames.c unicode_norm.c hashfn.c
 G010	G	src/common	3	2266	0	todo	exec.c file_utils.c f2s.c
-G011	G	src/common	2	1836	0	todo	pg_lzcompress.c parse_manifest.c
-G012	G	src/common	2	2315	0	todo	d2s.c saslprep.c
+G011	G	src/common	2	1836	1	partial	pg_lzcompress.c parse_manifest.c
+G012	G	src/common	2	2315	1	partial	d2s.c saslprep.c
 G013	G	src/common	1	1346	0	todo	blkreftable.c
-G014	G	src/common	1	2024	0	todo	wchar.c
-G015	G	src/common	1	2579	0	todo	jsonapi.c
+G014	G	src/common	1	2024	1	done	wchar.c
+G015	G	src/common	1	2579	1	done	jsonapi.c
 G016	G	src/port	5	257	1	partial	qsort.c quotes.c pgsleep.c pgstrsignal.c noblock.c
 G017	G	src/port	5	445	0	todo	explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c pgcheckdir.c pgstrcasecmp.c
 G018	G	src/port	5	789	0	todo	pg_getopt_ctx.c pg_numa.c pg_crc32c_armv8_choose.c pgmkdirp.c pg_strong_random.c

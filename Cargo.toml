@@ -220,6 +220,7 @@ unexpected_cfgs = { level = "deny", check-cfg = [
     'cfg(EXEC_MERGEJOINDEBUG)',
     'cfg(EXEC_NESTLOOPDEBUG)',
     'cfg(FDDEBUG)',
+    'cfg(FORCE_JSON_PSTACK)',
     'cfg(FSDB)',
     'cfg(GEQO_DEBUG)',
     'cfg(HASH_STATISTICS)',

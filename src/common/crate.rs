@@ -12,4 +12,9 @@
 
 #![no_std]
 
+pub mod encnames;
+pub mod jsonapi;
+pub mod parse_manifest;
 pub mod percentrepl;
+pub mod saslprep;
+pub mod wchar;

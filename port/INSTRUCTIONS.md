@@ -104,8 +104,10 @@ These were given in so many words and hold until the owner changes them.
 Update this section at every commit.
 
 **Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
-last commit landed 2 files, `pl_comp.c` and `pl_funcs.c` of `plpgsql`
-(only `pl_exec.c` is still C there). The one before it landed 25
+last commit landed 5 shared files of `src/common` (`jsonapi.c`,
+`parse_manifest.c`, `wchar.c`, `encnames.c`, `saslprep.c`). The one
+before it landed 2 files, `pl_comp.c` and `pl_funcs.c` of `plpgsql`
+(only `pl_exec.c` is still C there). The one before that landed 25
 files, the first ones that frontend programs
 compile too (the C file stays for them: `port/RULES.md` section 13,
 `port/shared-c.tsv`, `port/tools/shared-c-check.py`, `land.py
@@ -128,7 +130,7 @@ twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**832 of 901 C files** are Rust, 96% of the lines (the total went
+**837 of 901 C files** are Rust, 97% of the lines (the total went
 901, 902, 906 and back to 901: `guc_tables.c` and the four Linux-only
 files were never counted, and five files that are not the server's,
 `zic.c` and four frontend-only ones, have left the count; "What the
@@ -305,7 +307,7 @@ error, so a run across a merge proves nothing.
 **Linux.** This commit's tree was run through the Linux check **before**
 it was committed (the staged tree put into the Linux worktree with `git
 read-tree -u --reset <tree>`), after its gate, not beside it; so were the
-twenty-six commits before it. Two ports of this stretch have a C-variadic
+twenty-seven commits before it. Two ports of this stretch have a C-variadic
 function that hands its `va_list` on (`port/RULES.md`, sections 3 and
 4), and no suite reaches either, so each got a check of its own in the
 Linux container, run on the pristine build's volume
@@ -344,30 +346,45 @@ against the Linux check's own build volume, read-only.
 hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
-**In flight when this was written** (2026-12-06, after the commit of
-the first shared files; `.git/oxigres-reports/threads.txt` has every
-thread id, tree and verdict, and a job that is not listed there as
-reported has to be started again).
-`plpgsql`: `pl_exec.c` is
-done in three parts on one tree, nothing of it landing before part 3:
-part 1 (`pe1`) is written and reviewed "take" (`pe1-review.md`), part 2
-(`pe2`) is with a porter on part 1's tree, part 3 follows on part 2's.
-Shared files (71 left, all of them): eleven jobs on the tree
-`76c7cb46bf33225b99485dcd14e440990dbd4bc8` (the rule as it was merged,
-on B67; pinned as `refs/oxigres/pending/s1b-interim`); briefs in
-`session-tools` (`shared-common.txt`, `brief-<job>.txt`). With porters:
-`pt1` (`snprintf.c`, `path.c`, `strerror.c`, the sorts), `xr`
-(`xlogreader.c`), `c1` (`jsonapi.c`, `parse_manifest.c`), `c2`
-(`wchar.c`, `encnames.c`, `saslprep.c`), `c3` (twelve small files of
-`src/common`), `c4` (`d2s.c`, `f2s.c`, `pg_lzcompress.c`, `pg_prng.c`,
-`binaryheap.c`, `instr_time.c`), `c5` (`blkreftable.c` and eight file
-and compression utilities). Not started: `c6` (ten files of
-`src/common`), `pt2` (the CPU- and platform-chosen files of `src/port`
-and the three only Linux compiles), `pt3` (twelve of `src/port`), `lt`
-(`localtime.c`): start them as slots free. Each job's tree is taken
-with the interim tree as the ancestor (`take.py 76c7cb46... <tree>`);
-`postmerge.py` unites the sorted lists.
-Trees pinned under `refs/oxigres/pending/`: `s1b-interim`, `pe1`.
+**In flight when this was written** (2026-12-06, late, after the
+commit of five shared files of `src/common`;
+`.git/oxigres-reports/threads.txt` has every thread id, tree and
+verdict, and a job that is not listed there as reported has to be
+started again; a thread that the model's rate limit stopped is resumed
+with `t3_thread_send`, mode `auto`: it happened to all eight on
+2026-12-06).
+`plpgsql`: `pl_exec.c` is done in three parts on one tree, nothing of it
+landing before part 3: parts 1 and 2 are written and reviewed "take"
+(`pe1-review.md`, `pe2-review.md`; trees pinned `pe1`, `pe2`); part 3
+(`pe3`), which removes the seam and lands the file, is with a porter on
+part 2's tree. At the merge: `crate.rs` list, `elog.rs` twins (both
+blocks), the `exports.txt` comment; then the Linux check and the
+module's side-by-side run on the merged tree.
+Shared files (64 left, all of them), each job on the tree
+`76c7cb46bf33225b99485dcd14e440990dbd4bc8` (pinned `s1b-interim`),
+taken with it as the ancestor (`take.py 76c7cb46... <tree>`, then
+`postmerge.py`). REVIEWED "take", to be merged next as one batch (28
+files): `pt1` (`snprintf.c`, `path.c`, `strerror.c`, `qsort.c`,
+`qsort_arg.c`, `bsearch_arg.c`), `xr` (`xlogreader.c`), `c5`
+(`blkreftable.c` and eight file and compression utilities), `c3`
+(twelve small files of `src/common`, with a new `sigsetjmp_into` form).
+Their reviews say what the merge needs by hand: `pt1-review.md` section
+5 (`manual_cfgs.h` loses one `#endif` in a union: it goes right after
+x1's `IORING_SETUP_NO_MMAP` block, NOT at the end; `libc.rs` blocks
+each need their own closing brace; `EDEADLK` twice), `xr-review.md`
+sections 3 and 5 and `c3-review.md` section 5 (`pg_vsnprintf` is
+declared by all three: pt1's stays; the exact merged
+`src/common/build.rs`, which c2, c3 and c4 each extend;
+`pg_wchar.rs` twins of c2 and c3; the tested tightening of
+`try-audit.py`; two RULES sentences from xr's review). With a reviewer:
+`c4` (`d2s.c`, `f2s.c`, `pg_lzcompress.c`, `pg_prng.c`, `binaryheap.c`,
+`instr_time.c`). With porters: `c6` (ten files of `src/common`), `pt3`
+(twelve of `src/port`), `pt2` (the CPU- and platform-chosen files of
+`src/port` and the three only Linux compiles), `lt` (`localtime.c`).
+Review briefs follow `session-tools/shared-review-common.txt` plus a
+short brief per job.
+Trees pinned under `refs/oxigres/pending/`: `s1b-interim`, `pe1`,
+`pe2`, `pt1`, `xr`, `c3`, `c4`, `c5`.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
@@ -444,7 +461,8 @@ B66 = `e24af46f668b636c6106c0c2e5ff26745374d0f2` (commit `9e93bfba94`),
 B67 = `3419dd8bbee8beec2322348466760586a1d44271` (commit `9aa6cd50a5`),
 B68 = `cabc72c546d0945ede8e6e63bd70250d4a35c5a2` (commit `6c444fc7c4`),
 B69 = `ae269bbf35e53c5307cd92cd6d73069062d306e5` (commit `d5feedc2ce`),
-B70 = `e6999d7b461d7ddff68f85618f6a50f7728ed0f1` (commit `b357ad991e`).
+B70 = `e6999d7b461d7ddff68f85618f6a50f7728ed0f1` (commit `b357ad991e`),
+B71 = `8687a4a6f1382fe005a4552167e0f2f7bdf5c00f` (commit `48b4f9fc5d`).
 A porter started after this commit starts from this commit's tree
 (`git rev-parse 'HEAD^{tree}'`).
 

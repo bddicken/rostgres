@@ -343,6 +343,10 @@ behaviour is defined, including the ones that look like accidents.
   any other. `port/tools/try-audit.py`, `const-audit.py` and `postmerge.py`
   name the directories they scan: a crate in a new place is added there in
   the same change.
+  A crate that also needs generation steps (`be_common`) has its own
+  `build.rs` that repeats `config_cfgs.rs`'s cfg block exactly and calls
+  each translator (`src/common/unicode/mbinterval_to_rust.rs`), as the
+  conversion modules' build scripts call `map_to_rust.rs`.
 - A message whose format is a variable in the C (`errmsg(errormsg, relname)`
   in `pg_publication.c`) calls the C `errmsg()` directly, since the
   `errmsg!` macro takes a literal and checks it at compile time. Say in a

@@ -5,8 +5,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-# pg_config.h's symbols as cfgs
-build = "../pg_sys/config_cfgs.rs"
+# pg_config.h's symbols as cfgs, and the generated tables (build.rs)
+build = "build.rs"
 
 [lib]
 path = "crate.rs"

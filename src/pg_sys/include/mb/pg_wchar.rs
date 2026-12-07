@@ -208,3 +208,26 @@ pub unsafe fn CHECK_ENCODING_CONVERSION_ARGS(
         destencoding,
     )
 }
+
+/* added by c2 */
+
+/// SJIS validation macros
+///
+/// `#define ISSJISHEAD(c) (((c) >= 0x81 && (c) <= 0x9f) || ((c) >= 0xe0 && (c) <= 0xfc))`
+///
+/// The macro takes any integer; its one caller (wchar.c) passes an
+/// `unsigned char`, which is promoted to int for the comparisons.  The
+/// value is a `||` of comparisons, so 0 or 1, and the caller uses it as a
+/// truth value (port/RULES.md section 4).
+#[inline(always)]
+pub fn ISSJISHEAD(c: c_uchar) -> bool {
+    (c as c_int >= 0x81 && c as c_int <= 0x9f) || (c as c_int >= 0xe0 && c as c_int <= 0xfc)
+}
+
+/// `#define ISSJISTAIL(c) (((c) >= 0x40 && (c) <= 0x7e) || ((c) >= 0x80 && (c) <= 0xfc))`
+///
+/// As ISSJISHEAD.
+#[inline(always)]
+pub fn ISSJISTAIL(c: c_uchar) -> bool {
+    (c as c_int >= 0x40 && c as c_int <= 0x7e) || (c as c_int >= 0x80 && c as c_int <= 0xfc)
+}

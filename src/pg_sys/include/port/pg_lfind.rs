@@ -165,3 +165,72 @@ pub unsafe fn pg_lfind32(key: uint32, base: *const uint32, nelem: uint32) -> boo
         pg_lfind32_one_by_one_helper(key, base, nelem)
     }
 }
+
+/* added by c1 */
+
+/// pg_lfind8
+///
+/// Return true if there is an element in 'base' that equals 'key', otherwise
+/// return false.
+///
+/// `tail_idx = nelem & ~(sizeof(Vector8) - 1)` is computed in size_t and
+/// converted to uint32, as in C.
+#[inline(always)]
+pub unsafe fn pg_lfind8(key: uint8, base: *const uint8, nelem: uint32) -> bool {
+    let mut i: uint32;
+
+    /* round down to multiple of vector length */
+    let tail_idx: uint32 = (nelem as usize & !(core::mem::size_of::<Vector8>() - 1)) as uint32;
+    let mut chunk: Vector8 = core::mem::zeroed(); /* uninitialized in the C */
+
+    i = 0;
+    while i < tail_idx {
+        vector8_load(&raw mut chunk, base.add(i as usize));
+        if vector8_has(chunk, key) {
+            return true;
+        }
+        i += core::mem::size_of::<Vector8>() as uint32;
+    }
+
+    /* Process the remaining elements one at a time. */
+    while i < nelem {
+        if key == *base.add(i as usize) {
+            return true;
+        }
+        i += 1;
+    }
+
+    false
+}
+
+/// pg_lfind8_le
+///
+/// Return true if there is an element in 'base' that is less than or equal to
+/// 'key', otherwise return false.
+#[inline(always)]
+pub unsafe fn pg_lfind8_le(key: uint8, base: *const uint8, nelem: uint32) -> bool {
+    let mut i: uint32;
+
+    /* round down to multiple of vector length */
+    let tail_idx: uint32 = (nelem as usize & !(core::mem::size_of::<Vector8>() - 1)) as uint32;
+    let mut chunk: Vector8 = core::mem::zeroed(); /* uninitialized in the C */
+
+    i = 0;
+    while i < tail_idx {
+        vector8_load(&raw mut chunk, base.add(i as usize));
+        if vector8_has_le(chunk, key) {
+            return true;
+        }
+        i += core::mem::size_of::<Vector8>() as uint32;
+    }
+
+    /* Process the remaining elements one at a time. */
+    while i < nelem {
+        if *base.add(i as usize) <= key {
+            return true;
+        }
+        i += 1;
+    }
+
+    false
+}

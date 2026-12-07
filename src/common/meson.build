@@ -64,7 +64,12 @@ endif
 # would, for port/tools/shared-c-check.py (src/backend/meson.build) only:
 # nothing links it.  port/tools/land.py adds to this list.
 common_sources_rust = [
+  'encnames.c',
+  'jsonapi.c',
+  'parse_manifest.c',
   'percentrepl.c',
+  'saslprep.c',
+  'wchar.c',
 ]
 
 common_kwlist = custom_target('kwlist',

@@ -910,7 +910,7 @@ src/common/controldata_utils.c	c	284	69	78.3	55.9
 src/common/cryptohash.c	not-built	273						
 src/common/cryptohash_openssl.c	c	390	129	60.5	45.0			
 src/common/d2s.c	c	1076	379	94.5	90.7			
-src/common/encnames.c	c	592	73	83.6	58.1			
+src/common/encnames.c	ported	592	73	83.6	58.1			TEST: side by side (c2). Ported whole; the C stays for the frontend programs (port/shared-c.tsv); the designated-initializer tables are built at compile time with the unnamed PG_UNUSED_1 slot zero. C (c_) and Rust (r_) in one module in the 19.0 server, macOS arm64 and Linux arm64: pg_char_to_encoding, pg_valid_client_encoding and pg_valid_server_encoding on 650,000 names (every table, official and gettext name in upper, lower and random case, every prefix, punctuation and high-bit bytes inserted, padded to 60-70 bytes, every first byte, random strings, NULL, empty) under 8 LC_CTYPE locales on macOS (C, UTF-8, ISO8859-1/9, KOI8-R, SJIS) and C/C.utf8 on Linux; the other functions for encodings -5..49 and INT_MIN/INT_MAX; both exported tables entry by entry. All identical; C against C first. Coverage of the C: 98.8% of lines (the unreachable second PG_VALID_FE_ENCODING test). Planted: 3; caught 1 (lower bound of A-Z); the signedness of key[0] and the upper bound 'Z' are unobservable (no table name has a high-bit or 'z' character).
 src/common/exec.c	c	713	122	77.0	50.9			
 src/common/f2s.c	c	803	299	95.7	88.7			
 src/common/fe_memutils.c	frontend	363	140	62.1	45.8			
@@ -921,14 +921,14 @@ src/common/hmac.c	not-built	330
 src/common/hmac_openssl.c	c	373	129	44.2	21.7			
 src/common/instr_time.c	c	424	18	100.0	75.0			
 src/common/ip.c	c	265	98	78.6	53.3			
-src/common/jsonapi.c	c	2579	1035	79.0	67.4			
+src/common/jsonapi.c	ported	2579	1035	79.0	67.4			TEST: side by side (c1). Ported whole, the server's side (neither FRONTEND nor JSONAPI_USE_PQEXPBUFFER); the C stays for the frontend programs (port/shared-c.tsv). C (19.0, c_, compiled with the server's flags) and Rust (r_) in one module in the 19.0 server, palloc/palloc0/repalloc/pfree/pstrdup/makeStringInfo/initStringInfo/resetStringInfo/destroyStringInfo/psprintf of both sides logged and compared: 6,091,000 cases identical, C against C first. Compared: every field of the JsonLexContext after each json_lex token (offsets, line, strval, partial token); pg_parse_json with every semantic action and the lexer's state at each call (need_escapes, owned tokens, given or palloc'd context, random subsets of callbacks, nullSemAction, a callback failing at the Nth call, json_count_array_elements from array_start); pg_parse_json_incremental fed every fixed chunk size, every single split point, random splits with empty chunks; json_errdetail of codes 0-29; IsValidJsonNumber. Inputs: every byte value after 49 lexer-state prefixes x 12 suffixes, every string of 1-4 bytes over a 24-byte alphabet, the 2,869 JSON documents of the tree's tests, 15,000 generated/mutated documents, nesting up to 7,000 (limit 6,400) and 100,000; UTF8, LATIN1, EUC_JP, SQL_ASCII databases; ten input encodings. Coverage of the C copy: lines 95.5%, branches 90.2%; not reached: the out-of-memory returns (the server's palloc does not return NULL), the Assert(false) arms, JSON_PARSE_OBJECT_COMMA. Planted 8: 7 caught, 1 equivalent. RD parser depth before 'stack depth limit exceeded' (exempt) in the test module: arrays 16,330 both, objects C 16,330, Rust 14,516. Not run on Linux.
 src/common/keywords.c	not-built	48						
 src/common/kwlookup.c	c	85	22	100.0	100.0			
 src/common/link-canary.c	c	36	2	100.0				
 src/common/logging.c	frontend	364	164	67.7	51.5			
 src/common/md5.c	not-built	436						
 src/common/md5_common.c	c	173	56	58.9	35.0			
-src/common/parse_manifest.c	c	949	416	96.4	86.0			
+src/common/parse_manifest.c	ported	949	416	96.4	86.0			TEST: side by side (c1). Ported whole as the server compiles it, which is WITH FRONTEND (the C includes postgres_fe.h): Assert() is the C library's assert(); the C stays for the frontend programs (port/shared-c.tsv). Same module as jsonapi (whose own c_/r_ pair each side calls): 246 manifests (a real one from pg_basebackup; versions 1 and 2; every checksum algorithm and bad ones; each file and WAL-range field deleted, duplicated or given 10-25 wrong values; encoded paths; bad, short and missing checksums; no final newline; wrong top-level shapes), each parsed whole, in one chunk, in random chunkings, split at every line end, and with 20 mutations: every callback's arguments, every error_cb message and the allocation log identical, 28,971 cases, C against C first. Coverage of the C copy: lines 97.4%, branches 93.6%; not reached: cryptohash failure paths and failures no input reaches (manifest ended unexpectedly, unexpected array end, no checksum). Planted 2: both caught. Upstream: pg_combinebackup and pg_basebackup's incremental tests reach it in the server. Not run on Linux.
 src/common/percentrepl.c	ported	137	35	80.0	50.0			TEST: side by side (s1). Ported whole, the server's side of #ifdef FRONTEND; the C stays for the frontend programs (port/shared-c.tsv). C (19.0, c_) and Rust (r_) in one module in the 19.0 server: 300,000 random calls (instr up to 40 bytes, '%'-heavy for a third, letters spec with repeats and '%', 8 values of which 1 in 7 NULL, 4 parameter names): result string, its chunk size, and for the 198,090 errors elevel, SQLSTATE, message, detail, detail_log, hint, context, funcname, domain, cursor positions: identical; C against C first. Planted: SQLSTATE of the 'ends unexpectedly' error changed: caught (1,657 of 50,000 differ).
 src/common/pg_get_line.c	c	180	41	73.2	65.2			
 src/common/pg_lzcompress.c	c	887	179	91.6	84.6			
@@ -938,7 +938,7 @@ src/common/psprintf.c	c	148	31	87.1	44.4
 src/common/relpath.c	c	222	78	94.9	81.2			
 src/common/restricted_token.c	frontend	174	2	100.0				
 src/common/rmtree.c	c	132	50	76.0	66.7			
-src/common/saslprep.c	c	1239	131	88.5	69.5			
+src/common/saslprep.c	ported	1239	131	88.5	69.5			TEST: side by side (c2). Ported whole, the server's side of #ifdef FRONTEND (palloc/pfree); the C stays for the frontend programs (port/shared-c.tsv). C (c_) and Rust (r_) in one module in the 19.0 server, macOS arm64 and Linux arm64, unicode_normalize the server's: every code point 0..0x1FFFFF alone, 410,000 seeded strings mixing the RFC 3454 classes (spaces, mapped to nothing, prohibited, unassigned, RandALCat first/last, LCat, combining, NFKC compatibility characters) up to 6,000 code points, a sixth with invalid UTF-8, the empty string, and the 256 MB string at the MaxAllocSize boundary: return code, output, the palloc/pfree sequence with sizes, and the context's memory, all identical; C against C first. Coverage of the C: 96.6% of lines (the NULL-allocation paths, which the backend cannot take). Planted: 3 of 3 caught (return code, wrong table, allocation size).
 src/common/scram-common.c	c	329	135	74.8	42.3			
 src/common/sha1.c	not-built	369						
 src/common/sha2.c	not-built	1018						
@@ -950,7 +950,7 @@ src/common/unicode_category.c	c	501	209	54.1	41.2
 src/common/unicode_norm.c	c	653	239	93.3	81.4			
 src/common/username.c	c	87	22	72.7	33.3			
 src/common/wait_error.c	c	148	47	57.4	48.6			
-src/common/wchar.c	c	2024	891	79.2	66.4			
+src/common/wchar.c	ported	2024	891	79.2	66.4			TEST: side by side (c2). Ported whole (no #ifdef FRONTEND in it); the C stays for the frontend programs (port/shared-c.tsv). ucs_wcwidth's tables are the checked-in headers translated at build time (src/common/build.rs, unicode/mbinterval_to_rust.rs), byte-identical to the C compiler's. C (19.0, c_) and Rust (r_) in one module in the 19.0 server, macOS arm64 and Linux arm64: every function of the 49 encoding numbers tried (the 42, PG_UNUSED_1 and invalid ones) over every 1- and 2-byte string (two pad patterns), 3-byte strings by lead byte, 4-byte for the multibyte encodings (2.36 billion comparisons), mb2wchar output arrays at every length; 22 million on random mixed strings up to 1 kB truncated at every length and from every offset (the UTF-8 fast path included); wchar2mb 3.4 million; dsplen and verifymbstr of every code point to 0x1FFFFF; pg_utf8_islegal 65 million; max_length and set_invalid with Asserts caught on both sides; the table's slots (rustc merges identical bodies: 116 slot pairs share an address only in Rust; nothing compares them). All identical; C against C first. Coverage of the C: all lines, 99.3% of branches (the two Asserts of the fast path's backtrack never fail). Planted: 5 of 5 caught (branch, boundary, table value, generated-table use, fast-path stride).
 src/common/unicode/case_test.c	not-built	382						
 src/common/unicode/category_test.c	not-built	237						
 src/common/unicode/norm_test.c	not-built	86						

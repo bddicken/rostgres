@@ -270,6 +270,7 @@
 #include "common/relpath.h"
 #include "common/saslprep.h"
 #include "common/scram-common.h"
+#include "common/sha1.h"
 #include "common/sha2.h"
 #include "common/shortest_dec.h"
 #include "common/string.h"

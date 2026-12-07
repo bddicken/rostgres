@@ -1,11 +1,9 @@
 # Copyright (c) 2022-2026, PostgreSQL Global Development Group
 
-# pl_comp.c, pl_funcs.c, pl_handler.c and pl_scanner.c are Rust, in the
-# crate mod_plpgsql of this directory (port/RULES.md, section 12), built
-# by plpgsql_rust below.
-plpgsql_sources = files(
-  'pl_exec.c',
-)
+# pl_comp.c, pl_exec.c, pl_funcs.c, pl_handler.c and pl_scanner.c are
+# Rust, in the crate mod_plpgsql of this directory (port/RULES.md,
+# section 12), built by plpgsql_rust below.
+plpgsql_sources = []
 
 pl_gram = custom_target('gram',
   input: 'pl_gram.y',
@@ -64,7 +62,7 @@ if host_system == 'windows'
     '--FILEDESC', 'PL/pgSQL - procedural language',])
 endif
 
-# pl_handler.rs uses PG_TRY.
+# pl_exec.rs and pl_handler.rs use PG_TRY.
 plpgsql_sources += rust_mod_try_sources
 
 plpgsql_link_args = pg_rust_mod_link_args['plpgsql'] + {'link_with': plpgsql_rust}

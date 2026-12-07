@@ -172,6 +172,7 @@ endif
 # what it takes from the Rust (_srv_c).
 pgport_sources_split = {}
 pgport_sources_rust_count = 0
+pgport_sources_srv_count = 0
 foreach listname, sources : {'': pgport_sources} + pgport_sources_cflags
   srv = []
   srv_c = []
@@ -184,6 +185,12 @@ foreach listname, sources : {'': pgport_sources} + pgport_sources_cflags
   endforeach
   pgport_sources_split += {listname: {'_srv': srv, '_srv_c': srv_c}}
   pgport_sources_rust_count += srv_c.length()
+  # (a generated header in a list is not a file to compile)
+  foreach f : srv
+    if fs.name(f).endswith('.c')
+      pgport_sources_srv_count += 1
+    endif
+  endforeach
 endforeach
 
 # Build pgport once for backend, once for use in frontend binaries, and once
@@ -206,8 +213,14 @@ pgport_variants = {
 }
 
 foreach name, opts : pgport_variants
-  # (an empty static library is an error on macOS)
+  # (an empty static library is an error on macOS).  Once every file the
+  # server compiles from this directory is Rust, there is no
+  # libpgport_srv: pgport_srv is then an empty list, as common_srv is
+  # (src/common/meson.build).
   if name == '_srv_c' and pgport_sources_rust_count == 0
+    continue
+  endif
+  if name == '_srv' and pgport_sources_srv_count == 0
     continue
   endif
 
@@ -244,7 +257,7 @@ foreach name, opts : pgport_variants
   pgport += {name: lib}
 endforeach
 
-pgport_srv = pgport['_srv']
+pgport_srv = pgport.get('_srv', [])
 pgport_srv_c = pgport.get('_srv_c', [])
 pgport_static = pgport['']
 pgport_shlib = pgport['_shlib']

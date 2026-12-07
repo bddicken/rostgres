@@ -64,22 +64,29 @@ endif
 # would, for port/tools/shared-c-check.py (src/backend/meson.build) only:
 # nothing links it.  port/tools/land.py adds to this list.
 common_sources_rust = [
+  'archive.c',
   'base64.c',
   'binaryheap.c',
   'blkreftable.c',
   'checksum_helper.c',
   'compression.c',
+  'config_info.c',
   'controldata_utils.c',
+  'cryptohash_openssl.c',
   'd2s.c',
   'encnames.c',
+  'exec.c',
   'f2s.c',
   'file_perm.c',
   'file_utils.c',
   'hashfn.c',
+  'hmac_openssl.c',
   'instr_time.c',
+  'ip.c',
   'jsonapi.c',
   'keywords.c',
   'kwlookup.c',
+  'link-canary.c',
   'md5_common.c',
   'parse_manifest.c',
   'percentrepl.c',
@@ -91,11 +98,14 @@ common_sources_rust = [
   'relpath.c',
   'rmtree.c',
   'saslprep.c',
+  'scram-common.c',
   'string.c',
   'stringinfo.c',
   'unicode_case.c',
   'unicode_category.c',
   'unicode_norm.c',
+  'username.c',
+  'wait_error.c',
   'wchar.c',
 ]
 
@@ -131,6 +141,26 @@ config_info_cflags = [
   '-DVAL_LIBS="@0@"'.format(var_libs),
 ]
 
+# The same values for config_info.c's Rust port (config_info.rs), which the
+# server links (port/DECISIONS.md, 3): a Rust file in the build directory,
+# written from the same variables, each value the bytes the C compiler
+# reads from its -D"..." literal above.  oxigres_rust_depends
+# (src/backend/meson.build) holds it, so that it exists before cargo runs.
+config_info_vals_rs = custom_target('config_info_vals_rs',
+  output: 'config_info_vals.rs',
+  depend_files: files('../tools/gen_config_info_vals.py'),
+  command: [python, files('../tools/gen_config_info_vals.py'), '@OUTPUT@',
+    'VAL_CC=' + var_cc,
+    'VAL_CPPFLAGS=' + var_cppflags,
+    'VAL_CFLAGS=' + var_cflags,
+    'VAL_CFLAGS_SL=' + var_cflags_sl,
+    'VAL_LDFLAGS=' + var_ldflags,
+    'VAL_LDFLAGS_EX=' + var_ldflags_ex,
+    'VAL_LDFLAGS_SL=' + var_ldflags_sl,
+    'VAL_LIBS=' + var_libs,
+  ],
+)
+
 # Some files need to be built with different cflags. The different sets are
 # defined here.
 common_cflags = {
@@ -146,6 +176,7 @@ common_sources_cflags = {
 # what it takes from the Rust (_srv_c).
 common_sources_split = {}
 common_sources_rust_count = 0
+common_sources_srv_count = 0
 foreach listname, sources : {'': common_sources} + common_sources_cflags
   srv = []
   srv_c = []
@@ -158,6 +189,12 @@ foreach listname, sources : {'': common_sources} + common_sources_cflags
   endforeach
   common_sources_split += {listname: {'_srv': srv, '_srv_c': srv_c}}
   common_sources_rust_count += srv_c.length()
+  # (a generated header in a list is not a file to compile)
+  foreach f : srv
+    if fs.name(f).endswith('.c')
+      common_sources_srv_count += 1
+    endif
+  endforeach
 endforeach
 
 
@@ -228,8 +265,14 @@ pgcommon_variants = {
 }
 
 foreach name, opts : pgcommon_variants
-  # (an empty static library is an error on macOS)
+  # (an empty static library is an error on macOS).  Once every file the
+  # server compiles from this directory is Rust, there is no
+  # libpgcommon_srv: common_srv is then an empty list, which the server's
+  # link and shared_c_check take as "no library".
   if name == '_srv_c' and common_sources_rust_count == 0
+    continue
+  endif
+  if name == '_srv' and common_sources_srv_count == 0
     continue
   endif
 
@@ -273,7 +316,7 @@ foreach name, opts : pgcommon_variants
   pgcommon += {name: lib}
 endforeach
 
-common_srv = pgcommon['_srv']
+common_srv = pgcommon.get('_srv', [])
 common_srv_c = pgcommon.get('_srv_c', [])
 common_shlib = pgcommon['_shlib']
 common_static = pgcommon['']

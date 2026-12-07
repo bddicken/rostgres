@@ -12,22 +12,32 @@
 
 #![no_std]
 
+pub mod archive;
 pub mod base64;
 pub mod binaryheap;
 pub mod blkreftable;
 pub mod checksum_helper;
 pub mod compression;
+pub mod config_info;
 pub mod controldata_utils;
+#[cfg(USE_OPENSSL)]
+pub mod cryptohash_openssl;
 pub mod d2s;
 pub mod encnames;
+pub mod exec;
 pub mod f2s;
 pub mod file_perm;
 pub mod file_utils;
 pub mod hashfn;
+#[cfg(USE_OPENSSL)]
+pub mod hmac_openssl;
 pub mod instr_time;
+pub mod ip;
 pub mod jsonapi;
 pub mod keywords;
 pub mod kwlookup;
+#[path = "link-canary.rs"]
+pub mod link_canary;
 pub mod md5_common;
 pub mod parse_manifest;
 pub mod percentrepl;
@@ -39,11 +49,15 @@ pub mod psprintf;
 pub mod relpath;
 pub mod rmtree;
 pub mod saslprep;
+#[path = "scram-common.rs"]
+pub mod scram_common;
 pub mod string;
 pub mod stringinfo;
 pub mod unicode_case;
 pub mod unicode_category;
 pub mod unicode_norm;
+pub mod username;
+pub mod wait_error;
 pub mod wchar;
 
 // Twins of the private headers that d2s.c and f2s.c include from this

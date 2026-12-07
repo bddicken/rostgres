@@ -1,8 +1,8 @@
-//! The loadable module `plpgsql` (PL/pgSQL), being ported from C.
+//! The loadable module `plpgsql` (PL/pgSQL), ported from C.
 //!
 //! A static library that Meson links into the module `plpgsql`, with the
 //! exports listed in exports.txt (port/RULES.md, section 12), beside the
-//! module's files that are still C and the bison-generated `pl_gram.c`.
+//! bison-generated `pl_gram.c` (and `pg_rust_try.c`).
 //! The Rust and the C call each other by their symbols inside the module;
 //! the export list hides every symbol that 19.0's module does not export.
 //!
@@ -29,6 +29,7 @@ pg_sys::pg_panic_handler!();
 pub extern "C" fn rust_eh_personality() {}
 
 pub mod pl_comp;
+pub mod pl_exec;
 pub mod pl_funcs;
 pub mod pl_handler;
 pub mod pl_scanner;

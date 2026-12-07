@@ -2,8 +2,7 @@
 # Pg_magic_func (PG_MODULE_MAGIC_EXT), _PG_init, for each
 # PG_FUNCTION_INFO_V1 the function and its pg_finfo_ record function, and
 # the functions plpgsql.h declares PGDLLEXPORT, for instrumentation
-# plugins (of the last seven, plpgsql_exec_get_datum_type is still C, in
-# pl_exec.c).  The numbers are ignored except on Windows
+# plugins.  The numbers are ignored except on Windows
 # (src/tools/gen_export.pl).
 Pg_magic_func 1
 _PG_init 2

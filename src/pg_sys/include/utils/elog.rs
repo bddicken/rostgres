@@ -686,3 +686,27 @@ unsafe extern "C" {
 pub unsafe fn sigsetjmp_into<F: FnMut()>(jmpbuf: *mut c_void, mut body: F) -> bool {
     pg_rust_sigsetjmp_into(jmpbuf, Some(pg_try_body::<F>), (&raw mut body).cast())
 }
+
+/* added by pe1 */
+
+/// ```c
+/// /* These macros depend on the fact that '0' becomes a zero in PGSIXBIT */
+/// #define ERRCODE_TO_CATEGORY(ec)  ((ec) & ((1 << 12) - 1))
+/// ```
+///
+/// Every caller passes an int (an `ErrorData.sqlerrcode` or a condition's
+/// `sqlerrstate`), so the twin computes in int, as the C does for them.
+#[inline(always)]
+pub fn ERRCODE_TO_CATEGORY(ec: c_int) -> c_int {
+    ec & ((1 << 12) - 1)
+}
+
+/// ```c
+/// #define ERRCODE_IS_CATEGORY(ec)  (((ec) & ~((1 << 12) - 1)) == 0)
+/// ```
+///
+/// The C's `==` gives an int that is 0 or 1; the twin returns it as a bool.
+#[inline(always)]
+pub fn ERRCODE_IS_CATEGORY(ec: c_int) -> bool {
+    (ec & !((1 << 12) - 1)) == 0
+}

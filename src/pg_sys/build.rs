@@ -1486,6 +1486,25 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // USE_ZSTD): <zstd.h>
     "ZSTD_maxCLevel",
     "ZSTD_minCLevel",
+    // added by c6
+    // common/username.c: getpwuid() from <pwd.h> (system_headers.h)
+    "getpwuid",
+    // common/exec.c: realpath() from <stdlib.h> (`realpath$DARWIN_EXTSN`
+    // on macOS), R_OK and X_OK from <unistd.h> for access(), LC_ALL from
+    // <locale.h>
+    "realpath",
+    "R_OK",
+    "X_OK",
+    "LC_ALL",
+    // common/ip.c: getnameinfo() from <netdb.h>; EAI_FAIL (4 on macOS, -4
+    // in glibc) and EAI_MEMORY (6 on macOS, -10 in glibc)
+    "getnameinfo",
+    "EAI_FAIL",
+    "EAI_MEMORY",
+    // common/exec.c, under EXEC_BACKEND: personality() and
+    // ADDR_NO_RANDOMIZE from <sys/personality.h> (Linux; system_headers.h)
+    "personality",
+    "ADDR_NO_RANDOMIZE",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1847,6 +1866,12 @@ const CONFIG_CFGS: &[&str] = &[
     // port/strerror.c: which strerror_r() the platform has, if any
     "HAVE_STRERROR_R",
     "STRERROR_R_INT",
+    // added by c6
+    // common/exec.c: pg_disable_aslr() (under EXEC_BACKEND) uses
+    // personality() or procctl(), and system_headers.h includes
+    // <sys/personality.h> under the first
+    "HAVE_SYS_PERSONALITY_H",
+    "HAVE_SYS_PROCCTL_H",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2318,6 +2343,26 @@ const OPENSSL_ALLOWLIST: &[&str] = &[
     "X509_V_FLAG_CRL_CHECK",
     "X509_V_FLAG_CRL_CHECK_ALL",
     "X509_verify_cert_error_string",
+    // added by c6
+    // common/cryptohash_openssl.c: <openssl/evp.h> (EVP_MD_CTX_create and
+    // EVP_MD_CTX_destroy are twins)
+    "EVP_DigestFinal_ex",
+    "EVP_DigestInit_ex",
+    "EVP_DigestUpdate",
+    "EVP_MD_CTX_free",
+    "EVP_MD_CTX_new",
+    "EVP_md5",
+    "EVP_sha1",
+    "EVP_sha224",
+    "EVP_sha384",
+    "EVP_sha512",
+    // common/hmac_openssl.c: <openssl/hmac.h>, deprecated in OpenSSL 3 and
+    // declared since pg_config.h sets OPENSSL_API_COMPAT to 1.1.1
+    "HMAC_CTX_free",
+    "HMAC_CTX_new",
+    "HMAC_Final",
+    "HMAC_Init_ex",
+    "HMAC_Update",
 ];
 
 /// Items of the C library's headers bound on glibc only (target_os linux,

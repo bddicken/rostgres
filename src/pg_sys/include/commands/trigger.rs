@@ -85,3 +85,23 @@ pub fn TRIGGER_FIRED_BY_DELETE(event: TriggerEvent) -> bool {
 pub fn TRIGGER_FIRED_AFTER(event: TriggerEvent) -> bool {
     (event & TRIGGER_EVENT_TIMINGMASK as TriggerEvent) == TRIGGER_EVENT_AFTER as TriggerEvent
 }
+
+/* added by pe1 */
+
+/// ```c
+/// #define TRIGGER_FIRED_BY_TRUNCATE(event) \
+///     (((event) & TRIGGER_EVENT_OPMASK) == TRIGGER_EVENT_TRUNCATE)
+/// ```
+#[inline(always)]
+pub fn TRIGGER_FIRED_BY_TRUNCATE(event: TriggerEvent) -> bool {
+    (event & TRIGGER_EVENT_OPMASK as TriggerEvent) == TRIGGER_EVENT_TRUNCATE as TriggerEvent
+}
+
+/// ```c
+/// #define TRIGGER_FIRED_INSTEAD(event) \
+///     (((event) & TRIGGER_EVENT_TIMINGMASK) == TRIGGER_EVENT_INSTEAD)
+/// ```
+#[inline(always)]
+pub fn TRIGGER_FIRED_INSTEAD(event: TriggerEvent) -> bool {
+    (event & TRIGGER_EVENT_TIMINGMASK as TriggerEvent) == TRIGGER_EVENT_INSTEAD as TriggerEvent
+}

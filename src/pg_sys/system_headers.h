@@ -430,3 +430,24 @@ PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 #ifdef IOMETHOD_IO_URING_ENABLED
 #include <liburing.h>
 #endif
+
+/*
+ * added by c6
+ *
+ * common/exec.c, under EXEC_BACKEND: <sys/personality.h>, under the same
+ * #ifdef, for pg_disable_aslr()'s personality(ADDR_NO_RANDOMIZE) (Linux).
+ */
+#ifdef HAVE_SYS_PERSONALITY_H
+#include <sys/personality.h>
+#endif
+
+/*
+ * common/cryptohash_openssl.c and hmac_openssl.c (added by c6): their
+ * OpenSSL headers, under USE_OPENSSL (<openssl/ssl.h> above includes all
+ * three already).
+ */
+#ifdef USE_OPENSSL
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#endif

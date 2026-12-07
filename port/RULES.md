@@ -1268,6 +1268,12 @@ its `.rs` as `ported`.
 **To reverse** (decision 3): remove the file's name from the Meson list,
 its `pub mod` line and its line of `port/shared-c.tsv`.
 
+Once every file the server compiles from `src/common` (or `src/port`)
+is Rust, Meson makes no `libpgcommon_srv` (`libpgport_srv`) at all: an
+empty static library is an error on macOS. `common_srv` (`pgport_srv`)
+is then an empty list, and the check above still compares the Rust with
+the C built for it (`libpgcommon_srv_c`).
+
 Twins of a private header of `src/common` or `src/port` that only that
 directory's files include (`ryu_common.h`, `d2s_intrinsics.h`) are private
 modules of the crate, listed after its `pub mod` lines.

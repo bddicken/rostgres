@@ -126,6 +126,8 @@ cargo = find_program('cargo')
 oxigres_rust_depends = [generated_backend_headers_stamp, backend_parser]
 # kwlist_d.rs, which src/common/keywords.rs includes
 oxigres_rust_depends += common_kwlist
+# src/common/config_info.rs includes config_info_vals.rs (src/common/meson.build)
+oxigres_rust_depends += config_info_vals_rs
 
 oxigres_backend = custom_target('oxigres_backend',
   output: 'liboxigres_backend.a',

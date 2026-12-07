@@ -1505,6 +1505,55 @@ const SYSTEM_ALLOWLIST: &[&str] = &[
     // ADDR_NO_RANDOMIZE from <sys/personality.h> (Linux; system_headers.h)
     "personality",
     "ADDR_NO_RANDOMIZE",
+    // added by pt3
+    // port/pgsleep.c: nanosleep() (<time.h>)
+    "nanosleep",
+    // port/pgstrsignal.c: strsignal() (<string.h>), under HAVE_STRSIGNAL
+    "strsignal",
+    // port/pgmkdirp.c: S_IXUSR (<sys/stat.h>), with S_IWUSR above
+    "S_IXUSR",
+    // port/pqsignal.c: sigaction() and its struct, whose handler members
+    // are reached through libc.rs's accessors (sa_handler and sa_sigaction
+    // are macros naming union members, which differ by platform); the
+    // flags; siginfo_t, whose si_pid and si_uid are macros in glibc (see
+    // libc.rs); raise(); NSIG, from which the file sizes its handler table
+    "sigaction",
+    "SA_RESTART",
+    "SA_SIGINFO",
+    "SA_NOCLDSTOP",
+    "siginfo_t",
+    "raise",
+    "NSIG",
+    // port/chklocale.c: nl_langinfo_l() (<langinfo.h>; on macOS
+    // <xlocale/_langinfo.h>, which <langinfo.h> includes); CODESET is in
+    // libc.rs, by hand: glibc declares it both as an enumerator and as a
+    // macro of the same name
+    "nl_langinfo_l",
+    "nl_item",
+    // port/pg_localeconv_r.c: localeconv_l() (macOS, <xlocale/_locale.h>
+    // from <locale.h>; under HAVE_LOCALECONV_L), and glibc's nl_langinfo()
+    // items for the members of struct lconv, the enum constants that
+    // <langinfo.h> names DECIMAL_POINT and the rest under __USE_GNU (the
+    // twins are in libc.rs, under the file's TRANSLATE_FROM_LANGINFO test)
+    "localeconv_l",
+    "__DECIMAL_POINT",
+    "__THOUSANDS_SEP",
+    "__GROUPING",
+    "__INT_CURR_SYMBOL",
+    "__CURRENCY_SYMBOL",
+    "__MON_DECIMAL_POINT",
+    "__MON_THOUSANDS_SEP",
+    "__MON_GROUPING",
+    "__POSITIVE_SIGN",
+    "__NEGATIVE_SIGN",
+    "__INT_FRAC_DIGITS",
+    "__FRAC_DIGITS",
+    "__P_CS_PRECEDES",
+    "__P_SEP_BY_SPACE",
+    "__N_CS_PRECEDES",
+    "__N_SEP_BY_SPACE",
+    "__P_SIGN_POSN",
+    "__N_SIGN_POSN",
 ];
 
 /// Symbols that pg_config_manual.h defines, or not, according to the
@@ -1720,6 +1769,12 @@ const MANUAL_CFGS: &[&str] = &[
     "ENOTEMPTY_NOT_EEXIST",
     "EOPNOTSUPP_NOT_ENOTSUP",
     "EWOULDBLOCK_NOT_EAGAIN",
+    // added by pt3
+    // port/pqsignal.c: `#ifdef SA_NOCLDSTOP` (<signal.h>)
+    "SA_NOCLDSTOP",
+    // port/pg_localeconv_r.c: `#ifdef MON_THOUSANDS_SEP` (<langinfo.h>;
+    // glibc defines it under __USE_GNU), its TRANSLATE_FROM_LANGINFO
+    "MON_THOUSANDS_SEP",
 ];
 
 /// Prefix of the typedefs through which manual_cfgs.h reports the
@@ -1872,6 +1927,14 @@ const CONFIG_CFGS: &[&str] = &[
     // <sys/personality.h> under the first
     "HAVE_SYS_PERSONALITY_H",
     "HAVE_SYS_PROCCTL_H",
+    // added by pt3
+    // port/pqsignal.c: the wrapper handler's signature and what it reads
+    "HAVE_SA_SIGINFO",
+    // port/pgstrsignal.c: strsignal(), or the fallback text
+    "HAVE_STRSIGNAL",
+    // port/pg_localeconv_r.c: localeconv_l(), where nl_langinfo_l() has
+    // no lconv items
+    "HAVE_LOCALECONV_L",
 ];
 
 /// ICU functions that ported code calls, by the names the C source spells.
@@ -2726,6 +2789,9 @@ fn main() {
         .args(["--allowlist-file", ".*/src/timezone/pgtz\\.h"])
         .args(["--allowlist-file", ".*/src/timezone/tzfile\\.h"])
         .args(["--allowlist-file", ".*/src/timezone/private\\.h"])
+        // added by lt: localtime.c's detzcode64() computes in uint_fast64_t,
+        // a type of <stdint.h> that no header of the three uses
+        .args(["--allowlist-type", "uint_fast64_t"])
         .args(["--blocklist-file", ".*/src/include/.*"])
         .args(["--blocklist-item", "SECSPERDAY"])
         .args(["--blocklist-item", "AVGSECSPERYEAR"])

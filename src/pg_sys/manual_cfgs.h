@@ -481,4 +481,23 @@ PG_MANUAL_CFG(EOPNOTSUPP_NOT_ENOTSUP)
 PG_MANUAL_CFG(EWOULDBLOCK_NOT_EAGAIN)
 #endif
 
+/* added by pt3 */
+/*
+ * port/pqsignal.c: "#ifdef SA_NOCLDSTOP", from <signal.h> (c.h includes
+ * it).  port/pg_localeconv_r.c: "#ifdef MON_THOUSANDS_SEP", from
+ * <langinfo.h>, which the file includes #if !defined(WIN32); glibc defines
+ * the symbol under __USE_GNU, and the file then defines
+ * TRANSLATE_FROM_LANGINFO.
+ */
+#include <signal.h>
+#ifdef SA_NOCLDSTOP
+PG_MANUAL_CFG(SA_NOCLDSTOP)
+#endif
+#if !defined(WIN32)
+#include <langinfo.h>
+#endif
+#ifdef MON_THOUSANDS_SEP
+PG_MANUAL_CFG(MON_THOUSANDS_SEP)
+#endif
+
 #endif							/* PG_SYS_MANUAL_CFGS_H */

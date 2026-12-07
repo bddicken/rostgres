@@ -76,8 +76,8 @@ Updated 2026-12-01, during work on the second development machine.
   2026-11-30).
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
-  the commit that landed `pl_exec.c` and ten more files of
-  `src/common` (2026-12-06): 882 of
+  the commit that landed `localtime.c` and twelve files of
+  `src/port` (2026-12-06): 895 of
   903 C
   files (files landed since `fd279c0b3e` were ported without
   side-by-side tests unless their ledger note says otherwise), in phase A
@@ -345,7 +345,7 @@ sub-agent's transcript; it works from the reports they hand back.
 
 ## Next
 
-**As of 2026-12-06 (882 of 903 files): the owner handed the open
+**As of 2026-12-06 (895 of 903 files): the owner handed the open
 decisions to the integrator** (`port/DECISIONS.md`), and the work goes
 on: `port/INSTRUCTIONS.md` section 3 says what is in flight and what is
 not started. The rest of this section is the history of how the queue was
@@ -404,6 +404,15 @@ commit.
 
 ## Open items
 
+- The Linux image has Meson 1.7 and this Mac 1.12, and they differ:
+  1.12 normalizes `files('../timezone/localtime.c')` to the path
+  `src/timezone/meson.build` gives the same file, 1.7 does not. The
+  first Linux build of `localtime.rs` therefore still compiled the C
+  (duplicate symbols at the link, so it could not pass unseen). A build
+  rule that compares paths must not rely on normalization
+  (`src/backend/meson.build`, the timezone filter). A porter's own
+  Linux run in a standalone program does not show this kind of fault:
+  only the Linux check of the merged tree does.
 - Faults of 19.0 itself that the ports keep, found by side-by-side
   tests and reviews of the shared files (commits of 2026-12-06). None is
   reported upstream yet. `xlogreader.c`: when a record starts at page

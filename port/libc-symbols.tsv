@@ -36,3 +36,8 @@ linux-aarch64	ours	isxdigit_l	glibc <ctype.h> makes it a macro reading (l)->__ct
 linux-aarch64	ours	tolower	glibc <ctype.h> defines tolower() inline when optimized, reading (*__ctype_tolower_loc())[c]; glibc's function reads the same table
 linux-aarch64	ours	tolower_l	glibc <ctype.h> makes it a macro when optimized; the function is the one the macro calls for a non-constant argument (__tolower_l)
 linux-aarch64	ours	toupper_l	as tolower_l
+linux-aarch64	ours	islower	glibc <ctype.h> makes it a macro reading (*__ctype_b_loc())[c] when the C is compiled with GCC; glibc's function reads the same table
+linux-aarch64	ours	toupper	glibc <ctype.h> defines toupper() inline when optimized, reading (*__ctype_toupper_loc())[c]; glibc's function reads the same table
+linux-aarch64	oracle	__ctype_b_loc	the table behind the isupper()-style macros of glibc <ctype.h>; the last server C that used them (pgstrcasecmp.c, chklocale.c and the other files of src/port) is Rust, which calls glibc's functions (isupper, islower and the rest, listed above), and they read the same table
+linux-aarch64	oracle	__ctype_tolower_loc	as __ctype_b_loc: the table of the inline tolower() of glibc <ctype.h>; the port calls glibc's tolower(), which reads it
+linux-aarch64	oracle	__ctype_toupper_loc	as __ctype_b_loc: the inline toupper() of glibc <ctype.h> in pgstrcasecmp.c's pg_toupper(), 19.0's only toupper() in the server; the port calls glibc's toupper(), which reads the same table

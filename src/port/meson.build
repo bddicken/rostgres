@@ -74,12 +74,24 @@ endif
 # links it.  port/tools/land.py adds to this list.
 pgport_sources_rust = [
   'bsearch_arg.c',
+  'chklocale.c',
+  'inet_net_ntop.c',
+  'noblock.c',
   'path.c',
+  'pg_getopt_ctx.c',
+  'pg_localeconv_r.c',
+  'pgcheckdir.c',
+  'pgmkdirp.c',
+  'pgsleep.c',
+  'pgstrcasecmp.c',
+  'pgstrsignal.c',
+  'pqsignal.c',
   'qsort.c',
   'qsort_arg.c',
   'quotes.c',
   'snprintf.c',
   'strerror.c',
+  'tar.c',
 ]
 
 # Replacement functionality to be built if corresponding configure symbol

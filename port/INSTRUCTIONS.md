@@ -130,7 +130,7 @@ twelve encoding-conversion modules (the
 first LOADABLE MODULES built from Rust: `port/RULES.md` section 12) and
 `utils/misc/guc_tables.c` (the first file that includes GENERATOR
 output: RULES section 4):
-**882 of 903 C files** are Rust, 99.5% of the lines (the total went
+**895 of 903 C files** are Rust, 99.9% of the lines (the total went
 901, 902, 906, back to 901 and then to 903 when `keywords.c` and
 `qsort_arg.c` began to count as files of their own: `guc_tables.c` and the four Linux-only
 files were never counted, and five files that are not the server's,
@@ -348,41 +348,32 @@ hours, a reviewer after 20 to 40 minutes. The sub-agents' weekly usage
 limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
 **In flight when this was written** (2026-12-06, late, after the
-commit of `pl_exec.c` and ten more files of `src/common`;
+commit of `localtime.c` and twelve files of `src/port`;
 `.git/oxigres-reports/threads.txt` has every thread id, tree and
-verdict, and a job that is not listed there as reported has to be
-started again; a thread that the model's rate limit stopped is resumed
-with `t3_thread_send`, mode `auto`: it happened to all eight on
-2026-12-06).
-EVERY remaining file is WRITTEN (21 files, 5,762 lines, and three more
-that only Linux compiles); no porter is running and nothing is left to
-start. Each job is on the tree
-`76c7cb46bf33225b99485dcd14e440990dbd4bc8` (pinned `s1b-interim`) and
-is taken with it as the ancestor (`take.py 76c7cb46... <tree>`, then
-`postmerge.py`).
-REVIEWED "take", to be merged next: `pt3` (twelve files of `src/port`:
-`pqsignal.c`, `pg_localeconv_r.c`, `chklocale.c`, `tar.c` and eight
-small ones; tree pinned `pt3`). `pt3-review.md` section 5 has the exact
-`manual_cfgs.h` text (108 `#if`, 108 `#endif`) and section 4 the lines
-for `port/libc-symbols.tsv` (`islower`, `toupper`).
-With a reviewer: `lt` (`timezone/localtime.c`; tree pinned `lt`;
-`lt-review.md`) and `pt2` (the eleven CPU- and platform-chosen files of
-`src/port`, three of which only Linux compiles; SVE as inline assembly,
-run under an emulator only; tree pinned `pt2`; `pt2-review.md`, which
-is asked for the merge text after `pt3` and for RULES sentences on
-`asm!` and `#[rustfmt::skip]`).
-What the merges of shared-file jobs need by hand, every time:
-`manual_cfgs.h` and `system_headers.h` lose one `#endif` in a union
-(count `#if` against `#endif`); `libc.rs` blocks each need their own
-closing brace; `src/common/crate.rs` keeps c4's two private `mod` lines
-after the `pub mod` list (`postmerge.py` sorts them into it).
-After `pt2` and `pt3` the server compiles no C of `src/port` either:
-Meson then makes no `libpgport_srv`, as it already makes no
-`libpgcommon_srv` (RULES section 13).
+verdict).
+ONE job is left, written and reviewed "take", to be merged as the last
+batch: `pt2` (tree `f3b7487d50f0e365bd135fa3cf43602dca50dfd8`, pinned
+`pt2`; ancestor for the take `76c7cb46bf33225b99485dcd14e440990dbd4bc8`,
+pinned `s1b-interim`): the eight CPU- and platform-chosen files of
+`src/port` that this Mac compiles and three that only Linux compiles
+(`pg_bitutils.c`, `pg_popcount_aarch64.c`, `pg_crc32c_armv8.c`,
+`pg_crc32c_armv8_choose.c`, `pg_crc32c_sb8.c`, `pg_strong_random.c`,
+`pg_numa.c`, `explicit_bzero.c`, `pthread_barrier_wait.c`,
+`getpeereid.c`, `timingsafe_bcmp.c`). `pt2-review.md` has what the
+merge needs: finding 1 (a MUST FIX: `<asm/hwcap.h>` guarded in
+`system_headers.h` and `manual_cfgs.h`, or x86-64 Linux cannot
+generate its bindings), section 5 (`manual_cfgs.h` by hand, each
+block with its own `#endif`; in `build.rs` pt2's four OpenSSL names go
+after `"HMAC_Update",`, NOT into `GLIBC_ALLOWLIST`, where
+`postmerge.py` would put them), section 3 (three paragraphs for
+`port/RULES.md`: sections 2, 3 and 4). After the commit: check
+`pg_crc32c_sb8.rs` with `rustfmt --edition 2024 --check` (the
+`#[rustfmt::skip]` on its `mod` line keeps `cargo fmt` out of it).
+`pg_cpu_x86.c` and `pg_popcount_x86.c` stay C (decision 13), so
+`libpgport_srv` stays, with those two objects.
 When the queue is empty: the open items of `port/HANDOFF.md`, then the
 final report to the owner (section 2, item 1; `port/DECISIONS.md`).
-Trees pinned under `refs/oxigres/pending/`: `s1b-interim`, `pt3`,
-`lt`, `pt2`.
+Trees pinned under `refs/oxigres/pending/`: `s1b-interim`, `pt2`.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
 under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
@@ -1102,7 +1093,9 @@ Say this plainly when asked.
   `backend_status.rs`, the `EXEC_BACKEND` code of `guc.rs` and of
   `common/exec.rs` (`pg_disable_aslr`), the `ENABLE_NLS` arm of
   `exec.rs`, the Windows code of `exec.rs`, `username.rs`,
-  `wait_error.rs` and `instr_time.rs`, and the
+  `wait_error.rs`, `instr_time.rs` and the twelve files of
+  `src/port` landed on 2026-12-06, the mutex arm of
+  `pg_localeconv_r.rs` (neither macOS nor glibc selects it), and the
   non-assert side of each assert-only cfg (the build here has assertions
   on, as the oracle's does).
 - Linux is checked every few batches, not every commit.

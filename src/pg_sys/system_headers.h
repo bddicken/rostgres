@@ -451,3 +451,19 @@ PG_MANUAL_CFG(OPENSSL_NO_FILENAMES)
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #endif
+
+/* added by pt3 */
+/*
+ * port/pgsleep.c: nanosleep() (<time.h>); port/pgstrsignal.c: strsignal()
+ * (<string.h>); port/pqsignal.c: sigaction(), raise() (<signal.h>);
+ * port/chklocale.c and port/pg_localeconv_r.c: nl_langinfo_l() and its
+ * items (<langinfo.h>, as the C includes it, #ifndef WIN32), localeconv_l()
+ * (<locale.h>)
+ */
+#include <time.h>
+#include <string.h>
+#include <signal.h>
+#ifndef WIN32
+#include <langinfo.h>
+#endif
+#include <locale.h>

@@ -432,7 +432,7 @@ E126	E	src/backend/replication	1	6512	1	done	logical/worker.c
 F001	F	src/backend/jit	1	191	1	done	jit.c
 F002	F	src/backend/snowball	1	362	1	done	dict_snowball.c
 G001	G	src/timezone	2	1079	2	done	pgtz.c strftime.c
-G002	G	src/timezone	1	2037	0	todo	localtime.c
+G002	G	src/timezone	1	2037	1	done	localtime.c
 G003	G	src/common	5	316	5	done	link-canary.c keywords.c archive.c kwlookup.c file_perm.c
 G004	G	src/common	5	597	5	done	username.c pgfnames.c rmtree.c percentrepl.c psprintf.c
 G005	G	src/common	5	873	5	done	wait_error.c string.c md5_common.c pg_get_line.c config_info.c
@@ -446,10 +446,10 @@ G012	G	src/common	2	2315	2	done	d2s.c saslprep.c
 G013	G	src/common	1	1346	1	done	blkreftable.c
 G014	G	src/common	1	2024	1	done	wchar.c
 G015	G	src/common	1	2579	1	done	jsonapi.c
-G016	G	src/port	5	205	3	partial	qsort_arg.c qsort.c quotes.c pgsleep.c pgstrsignal.c
-G017	G	src/port	5	386	1	partial	noblock.c explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c pgcheckdir.c
-G018	G	src/port	5	735	0	todo	pgstrcasecmp.c pg_getopt_ctx.c pg_numa.c pg_crc32c_armv8_choose.c pgmkdirp.c
-G019	G	src/port	5	1045	0	todo	pg_strong_random.c pg_bitutils.c pg_crc32c_armv8.c pqsignal.c tar.c
-G020	G	src/port	5	1831	1	partial	inet_net_ntop.c strerror.c pg_localeconv_r.c chklocale.c pg_popcount_aarch64.c
+G016	G	src/port	5	205	5	done	qsort_arg.c qsort.c quotes.c pgsleep.c pgstrsignal.c
+G017	G	src/port	5	386	3	partial	noblock.c explicit_bzero.c pthread_barrier_wait.c bsearch_arg.c pgcheckdir.c
+G018	G	src/port	5	735	3	partial	pgstrcasecmp.c pg_getopt_ctx.c pg_numa.c pg_crc32c_armv8_choose.c pgmkdirp.c
+G019	G	src/port	5	1045	2	partial	pg_strong_random.c pg_bitutils.c pg_crc32c_armv8.c pqsignal.c tar.c
+G020	G	src/port	5	1831	4	partial	inet_net_ntop.c strerror.c pg_localeconv_r.c chklocale.c pg_popcount_aarch64.c
 G021	G	src/port	1	1165	1	done	path.c
 G022	G	src/port	1	1515	1	done	snprintf.c

@@ -67,6 +67,11 @@ pub mod pgtz {
     pub use crate::include::timezone::private::{
         INT_STRLEN_MAXIMUM, TYPE_BIT, TYPE_SIGNED, TzIntegerType, isleap, isleap_sum,
     };
+    /* added by lt */
+    pub use crate::include::timezone::private::{
+        AVGSECSPERYEAR, SECSPERDAY, SECSPERREPEAT, TIME_T_MAX, TIME_T_MIN, TWOS_COMPLEMENT,
+        is_digit,
+    };
 }
 pub use pgtz::{pg_open_tzfile, tzload, tzparse};
 /*

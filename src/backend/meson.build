@@ -57,6 +57,7 @@ backend_link_depends = []
 # (common_sources_rust, pgport_sources_rust).  port/tools/land.py adds to
 # this list.
 backend_sources_rust = files(
+  '../timezone/localtime.c',
   'access/rmgrdesc/brindesc.c',
   'access/rmgrdesc/clogdesc.c',
   'access/rmgrdesc/committsdesc.c',
@@ -94,9 +95,19 @@ foreach f : backend_sources
   endif
 endforeach
 backend_sources = backend_sources_c
+# timezone_sources comes from src/timezone/meson.build, and the list above
+# names its files as '../timezone/...': the two full paths are equal only
+# where Meson normalizes them (1.12 on macOS does, 1.7 in the Linux image
+# does not), so these are compared by file name within the directory.
+timezone_sources_rust_names = []
+foreach f : backend_sources_rust
+  if fs.name(fs.parent(f.full_path())) == 'timezone'
+    timezone_sources_rust_names += fs.name(f)
+  endif
+endforeach
 timezone_sources_c = []
 foreach f : timezone_sources
-  if f.full_path() not in backend_sources_rust_paths
+  if fs.name(f) not in timezone_sources_rust_names
     timezone_sources_c += f
   endif
 endforeach

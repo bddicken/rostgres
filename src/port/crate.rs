@@ -17,9 +17,21 @@
 #![no_std]
 
 pub mod bsearch_arg;
+pub mod chklocale;
+pub mod inet_net_ntop;
+pub mod noblock;
 pub mod path;
+pub mod pg_getopt_ctx;
+pub mod pg_localeconv_r;
+pub mod pgcheckdir;
+pub mod pgmkdirp;
+pub mod pgsleep;
+pub mod pgstrcasecmp;
+pub mod pgstrsignal;
+pub mod pqsignal;
 pub mod qsort;
 pub mod qsort_arg;
 pub mod quotes;
 pub mod snprintf;
 pub mod strerror;
+pub mod tar;

@@ -1777,3 +1777,139 @@ pub const DT_DIR: c_int = 4;
 pub const DT_REG: c_int = 8;
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub const DT_LNK: c_int = 10;
+
+/* added by pt3 */
+
+unsafe extern "C" {
+    /// `<ctype.h>`: port/pgstrcasecmp.c (pg_toupper).  The macOS SDK makes
+    /// it an inline function that calls `__istype()`, as for isupper()
+    /// above; the C library exports the same function under the plain name.
+    pub fn islower(c: c_int) -> c_int;
+
+    /// `<ctype.h>`: port/pgstrcasecmp.c (pg_toupper).  As tolower().
+    pub fn toupper(c: c_int) -> c_int;
+}
+
+/// `<signal.h>`: `act.sa_handler`, a macro naming a member of a union
+/// that differs by platform: `#define sa_handler __sigaction_u.__sa_handler`
+/// (macOS), `# define sa_handler __sigaction_handler.sa_handler` (glibc,
+/// under __USE_POSIX199309).  The pointer to the member, written through
+/// as the C assigns it (port/pqsignal.c).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn sa_handler_ptr(
+    act: *mut crate::sigaction,
+) -> *mut Option<unsafe extern "C" fn(c_int)> {
+    &raw mut (*act).__sigaction_u.__sa_handler
+}
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub unsafe fn sa_handler_ptr(
+    act: *mut crate::sigaction,
+) -> *mut Option<unsafe extern "C" fn(c_int)> {
+    &raw mut (*act).__sigaction_handler.sa_handler
+}
+
+/// `<signal.h>`: `act.sa_sigaction`, as sa_handler_ptr():
+/// `#define sa_sigaction __sigaction_u.__sa_sigaction` (macOS),
+/// `# define sa_sigaction __sigaction_handler.sa_sigaction` (glibc).
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn sa_sigaction_ptr(
+    act: *mut crate::sigaction,
+) -> *mut Option<unsafe extern "C" fn(c_int, *mut crate::siginfo_t, *mut c_void)> {
+    &raw mut (*act).__sigaction_u.__sa_sigaction
+}
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub unsafe fn sa_sigaction_ptr(
+    act: *mut crate::sigaction,
+) -> *mut Option<unsafe extern "C" fn(c_int, *mut crate::siginfo_t, *mut c_void)> {
+    &raw mut (*act).__sigaction_handler.sa_sigaction
+}
+
+/// `<signal.h>`: `info->si_pid`.  A member on macOS; in glibc
+/// `#define si_pid _sifields._kill.si_pid`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn si_pid(info: *const crate::siginfo_t) -> crate::pid_t {
+    (*info).si_pid
+}
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub unsafe fn si_pid(info: *const crate::siginfo_t) -> crate::pid_t {
+    (*info)._sifields._kill.si_pid
+}
+
+/// `<signal.h>`: `info->si_uid`.  A member on macOS; in glibc
+/// `#define si_uid _sifields._kill.si_uid`.
+#[cfg(target_vendor = "apple")]
+#[inline(always)]
+pub unsafe fn si_uid(info: *const crate::siginfo_t) -> crate::uid_t {
+    (*info).si_uid
+}
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[inline(always)]
+pub unsafe fn si_uid(info: *const crate::siginfo_t) -> crate::uid_t {
+    (*info)._sifields._kill.si_uid
+}
+
+/// `<langinfo.h>`: the item for the name of the character encoding.
+/// `#define CODESET 0` on macOS; in glibc an enumerator,
+/// `CODESET = _NL_CTYPE_CODESET_NAME` (`_NL_ITEM (__LC_CTYPE, 14)`, which is
+/// 14), with `#define CODESET CODESET`, which bindgen would emit twice.  An
+/// nl_item, as nl_langinfo_l() takes it.
+#[cfg(target_vendor = "apple")]
+pub const CODESET: crate::nl_item = 0;
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub const CODESET: crate::nl_item = 14;
+
+/*
+ * <langinfo.h> (glibc): the nl_langinfo() items for the members of struct
+ * lconv, which glibc names only under __USE_GNU, as macros for the enum
+ * constants it always defines:
+ *
+ *   __DECIMAL_POINT = _NL_ITEM (__LC_NUMERIC, 0),
+ * #ifdef __USE_GNU
+ * # define DECIMAL_POINT		__DECIMAL_POINT
+ * #endif
+ *
+ * and so on.  Under the cfg that says MON_THOUSANDS_SEP is defined, the
+ * test port/pg_localeconv_r.c makes; nl_item is an int.
+ */
+#[cfg(MON_THOUSANDS_SEP)]
+pub const DECIMAL_POINT: crate::nl_item = crate::__DECIMAL_POINT as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const THOUSANDS_SEP: crate::nl_item = crate::__THOUSANDS_SEP as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const GROUPING: crate::nl_item = crate::__GROUPING as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const INT_CURR_SYMBOL: crate::nl_item = crate::__INT_CURR_SYMBOL as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const CURRENCY_SYMBOL: crate::nl_item = crate::__CURRENCY_SYMBOL as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const MON_DECIMAL_POINT: crate::nl_item = crate::__MON_DECIMAL_POINT as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const MON_THOUSANDS_SEP: crate::nl_item = crate::__MON_THOUSANDS_SEP as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const MON_GROUPING: crate::nl_item = crate::__MON_GROUPING as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const POSITIVE_SIGN: crate::nl_item = crate::__POSITIVE_SIGN as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const NEGATIVE_SIGN: crate::nl_item = crate::__NEGATIVE_SIGN as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const INT_FRAC_DIGITS: crate::nl_item = crate::__INT_FRAC_DIGITS as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const FRAC_DIGITS: crate::nl_item = crate::__FRAC_DIGITS as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const P_CS_PRECEDES: crate::nl_item = crate::__P_CS_PRECEDES as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const P_SEP_BY_SPACE: crate::nl_item = crate::__P_SEP_BY_SPACE as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const N_CS_PRECEDES: crate::nl_item = crate::__N_CS_PRECEDES as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const N_SEP_BY_SPACE: crate::nl_item = crate::__N_SEP_BY_SPACE as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const P_SIGN_POSN: crate::nl_item = crate::__P_SIGN_POSN as crate::nl_item;
+#[cfg(MON_THOUSANDS_SEP)]
+pub const N_SIGN_POSN: crate::nl_item = crate::__N_SIGN_POSN as crate::nl_item;

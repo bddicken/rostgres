@@ -26,6 +26,10 @@
 #   --conf-b LINE    a postgresql.conf line for server b only, to make it
 #                    differ on purpose
 #   --keep           keep clusters and write transcripts for passing tests too
+#   --sides-in-turn  run a test's two servers one after the other, not at
+#                    the same time: for timing (with --jobs 1)
+#   --timings FILE   each server's seconds per test, as TSV
+#   --step-timings FILE  each server's seconds per step, as TSV
 #   --max-report N   differing steps to show per test (default 3)
 #   --step-timeout SECONDS, --no-dump, --work DIR, --out DIR, --client PREFIX
 #

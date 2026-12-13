@@ -97,6 +97,32 @@ For tests that did not pass, `target/behavior/<test>/` holds `a.out` and
 `b.out`, the complete transcripts, and both server logs. Exit status is 0
 only if every test is `ok`.
 
+### Timing
+
+The suite can also say how long each server took. Normally the two servers
+of a test run at the same time, so for timing use `--sides-in-turn` (one
+after the other, which one goes first alternating from test to test) and
+`--jobs 1`:
+
+```sh
+compat/run-behavior.sh --jobs 1 --sides-in-turn --timings t.tsv --step-timings s.tsv
+```
+
+- `--timings FILE` writes one line per test and server: the seconds spent
+  copying the template cluster and starting the server (`setup`), in the
+  test's own steps (`script`), in the state probe, `pg_dump` and restore that
+  close every test (`closing`), and in shutting the server down (`stop`).
+- `--step-timings FILE` writes the seconds of every step on each server,
+  with its `file:line`: the way to find the statements where the two
+  differ.
+
+Times include the client and the runner. A difference only means
+something when it is larger than the difference between two runs of the
+same server: compare with `--self`. With `--a`/`--b` pointing at installs
+built without `cassert` the numbers are closer to production. Rust's
+overflow and pointer checks are on in `cassert` builds and cost time
+there that C's `Assert` does not.
+
 ## Writing a test
 
 A test is a `.sql` file under `tests/`, in a directory named for its area.

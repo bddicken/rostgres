@@ -77,6 +77,13 @@ pub struct Options {
     step_timeout: Duration,
     dump: bool,
     max_report: usize,
+    /// Write each server's time per test to this file (TSV).
+    timings: Option<PathBuf>,
+    /// Write each server's time per step to this file (TSV).
+    step_timings: Option<PathBuf>,
+    /// Run the two servers of a test one after the other instead of at the
+    /// same time, so that neither slows the other down: for timing.
+    sides_in_turn: bool,
     tests: Vec<String>,
 }
 
@@ -84,7 +91,8 @@ pub const USAGE: &str =
     "compat behavior --a PREFIX --b PREFIX --suite DIR [--client PREFIX] [--out DIR]
       [--work DIR] [--jobs N] [--protocol simple|extended|binary] [--variant NAME]
       [--conf 'name = value']... [--initdb ARG]... [--conf-b 'name = value']... [--no-restore]
-      [--step-timeout SECONDS] [--max-report N] [--no-dump] [--keep] [TEST...]";
+      [--step-timeout SECONDS] [--max-report N] [--no-dump] [--keep]
+      [--timings FILE] [--step-timings FILE] [--sides-in-turn] [TEST...]";
 
 impl Options {
     pub fn parse(args: &[String]) -> Result<Options, String> {
@@ -114,6 +122,9 @@ impl Options {
             step_timeout: Duration::from_secs(120),
             dump: true,
             max_report: 3,
+            timings: None,
+            step_timings: None,
+            sides_in_turn: false,
             tests: Vec::new(),
         };
         let mut it = args.iter();
@@ -154,6 +165,9 @@ impl Options {
                 "--max-report" => options.max_report = number(value()?)?,
                 "--no-dump" => options.dump = false,
                 "--keep" => options.keep = true,
+                "--timings" => options.timings = Some(PathBuf::from(value()?)),
+                "--sides-in-turn" => options.sides_in_turn = true,
+                "--step-timings" => options.step_timings = Some(PathBuf::from(value()?)),
                 flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
                 test => options.tests.push(test.to_owned()),
             }
@@ -226,6 +240,8 @@ struct Output {
     /// SQLSTATEs of the errors the step's own statements raised, each with
     /// the number of the statement in the step (0 unless it is a pipeline).
     errors: Vec<(usize, String)>,
+    /// How long the step took, in seconds.
+    seconds: f64,
 }
 
 /// One server's run of a whole test.
@@ -236,6 +252,20 @@ struct SideRun {
     aborted: Option<String>,
     alarms: Vec<String>,
     log: String,
+    time: SideTime,
+}
+
+/// Where one server's run of a test spent its time, in seconds.
+#[derive(Default, Clone, Copy)]
+struct SideTime {
+    /// Copying the template cluster and starting the server.
+    setup: f64,
+    /// The test's own steps.
+    script: f64,
+    /// The closing steps: the state probe, pg_dump, and the restore.
+    closing: f64,
+    /// Shutting the server down.
+    stop: f64,
 }
 
 struct Side<'a> {
@@ -1125,6 +1155,7 @@ fn run_side(
     probe: &[Statement],
 ) -> SideRun {
     let mut run = SideRun::default();
+    let begun = Instant::now();
     let mut config = script.config.clone();
     config.extend_from_slice(side.extra_config);
     let started = Cluster::create(
@@ -1147,6 +1178,7 @@ fn run_side(
             return run;
         }
     };
+    run.time.setup = begun.elapsed().as_secs_f64();
     let mut runner = Runner {
         options,
         side,
@@ -1162,7 +1194,15 @@ fn run_side(
     for (index, step) in script.steps.iter().enumerate() {
         let mut out = Output::default();
         if run.aborted.is_none() {
-            if let Err(e) = runner.step(step, &mut out) {
+            let begun = Instant::now();
+            let done = runner.step(step, &mut out);
+            let seconds = begun.elapsed().as_secs_f64();
+            out.seconds = seconds;
+            match step.action {
+                Action::Final | Action::Dump | Action::Restore => run.time.closing += seconds,
+                _ => run.time.script += seconds,
+            }
+            if let Err(e) = done {
                 run.aborted = Some(format!(
                     "server {} stopped at step {} ({}:{}): {e}",
                     runner.side.name,
@@ -1179,6 +1219,7 @@ fn run_side(
     /* Not the synchronous close: after a failure a backend may be stuck. */
     runner.sessions.clear();
     runner.control = None;
+    let stopping = Instant::now();
     let stopped = runner.cluster.stop(if run.aborted.is_some() {
         "immediate"
     } else {
@@ -1190,6 +1231,7 @@ fn run_side(
             runner.side.name
         ));
     }
+    run.time.stop = stopping.elapsed().as_secs_f64();
     run.alarms = runner.cluster.alarms();
     run.log = fs::read_to_string(runner.cluster.log_path()).unwrap_or_default();
     run
@@ -1213,6 +1255,10 @@ struct TestResult {
     verdict: Verdict,
     steps: usize,
     seconds: f64,
+    /// Each server's time, a then b.
+    times: [SideTime; 2],
+    /// Each step's place and its time on each server, for --step-timings.
+    step_times: Vec<(String, f64, f64)>,
     /// The report, ready to print.
     text: String,
 }
@@ -1584,6 +1630,8 @@ fn run_test(
         verdict: Verdict::Invalid,
         steps: 0,
         seconds: 0.0,
+        times: [SideTime::default(); 2],
+        step_times: Vec::new(),
         text: String::new(),
     };
     let mut script = match script::parse(&options.suite, path, name) {
@@ -1621,11 +1669,31 @@ fn run_test(
     result.steps = script.steps.len();
 
     let dir = work.join(format!("t{index}"));
-    let (run_a, run_b) = thread::scope(|scope| {
-        let a = scope.spawn(|| run_side(options, &sides[0], &dir.join("a"), &script, probe));
-        let b = scope.spawn(|| run_side(options, &sides[1], &dir.join("b"), &script, probe));
-        (a.join().expect("side a"), b.join().expect("side b"))
-    });
+    let side = |i: usize| run_side(options, &sides[i], &dir.join(["a", "b"][i]), &script, probe);
+    let (run_a, run_b) = if !options.sides_in_turn {
+        thread::scope(|scope| {
+            let a = scope.spawn(|| side(0));
+            let b = scope.spawn(|| side(1));
+            (a.join().expect("side a"), b.join().expect("side b"))
+        })
+    } else if index.is_multiple_of(2) {
+        /* Alternate which server goes first, so that neither is always the
+         * one that meets a cold cache or a warm machine. */
+        let a = side(0);
+        (a, side(1))
+    } else {
+        let b = side(1);
+        (side(0), b)
+    };
+    result.times = [run_a.time, run_b.time];
+    if options.step_timings.is_some() {
+        result.step_times = script
+            .steps
+            .iter()
+            .zip(run_a.outputs.iter().zip(&run_b.outputs))
+            .map(|(step, (a, b))| (format!("{}:{}", step.file, step.line), a.seconds, b.seconds))
+            .collect();
+    }
 
     let mut text = String::new();
     let mut invalid = Vec::new();
@@ -1869,6 +1937,26 @@ pub fn run(options: &Options) -> Result<bool, String> {
         },
     ];
 
+    let mut timings = match &options.timings {
+        Some(path) => {
+            let mut file =
+                fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let _ = writeln!(file, "test\tside\tsetup\tscript\tclosing\tstop\ttotal");
+            Some(file)
+        }
+        None => None,
+    };
+
+    let mut step_timings = match &options.step_timings {
+        Some(path) => {
+            let mut file =
+                fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let _ = writeln!(file, "test\tstep\tplace\ta\tb");
+            Some(file)
+        }
+        None => None,
+    };
+
     let width = tests.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
     let next = AtomicUsize::new(0);
     let (sender, receiver) = mpsc::channel::<TestResult>();
@@ -1904,6 +1992,27 @@ pub fn run(options: &Options) -> Result<bool, String> {
                 result.name, result.steps, result.seconds
             );
             print!("{}", result.text);
+            if let Some(file) = &mut timings {
+                if result.verdict != Verdict::Skipped {
+                    for (name, t) in ["a", "b"].iter().zip(result.times) {
+                        let _ = writeln!(
+                            file,
+                            "{}\t{name}\t{:.4}\t{:.4}\t{:.4}\t{:.4}\t{:.4}",
+                            result.name,
+                            t.setup,
+                            t.script,
+                            t.closing,
+                            t.stop,
+                            t.setup + t.script + t.closing + t.stop
+                        );
+                    }
+                }
+            }
+            if let Some(file) = &mut step_timings {
+                for (i, (place, a, b)) in result.step_times.iter().enumerate() {
+                    let _ = writeln!(file, "{}\t{}\t{place}\t{a:.6}\t{b:.6}", result.name, i + 1);
+                }
+            }
             counts[result.verdict as usize] += 1;
             steps += result.steps;
         }

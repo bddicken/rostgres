@@ -44,10 +44,10 @@ lib*.pc
 /tmp_install/
 /portlock/
 
-# Oxigres: local builds, the pristine oracle checkout, Rust output
+# Rostgres: local builds, the pristine oracle checkout, Rust output
 /build/
 /.oracle/
 /target/
 
-# Oxigres: sub-agent worktrees
+# Rostgres: sub-agent worktrees
 /.claude/worktrees/

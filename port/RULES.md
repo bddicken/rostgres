@@ -367,7 +367,7 @@ behaviour is defined, including the ones that look like accidents.
   are used as `yytokentype::X as c_int`: bison 2.3 gives the enum `c_uint`,
   bison 3 gives `c_int`. No token number is written by hand. The Rust target
   depends on the bison target in Meson (`backend_parser` in
-  `oxigres_backend`'s `depends:`).
+  `rostgres_backend`'s `depends:`).
 - A private header outside `src/include` whose names clash with the main
   bindings (`src/timezone/pgtz.h` defines a `struct state`, as
   `regex/regguts.h` does, and the full `struct pg_tz` that `pgtime.h`
@@ -1135,12 +1135,12 @@ only this tree defines.
 
 **The build.** `src/backend/meson.build` lists every Rust module in
 `rust_modules` (name: crate directory), defines one custom target,
-`oxigres_modules`, that builds all their static libraries in one cargo
+`rostgres_modules`, that builds all their static libraries in one cargo
 invocation for the modules under `src/backend`
 (`port/tools/cargo-build.sh`; a module whose crate needs files generated
 in its own directory, as plpgsql's needs `pl_gram.h`, has a cargo target
 of its own in its `meson.build`, defined after those files, with
-`depends: oxigres_rust_depends + [<generated targets>]`), and gives each module its
+`depends: rostgres_rust_depends + [<generated targets>]`), and gives each module its
 `shared_module` arguments in `pg_rust_mod_args[name]`: `pg_mod_args`, the
 static library as `link_with`, and link arguments that
 

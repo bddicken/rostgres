@@ -665,7 +665,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxigres_backend"
+name = "pg_sys"
+version = "19.0.0"
+
+[[package]]
+name = "rostgres_backend"
 version = "19.0.0"
 dependencies = [
  "be_access_brin",
@@ -738,7 +742,3 @@ dependencies = [
  "be_utils_time",
  "pg_sys",
 ]
-
-[[package]]
-name = "pg_sys"
-version = "19.0.0"

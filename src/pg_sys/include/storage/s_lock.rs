@@ -7,7 +7,7 @@
 //! slock_t itself comes from the bindings, which followed the same `#if`:
 //! `int` on ARM, `unsigned char` on x86.
 //!
-//! Only the branches of the platforms Oxigres builds on are carried over
+//! Only the branches of the platforms Rostgres builds on are carried over
 //! (x86-64, and 32- and 64-bit ARM with the int-width __sync builtin).  On
 //! any other target this file fails to compile: the C there uses inline
 //! assembly of its own (PowerPC, S/390, MIPS, ...), and a twin must be

@@ -3,7 +3,7 @@
 #
 # Generate guc_tables.c from guc_parameters.dat.
 #
-# Oxigres: with a third argument, also write the same table as Rust
+# Rostgres: with a third argument, also write the same table as Rust
 # (guc_tables.inc.rs), which src/backend/utils/misc/guc_tables.rs includes;
 # see print_table_rust below.  The C output does not depend on it.
 #
@@ -225,7 +225,7 @@ EOM
 
 #----------------------------------------------------------------------
 #
-# Oxigres: the same table as Rust.
+# Rostgres: the same table as Rust.
 #
 # guc_tables.rs includes the output where guc_tables.c includes
 # guc_tables.inc.c.  It defines ConfigureNames[] with the C's entries, in

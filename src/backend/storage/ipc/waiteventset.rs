@@ -189,7 +189,7 @@ struct WaitEventSet {
 /*
  * sizeof and offsetof of the C struct, from a C program with the struct
  * copied from waiteventset.c: kqueue on macOS arm64, poll on macOS arm64
- * (WAIT_USE_POLL defined by hand), epoll on Linux arm64 (oxigres-dev
+ * (WAIT_USE_POLL defined by hand), epoll on Linux arm64 (rostgres-dev
  * image).  The fields before the platform's are the same everywhere.
  */
 const _: () = {

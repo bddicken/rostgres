@@ -332,13 +332,13 @@ with `--security-opt seccomp=unconfined` they pass, on pristine 19.0 and
 on this tree. A fourth (`recovery/017_shm`) fails because the test
 runner is process 1 in the container and never reaps a killed
 postmaster; `--init` cures that. `port/docker/test.sh` now takes extra
-`docker run` arguments from `OXIGRES_DOCKER_ARGS`.
+`docker run` arguments from `ROSTGRES_DOCKER_ARGS`.
 
 **Chosen:** the Linux check keeps Docker's default profile, so its
 expected result stays "the six failures pristine 19.0 has there". When a
 commit changes the asynchronous I/O code or `method_io_uring.rs`, the
 `test_aio` suite is also run once with the profile lifted
-(`OXIGRES_DOCKER_ARGS="--init --security-opt seccomp=unconfined"
+(`ROSTGRES_DOCKER_ARGS="--init --security-opt seccomp=unconfined"
 port/docker/test.sh <tree> --suite setup --suite test_aio`), and the
 commit message says so. It was run so for the commit that landed
 `method_io_uring.c`: 7 of 7.
@@ -347,7 +347,7 @@ commit message says so. It was run so for the commit that landed
 owner's machine against what runs in the container; lifting it for the
 whole check, every time, is the owner's call, and was put to the owner.
 **To change:** export the variable in
-`.git/oxigres-reports/session-tools/linux-only.sh`, and correct
+`.git/rostgres-reports/session-tools/linux-only.sh`, and correct
 `port/BASELINE.md`'s list of expected Linux failures to the two `ecpg`
 tests.
 

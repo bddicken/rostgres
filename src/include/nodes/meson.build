@@ -74,9 +74,9 @@ generated_nodes = custom_target('nodetags.h',
 )
 generated_headers += generated_nodes[0]
 
-# Oxigres: the .rs outputs, which the Rust in src/backend/nodes includes,
+# Rostgres: the .rs outputs, which the Rust in src/backend/nodes includes,
 # come from the same custom target as nodetags.h, a generated header, so
-# they are written before cargo runs (oxigres_rust_depends holds the
+# they are written before cargo runs (rostgres_rust_depends holds the
 # generated headers' stamp; port/RULES.md, section 4).
 
 # autoconf generates the file there, ensure we get a conflict

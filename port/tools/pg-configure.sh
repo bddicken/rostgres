@@ -1,5 +1,5 @@
 #!/bin/sh
-# Configure a Postgres tree with the options every Oxigres build uses.
+# Configure a Postgres tree with the options every Rostgres build uses.
 # The oracle (pristine REL_19_0) and the subject (this tree) must be
 # configured identically, so both go through this script.
 #

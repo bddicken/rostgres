@@ -3,7 +3,7 @@
 one language in the server.
 
 usage: shared-c-check.py --nm NM --list port/shared-c.tsv --stamp OUT
-                         --rust liboxigres_backend.a
+                         --rust librostgres_backend.a
                          --ported-c LIB.a [LIB.a ...]
                          --server-c LIB.a [LIB.a ...]
 

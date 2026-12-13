@@ -1,4 +1,4 @@
-//! compat: differential compatibility testing for Oxigres.
+//! compat: differential compatibility testing for Rostgres.
 //!
 //! The same client workload is run against two servers, the oracle (a
 //! pristine PostgreSQL build) and the subject (this tree).  Each run goes

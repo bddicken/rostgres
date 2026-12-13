@@ -144,7 +144,7 @@ config_info_cflags = [
 # The same values for config_info.c's Rust port (config_info.rs), which the
 # server links (port/DECISIONS.md, 3): a Rust file in the build directory,
 # written from the same variables, each value the bytes the C compiler
-# reads from its -D"..." literal above.  oxigres_rust_depends
+# reads from its -D"..." literal above.  rostgres_rust_depends
 # (src/backend/meson.build) holds it, so that it exists before cargo runs.
 config_info_vals_rs = custom_target('config_info_vals_rs',
   output: 'config_info_vals.rs',

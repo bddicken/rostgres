@@ -6,7 +6,7 @@
 # The header goes to standard output, or to the file named by --outfile.
 #
 # With --rust <file>, the same entries are also written as Rust, into that
-# file, for the port of the C file that includes the header (Oxigres:
+# file, for the port of the C file that includes the header (Rostgres:
 # port/DECISIONS.md, decision 7).  The C output does not change.  The C
 # file includes the header as an initialiser list, between braces of its
 # own and before an entry of its own; the Rust file is the X-macro form of

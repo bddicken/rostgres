@@ -1,9 +1,9 @@
-# Linux build and test environment for Oxigres.
+# Linux build and test environment for Rostgres.
 #
 # Linux is a first-class target, not an afterthought: some backend code paths
 # (io_uring asynchronous I/O, for one) only exist there.
 #
-#   docker build -t oxigres-dev port/docker
+#   docker build -t rostgres-dev port/docker
 #   port/docker/test.sh            # configure, build and run the test suites
 FROM rust:1-trixie
 

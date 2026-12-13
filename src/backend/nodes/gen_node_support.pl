@@ -41,7 +41,7 @@ sub elem
 }
 
 
-# Oxigres: the Rust output.  Each .c file this script writes has a .rs twin
+# Rostgres: the Rust output.  Each .c file this script writes has a .rs twin
 # beside it, which the Rust port of the file that #includes the .c file
 # includes (src/backend/nodes/copyfuncs.rs and the four others).  The .rs
 # file is written at the same points as the .c file, line for line: each

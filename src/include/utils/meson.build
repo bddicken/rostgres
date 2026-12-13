@@ -30,10 +30,10 @@ errcodes = custom_target('errcodes',
 )
 generated_headers += errcodes
 
-# Oxigres: the script also writes the table as Rust, guc_tables.inc.rs,
+# Rostgres: the script also writes the table as Rust, guc_tables.inc.rs,
 # which src/backend/utils/misc/guc_tables.rs includes from here.  As a
 # generated header it is made before the Rust half of the backend is
-# built (oxigres_backend depends on generated_backend_headers_stamp, which
+# built (rostgres_backend depends on generated_backend_headers_stamp, which
 # depends on generated_headers_stamp).
 guc_tables = custom_target('guc_tables',
   input: files('../../backend/utils/misc/guc_parameters.dat'),

@@ -3,7 +3,7 @@
 #
 # Called by the custom_targets in src/backend/meson.build, from the top of
 # the build directory: once for the Rust half of the backend
-# (liboxigres_backend.a, linked into postgres), and once for all the
+# (librostgres_backend.a, linked into postgres), and once for all the
 # loadable modules built from Rust (one static library per module, each
 # linked into its module; port/RULES.md section 12); and by the target of
 # each module that has one of its own (src/pl/plpgsql/src/meson.build).  Each call is one

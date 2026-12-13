@@ -1,4 +1,4 @@
-# Oxigres: porting PostgreSQL 19 to Rust
+# Rostgres: porting PostgreSQL 19 to Rust
 
 Status: plan agreed 2026-11-30. Milestone 0 is under way; see section 7 for what is done.
 

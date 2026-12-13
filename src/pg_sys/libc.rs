@@ -277,7 +277,7 @@ pub const IPPROTO_IPV6: c_int = 41;
 /// is unsigned int: the enum also holds `EPOLLET = 1u << 31`, which does
 /// not fit an int, so every enumerator of it is unsigned.  EPOLLRDHUP is
 /// declared unconditionally (not only under _GNU_SOURCE).  The values are
-/// glibc's sys/epoll.h, read in the oxigres-dev image (aarch64, glibc 2.41);
+/// glibc's sys/epoll.h, read in the rostgres-dev image (aarch64, glibc 2.41);
 /// the header is the same for every architecture.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub const EPOLLIN: c_uint = 0x001;
@@ -292,13 +292,13 @@ pub const EPOLLRDHUP: c_uint = 0x2000;
 
 /// `<sys/epoll.h>`, glibc: `EPOLL_CLOEXEC = 02000000` in an enum of
 /// bits/epoll.h, with `#define EPOLL_CLOEXEC EPOLL_CLOEXEC` (by hand for
-/// the same reason).  Read in the oxigres-dev image (aarch64, glibc 2.41).
+/// the same reason).  Read in the rostgres-dev image (aarch64, glibc 2.41).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub const EPOLL_CLOEXEC: c_int = 0o2000000;
 
 /// `<sys/signalfd.h>`, glibc: `SFD_CLOEXEC = 02000000` and `SFD_NONBLOCK =
 /// 00004000` in an enum of bits/signalfd.h, each with a macro of the same
-/// name (by hand for the same reason).  Read in the oxigres-dev image
+/// name (by hand for the same reason).  Read in the rostgres-dev image
 /// (aarch64, glibc 2.41).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 pub const SFD_CLOEXEC: c_int = 0o2000000;

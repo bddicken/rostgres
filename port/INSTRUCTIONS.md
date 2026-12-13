@@ -13,7 +13,7 @@ commit (step 9 of section 5), so that the next session can start from it too.
 
 ## 1. What this is
 
-Oxigres is PostgreSQL 19.0 being ported to Rust in place. The repository is
+Rostgres is PostgreSQL 19.0 being ported to Rust in place. The repository is
 a fork of Postgres in which one C file at a time is replaced by a Rust file
 next to it (`foo.c` becomes `foo.rs`). The Rust is compiled into a static
 library that Meson links into the `postgres` binary, and every ported
@@ -198,7 +198,7 @@ and of `guc_tables.c` emit Rust; seven files that only the Linux build
 compiles into the server are ported in the container (decision 14: a
 census of the LINUX build found them; make it whenever "nothing is
 left" is about to be said); `zic.c` and four frontend-only files of
-`src/common` stay C. The jobs are in `.git/oxigres-reports/threads.txt`.
+`src/common` stay C. The jobs are in `.git/rostgres-reports/threads.txt`.
 
 Fully ported directories: `lib`, `utils/adt`, `utils/sort`, `utils/hash`,
 `utils/mmgr`, `utils/fmgr`, `utils/resowner`, `utils/cache`, `utils/time`,
@@ -273,7 +273,7 @@ on this tree and on pristine 19.0, with the same output: `postgres -D
 arguments and `%m`), and a server with `log_destination =
 'syslog,stderr'` and the logging collector through an ERROR, a long
 WARNING, a FATAL and a stop (the script is in the commit message's
-terms; `.git/oxigres-reports/session-tools/elog-linux.sh`). The gate has two new steps since this
+terms; `.git/rostgres-reports/session-tools/elog-linux.sh`). The gate has two new steps since this
 commit: it makes ninja write the generated Rust before clippy runs, and
 `port/tools/module-symbols.sh` compares each module built from Rust
 with its `exports.txt` and with the 19.0 module.
@@ -305,14 +305,14 @@ Hold the sub-agents that build and test at 4 or 5 while a gate runs
 (reviewers only read and cost little), and do not run a gate and a
 Linux check together beside more than three or four of them: the load
 average reached 43 on 8 cores that way. `gate-then-linux.sh NN` in
-`.git/oxigres-reports/session-tools/` runs the gate and then, if it
+`.git/rostgres-reports/session-tools/` runs the gate and then, if it
 passed, the Linux check, one after the other.
 **Binding self-checks.** All 38 checks of `port/tests/pg_sys-checks.sh`
 (RULES section 11.2) have passed since `034ccddbae` added
 `errdetail_log_plural!` to `elog.rs`: in three pieces on three trees,
 because a whole run does not finish under load (the harness stops it).
 The copy that keeps its build directory and takes a range is
-`.git/oxigres-reports/session-tools/pgsys-chunk.sh`
+`.git/rostgres-reports/session-tools/pgsys-chunk.sh`
 (`FIRST=23 LAST=38 sh pgsys-chunk.sh`). **Never run it while merging**:
 its check 23 failed once because the bindings were compiled from a
 half-merged `src/pg_sys`, and a "reject" check passes for any compile
@@ -362,9 +362,9 @@ limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 
 **In flight: nothing** (2026-12-06, after the commit of the last eleven
 files, the CPU- and platform-chosen ones of `src/port`).
-`.git/oxigres-reports/threads.txt` has every job's thread id, tree and
+`.git/rostgres-reports/threads.txt` has every job's thread id, tree and
 verdict, and the reports and reviews are beside it. The only ref left
-under `refs/oxigres/pending/` is `s1b-interim`
+under `refs/rostgres/pending/` is `s1b-interim`
 (`76c7cb46bf33225b99485dcd14e440990dbd4bc8`, the ancestor every
 shared-file job was taken with); it can be deleted.
 What the merges of shared-file jobs needed by hand, every time, for
@@ -378,10 +378,10 @@ list, and `postmerge.py` appends at the wrong end; `src/common/crate.rs`
 keeps its two private `mod` lines after the `pub mod` list.
 What follows is how it is done when there is
 work. A port tree that waits (reported, not merged) is pinned by a ref
-under `refs/oxigres/pending/` (`git update-ref refs/oxigres/pending/<job>
+under `refs/rostgres/pending/` (`git update-ref refs/rostgres/pending/<job>
 <tree>`; delete the ref once the tree is merged and committed), so that
 `git gc` cannot remove it. Every job below was told to write its
-final report to a file in `/Users/bddicken/dev/oxigres/.git/oxigres-reports/`
+final report to a file in `/Users/bddicken/dev/rostgres/.git/rostgres-reports/`
 (inside `.git`, so it is never committed), with `TREE:` and `BASE:` on the
 first two lines. A new session collects from there (section 5, step 1).
 The reports directory has the thread ids in `threads.txt`, with a running
@@ -408,7 +408,7 @@ T = `cbbf5751bc620a333b3b67cad1e94511121c0642` (commit `c596ed1b20`),
 U = `9c4e9e6fc69a71fbe28d7a9b09b9df96798685dc` (commit `30de606ee6`),
 V = `9c02979ab671f3501160b161e4191f13d2516544` (U plus the 28 empty crates
 of phase E; never a commit of its own: made by `mkcrates_e.py`, now in
-`.git/oxigres-reports/session-tools/`, which can be run on any checkout),
+`.git/rostgres-reports/session-tools/`, which can be run on any checkout),
 W = `53ac6aa784322eac7897b0a906f14645a62ea5c7` (commit `ee3d482aaa`),
 X = `7522e2cbf7c87fdb268936fd162de5745cc88a68` (commit `2fa75a5335`),
 Y = `468bf3cf4aac0b350728d17bc7d8025038840912` (commit `41559fa477`),
@@ -416,7 +416,7 @@ Z = `00dc19cb34b3f744c79aa381e03ae8b3ae1d3858` (commit `b8eaf00ad3`),
 AA = `2152884214f7e08581e63ff651a444296cd0fed6` (commit `fb06a2fcdf`),
 AB = `ed4040633c9e9416538f8995ad6aa353010b8358` (AA plus the complete
 twins of `access/nbtree.h` and `access/nbtxlog.h`, stage 1 of job e30;
-never a commit of its own; pinned as `refs/oxigres/pending/AB`),
+never a commit of its own; pinned as `refs/rostgres/pending/AB`),
 AC = `55b49d9532f072591a65de1542418362dbb96522` (commit `4f73076ed9`),
 AD = `494d300bbf8dc10457c9e67335b9a045554e087c` (commit `bfa5966711`),
 AE = `c14753a35ad4a7ddfc2bca146b7ed45525640dc0` (commit `05ef16ed80`),
@@ -539,7 +539,7 @@ Merge notes already known for these:
   the main line has too). The heap and transam porters each append to
   the shared twin files under their own `/* added by <job> */` line.
 - The merge helpers of the session that wrote this are in
-  `.git/oxigres-reports/session-tools/merge/` (not in git): `take1.sh
+  `.git/rostgres-reports/session-tools/merge/` (not in git): `take1.sh
   <base> <tree>` (one `take.py`, then the standard resolutions; prints
   what is still conflicted), `shc.sh` (shows the conflict hunks),
   `fin.sh` (`postmerge.py`, `dedupfn.py`, the marker check, `git add
@@ -624,7 +624,7 @@ in the repository) and long on what is particular to the file.
 
 A **porter brief** has these parts, in this order:
 
-1. One paragraph: what Oxigres is and that a difference from the C is a bug.
+1. One paragraph: what Rostgres is and that a difference from the C is a bug.
 2. **Your job**: the files with line counts and one line each on what they
    do; the crate (and, for a directory that has no crate yet, "create it
    exactly as `src/backend/rewrite/` is set up" for a one-level directory or
@@ -651,12 +651,12 @@ A **porter brief** has these parts, in this order:
 8. **Scratch**: a directory of its own under your scratchpad,
    `<scratchpad>/agents/<job name>/`, nothing in `/tmp`.
 9. **Checks before reporting**: `cargo fmt --all --check`;
-   `PG_BUILD_DIR=/Users/bddicken/dev/oxigres/build cargo clippy --quiet --offline --workspace -j2 -- -D warnings`;
+   `PG_BUILD_DIR=/Users/bddicken/dev/rostgres/build cargo clippy --quiet --offline --workspace -j2 -- -D warnings`;
    `python3 port/tools/const-audit.py`; the note that `PRId64` is `ll` on
    macOS and `l` on Linux.
 10. "Do not end your turn while a build is running; your LAST message must
     be the full report", and that the same report goes to
-    `/Users/bddicken/dev/oxigres/.git/oxigres-reports/<job>.md` with
+    `/Users/bddicken/dev/rostgres/.git/rostgres-reports/<job>.md` with
     `TREE:` and `BASE:` on its first two lines.
 11. **Report**: tree id; exported names against `nm`; every `pg_sys`
     addition; files touched to create a crate; private structs and statics;
@@ -676,7 +676,7 @@ and give the text"); the new twins to read against their headers; and the
 report format: differences, rule violations, merge notes against the main
 checkout, functions read, a one-line verdict (take as is, take with listed
 fixes and exact replacement text, or send back), also written to
-`.git/oxigres-reports/<job>-review.md`.
+`.git/rostgres-reports/<job>-review.md`.
 
 **What gets `TEST: side by side`.** Code where a wrong result is stored or
 sent and nothing fails: on-disk and wire formats (serialise and deserialise
@@ -700,12 +700,12 @@ tree; they call each other through the C bindings.
 **Step 1: at the start of a session.**
 
 ```sh
-cd /Users/bddicken/dev/oxigres
+cd /Users/bddicken/dev/rostgres
 git status --short | head            # expect clean
 git fetch origin && git status -sb | head -1
 git log --oneline -3
 python3 port/tools/queue.py | tail -1
-ls -la .git/oxigres-reports/
+ls -la .git/rostgres-reports/
 ls build/install/bin/postgres .oracle/install/bin/postgres
 ```
 
@@ -1051,7 +1051,7 @@ port of that batch. Record the commit and the result in
   in the build log. It happened to the Linux check on 2026-12-06 while a
   porter's container was building. Porters who build on Linux are told
   to use `-j2`; the Linux check alone can be rerun with
-  `.git/oxigres-reports/session-tools/linux-only.sh NN`, which waits
+  `.git/rostgres-reports/session-tools/linux-only.sh NN`, which waits
   until the other containers use little memory. The owner was told that
   a larger VM would let them run side by side.
 - A test postmaster that no allowed command stops. The porter of

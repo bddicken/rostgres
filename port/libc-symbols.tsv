@@ -2,7 +2,7 @@
 # imports and those pristine 19.0's imports.  Read by port/tools/libc-symbols.py;
 # see its docstring.  Columns: platform, side (oracle: only 19.0 imports it;
 # ours: only this tree does), symbol without version, reason.  Measured on
-# linux-aarch64 (oxigres-dev image, glibc 2.41, GCC 14).  Every entry is a
+# linux-aarch64 (rostgres-dev image, glibc 2.41, GCC 14).  Every entry is a
 # call the compiler or an inline function of a header makes differently, with
 # the same result; a redirect or a symbol taken away from the C library never
 # belongs here.

@@ -20,7 +20,7 @@
 #
 #   docker run --rm -i --volume <volume>:/work \
 #     -e LD_LIBRARY_PATH=/work/build/tmp_install/work/install/lib:/work/build/tmp_install/work/install/lib/aarch64-linux-gnu \
-#     oxigres-dev sh -s -- /work/build/tmp_install/work/install/bin /work/fsync-test 54890 \
+#     rostgres-dev sh -s -- /work/build/tmp_install/work/install/bin /work/fsync-test 54890 \
 #     < port/tests/wal-sync-methods.sh
 #
 # WORKDIR must be on a real file system, not in /tmp.  Servers are stopped

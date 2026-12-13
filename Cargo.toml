@@ -1,4 +1,4 @@
-# Oxigres: the Rust side of the in-place port.  See PLAN.md and port/RULES.md.
+# Rostgres: the Rust side of the in-place port.  See PLAN.md and port/RULES.md.
 #
 # One crate per backend subsystem, each next to the C it replaces.  They are
 # all linked into src/backend's static library, which Meson links into the

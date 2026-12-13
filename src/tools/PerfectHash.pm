@@ -71,7 +71,7 @@ my $case_fold = 0;
 #
 # rust => bool
 # If specified as true, the function is returned as Rust rather than C
-# (Oxigres: port/DECISIONS.md, decision 7): the same parameters and the
+# (Rostgres: port/DECISIONS.md, decision 7): the same parameters and the
 # same table, as a private `unsafe extern "C" fn` with the C function's
 # signature, whose address can be stored where the C stores the C
 # function's.  The text refers to pg_sys's types by path, so it compiles

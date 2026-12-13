@@ -1,5 +1,5 @@
 [package]
-name = "oxigres_backend"
+name = "rostgres_backend"
 description = "Every ported backend subsystem, as the one static library Meson links into postgres"
 version.workspace = true
 edition.workspace = true

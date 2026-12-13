@@ -47,11 +47,11 @@ generated_sources += pl_unreserved.to_list()
 # crate's build script binds pl_gram.h and pl_scanner.rs includes the
 # keyword lists' Rust.  Cargo locks its target directory, and the console
 # pool runs one cargo target at a time.
-plpgsql_rust = custom_target('oxigres_mod_plpgsql',
+plpgsql_rust = custom_target('rostgres_mod_plpgsql',
   output: 'libmod_plpgsql.a',
   depfile: 'libmod_plpgsql.d',
   command: rust_module_cargo_command + ['mod_plpgsql', '@OUTPUT@'],
-  depends: oxigres_rust_depends + [pl_gram, pl_errcodes, pl_reserved, pl_unreserved],
+  depends: rostgres_rust_depends + [pl_gram, pl_errcodes, pl_reserved, pl_unreserved],
   console: true,
   build_by_default: false,
 )

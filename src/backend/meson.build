@@ -134,15 +134,15 @@ cargo = find_program('cargo')
 # Every cargo invocation builds pg_sys, whose bindings are generated from
 # the C headers, some of them generated (gram.h by backend_parser): each
 # custom target that runs cargo depends on all of them.
-oxigres_rust_depends = [generated_backend_headers_stamp, backend_parser]
+rostgres_rust_depends = [generated_backend_headers_stamp, backend_parser]
 # kwlist_d.rs, which src/common/keywords.rs includes
-oxigres_rust_depends += common_kwlist
+rostgres_rust_depends += common_kwlist
 # src/common/config_info.rs includes config_info_vals.rs (src/common/meson.build)
-oxigres_rust_depends += config_info_vals_rs
+rostgres_rust_depends += config_info_vals_rs
 
-oxigres_backend = custom_target('oxigres_backend',
-  output: 'liboxigres_backend.a',
-  depfile: 'liboxigres_backend.d',
+rostgres_backend = custom_target('rostgres_backend',
+  output: 'librostgres_backend.a',
+  depfile: 'librostgres_backend.d',
   command: [
     files('../../port/tools/cargo-build.sh'),
     cargo,
@@ -150,23 +150,23 @@ oxigres_backend = custom_target('oxigres_backend',
     meson.project_build_root(),
     get_option('cassert') ? 'cassert' : 'release',
     '@DEPFILE@',
-    'oxigres_backend', '@OUTPUT@',
+    'rostgres_backend', '@OUTPUT@',
   ],
   # The bindings are generated from the C headers, some of which are
   # themselves generated (gram.h, for gram_wrapper.h, by backend_parser).
-  depends: oxigres_rust_depends,
+  depends: rostgres_rust_depends,
   console: true,
   build_by_default: false,
 )
 
 if host_system == 'darwin'
-  backend_link_args += '-Wl,-force_load,' + oxigres_backend.full_path()
+  backend_link_args += '-Wl,-force_load,' + rostgres_backend.full_path()
 else
   backend_link_args += [
-    '-Wl,--whole-archive', oxigres_backend.full_path(), '-Wl,--no-whole-archive',
+    '-Wl,--whole-archive', rostgres_backend.full_path(), '-Wl,--no-whole-archive',
   ]
 endif
-backend_link_depends += oxigres_backend
+backend_link_depends += rostgres_backend
 
 # Linking the Rust library in whole makes a function that is both C and
 # Rust in postgres_lib a duplicate symbol.  It does not do that for the
@@ -183,7 +183,7 @@ shared_c_check = custom_target('shared_c_check',
     '--nm', nm,
     '--list', files('../../port/shared-c.tsv'),
     '--stamp', '@OUTPUT@',
-    '--rust', oxigres_backend,
+    '--rust', rostgres_backend,
     '--ported-c', postgres_rust_c, common_srv_c, pgport_srv_c,
     '--server-c', common_srv, pgport_srv,
   ],
@@ -402,7 +402,7 @@ rust_modules = {
 # module's own meson.build generates, after this point (plpgsql's crate
 # binds pl_gram.h and includes the Rust of the two keyword lists).  Each
 # has a cargo target of its own in its meson.build, defined after those
-# files, with rust_module_cargo_command and `depends: oxigres_rust_depends
+# files, with rust_module_cargo_command and `depends: rostgres_rust_depends
 # + [<the generated targets>]`, and links its static library into its
 # shared_module with pg_rust_mod_link_args[name] + {'link_with': <that
 # target>}, plus rust_mod_load_fmt (below) with the library's path where
@@ -428,13 +428,13 @@ foreach name, dir : rust_modules
   rust_module_outputs += 'libmod_@0@.a'.format(name)
 endforeach
 
-# Cargo locks its target directory, so this and oxigres_backend run one
+# Cargo locks its target directory, so this and rostgres_backend run one
 # after the other when both need building.
-oxigres_modules = custom_target('oxigres_modules',
+rostgres_modules = custom_target('rostgres_modules',
   output: rust_module_outputs,
-  depfile: 'oxigres_modules.d',
+  depfile: 'rostgres_modules.d',
   command: rust_module_command,
-  depends: oxigres_rust_depends,
+  depends: rostgres_rust_depends,
   console: true,
   build_by_default: false,
 )
@@ -511,10 +511,10 @@ foreach name, dir : rust_modules + rust_modules_own_target
 endforeach
 
 # pg_rust_mod_args[name]: those of a module in rust_modules, with its
-# static library from oxigres_modules.
+# static library from rostgres_modules.
 pg_rust_mod_args = {}
 foreach name, dir : rust_modules
-  lib = oxigres_modules[pg_rust_mod_args.keys().length()]
+  lib = rostgres_modules[pg_rust_mod_args.keys().length()]
   args = pg_rust_mod_link_args[name] + {'link_with': lib}
   if rust_mod_load_fmt != ''
     args += {'link_args': args['link_args'] + [rust_mod_load_fmt.format(lib.full_path())]}

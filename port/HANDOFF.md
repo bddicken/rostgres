@@ -14,9 +14,17 @@ those files do not record.
 
 ## What this project is
 
-Oxigres is a rewrite of PostgreSQL in Rust that is meant to be
+Rostgres is a rewrite of PostgreSQL in Rust that is meant to be
 indistinguishable from the original: same SQL, same wire protocol, same
 on-disk files, same write-ahead log. The starting point is PostgreSQL 19.0.
+
+Until 2026-12-12 the project was called Oxigres; the GitHub repository and
+the checkout directory were renamed with it. Things made before then and not
+in git keep the old name: Docker volumes `oxigres-*` and the image
+`oxigres-dev` (`port/docker/test.sh` now runs `rostgres-dev`: build it as
+`port/docker/Dockerfile` says, or `docker tag oxigres-dev rostgres-dev`), sub-agent
+worktrees under `~/.t3/worktrees/oxigres`, and the branch
+`t3/oxigres-porter-job-x1`.
 
 The goals, in order:
 
@@ -215,7 +223,7 @@ tree's own build directory.
    (Homebrew has 1.12; the Docker image, Debian trixie, has 1.7).
 2. Clone, and check out the working branch:
    ```sh
-   git clone https://github.com/bddicken/oxigres.git && cd oxigres
+   git clone https://github.com/bddicken/rostgres.git && cd rostgres
    git checkout phase-a
    ```
 3. The oracle: a worktree of the `REL_19_0` tag under `.oracle/`, configured
@@ -446,7 +454,7 @@ commit.
   offset 8189, 8190 or 8191, `XLogDecodeNextRecord` reads `xl_tot_len`
   (four bytes) up to three bytes past the end of `readBuf`; the value is
   then discarded, and the port reads the same bytes
-  (`.git/oxigres-reports/xr.md`, `xr-review.md`). `controldata_utils.c`:
+  (`.git/rostgres-reports/xr.md`, `xr-review.md`). `controldata_utils.c`:
   the two ERRORs after `OpenTransientFile` in the server's arm of
   `get_controlfile_by_exact_path` leave the descriptor open until the
   end of the (sub)transaction (not a leak in real use, where the
@@ -574,7 +582,7 @@ commit.
   sends, `apply_error_callback()` also reads
   `remoterel.attnames[remote_attnum]` past the end of the array: the
   porter's generator sent such tuples and the pristine C crashed
-  (`.git/oxigres-reports/e73.md`; the mechanism confirmed and corrected
+  (`.git/rostgres-reports/e73.md`; the mechanism confirmed and corrected
   by its reviewer, `e73-review.md`, section 3.3). The port does the
   same. Worth reporting upstream.
 - **The SQLSTATE of a short read of a spooled streamed transaction is
@@ -597,7 +605,7 @@ commit.
   `pg_logical_slot_peek_changes(..., 'stream-changes', '1')` at
   `logical_decoding_work_mem = 64kB`, or with
   `debug_logical_replication_streaming = immediate`, on the WAL of the
-  porter's eight-session workload (`.git/oxigres-reports/e69.md`,
+  porter's eight-session workload (`.git/rostgres-reports/e69.md`,
   "Generator restrictions"; the path confirmed in the C by its reviewer,
   `e69-review.md`, section 4; reproduced on the pristine server and at
   the same Assert in the port by the porter of part 2, `e74.md`, "The
@@ -622,7 +630,7 @@ commit.
   share-exclusive, so two participants of a parallel index-only scan
   race. After a mass delete and such a scan, two runs of pristine C
   from byte-identical pages differed in 28 of 300 runs, each time in one
-  `LP_DEAD` bit of one line pointer (`.git/oxigres-reports/t40.md` on
+  `LP_DEAD` bit of one line pointer (`.git/rostgres-reports/t40.md` on
   the machine that ran it; the harness is the nbtree porter's). A
   comparison of index pages between this tree and 19.0 must mask
   `LP_DEAD` after parallel scans or expect that. The nbtree port's own
@@ -673,7 +681,7 @@ commit.
   summary as a serial one when workers split a page range (two runs of
   19.0 differ); SP-GiST `inet_ops` index scans return fewer rows than a
   sequential scan for some IPv6 quals (reproducer:
-  `.git/oxigres-reports/session-tools/spgist-inet-bug.py`);
+  `.git/rostgres-reports/session-tools/spgist-inet-bug.py`);
   `toast_datum_size()` has an Assert that fires for any indirect input;
   `dataBeginPlaceToPageLeaf()` (`gindatapage.c`) calls
   `ginPostingListDecode(NULL)` in a build when the segment left of the

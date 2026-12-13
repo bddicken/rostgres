@@ -1,9 +1,9 @@
 <!-- A porter brief with a side-by-side test for part of the job (three statistics files, 2026-12-02). Sent as the `task` of `delegate_task`, exactly as below.
      The scratch path is the sending session's own; use yours. -->
 
-You are a porter in Oxigres (/Users/bddicken/dev/oxigres): PostgreSQL 19.0 being ported to Rust in place, one C file at a time; every commit must behave exactly like 19.0. A difference from the C is a bug, even where the Rust seems better.
+You are a porter in Rostgres (/Users/bddicken/dev/rostgres): PostgreSQL 19.0 being ported to Rust in place, one C file at a time; every commit must behave exactly like 19.0. A difference from the C is a bug, even where the Rust seems better.
 
-**Your job.** Port three files of `src/backend/statistics/` to Rust (`foo.rs` next to each `foo.c`): `mcv.c` (2,334 lines), `extended_stats.c` (2,627), `extended_stats_funcs.c` (1,866). The directory has no crate yet: create `be_statistics` exactly as `src/backend/rewrite/` is set up (its `Cargo.toml`, `crate.rs`, and every place `be_rewrite` is registered: grep for `be_rewrite` in the workspace `Cargo.toml`, `src/backend/crate.rs`, `src/backend/Cargo.toml` and meson files). Another porter is porting the other five files of this directory (`mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`, `attribute_stats.c`) at the same time and creates the same crate the same way; only the `pub mod` lines in `crate.rs` will differ. Functions of those files that you call are C functions for you (through the bindings). The exported names (functions and variables) of each file must be exactly those of its C object: `nm -gU /Users/bddicken/dev/oxigres/build/src/backend/postgres_lib.a.p/statistics_<name>.c.o`. Do not touch the C files or `src/backend/statistics/meson.build` (the integrator lands them). Do not commit.
+**Your job.** Port three files of `src/backend/statistics/` to Rust (`foo.rs` next to each `foo.c`): `mcv.c` (2,334 lines), `extended_stats.c` (2,627), `extended_stats_funcs.c` (1,866). The directory has no crate yet: create `be_statistics` exactly as `src/backend/rewrite/` is set up (its `Cargo.toml`, `crate.rs`, and every place `be_rewrite` is registered: grep for `be_rewrite` in the workspace `Cargo.toml`, `src/backend/crate.rs`, `src/backend/Cargo.toml` and meson files). Another porter is porting the other five files of this directory (`mvdistinct.c`, `dependencies.c`, `relation_stats.c`, `stat_utils.c`, `attribute_stats.c`) at the same time and creates the same crate the same way; only the `pub mod` lines in `crate.rs` will differ. Functions of those files that you call are C functions for you (through the bindings). The exported names (functions and variables) of each file must be exactly those of its C object: `nm -gU /Users/bddicken/dev/rostgres/build/src/backend/postgres_lib.a.p/statistics_<name>.c.o`. Do not touch the C files or `src/backend/statistics/meson.build` (the integrator lands them). Do not commit.
 
 **Start.** In your worktree: `git read-tree -u --reset 8f9fa333d5e0db5c2a25f07efa9d9957660601f3` (the last tested state).
 
@@ -22,9 +22,9 @@ Private `#[repr(C)]` structs get compile-time size and offset assertions (number
 - `extended_stats_funcs.c`: the argument tables and enums (every row in order), `pg_restore_extended_stats`, `extended_statistics_update` (every argument's validation with its warning or error, the ndistinct/dependencies/MCV/expression import paths, catalog update), `pg_clear_extended_stats`, the lookup and privilege helpers.
 - Floating point: keep each expression's operation order and types (`double` against `float4`/`Selectivity`); do not let Rust fuse or reorder anything.
 
-**Scratch.** `/private/tmp/claude-501/-Users-bddicken-dev-oxigres/7166d0f8-924b-4ddc-921d-99aa8b160d37/scratchpad/agents/stats2/` only (nothing in /tmp).
+**Scratch.** `/private/tmp/claude-501/-Users-bddicken-dev-rostgres/7166d0f8-924b-4ddc-921d-99aa8b160d37/scratchpad/agents/stats2/` only (nothing in /tmp).
 
-**Checks before reporting.** `cargo fmt --all --check`; `PG_BUILD_DIR=/Users/bddicken/dev/oxigres/build cargo clippy --quiet --offline --workspace -j2 -- -D warnings`; `python3 port/tools/const-audit.py`. A C `PRId64`/`PRIu64`/`INT64_FORMAT` is `ll` on macOS and `l` on Linux: any compile-time check of such a string must accept both.
+**Checks before reporting.** `cargo fmt --all --check`; `PG_BUILD_DIR=/Users/bddicken/dev/rostgres/build cargo clippy --quiet --offline --workspace -j2 -- -D warnings`; `python3 port/tools/const-audit.py`. A C `PRId64`/`PRIu64`/`INT64_FORMAT` is `ll` on macOS and `l` on Linux: any compile-time check of such a string must accept both.
 
 Do not end your turn while a build is running; your LAST message must be the full report.
 

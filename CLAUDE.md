@@ -1,4 +1,4 @@
-# Oxigres
+# Rostgres
 
 A port of PostgreSQL 19.0 to Rust, done in place: this repository is a fork of
 Postgres in which C files are replaced by Rust one at a time. Every commit must

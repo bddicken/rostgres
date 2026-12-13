@@ -23,7 +23,7 @@
 # With --rust, the same definitions are also written as Rust, into a file
 # named like the header with the suffix .rs (kwlist_d.rs beside
 # kwlist_d.h), for the port of the C file that includes the header
-# (Oxigres: port/DECISIONS.md, decision 7).  The C output does not change.
+# (Rostgres: port/DECISIONS.md, decision 7).  The C output does not change.
 # The Rust file also carries the PG_KEYWORD lines of the input, for the
 # C files that include the input itself with their own definition of
 # PG_KEYWORD (the X-macro): a macro named after the input file,

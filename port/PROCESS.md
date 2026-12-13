@@ -115,7 +115,7 @@ You are given one C file. Produce its Rust port, in your own worktree.
   Add only what your file needs. Check the C type of every constant you use
   (RULES.md section 4).
 - Check your work with, from the top of your worktree:
-  `PG_BUILD_DIR=/Users/bddicken/dev/oxigres/build cargo clippy --offline --workspace -- -D warnings`
+  `PG_BUILD_DIR=/Users/bddicken/dev/rostgres/build cargo clippy --offline --workspace -- -D warnings`
   and `cargo fmt --all`. Both must be clean.
 - Do not delete the C file, do not edit any `meson.build`, do not run ninja,
   meson or the test scripts. The integrator does that with all the segment's

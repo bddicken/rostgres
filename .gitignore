@@ -46,6 +46,7 @@ lib*.pc
 
 # Rostgres: local builds, the pristine oracle checkout, Rust output
 /build/
+/build-perf/
 /.oracle/
 /target/
 

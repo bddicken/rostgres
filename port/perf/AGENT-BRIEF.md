@@ -1,0 +1,108 @@
+# Brief for a performance sub-agent
+
+You are one of several sub-agents, each in its own git worktree, each with
+one optimisation target. The orchestrator merges the results, runs the full
+gate and reruns the benchmarks. Read `CLAUDE.md`, `port/perf/README.md` and,
+before writing backend code, the parts of `port/RULES.md` on `no_std`,
+`palloc`, destructors and `longjmp` (sections 1 to 3 and 7).
+
+## The goal
+
+Rostgres is PostgreSQL 19.0 translated to Rust function by function. It
+runs at the speed of the C. Your job is to make your target **measurably
+faster than pristine 19.0** (`$A` below), not merely equal to it.
+
+## Hard rules
+
+1. **No visible change.** Same rows, same row order wherever 19.0's order
+   is deterministic (hash table iteration order, sort stability, tie
+   breaks), same error messages and error positions, same `EXPLAIN` and
+   `EXPLAIN ANALYZE` shape, same NOTICEs, same bytes on disk and in the
+   WAL, same catalog contents, same statistics counters, same memory
+   context names and (as far as tests show them) sizes. No new GUC, no
+   changed default. If an idea needs a visible change, do not do it;
+   report it.
+2. Backend Rust is `no_std`, allocates with `palloc`, and holds nothing
+   with a destructor across a call that can `ereport` (errors leave by
+   `longjmp`). No new crates from outside the repository (builds are
+   offline). No nightly features: the toolchain is stable rustc.
+3. Exported functions keep their names and C signatures: C extensions call
+   them. You may add new internal functions, and change bodies freely.
+4. Keep both Linux and macOS, arm64 and x86-64 correct. CPU-specific code
+   needs a portable fallback and the same results.
+5. Mark each optimisation with a comment starting `PERF:` that says what
+   19.0's code does there and why the new code gives the same result.
+6. Do not edit `.oracle/`. Do not commit, do not push, do not touch other
+   worktrees or the main checkout. Do not run `port/tools/gate.sh` or the
+   whole `meson test`: the orchestrator does that after merging.
+7. Stay on your target. If you find a promising optimisation elsewhere,
+   report it instead of doing it: another agent may be in that file.
+8. Be honest in the report. A change that does not measure faster is
+   reverted and reported as "tried, no gain".
+
+## Set-up (about 3 minutes)
+
+```sh
+W=$PWD            # your worktree
+A=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oracle-install     # pristine 19.0, no cassert: the reference
+B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oxigres-install   # Rostgres before your change, no cassert
+port/tools/pg-configure.sh . build-perf "$W/build-perf/install" -Dcassert=false -Dinjection_points=false
+ninja -C build-perf install        # rebuild with the same command after each change
+```
+
+`A` and `B0` are shared and read-only: never rebuild or reconfigure them.
+`build-perf/` is in `.gitignore`; still check that nothing of it is
+in the tree you hand back (`git status` before `git write-tree`).
+
+## Measuring
+
+Three other agents are compiling on the same 8 cores, so a wall-clock
+difference of a few percent means nothing on its own.
+
+- `port/perf/single.sh <install> <datadir> "SQL" [runs]` runs SQL in a
+  single-user backend and prints **instructions retired**, which barely
+  move with machine load. Compare `$A`, `$B0` and your build on the same
+  SQL (one data directory per install, e.g. `/tmp/<you>-a`, `/tmp/<you>-b0`,
+  `/tmp/<you>-b`). This is the primary measure. Fewer instructions is not
+  always faster (cache misses, branches), so also report cycles and time.
+- `port/perf/sqlbench.py --a $A --b $W/build-perf/install --only REGEX`
+  gives wall-clock medians, both servers in turn; raise `--rounds` to 9 or
+  more when the machine is busy. Also run it once with `--a $B0` to see the
+  change itself.
+- `port/perf/profile.py --install DIR --only REGEX --out-dir /tmp/<you>-prof`
+  shows where the time goes. `sample <pid>` by hand works for anything else.
+- Add a workload to `sqlbench.py` if your target is not covered, and say so.
+
+## Checking that nothing changed
+
+All of these on your `build-perf` build, all must pass:
+
+```sh
+cargo fmt --all --check
+PG_BUILD_DIR=$W/build-perf cargo clippy --quiet --offline --workspace -- -D warnings
+meson test -C build-perf --suite setup --suite regress --print-errorlogs      # core regression suite, ~1 min
+compat/run-behavior.sh --a "$A" --b "$W/build-perf/install"                   # 157 scenario tests: every one "identical"
+```
+
+plus any upstream suite that covers your target (`meson test -C build-perf
+--list` shows them; run the ones that apply, e.g. `--suite isolation`,
+`--suite plpgsql`, `--suite recovery`). Where the code path has thin test
+coverage, write a query set that exercises your change and diff its output
+between `$A` and your build.
+
+## Handing back
+
+When done, run `git add -A && git write-tree` in your worktree (do not
+commit) and end with a report in this form:
+
+```
+TREE: <tree id>
+BASE: <commit your worktree started from>
+FILES: <files changed>
+WHAT: <each optimisation, one or two lines>
+NUMBERS: <per workload: instructions and time for A, B0 and yours>
+CHECKS: <which commands above passed; anything not run>
+TRIED, NO GAIN: <what you measured and dropped>
+RISKS: <where behaviour could differ, and how you ruled it out>
+IDEAS: <further optimisations seen but not done, with expected gain>
+```

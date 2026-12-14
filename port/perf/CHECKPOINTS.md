@@ -425,22 +425,61 @@ Five agents, each on one thing the TPC-H profile of checkpoint 8 showed.
   0 failed. Linux check passed on efc486e992 (the same server code; the
   three commits between are benchmark tools).
 
+## Checkpoint 9 measured one server at a time, with TPC-C (2026-12-14 09:40)
+
+No change to the server: `perf-cp9` measured again by `suite.sh`, which
+from efc486e992 on has only one server running at any time in every step
+(`sqlbench.py` used to keep both up, the other one idle), and which now
+includes TPC-C (`tpcc.py`, README "TPC-C"). Idle machine, C PostgreSQL
+19.0 against Rostgres at ae988d9595.
+
+| Benchmark | C 19.0 | Rostgres | Rostgres relative to C |
+|---|---|---|---|
+| `sqlbench.py`, 79 statements, geometric mean of time | | | 0.604 of the time (1.66x) |
+| TPC-H, scale factor 2 (3.3 GB), geometric mean of 22 queries | | | 0.847 of the time (1.18x) |
+| TPC-H, the 22 queries summed | 14.94 s | 11.96 s | 0.801 of the time (1.25x) |
+| TPC-C, 30 warehouses (3.1 GB), 4 clients, transactions per second | 6565 | 7116 | 1.084 of the throughput |
+| TPC-C, new-orders per minute | 177,555 | 191,955 | 1.081 |
+| pgbench select-only, scale 20, 4 clients, transactions per second | 224,418 | 237,449 | 1.058 |
+| pgbench TPC-B, the same | 30,214 | 31,201 | 1.033 |
+
+- TPC-C: three rounds of 60 s per server; every one of Rostgres's three
+  runs (6911, 7267, 7116) is above every one of C's (6565, 6545, 6691).
+  No transaction failed, the four consistency conditions held after every
+  run on both servers, and the same 3000 seeded transactions left the
+  same contents in all tables on both. None of the performance work was
+  aimed at it; it has not been profiled.
+- TPC-H: the same rows from both servers for all 22 queries.
+- TPC-H at scale factor 30 (48 GB on 16 GB of memory) was started and
+  stopped at the owner's word after one pass per server over 17 of the
+  queries: 788 s for C, 800 s for Rostgres, the disk's time (README, "Larger
+  than memory"). It is no longer a step of the suite.
+- Result files: `results/sqlbench-cp9.tsv`, `pgbench-cp9.tsv`,
+  `tpch-cp9.tsv`, `tpcc-cp9.tsv`, `tpch-sf30-cp9-stopped.txt`.
+
 ## Where it stands, and what is open
 
 Against C PostgreSQL 19.0 on this machine, checkpoint 9 takes 0.65 of the
-time on the original 66 workloads (0.61 on all 79); TPC-H at scale factor 2
+time on the original 66 workloads (0.60 on all 79); TPC-H at scale factor 2
 takes 0.85 of the time per query (geometric mean; 0.80 of the summed time,
-and 0.80 and 0.76 without parallel workers); a backend serving pgbench's
-prepared select retires 0.78 of the instructions, and pgbench at 4 clients
-runs at 1.05 (select-only) and 1.04 (TPC-B) of the throughput.
+and 0.80 and 0.76 without parallel workers); TPC-C at 30 warehouses runs at
+1.08 of the throughput; a backend serving pgbench's prepared select retires
+0.78 of the instructions, and pgbench at 4 clients runs at 1.06
+(select-only) and 1.03 (TPC-B) of the throughput.
+
+The performance work is paused here at the owner's word (2026-12-14).
 
 Open, in the order they matter:
 
-- **TPC-H has only been run where the database fits in the machine's
-  memory.** At scale factor 2 the buffer pool turns over, but every read
-  is served from the kernel's page cache. `suite.sh --tpch-large` (scale
-  factor 30, about 49 GB against 16 GB of memory) is written and tested at
-  scale factor 0.1, and has not been run.
+- **TPC-C has been measured and not looked at.** 1.08 is the by-product of
+  work aimed elsewhere. Where a backend spends its time in a new-order or
+  a payment (the extended protocol, row locks, B-tree inserts, WAL
+  records, the snapshot per statement) has not been profiled.
+- **Nothing has been measured where the disk matters.** The databases of
+  TPC-H and TPC-C are three times `shared_buffers`, so the buffer pool
+  turns over, but every read is served from the kernel's page cache. The
+  one run on a database larger than memory (TPC-H, scale factor 30) took
+  the same time on both servers.
 - **The parallel paths are untouched.** With 2 workers the TPC-H gain is
   smaller than without (0.846 against 0.804): parallel hash join, parallel
   aggregation and the tuple queues between workers and leader run 19.0's

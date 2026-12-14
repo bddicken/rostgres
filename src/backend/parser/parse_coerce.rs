@@ -2391,7 +2391,15 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
      * after the loop, so n_anycompatible_args never exceeds nargs, which is
      * at most FUNC_MAX_ARGS.
      */
-    let mut anycompatible_actual_types: [Oid; FUNC_MAX_ARGS as usize] = [0; FUNC_MAX_ARGS as usize];
+    /*
+     * PERF: left uninitialized, as in the C (it was zeroed: 400 bytes per
+     * operator and function call parsed); only the entries written below
+     * are read, through the raw pointer.
+     */
+    let mut anycompatible_actual_types_buf =
+        core::mem::MaybeUninit::<[Oid; FUNC_MAX_ARGS as usize]>::uninit();
+    let anycompatible_actual_types: *mut Oid =
+        anycompatible_actual_types_buf.as_mut_ptr().cast::<Oid>();
 
     /*
      * Loop through the arguments to see if we have any that are polymorphic.
@@ -2530,7 +2538,7 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
                 continue; /* no new information here */
             }
             /* collect the actual types of non-unknown COMPATIBLE args */
-            anycompatible_actual_types[n_anycompatible_args as usize] = actual_type;
+            *anycompatible_actual_types.add(n_anycompatible_args as usize) = actual_type;
             n_anycompatible_args += 1;
         } else if decl_type == ANYCOMPATIBLEARRAYOID as Oid {
             let anycompatible_elem_type: Oid;
@@ -2559,7 +2567,8 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
                 );
             }
             /* collect the element type for common-supertype choice */
-            anycompatible_actual_types[n_anycompatible_args as usize] = anycompatible_elem_type;
+            *anycompatible_actual_types.add(n_anycompatible_args as usize) =
+                anycompatible_elem_type;
             n_anycompatible_args += 1;
         } else if decl_type == ANYCOMPATIBLERANGEOID as Oid {
             have_poly_anycompatible = true;
@@ -2605,7 +2614,7 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
                     );
                 }
                 /* collect the subtype for common-supertype choice */
-                anycompatible_actual_types[n_anycompatible_args as usize] =
+                *anycompatible_actual_types.add(n_anycompatible_args as usize) =
                     anycompatible_range_typelem;
                 n_anycompatible_args += 1;
             }
@@ -2906,7 +2915,7 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
                 /* this enables element type matching check below */
                 have_anycompatible_range = true;
                 /* collect the subtype for common-supertype choice */
-                anycompatible_actual_types[n_anycompatible_args as usize] =
+                *anycompatible_actual_types.add(n_anycompatible_args as usize) =
                     anycompatible_range_typelem;
                 n_anycompatible_args += 1;
             }
@@ -2918,7 +2927,7 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
         if n_anycompatible_args > 0 {
             anycompatible_typeid = select_common_type_from_oids(
                 n_anycompatible_args,
-                anycompatible_actual_types.as_ptr(),
+                anycompatible_actual_types,
                 false,
             );
 
@@ -2926,7 +2935,7 @@ pub unsafe extern "C" fn enforce_generic_type_consistency(
             if !verify_common_type_from_oids(
                 anycompatible_typeid,
                 n_anycompatible_args,
-                anycompatible_actual_types.as_ptr(),
+                anycompatible_actual_types,
             ) {
                 ereport!(
                     ERROR,

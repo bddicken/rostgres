@@ -1606,7 +1606,51 @@ static mut eeo_fusion_hash: [EEOFusionSlot; EEO_NFHASH] = [EEOFusionSlot {
     count: 0,
 }; EEO_NFHASH];
 
-static mut eeo_fusion_list: [u16; EEO_NFUSIONS] = [0; EEO_NFUSIONS];
+/*
+ * PERF: what EEO_STEPFUNC compares of each sequence of a key's run: the
+ * opcodes and kernels of its third and fourth steps packed as
+ * EEO_FUSION_KEY packs two steps (rest), the bytes of them the sequence has
+ * (mask), its length and its index in EEO_FUSIONS.  The runs of all keys
+ * are contiguous, 12 bytes a sequence: the run of (SCAN_FETCHSOME,
+ * SCAN_VAR) is 32 sequences, and reading their EEO_FUSIONS entries, 40
+ * bytes each, was where making a one-qual expression ready spent its time.
+ */
+#[derive(Clone, Copy)]
+struct EEOFusionCand {
+    rest: u32,
+    mask: u32,
+    nops: u16,
+    f: u16,
+}
+
+static mut eeo_fusion_list: [EEOFusionCand; EEO_NFUSIONS] = [EEOFusionCand {
+    rest: 0,
+    mask: 0,
+    nops: 0,
+    f: 0,
+}; EEO_NFUSIONS];
+
+/* PERF: the EEOFusionCand of EEO_FUSIONS[f] */
+fn EEO_FUSION_CAND_OF(f: usize) -> EEOFusionCand {
+    let fusion: &EEOFusion = &EEO_FUSIONS[f];
+    let mut rest: u32 = 0;
+    let mut mask: u32 = 0;
+
+    if fusion.nops >= 3 {
+        rest |= EEO_FUSION_KEY(fusion.ops[2], fusion.kernels[2], 0, 0);
+        mask |= 0xFFFF_0000;
+    }
+    if fusion.nops >= 4 {
+        rest |= EEO_FUSION_KEY(0, 0, fusion.ops[3], fusion.kernels[3]);
+        mask |= 0x0000_FFFF;
+    }
+    EEOFusionCand {
+        rest,
+        mask,
+        nops: fusion.nops as u16,
+        f: f as u16,
+    }
+}
 
 #[inline(always)]
 fn EEO_FUSION_KEY(op0: ExprEvalOp, k0: u8, op1: ExprEvalOp, k1: u8) -> u32 {
@@ -1631,7 +1675,7 @@ unsafe fn EEO_FUSION_SLOT(key: u32) -> *mut EEOFusionSlot {
 
 /* PERF: fill eeo_fusion_hash and eeo_fusion_list, see there */
 unsafe fn EEO_FUSIONS_INDEX() {
-    let list: *mut u16 = (&raw mut eeo_fusion_list).cast();
+    let list: *mut EEOFusionCand = (&raw mut eeo_fusion_list).cast();
     let hash: *mut EEOFusionSlot = (&raw mut eeo_fusion_hash).cast();
     let mut f: usize;
     let mut h: usize;
@@ -1663,7 +1707,7 @@ unsafe fn EEO_FUSIONS_INDEX() {
     while f < EEO_NFUSIONS {
         let slot: *mut EEOFusionSlot = EEO_FUSION_SLOT(EEO_FUSION_KEY_OF(f));
 
-        *list.add(((*slot).start + (*slot).count) as usize) = f as u16;
+        *list.add(((*slot).start + (*slot).count) as usize) = EEO_FUSION_CAND_OF(f);
         (*slot).count += 1;
         f += 1;
     }
@@ -1699,8 +1743,9 @@ unsafe fn EEO_STEPFUNC(state: *mut ExprState, off: c_int) -> isize {
     let opcode: ExprEvalOp = (*steps).opcode as ExprEvalOp;
     let left: usize = ((*state).steps_len - off) as usize;
     let kernel: u8;
-    let list: *const u16 = (&raw const eeo_fusion_list).cast();
+    let list: *const EEOFusionCand = (&raw const eeo_fusion_list).cast();
     let mut slot: *const EEOFusionSlot;
+    let func: isize;
 
     /* most opcodes start no sequence, and have no kernel */
     if !EEO_STARTS_FUSION[opcode as usize] {
@@ -1708,46 +1753,108 @@ unsafe fn EEO_STEPFUNC(state: *mut ExprState, off: c_int) -> isize {
     }
     kernel = EEO_STEP_KERNEL(steps);
 
-    if left >= 2 {
-        slot = EEO_FUSION_SLOT(EEO_FUSION_KEY(
-            opcode,
-            kernel,
-            (*steps.add(1)).opcode as ExprEvalOp,
-            EEO_STEP_KERNEL(steps.add(1)),
-        ));
+    'found: {
+        if left >= 2 {
+            slot = EEO_FUSION_SLOT(EEO_FUSION_KEY(
+                opcode,
+                kernel,
+                (*steps.add(1)).opcode as ExprEvalOp,
+                EEO_STEP_KERNEL(steps.add(1)),
+            ));
 
-        /* longest first, so the first that matches is the one */
-        let mut j: u16 = 0;
-        while j < (*slot).count {
-            let fusion: *const EEOFusion =
-                &raw const EEO_FUSIONS[*list.add(((*slot).start + j) as usize) as usize];
-            let mut k: usize = 2;
+            if (*slot).count > 0 {
+                /*
+                 * PERF: the third and fourth steps packed as the
+                 * sequences' EEOFusionCand.rest; a sequence compares only
+                 * the steps it has, and only where nops <= left, so a step
+                 * past the end is never compared (and never read).
+                 */
+                let mut rest: u32 = 0;
+                let cands: *const EEOFusionCand = list.add((*slot).start as usize);
 
-            if (*fusion).nops <= left {
-                while k < (*fusion).nops
-                    && (*steps.add(k)).opcode as ExprEvalOp == (*fusion).ops[k]
-                    && EEO_STEP_KERNEL(steps.add(k)) == (*fusion).kernels[k]
-                {
-                    k += 1;
+                if left >= 3 {
+                    rest |= EEO_FUSION_KEY(
+                        (*steps.add(2)).opcode as ExprEvalOp,
+                        EEO_STEP_KERNEL(steps.add(2)),
+                        0,
+                        0,
+                    );
                 }
-                if k == (*fusion).nops {
-                    return (*fusion).func as usize as isize;
+                if left >= 4 {
+                    rest |= EEO_FUSION_KEY(
+                        0,
+                        0,
+                        (*steps.add(3)).opcode as ExprEvalOp,
+                        EEO_STEP_KERNEL(steps.add(3)),
+                    );
+                }
+
+                /* longest first, so the first that matches is the one */
+                let mut j: usize = 0;
+                while j < (*slot).count as usize {
+                    let cand: *const EEOFusionCand = cands.add(j);
+
+                    if (*cand).nops as usize <= left && rest & (*cand).mask == (*cand).rest {
+                        func = EEO_FUSIONS[(*cand).f as usize].func as usize as isize;
+                        break 'found;
+                    }
+                    j += 1;
                 }
             }
-            j += 1;
         }
+
+        /* a step with a kernel has its own sequence of one step */
+        if kernel != EEO_K_NONE {
+            slot = EEO_FUSION_SLOT(EEO_FUSION_KEY(opcode, kernel, EEOP_LAST, EEO_K_NONE));
+            if (*slot).count > 0 {
+                func = EEO_FUSIONS[(*list.add((*slot).start as usize)).f as usize].func as usize
+                    as isize;
+                break 'found;
+            }
+        }
+
+        /* every kernel has a sequence of one step, so this step has none */
+        Assert!(kernel == EEO_K_NONE);
+        func = DISPATCH_TABLE[opcode as usize] as usize as isize;
     }
 
-    /* a step with a kernel has its own sequence of one step */
-    if kernel != EEO_K_NONE {
-        slot = EEO_FUSION_SLOT(EEO_FUSION_KEY(opcode, kernel, EEOP_LAST, EEO_K_NONE));
-        if (*slot).count > 0 {
-            return EEO_FUSIONS[*list.add((*slot).start as usize) as usize].func as usize as isize;
-        }
+    /*
+     * PERF: cassert builds check the choice against the first sequence of
+     * EEO_FUSIONS (sorted by first opcode, longest first) that matches,
+     * which is what the hash and its runs are an index of.
+     */
+    if ASSERT_CHECKING {
+        Assert!(func == EEO_STEPFUNC_SCAN(steps, left));
     }
+    func
+}
 
-    /* every kernel has a sequence of one step, so this step has none */
-    Assert!(kernel == EEO_K_NONE);
+/*
+ * PERF: cassert builds only: EEO_STEPFUNC's choice by a scan of all of
+ * EEO_FUSIONS, longest first: the first sequence whose steps match, a
+ * sequence of one step only for a step with a kernel.
+ */
+unsafe fn EEO_STEPFUNC_SCAN(steps: *mut ExprEvalStep, left: usize) -> isize {
+    let opcode: ExprEvalOp = (*steps).opcode as ExprEvalOp;
+    let mut f: usize = 0;
+
+    while f < EEO_NFUSIONS {
+        let fusion: &EEOFusion = &EEO_FUSIONS[f];
+        let mut k: usize = 0;
+
+        if fusion.nops <= left && !(fusion.nops == 1 && EEO_STEP_KERNEL(steps) == EEO_K_NONE) {
+            while k < fusion.nops
+                && (*steps.add(k)).opcode as ExprEvalOp == fusion.ops[k]
+                && EEO_STEP_KERNEL(steps.add(k)) == fusion.kernels[k]
+            {
+                k += 1;
+            }
+            if k == fusion.nops {
+                return fusion.func as usize as isize;
+            }
+        }
+        f += 1;
+    }
     DISPATCH_TABLE[opcode as usize] as usize as isize
 }
 

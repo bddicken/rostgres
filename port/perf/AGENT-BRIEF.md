@@ -49,7 +49,7 @@ faster than pristine 19.0** (`$A` below), not merely equal to it.
 ```sh
 W=$PWD            # your worktree
 A=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oracle-install     # pristine 19.0, no cassert: the reference
-B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b2-install        # Rostgres before your change (59465e9041), no cassert
+B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b6-install        # Rostgres before your change (checkpoint 5, 121a25c0cd), no cassert, thin LTO
 port/tools/pg-configure.sh . build-perf "$W/build-perf/install" -Dcassert=false -Dinjection_points=false
 ninja -j 3 -C build-perf install   # rebuild with the same command after each change
 ```
@@ -58,8 +58,15 @@ The machine has 8 cores and is shared with three other agents and at times
 a Linux container: keep to `-j 3`, and do not leave servers running.
 
 `A` and `B0` are shared and read-only: never rebuild or reconfigure them.
-`RESULTS.md` says what earlier sessions already changed and measured, and
-what their agents saw and left undone; read it before choosing what to do.
+`RESULTS.md` and `CHECKPOINTS.md` say what was already changed and
+measured, and what earlier agents saw and left undone; read them, and
+`git log --oneline perf-cp0..HEAD`, before choosing what to do.
+
+Builds without assertions use thin LTO (`README.md`, "Link-time
+optimisation"): a rebuild after one changed file takes about a minute, and
+the link runs `port/tools/fn-address-check.py`, which fails the build if a
+function whose address is compared lacks a section of its own (`port/RULES.md`
+section 3 says what to do then).
 `build-perf/` is in `.gitignore`; still check that nothing of it is
 in the tree you hand back (`git status` before `git write-tree`).
 
@@ -80,6 +87,13 @@ difference of a few percent means nothing on its own.
   change itself.
 - `port/perf/profile.py --install DIR --only REGEX --out-dir /tmp/<you>-prof`
   shows where the time goes. `sample <pid>` by hand works for anything else.
+- `port/perf/isweep.py a=$A b0=$B0 b=$W/build-perf/install` gives
+  instructions for every workload on several installs in one table (6
+  minutes for three): run it once before handing back, to show nothing
+  else got slower.
+- `port/perf/oltp.sh` counts the instructions of a backend serving short
+  statements (pgbench's scripts and sqlbench's two); use it for anything
+  on the per-statement path. pgbench's tps is noise on a shared machine.
 - Add a workload to `sqlbench.py` if your target is not covered, and say so.
 
 ## Checking that nothing changed
@@ -98,6 +112,14 @@ plus any upstream suite that covers your target (`meson test -C build-perf
 `--suite plpgsql`, `--suite recovery`). Where the code path has thin test
 coverage, write a query set that exercises your change and diff its output
 between `$A` and your build.
+
+## Running long commands
+
+Run test suites and benchmarks in the foreground, or wait for them inside
+the same turn. Never end a turn with "waiting for X to finish": nothing
+wakes you, and the orchestrator receives that sentence as your result. End
+your turn only with the report below. Do not stop or restart Docker
+(colima); other jobs use it.
 
 ## Handing back
 

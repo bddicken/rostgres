@@ -18,7 +18,11 @@ How to read the numbers:
 - **pgbench** is throughput relative to C (above 1 is better), scale 20, 4
   clients, prepared statements: select-only / TPC-B.
 - "vs previous" is the change of the instructions figure from the
-  checkpoint before.
+  checkpoint before, taken from a sweep that measured both. From
+  checkpoint 4 on the sweep has 68 workloads (two sort workloads were
+  added), which puts checkpoint 3 at 0.775 on that scale.
+- The time column is always over the 66 workloads that existed at
+  checkpoint 1, so that it can be compared down the column.
 - **Checks**: the gate (`port/tools/gate.sh`: regression replay against C
   19.0 at wire level, behavior suite, all upstream tests, on a build with
   assertions), the Linux check (`port/docker/test.sh`, arm64; "passes"
@@ -30,8 +34,10 @@ How to read the numbers:
 |---|---|---|---|---|---|---|
 | 0 | `perf-cp0` | 7130ff8494 | 1.007 | | 1.014 | 1.01 / 1.04 |
 | 1 | `perf-cp1` | fb1d26dabe | 0.812 | -19.4% | 0.801 | 1.00 / 1.01 |
-| 2 | `perf-cp2` | 2769626143 | 0.778 | -4.2% | pending | pending |
-| 3 | `perf-cp3` | 71f13eca27 | 0.769 | -1.7% | pending | pending |
+| 2 | `perf-cp2` | 2769626143 | 0.778 | -4.2% | 0.771 | 1.00 / 1.01 |
+| 3 | `perf-cp3` | 71f13eca27 | 0.769 | -1.7% | 0.755 | 1.01 / 1.02 |
+| 4 | `perf-cp4` | 490b809032 | 0.758 | -2.2% | 0.739 | 1.03 / 1.01 |
+| 5 | `perf-cp5` | 121a25c0cd | 0.755 | -0.4% | 0.736 | 1.03 / 1.03 |
 
 ## Checkpoint 0: before the performance work
 
@@ -91,3 +97,74 @@ sequential scan, B-tree comparisons, JSON. Details and the full table are in
   LTO): regression replay identical, behavior suite 157 of 157, upstream
   tests 355 passed, 0 failed, 35 skipped. Linux check passed on 71f13eca27
   (assert build, so without LTO; the function-address check ran there).
+
+The time column for checkpoints 2 to 5 was measured in one run on an idle
+machine at 01:07 to 01:30: in time, checkpoint 2 is 3.8% below checkpoint
+1, checkpoint 3 2.1% below 2, checkpoint 4 2.1% below 3, checkpoint 5 0.4%
+below 4. Against C 19.0, checkpoint 5 takes 26% less time on the benchmark.
+
+Wall-clock movers from checkpoint 1 to 2 (time relative to C, before to
+after): DISTINCT 0.98 to 0.73 (-25%), recursive CTE 0.91 to 0.74 (-19%),
+generate_series 0.91 to 0.75 (-18%), hash aggregate int key 0.95 to 0.79
+(-17%), numeric mul 1.02 to 0.90 (-13%), hash join 0.94 to 0.83 (-12%),
+subplan hashed IN 0.94 to 0.83 (-12%). From 2 to 3 (LTO): text
+lpad/reverse/left 0.70 to 0.62 (-12%), text ILIKE 0.58 to 0.53 (-8%),
+recursive CTE 0.74 to 0.69 (-7%), index-only scan 0.87 to 0.82 (-6%).
+
+## Checkpoint 4: sorting and index scans, second round; PGO as an option (00:52)
+
+| Commit | Change |
+|---|---|
+| 7b2c69cdef | sorting: second key at a fixed offset, inline put and get, cheaper abbreviation |
+| bcd976c88c | index scans: leaf prefetch at pin, all-pass pages, rightmost insert |
+| 490b809032 | an opt-in profile-guided build (off by default: changes nothing) |
+
+- Instructions 0.775 to 0.758 (-2.2%); time 0.755 to 0.739 (-2.1%).
+- Largest in time, relative to C, before to after: sort ints 0.84 to 0.61
+  (-28%), window row_number 0.85 to 0.68 (-20%), nested loop index scan
+  0.98 to 0.84 (-15%), index-only scan 0.82 to 0.70 (-15%), insert select
+  with index 0.88 to 0.80 (-9%), merge join 0.85 to 0.78 (-9%), sort wide
+  rows 0.91 to 0.83 (-9%).
+- pgbench select-only 1.01 to 1.03: the first movement there. TPC-B level.
+- The profile-guided build is not part of these numbers. Measured by its
+  agent against the LTO build, trained on a mix that excludes the
+  benchmark: 0.935 of the time, 0.967 of the instructions, pgbench 1.03 and
+  1.02. Trained on the benchmark itself it shows twice the gain, which is
+  overfitting. Not built on Linux.
+- Checks: gate passed on 490b809032. On the LTO build: replay identical,
+  behavior suite 157 of 157, upstream tests 355 passed, 0 failed. No Linux
+  check of this commit on its own; checkpoint 5 contains it.
+
+## Checkpoint 5: short statements (01:05)
+
+| Commit | Change |
+|---|---|
+| 14bd0288f6 | `oltp.sh`: instructions of a backend serving short statements |
+| 15a87278c5 | B-tree: first key compared inline in the page binary search |
+| 73cc599424 | catalog caches: a memo of `pg_type` and `pg_amop` fields, inlined lookups |
+| 15db7fcd4d | visibility: a hinted tuple decided at the top of `HeapTupleSatisfiesMVCC` |
+| d342f1202f | pruning: `PruneState` left uninitialized, as the C does |
+| 73d2967e4e | `hash_bytes`: a straight path for 16- and 20-byte keys |
+| 121a25c0cd | `pq_getmessage`: no `PG_TRY` when the buffer cannot need to grow |
+
+- Instructions 0.758 to 0.755 (-0.4%) over the benchmark, which is mostly
+  long statements; time 0.739 to 0.736 (-0.4%).
+- On what it was aimed at, instructions of one backend relative to C
+  (`oltp.sh`), before to after: pgbench select-only prepared 0.942 to 0.901
+  (-4.4%), TPC-B prepared 0.972 to 0.935 (-3.8%), select-only simple
+  protocol 0.960 to 0.943, TPC-B simple 0.948 to 0.937, 12k short selects
+  0.951 to 0.928 (-2.4%).
+- pgbench throughput: TPC-B 1.01 to 1.03, select-only unchanged at 1.03.
+  The 4% fewer instructions per select did not become more transactions:
+  at 4 clients on a socket most of a transaction's time is not the
+  backend's own instructions.
+- Other movers in time: jsonb containment 0.86 to 0.78 (-8%), COPY in csv
+  0.80 to 0.75 (-6%), array ops 0.89 to 0.85 (-4%), hash aggregate int key
+  0.78 to 0.75 (-4%). `create index int` went 0.90 to 0.96; it has moved
+  by that much between runs of one build before and is I/O bound, so it
+  is watched, not explained.
+- Nothing is above 1.0 against C in time; the closest is text regex, 0.99.
+- A new behavior test, `types/type_changes_under_prepared`, covers the
+  memo's invalidation: the suite is now 158 tests.
+- Checks: gate passed on 121a25c0cd. On the LTO build: replay identical,
+  behavior suite 158 of 158, upstream tests 355 passed, 0 failed.

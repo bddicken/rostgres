@@ -150,11 +150,65 @@ else
   cargo_profile = rust_lto ? 'release' : 'release-nolto'
 endif
 
+# Profile-guided optimisation of the Rust, off by default; nothing below
+# changes when it is off.  port/tools/pgo-build.sh drives the two stages:
+# 'generate' instruments every Rust library (the backend's and the
+# modules') and links the LLVM profiler runtime into each (rustc's
+# profiler_builtins, which a static library carries); a process writes its
+# counts at exit() (proc_exit), not at _exit().  'use' optimizes with the
+# merged profile.  The flags reach rustc through cargo-build.sh's
+# --rustflags, for the libraries' crates only, not build scripts.
+# port/perf/README.md, "Profile-guided optimisation".
+rust_pgo = get_option('rostgres_pgo')
+cargo_pgo_args = []
+cargo_pgo_depend_files = []
+if rust_pgo == 'generate'
+  rust_pgo_dir = get_option('rostgres_pgo_profile')
+  if rust_pgo_dir == ''
+    rust_pgo_dir = meson.project_build_root() / 'pgo-raw'
+  endif
+  # Value profiling (the targets of indirect calls, and the sizes of
+  # memcpy and memset calls) keeps a few values per site; the default runs
+  # out on fmgr's and the executor's calls, and says so on every exit.
+  cargo_pgo_args = ['--rustflags',
+    '-Cprofile-generate=' + rust_pgo_dir + ' -Cllvm-args=-vp-counters-per-site=4']
+  # A forked child starts with its parent's counts, which it would add to
+  # the profile once more at its exit: the postmaster's, once per
+  # connection.  This resets them in the child.
+  backend_sources += files('../pg_sys/pgo_generate.c')
+elif rust_pgo == 'use'
+  rust_pgo_profile = get_option('rostgres_pgo_profile')
+  if rust_pgo_profile == '' or not fs.is_file(rust_pgo_profile)
+    error('-Drostgres_pgo=use needs -Drostgres_pgo_profile=<merged .profdata file> (port/tools/pgo-build.sh)')
+  endif
+  # The profile gives branch weights (block layout, which side of a branch
+  # falls through, where spills go) and nothing else:
+  # - no function or call site counts as hot or cold.  With them, the
+  #   inliner takes hot callees into recursive functions
+  #   (eval_const_expressions_mutator's frame grew from 160 to 1136
+  #   bytes), and a 2000-term expression or a jsonb array 7000 deep, which
+  #   19.0 evaluates, ran out of stack; code the training never reached
+  #   was optimized for size;
+  # - no indirect call promotion, which turns a hot call through a pointer
+  #   into a comparison of the pointer with a function's address and a
+  #   direct call or the inlined body: comparisons that
+  #   fn-address-check.py would have to tell apart from the code's own,
+  #   and, in the interpreter, a dispatch that is no longer a jump.
+  # port/perf/README.md, "Profile-guided optimisation", has the numbers.
+  cargo_pgo_args = ['--rustflags',
+    '-Cprofile-use=' + rust_pgo_profile + ' -Cllvm-args=-disable-icp' +
+    ' -Cllvm-args=-profile-summary-hot-count=1000000000000000000' +
+    ' -Cllvm-args=-profile-summary-cold-count=0']
+  cargo_pgo_depend_files = files(rust_pgo_profile)
+endif
+
 rostgres_backend = custom_target('rostgres_backend',
   output: 'librostgres_backend.a',
   depfile: 'librostgres_backend.d',
+  depend_files: cargo_pgo_depend_files,
   command: [
     files('../../port/tools/cargo-build.sh'),
+  ] + cargo_pgo_args + [
     cargo,
     meson.project_source_root(),
     meson.project_build_root(),
@@ -347,6 +401,11 @@ if host_system != 'windows'
       '--source-root', meson.project_source_root(),
       '--rust-lib', '@INPUT1@',
       '--stamp', '@OUTPUT@',
+    # A profile-guided build's register allocation leaves registers that
+    # hold a function's address on one path and a pointer on another,
+    # which a path-insensitive reading takes for a comparison: there, an
+    # operand counts only if it holds a function's address on every path.
+    ] + (rust_pgo == 'use' ? ['--all-paths'] : []) + [
       '@INPUT0@',
     ],
     build_by_default: true,
@@ -452,6 +511,7 @@ rust_modules_own_target = {
 # package and its output follow (port/tools/cargo-build.sh).
 rust_module_cargo_command = [
   files('../../port/tools/cargo-build.sh'),
+] + cargo_pgo_args + [
   cargo,
   meson.project_source_root(),
   meson.project_build_root(),
@@ -470,6 +530,7 @@ endforeach
 rostgres_modules = custom_target('rostgres_modules',
   output: rust_module_outputs,
   depfile: 'rostgres_modules.d',
+  depend_files: cargo_pgo_depend_files,
   command: rust_module_command,
   depends: rostgres_rust_depends,
   console: true,
@@ -532,6 +593,12 @@ foreach name, dir : rust_modules + rust_modules_own_target
   )
 
   link_args = [export_fmt.format(export_file.full_path())] + rust_mod_gc_args
+  # The profiler runtime's registration of its exit handler, which nothing
+  # in an instrumented library refers to (a C compiler's driver adds this
+  # -u); the export list keeps the runtime's symbols local to the module.
+  if rust_pgo == 'generate'
+    link_args += rust_mod_undefined_fmt.format('__llvm_profile_runtime')
+  endif
   foreach line : fs.read(exports).split('\n')
     words = line.strip().split()
     if words.length() > 0 and not words[0].startswith('#')

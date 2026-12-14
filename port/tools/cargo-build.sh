@@ -12,17 +12,37 @@
 # ninja, so that this script only runs when a Rust source, a file a build
 # script reads, or a C header the bindings were generated from has changed.
 #
-# usage: cargo-build.sh <cargo> <source-root> <build-root> <profile> <depfile>
+# usage: cargo-build.sh [--rustflags <flags>]
+#                       <cargo> <source-root> <build-root> <profile> <depfile>
 #                       <package> <output.a> [<package> <output.a> ...]
 #
 # The library of package P is libP.a (the packages' names have no '-').
 # The depfile names the first output as its target.
+#
+# --rustflags (only for -Drostgres_pgo, src/backend/meson.build): flags
+# added to RUSTFLAGS for the libraries' crates.  Cargo is then given the
+# host as --target, so that build scripts and proc macros, which run during
+# the build, are compiled without them (not instrumented, not looking for
+# their functions in the profile).  Without the option nothing differs.
 set -eu
+
+rustflags=""
+if [ "$1" = --rustflags ]; then
+	rustflags=$2
+	shift 2
+fi
 
 cargo=$1; source_root=$2; build_root=$3; profile=$4; depfile=$5
 shift 5
 
 target_dir=$build_root/rust-target
+target_opt=""
+if [ -n "$rustflags" ]; then
+	host=$("${RUSTC:-rustc}" -vV | sed -n 's/^host: //p')
+	target_opt="--target $host"
+	RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$rustflags"
+	export RUSTFLAGS
+fi
 
 packages=""
 i=0
@@ -42,6 +62,7 @@ PG_SOURCE_DIR=$source_root PG_BUILD_DIR=$build_root \
 	$packages \
 	--profile "$profile" \
 	--target-dir "$target_dir" \
+	$target_opt \
 	--offline
 
 # On Linux the Rust standard library's compiler_builtins, which every static
@@ -70,12 +91,34 @@ localize_builtins() {
 	esac
 }
 
+# -Cprofile-generate: the LLVM profiler runtime the instrumented code calls.
+# rustc links its profiler_builtins into programs and shared libraries it
+# links itself, not into a static library, so its C objects are added to
+# each library here; postgres loads its library whole, and a module's -u
+# __llvm_profile_runtime (src/backend/meson.build) pulls the runtime in.
+# Taking rustc's own copy guarantees the runtime of rustc's LLVM.
+add_profiler_runtime() {
+	case $rustflags in *-Cprofile-generate*) ;; *) return ;; esac
+	sysroot=$("${RUSTC:-rustc}" --print sysroot)
+	set -- "$1" "$sysroot/lib/rustlib/$host/lib/"libprofiler_builtins-*.rlib
+	if [ ! -f "$2" ]; then
+		echo "cargo-build.sh: no profiler_builtins in rustc's sysroot ($sysroot)" >&2
+		exit 1
+	fi
+	rt=$(mktemp -d "${TMPDIR:-/tmp}/profrt.XXXXXX")
+	(cd "$rt" && ar x "$2" && rm -f lib.rmeta* ./*.rcgu.o)
+	ar rs "$1" "$rt"/*.o 2>/dev/null
+	rm -rf "$rt"
+}
+
 # Cargo names the output directory after the profile, except that the
 # built-in "dev" profile builds into "debug".
 case $profile in
 dev) dir=debug ;;
 *) dir=$profile ;;
 esac
+# With --target, cargo builds into a directory named for the target.
+[ -z "$target_opt" ] || dir=$host/$dir
 
 # Cargo's dependency file names its own copy of the library as the target.
 # Ninja needs the name of a file it asked for: the first output, with the
@@ -86,6 +129,7 @@ while [ $# -gt 0 ]; do
 	package=$1; output=$2; shift 2
 	cp "$target_dir/$dir/lib$package.a" "$output"
 	localize_builtins "$output"
+	add_profiler_runtime "$output"
 	[ -n "$first" ] || first=$output
 	deps="$deps $target_dir/$dir/lib$package.d"
 done

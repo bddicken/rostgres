@@ -99,3 +99,132 @@ machine code and fails the build unless each compared function the Rust
 defines is in a section of its own, and unless the expression interpreter's
 step functions keep distinct addresses and end in jumps (`port/RULES.md`,
 section 3). It adds about 15 s to each link of postgres.
+
+## Profile-guided optimisation
+
+An optional build mode; nothing else builds this way, and without it the
+build is what it was (the Meson option `rostgres_pgo` is `off` by default,
+and `gate.sh`, `docker/test.sh` and `pg-configure.sh` never set it).
+
+```sh
+port/tools/pgo-build.sh . <build dir> <install prefix> [meson options]
+```
+
+builds the tree without cassert with the Rust instrumented
+(`-Drostgres_pgo=generate`), installs it, runs the training workload
+`port/perf/pgo-train.sh` against throwaway clusters, merges the counts
+with `llvm-profdata`, and rebuilds and installs over it with the profile
+and thin LTO (`-Drostgres_pgo=use -Drostgres_pgo_profile=<file>`). Only
+the Rust is instrumented and optimized with the profile, the backend's
+library and every module built from Rust; the C of the tree is built as
+always. `PGO_PROFILE=<merged .profdata>` skips the first two stages.
+
+What it needs: an `llvm-profdata` of rustc's LLVM (the script looks for
+`LLVM_PROFDATA`, rustup's `llvm-tools` in the sysroot, Homebrew's
+`llvm@<major>` and `llvm`, Debian's `llvm-<major>`, and checks the major
+version; on this machine Homebrew's `llvm@23` for rustc's LLVM 23.1.5),
+and rustc's `profiler_builtins`, which rustup's and Homebrew's rustc have.
+
+How it works:
+
+- `port/tools/cargo-build.sh --rustflags` adds `-Cprofile-generate` or
+  `-Cprofile-use` to `RUSTFLAGS` and builds with the host as `--target`,
+  so that build scripts and proc macros are left alone.
+- rustc does not put its profiler runtime into a static library, so in
+  `generate` the script adds `profiler_builtins`' C objects (rustc's own,
+  so the runtime matches the compiler) to each library it builds. postgres
+  loads its library whole; a module's link has `-u __llvm_profile_runtime`.
+- A process writes its counts at `exit()`, which `proc_exit()` calls.
+  `src/pg_sys/pgo_generate.c`, linked into an instrumented postgres only,
+  resets the counts in each forked child (`pthread_atfork`), which would
+  otherwise add the postmaster's counts again at every backend's exit.
+  A process that leaves by `_exit()` (`quickdie()`) writes nothing;
+  training stops servers with a fast shutdown. `LLVM_PROFILE_FILE` is
+  `<build>/pgo-raw/%8m.profraw`: a pool of 8 files per binary into which
+  processes merge their counts under a lock, not a file per process.
+- The profile gives branch weights only. In `use`, no function or call
+  counts as hot or cold (`-profile-summary-hot-count` out of reach,
+  `-profile-summary-cold-count=0`), indirect call promotion is off
+  (`-disable-icp`), and the expression interpreter's step functions are
+  left out of the profile. Each of these was needed:
+  - with hot call sites, the inliner took hot callees into recursive
+    functions (`eval_const_expressions_mutator`'s frame went from 160 to
+    1136 bytes, `make_op`'s from 144 to 880), and the behavior suite's
+    `volume/large_values` failed: a 2000-term `1+1+...+1` and a 10000-deep
+    JSON array, which 19.0 evaluates, ran out of stack;
+  - with the step functions' counts, the inliner took
+    `ExecEvalParamExtern` into `CASE_EEOP_PARAM_EXTERN`, whose dispatch
+    became a call, not a jump (`fn-address-check.py` fails the build on
+    it);
+  - indirect call promotion turns a hot call through a pointer into
+    `if p == f { f's body } else { p(..) }`: comparisons with function
+    addresses everywhere, and in the interpreter a dispatch that is a call.
+    It gained nothing measurable (0.949 of the instructions with it,
+    0.938 without, on a build that had hot and cold).
+- `fn-address-check.py` runs on both stages. In `use` it is given
+  `--all-paths`: an operand counts as a function's address only if it is
+  one on every path to the comparison. The profile's register allocation
+  left registers holding a function's address on one path and a node
+  pointer on another (`ReleaseSysCache` in `get_restriction_variable`),
+  which the default reading took for comparisons; on the LTO build without
+  a profile both readings find the same 16 functions. The check also knows
+  split-off code (`name.cold.1`: none in the Rust of a PGO build; the C has
+  198, as without PGO) and checks that a compared function's entry is in
+  its own section in postgres itself.
+
+The training workload (`port/perf/pgo-train.sh`) is not sqlbench.py's
+statements: the core regression suite twice (as it runs, SQL_ASCII, and
+with UTF8 databases), pgbench at scale 10 with 4 clients (TPC-B-like and
+select-only, simple and prepared protocol, 30 s each), and the behavior
+suite against the instrumented install. About 4 to 5 minutes. The UTF8 pass was
+added after a first profile, trained without it, made the multibyte string
+workloads of sqlbench up to 28% slower (`multibyte upper/position` 1.283,
+`text lower` 1.145): the regression suite's databases are SQL_ASCII.
+
+What it costs: from an empty build directory, at `-j 3`, a plain build
+with thin LTO took 96 s; `pgo-build.sh` 427 s: the instrumented build
+89 s, the training 263 s (regression suite twice 27 s, pgbench 122 s,
+behavior suite 114 s), the optimized build, which rebuilds only the Rust
+and relinks, 75 s. The raw profiles are about 28 MB, the merged one 3.5 MB.
+
+Measured on arm64 macOS, against this tree with thin LTO and no profile
+(L), with three other agents compiling on the machine:
+
+| | instructions (isweep) | time (sqlbench, 9 rounds) | pgbench select / TPC-B tps |
+|---|---|---|---|
+| PGO, broad training, held out | 0.967 | 0.935 | 1.032 / 1.022 |
+| PGO trained on sqlbench itself (overfit) | 0.934 | | |
+| PGO with hot and cold (rejected, too little stack) | 0.905 | (cycles 0.88) | |
+| C 19.0, no LTO (`$A`) | 1.292 | | |
+| C 19.0 with PGO (same training) and thin LTO | 1.172 | | |
+
+Geometric means over sqlbench's 66 workloads. No workload took more than
+2.5% more instructions (`copy out text-heavy` 1.025); in time,
+`case/coalesce expr` was 1.08. Against C 19.0 built with PGO and thin LTO
+on the same training (clang `-fprofile-generate`/`-fprofile-use`,
+`-flto=thin`), the PGO build takes 0.785 of the time on sqlbench and has
+the same pgbench throughput (0.984 select, 0.994 TPC-B; pgbench's time is
+mostly the client and the kernel). The C build was built with its hot and
+cold counts, which is how clang does it; it has the stack problem above
+(the deepest `1+1+...` it evaluates at `max_stack_depth = 2MB` is 1336
+terms; 19.0 4352).
+
+The deepest of each construct evaluated with `max_stack_depth = 2MB`:
+
+| | 19.0 | L | PGO | PGO with hot/cold | C PGO |
+|---|---|---|---|---|---|
+| `1+1+...+1` | 4352 | 3520 | 2840 | 1672 | 1336 |
+| `((((1))))` | 9984 | 9984 | 9984 | 9984 | 9984 |
+| JSON array | 21760 | 13056 | 12992 | 12992 | 25728 |
+| jsonb array | 18624 | 13056 | 12992 | 6848 | 6784 |
+| nested scalar subselect | 634 | 590 | 576 | 522 | 520 |
+| nested CASE | 1992 | 1992 | 1992 | 1832 | 1992 |
+
+What a user gives up with a PGO build: the binary depends on the training
+run, so two builds of the same source differ; the gain depends on how
+close a workload is to the training mix, and code the training never
+reaches is laid out as if its branches were unknown; the expression chain
+above fits fewer terms than in L (the stack depth exemption of
+`compat/EXEMPTIONS.md`); and the profile goes stale as the source changes
+(rerun the script after a change; functions whose code changed lose their
+profile and are built as without it). Linux is unbuilt in this mode.

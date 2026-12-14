@@ -5,7 +5,7 @@ interpreter's step functions are distinct and end in jumps.
 
 usage: fn-address-check.py --nm NM --objdump OBJDUMP --source-root DIR
                            --rust-lib LIBROSTGRES_BACKEND.A --stamp OUT
-                           POSTGRES
+                           [--all-paths] POSTGRES
 
 Where the C compares a function pointer with a function's address
 (`ssup->comparator == ssup_datum_signed_cmp` in tuplesort.c,
@@ -39,6 +39,16 @@ A.  Compared functions.  The functions are found twice:
      control flow, reaching an instruction that compares (cmp, cmn,
      ccmp, ccmn, subs, sub; cmp and sub on x86-64).
 
+     With --all-paths (src/backend/meson.build gives it to a
+     profile-guided build only), an operand counts only if it holds a
+     function's address on every path to the comparison: the code of such
+     a build reuses registers so that one holds a function's address on
+     one path and a pointer on another, and the comparison of the pointer
+     (cmp x8, x25 in get_restriction_variable) would otherwise count.  A
+     comparison with an address hoisted out of a loop, or computed just
+     before, still counts; on the LTO build without a profile both
+     readings find the same functions.
+
   Then the check fails unless:
 
   3. every function of step 1 has, among the attributes right above its
@@ -50,7 +60,10 @@ A.  Compared functions.  The functions are found twice:
      in Mach-O, .text.pgfa.tag in ELF) and alone there;
   5. no other function symbol in POSTGRES has the address of a function
      of step 1 or 2 (a linker that folds identical code, which nothing
-     here asks for, would give it one).
+     here asks for, would give it one); and, on macOS, where sections
+     survive the link, such a function of step 4 begins in its own section
+     in POSTGRES too (code split off a function, below, may go elsewhere;
+     its entry may not).
 
 B.  The expression interpreter (execExprInterp.rs).  ExecReadyInterpretedExpr
   stores a step function's address in each step, ExecEvalStepOp maps the
@@ -69,7 +82,10 @@ B.  The expression interpreter (execExprInterp.rs).  ExecReadyInterpretedExpr
      has a path from a call to a return that passes nothing but the
      epilogue: a step whose dispatch did not become a jump would call the
      next step and return its result, one stack frame per step.  Cassert
-     builds also assert this at run time (EEO_CHECK_STACK).
+     builds also assert this at run time (EEO_CHECK_STACK).  A part the
+     compiler split off a step function and placed elsewhere (name.cold,
+     name.cold.1, name.part.1: hot/cold or machine function splitting, which
+     a profile-guided build may do) is checked as the step function is.
 
 The stamp file, written only when all hold, lists the compared functions
 and the number of step functions checked.  nm is called as "nm -n" and
@@ -108,6 +124,10 @@ PATTERNS = (
 CASTS = 5  # PATTERNS from here on match casts, which a variable can have too
 TAG_RE = re.compile(r'link_section\s*=\s*pg_sys::fn_address_section!\("(\w+)"\)')
 MAX_TAG = 9  # Mach-O: 16 characters for a section name, "__pgfa_" is 7
+# A part of a function that the compiler split off and placed elsewhere
+# (hot/cold splitting and machine function splitting, which profile-guided
+# builds may do): name.cold, name.cold.1, name.part.1.
+SPLIT = re.compile(r"\.(?:cold|split|part)(?:\.\d+)?$")
 
 
 def fail(msg):
@@ -229,15 +249,22 @@ def is_label(name):
     return bool(re.match(r"(ltmp\d+$|l_|L|\$|\.L)", name))
 
 
-def code_symbols(nm, binary):
-    """{address: [name, ...]} of every function symbol, local or global."""
+def code_symbols(nm, binary, sections=None):
+    """{address: [name, ...]} of every function symbol, local or global.
+    On macOS, also fills sections ({name: section}): the sections survive
+    the link there, so where a function's entry ended up can be read from
+    postgres itself."""
     syms = {}
     if sys.platform == "darwin":
-        # llvm-nm -m: "addr (__TEXT,__text) [external] name"
+        # llvm-nm -m: "addr (__TEXT,__text) [external] name".  Code may
+        # also be in __text_* sections (a profile-guided build's hot and
+        # cold code, where the linker or compiler splits it).
         for line in run([nm, "-n", "-m", binary]).splitlines():
-            m = re.match(r"([0-9a-f]+) \(__TEXT,(__text|__pgfa_\w+)\) .*? (\S+)$", line)
+            m = re.match(r"([0-9a-f]+) \(__TEXT,(__text\w*|__pgfa_\w+)\) .*? (\S+)$", line)
             if m and not is_label(m.group(3)):
                 syms.setdefault(int(m.group(1), 16), []).append(m.group(3))
+                if sections is not None:
+                    sections[m.group(3)] = m.group(2)
     else:
         for line in run([nm, "-n", binary]).splitlines():
             f = line.split()
@@ -533,9 +560,11 @@ class AArch64(Arch):
         elif b == "ldr" and len(ops) == 2:
             m = re.match(r"\[(\w+)(?:,\s*#?([-0-9a-fx]+))?\]$", ops[1])
             if m and self.reg(m.group(1)) in state:
+                # a register offset ("[x8, x9]") is not a GOT slot's
                 k = imm(m.group(2)) if m.group(2) else 0
-                vals = {got[v + k] for t, v in state[self.reg(m.group(1))] if t == "p" and v + k in got}
-                new = frozenset(("a", v) for v in vals) or None
+                if k is not None:
+                    vals = {got[v + k] for t, v in state[self.reg(m.group(1))] if t == "p" and v + k in got}
+                    new = frozenset(("a", v) for v in vals) or None
             elif not ops[1].startswith("["):
                 t = target_of(insn.args)
                 if t in got:
@@ -698,7 +727,7 @@ def blocks(arch, insns):
 UNKNOWN = ("u", 0)
 
 
-def compares(arch, insns, got, fn_addrs):
+def compares(arch, insns, got, fn_addrs, all_paths=False):
     """The comparisons in one function that may involve a function's
     address: (needs, pairs, where), where needs holds each function
     address compared, on some path, with a value that may be anything,
@@ -715,6 +744,11 @@ def compares(arch, insns, got, fn_addrs):
     def on_compare(a, b, insn):
         fa = {v for t, v in a if t == "a" and v in fn_addrs}
         fb = {v for t, v in b if t == "a" and v in fn_addrs}
+        if all_paths:
+            # an operand counts only if it holds a function's address on
+            # every path to the comparison
+            fa = fa if len(fa) == len(a) else set()
+            fb = fb if len(fb) == len(b) else set()
         for f in fa | fb:
             where.setdefault(f, set()).add(insn.addr)
         if UNKNOWN in b:
@@ -798,8 +832,11 @@ def main(argv):
     rest = []
     it = iter(argv)
     keys = ("--nm", "--objdump", "--source-root", "--rust-lib", "--stamp")
+    all_paths = False
     for arg in it:
-        if arg in keys:
+        if arg == "--all-paths":
+            all_paths = True
+        elif arg in keys:
             opts[arg] = next(it, None)
         else:
             rest.append(arg)
@@ -841,7 +878,8 @@ def main(argv):
             elif tags.setdefault(tag, name) != name:
                 errors.append(f"{name}, defined at {loc}: {tags[tag]} has the tag {tag} too")
 
-    syms = code_symbols(nm, binary)
+    code_secs = {}
+    syms = code_symbols(nm, binary, code_secs)
     by_name = {}
     for a, names in syms.items():
         for n in names:
@@ -864,21 +902,28 @@ def main(argv):
     for mangled, d in demangled.items():
         if "execExprInterp::" in d:
             interp_syms.setdefault(short(d), []).append(mangled)
-    step_names = {m for s, ms in interp_syms.items() if re.match(r"(CASE_|EEO_FUSED\d)", s) for m in ms}
+    step_names = {
+        m for s, ms in interp_syms.items() if re.match(r"(CASE_|EEO_FUSED\d)", s) for m in ms if not SPLIT.search(m)
+    }
 
     # 2 and 7: one pass over the machine code
     needs, pairs, where = set(), set(), {}
     tail_bad = []
     first = {}  # step symbol -> first instruction
+    step_parts = []  # split-off parts of step functions (name.cold.1)
     for name, insns in functions(objdump, binary, lambda n: True):
         if not insns:
             continue
-        if name in step_names:
-            first[name] = insns[0]
+        part = SPLIT.search(name) and SPLIT.sub("", name) in step_names
+        if part:
+            step_parts.append(name)
+        if name in step_names or part:
+            if not part:
+                first[name] = insns[0]
             for insn in calls_then_returns(arch, insns):
                 tail_bad.append(f"{demangled.get(name, name)}: the call at {insn.addr:#x} is followed by a return")
         if materializes(arch, insns, fn_pages, got):
-            n, p, w = compares(arch, insns, got, fn_addrs)
+            n, p, w = compares(arch, insns, got, fn_addrs, all_paths)
             needs |= n
             pairs |= p
             for f, addrs in w.items():
@@ -920,6 +965,15 @@ def main(argv):
             errors.append(
                 f"{show(sym)} ({why}) is in {', '.join(sorted(rust_sections.get(sym, ())))} in the Rust library; "
                 f'its definition needs #[unsafe(link_section = pg_sys::fn_address_section!("tag"))]'
+            )
+        # The entry itself, in postgres, must still be in the function's
+        # own section (on macOS, where sections survive the link): code a
+        # profile-guided build splits off goes elsewhere, the entry may not.
+        own = {pgfa_tag(x) for x in rust_sections.get(sym, ())} - {None}
+        if own and code_secs and code_secs.get(sym) not in {"__pgfa_" + t for t in own}:
+            errors.append(
+                f"{show(sym)} ({why}) begins in {code_secs.get(sym, 'no code section')} in {binary}, "
+                f"not in its own section __pgfa_{'/'.join(sorted(own))}"
             )
     for f, g in sorted(pairs):
         if not any(pinned(sym) for sym in syms[f]) and not any(pinned(sym) for sym in syms[g]):
@@ -987,7 +1041,8 @@ def main(argv):
     with open(opts["--stamp"], "w", encoding="utf-8") as f:
         for sym in sorted(compared):
             f.write(f"{demangled.get(sym, sym)}\t{compared[sym]}\n")
-        f.write(f"interpreter: {len(addr_of)} table entries, {len(step_names)} step functions\n")
+        f.write(f"interpreter: {len(addr_of)} table entries, {len(step_names)} step functions")
+        f.write(f", {len(step_parts)} split-off parts\n" if step_parts else "\n")
 
 
 if __name__ == "__main__":

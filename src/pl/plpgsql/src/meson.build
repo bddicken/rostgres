@@ -50,6 +50,7 @@ generated_sources += pl_unreserved.to_list()
 plpgsql_rust = custom_target('rostgres_mod_plpgsql',
   output: 'libmod_plpgsql.a',
   depfile: 'libmod_plpgsql.d',
+  depend_files: cargo_pgo_depend_files,
   command: rust_module_cargo_command + ['mod_plpgsql', '@OUTPUT@'],
   depends: rostgres_rust_depends + [pl_gram, pl_errcodes, pl_reserved, pl_unreserved],
   console: true,

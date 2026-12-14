@@ -43,6 +43,12 @@ option('cassert', type: 'boolean', value: false,
 option('rostgres_lto', type: 'feature', value: 'auto',
   description: 'Thin link-time optimisation of the Rust (auto: only without cassert)')
 
+option('rostgres_pgo', type: 'combo', choices: ['off', 'generate', 'use'], value: 'off',
+  description: 'Profile-guided optimisation of the Rust (port/tools/pgo-build.sh): instrument it, or optimize it with rostgres_pgo_profile')
+
+option('rostgres_pgo_profile', type: 'string', value: '',
+  description: 'generate: directory the raw profiles go to (default <build>/pgo-raw); use: the merged .profdata file')
+
 option('tap_tests', type: 'feature', value: 'auto',
   description: 'Enable TAP tests')
 

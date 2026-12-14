@@ -466,6 +466,19 @@ unsafe fn new_tail_cell(list: *mut List) {
 }
 
 /*
+ * PERF: lappend(), lappend_int(), lappend_oid() and lappend_xid() test this
+ * first and, when it holds, append in place: new_tail_cell() would not
+ * enlarge the list, so all it does is length++, and the cell is then filled
+ * in as 19.0 does.  Otherwise the function hands the call on to its _grow
+ * twin, which is 19.0's code.  Keeping new_list() and enlarge_list() out of
+ * line lets the common case run without a stack frame.
+ */
+#[inline(always)]
+unsafe fn append_has_room(list: *const List) -> bool {
+    list != NIL && (*list).length < (*list).max_length
+}
+
+/*
  * Append a pointer to the list. A pointer to the modified list is
  * returned. Note that this function may or may not destructively
  * modify the list; callers should always use this function's return
@@ -473,9 +486,22 @@ unsafe fn new_tail_cell(list: *mut List) {
  * first argument.
  */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lappend(mut list: *mut List, datum: *mut c_void) -> *mut List {
+pub unsafe extern "C" fn lappend(list: *mut List, datum: *mut c_void) -> *mut List {
     Assert!(IsPointerList(list));
 
+    /* PERF: the common case, see append_has_room() */
+    if append_has_room(list) {
+        (*list).length += 1;
+        *llast(list) = datum;
+        check_list_invariants(list);
+        return list;
+    }
+    lappend_grow(list, datum)
+}
+
+/* PERF: the rest of lappend(), as 19.0 writes it; see append_has_room() */
+#[inline(never)]
+unsafe fn lappend_grow(mut list: *mut List, datum: *mut c_void) -> *mut List {
     if list == NIL {
         list = new_list(T_List, 1);
     } else {
@@ -491,9 +517,22 @@ pub unsafe extern "C" fn lappend(mut list: *mut List, datum: *mut c_void) -> *mu
  * Append an integer to the specified list. See lappend()
  */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lappend_int(mut list: *mut List, datum: c_int) -> *mut List {
+pub unsafe extern "C" fn lappend_int(list: *mut List, datum: c_int) -> *mut List {
     Assert!(IsIntegerList(list));
 
+    /* PERF: the common case, see append_has_room() */
+    if append_has_room(list) {
+        (*list).length += 1;
+        *llast_int(list) = datum;
+        check_list_invariants(list);
+        return list;
+    }
+    lappend_int_grow(list, datum)
+}
+
+/* PERF: the rest of lappend_int(), as 19.0 writes it; see append_has_room() */
+#[inline(never)]
+unsafe fn lappend_int_grow(mut list: *mut List, datum: c_int) -> *mut List {
     if list == NIL {
         list = new_list(T_IntList, 1);
     } else {
@@ -509,9 +548,23 @@ pub unsafe extern "C" fn lappend_int(mut list: *mut List, datum: c_int) -> *mut 
  * Append an OID to the specified list. See lappend()
  */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lappend_oid(mut list: *mut List, datum: Oid) -> *mut List {
+pub unsafe extern "C" fn lappend_oid(list: *mut List, datum: Oid) -> *mut List {
     Assert!(IsOidList(list));
 
+    /* PERF: the common case, see append_has_room() */
+    if append_has_room(list) {
+        (*list).length += 1;
+        /* llast_oid(list) = datum; */
+        (*list_last_cell(list)).oid_value = datum;
+        check_list_invariants(list);
+        return list;
+    }
+    lappend_oid_grow(list, datum)
+}
+
+/* PERF: the rest of lappend_oid(), as 19.0 writes it; see append_has_room() */
+#[inline(never)]
+unsafe fn lappend_oid_grow(mut list: *mut List, datum: Oid) -> *mut List {
     if list == NIL {
         list = new_list(T_OidList, 1);
     } else {
@@ -528,9 +581,22 @@ pub unsafe extern "C" fn lappend_oid(mut list: *mut List, datum: Oid) -> *mut Li
  * Append a TransactionId to the specified list. See lappend()
  */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lappend_xid(mut list: *mut List, datum: TransactionId) -> *mut List {
+pub unsafe extern "C" fn lappend_xid(list: *mut List, datum: TransactionId) -> *mut List {
     Assert!(IsXidList(list));
 
+    /* PERF: the common case, see append_has_room() */
+    if append_has_room(list) {
+        (*list).length += 1;
+        *llast_xid(list) = datum;
+        check_list_invariants(list);
+        return list;
+    }
+    lappend_xid_grow(list, datum)
+}
+
+/* PERF: the rest of lappend_xid(), as 19.0 writes it; see append_has_room() */
+#[inline(never)]
+unsafe fn lappend_xid_grow(mut list: *mut List, datum: TransactionId) -> *mut List {
     if list == NIL {
         list = new_list(T_XidList, 1);
     } else {

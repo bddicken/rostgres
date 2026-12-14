@@ -53,6 +53,8 @@ use core::ptr::null_mut;
 
 use pg_sys::*;
 
+use crate::mcxt::zero_alloc;
+
 pg_check_decl!(GenerationContextCreate(_, _, _, _, _));
 pg_check_decl!(GenerationReset(_));
 pg_check_decl!(GenerationDelete(_));
@@ -656,6 +658,48 @@ pub unsafe extern "C" fn GenerationAlloc(
     size: Size,
     flags: c_int,
 ) -> *mut c_void {
+    GenerationAllocImpl::<false>(context, size, flags)
+}
+
+/*
+ * PERF: palloc0() of a Generation context (tuplestores keep their tuples in
+ * one), as AllocSetAllocZero() is for an AllocSet: the code of
+ * GenerationAlloc() followed by palloc0()'s zeroing of the chunk, in one
+ * function without a stack frame.  flags is 0, as palloc0() passes it.
+ */
+#[inline(never)]
+pub(crate) unsafe fn GenerationAllocZero(context: MemoryContext, size: Size) -> *mut c_void {
+    GenerationAllocImpl::<true>(context, size, 0)
+}
+
+/* PERF: one of GenerationAlloc()'s out-of-line helpers, then the zeroing */
+#[inline(never)]
+unsafe fn GenerationAllocOtherZero(
+    context: MemoryContext,
+    size: Size,
+    flags: c_int,
+    chunk_size: Size,
+    large: bool,
+) -> *mut c_void {
+    let ret: *mut c_void = if large {
+        GenerationAllocLarge(context, size, flags)
+    } else {
+        GenerationAllocFromNewBlock(context, size, flags, chunk_size)
+    };
+
+    zero_alloc(ret, size)
+}
+
+/*
+ * PERF: the body of GenerationAlloc() in 19.0, and with ZERO the zeroing of
+ * palloc0() at each return (GenerationAllocZero()).
+ */
+#[inline(always)]
+unsafe fn GenerationAllocImpl<const ZERO: bool>(
+    context: MemoryContext,
+    size: Size,
+    flags: c_int,
+) -> *mut c_void {
     let set: *mut GenerationContext = context as *mut GenerationContext;
     let block: *mut GenerationBlock;
     let chunk_size: Size;
@@ -678,6 +722,9 @@ pub unsafe extern "C" fn GenerationAlloc(
      * GenerationAllocLarge().
      */
     if chunk_size > (*set).allocChunkLimit as Size {
+        if ZERO {
+            return GenerationAllocOtherZero(context, size, flags, chunk_size, true);
+        }
         return GenerationAllocLarge(context, size, flags);
     }
 
@@ -712,17 +759,32 @@ pub unsafe extern "C" fn GenerationAlloc(
             (*set).freeblock = null_mut();
             (*set).block = freeblock;
 
+            if ZERO {
+                return zero_alloc(
+                    GenerationAllocChunkFromBlock(context, freeblock, size, chunk_size),
+                    size,
+                );
+            }
             return GenerationAllocChunkFromBlock(context, freeblock, size, chunk_size);
         } else {
             /*
              * No freeblock, or it's not big enough for this allocation.  Make
              * a new block.
              */
+            if ZERO {
+                return GenerationAllocOtherZero(context, size, flags, chunk_size, false);
+            }
             return GenerationAllocFromNewBlock(context, size, flags, chunk_size);
         }
     }
 
     /* The current block has space, so just allocate chunk there. */
+    if ZERO {
+        return zero_alloc(
+            GenerationAllocChunkFromBlock(context, block, size, chunk_size),
+            size,
+        );
+    }
     GenerationAllocChunkFromBlock(context, block, size, chunk_size)
 }
 

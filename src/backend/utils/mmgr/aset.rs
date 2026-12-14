@@ -63,6 +63,8 @@ use core::ptr::null_mut;
 
 use pg_sys::*;
 
+use crate::mcxt::zero_alloc;
+
 pg_check_decl!(AllocSetContextCreateInternal(_, _, _, _, _));
 pg_check_decl!(AllocSetReset(_));
 pg_check_decl!(AllocSetDelete(_));
@@ -517,11 +519,8 @@ pub unsafe extern "C" fn AllocSetContextCreateInternal(
     initBlockSize: Size,
     maxBlockSize: Size,
 ) -> MemoryContext {
-    pg_func!(AllocSetContextCreateInternal);
     let freeListIndex: c_int;
-    let mut firstBlockSize: Size;
     let set: AllocSet;
-    let block: AllocBlock;
 
     /* ensure MemoryChunk's size is properly maxaligned */
     const _: () = assert!(
@@ -617,6 +616,35 @@ pub unsafe extern "C" fn AllocSetContextCreateInternal(
             return set as MemoryContext;
         }
     }
+
+    /*
+     * PERF: the rest, which mallocs a new context, is out of line, so that
+     * taking a context from the freelist above needs no stack frame.
+     */
+    AllocSetContextCreateNew(
+        parent,
+        name,
+        minContextSize,
+        initBlockSize,
+        maxBlockSize,
+        freeListIndex,
+    )
+}
+
+/* PERF: the second half of AllocSetContextCreateInternal() in 19.0 */
+#[inline(never)]
+unsafe fn AllocSetContextCreateNew(
+    parent: MemoryContext,
+    name: *const c_char,
+    minContextSize: Size,
+    initBlockSize: Size,
+    maxBlockSize: Size,
+    freeListIndex: c_int,
+) -> MemoryContext {
+    pg_func!(AllocSetContextCreateInternal);
+    let mut firstBlockSize: Size;
+    let set: AllocSet;
+    let block: AllocBlock;
 
     /* Determine size of initial block */
     firstBlockSize = MAXALIGN(size_of::<AllocSetContext>()) + ALLOC_BLOCKHDRSZ + ALLOC_CHUNKHDRSZ;
@@ -723,7 +751,7 @@ pub unsafe extern "C" fn AllocSetContextCreateInternal(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn AllocSetReset(context: MemoryContext) {
     let set: AllocSet = context as AllocSet;
-    let mut block: AllocBlock;
+    let block: AllocBlock;
     let keepersize: Size; /* PG_USED_FOR_ASSERTS_ONLY */
 
     Assert!(AllocSetIsValid(set));
@@ -747,28 +775,54 @@ pub unsafe extern "C" fn AllocSetReset(context: MemoryContext) {
     /* New blocks list will be just the keeper block */
     (*set).blocks = KeeperBlock(set);
 
+    /*
+     * PERF: when the keeper block is the only block, 19.0's loop runs once
+     * and only resets it; doing that here, with the loop that frees blocks
+     * (AllocSetResetBlocks()) out of line, lets a reset per row run without
+     * a stack frame.
+     */
+    if block == KeeperBlock(set) && (*block).next.is_null() {
+        AllocSetResetKeeperBlock(block);
+        AllocSetResetEnd(context, keepersize);
+    } else {
+        AllocSetResetBlocks(context, block, keepersize);
+    }
+}
+
+/*
+ * PERF: the end of AllocSetReset() in 19.0, after its block loop; see there.
+ */
+#[inline(always)]
+#[allow(unused_variables)]
+unsafe fn AllocSetResetEnd(context: MemoryContext, keepersize: Size) {
+    let set: AllocSet = context as AllocSet;
+
+    Assert!((*context).mem_allocated == keepersize);
+
+    /*
+     * Instruct Valgrind to throw away all the vchunks associated with this
+     * context, except for the one covering the AllocSetContext and
+     * keeper-block header.  This gets rid of the vchunks for whatever user
+     * data is getting discarded by the context reset.
+     */
+    VALGRIND_MEMPOOL_TRIM(set, set, FIRST_BLOCKHDRSZ);
+
+    /* Reset block size allocation sequence, too */
+    (*set).nextBlockSize = (*set).initBlockSize;
+}
+
+/*
+ * PERF: the block loop of AllocSetReset() in 19.0, out of line; see there.
+ */
+#[inline(never)]
+unsafe fn AllocSetResetBlocks(context: MemoryContext, mut block: AllocBlock, keepersize: Size) {
+    let set: AllocSet = context as AllocSet;
+
     while !block.is_null() {
         let next: AllocBlock = (*block).next;
 
         if IsKeeperBlock(set, block) {
-            /* Reset the block, but don't return it to malloc */
-            let datastart: *mut c_char = (block as *mut c_char).wrapping_add(ALLOC_BLOCKHDRSZ);
-
-            #[cfg(CLOBBER_FREED_MEMORY)]
-            {
-                wipe_mem(datastart, (*block).freeptr.offset_from(datastart) as usize);
-            }
-            #[cfg(not(CLOBBER_FREED_MEMORY))]
-            {
-                /* wipe_mem() would have done this */
-                VALGRIND_MAKE_MEM_NOACCESS(
-                    datastart,
-                    (*block).freeptr.offset_from(datastart) as Size,
-                );
-            }
-            (*block).freeptr = datastart;
-            (*block).prev = null_mut();
-            (*block).next = null_mut();
+            AllocSetResetKeeperBlock(block);
         } else {
             /* Normal case, release the block */
             (*context).mem_allocated = (*context)
@@ -795,18 +849,29 @@ pub unsafe extern "C" fn AllocSetReset(context: MemoryContext) {
         block = next;
     }
 
-    Assert!((*context).mem_allocated == keepersize);
+    AllocSetResetEnd(context, keepersize);
+}
 
-    /*
-     * Instruct Valgrind to throw away all the vchunks associated with this
-     * context, except for the one covering the AllocSetContext and
-     * keeper-block header.  This gets rid of the vchunks for whatever user
-     * data is getting discarded by the context reset.
-     */
-    VALGRIND_MEMPOOL_TRIM(set, set, FIRST_BLOCKHDRSZ);
+/*
+ * PERF: the keeper block's branch of the loop of AllocSetReset() in 19.0.
+ */
+#[inline(always)]
+unsafe fn AllocSetResetKeeperBlock(block: AllocBlock) {
+    /* Reset the block, but don't return it to malloc */
+    let datastart: *mut c_char = (block as *mut c_char).wrapping_add(ALLOC_BLOCKHDRSZ);
 
-    /* Reset block size allocation sequence, too */
-    (*set).nextBlockSize = (*set).initBlockSize;
+    #[cfg(CLOBBER_FREED_MEMORY)]
+    {
+        wipe_mem(datastart, (*block).freeptr.offset_from(datastart) as usize);
+    }
+    #[cfg(not(CLOBBER_FREED_MEMORY))]
+    {
+        /* wipe_mem() would have done this */
+        VALGRIND_MAKE_MEM_NOACCESS(datastart, (*block).freeptr.offset_from(datastart) as Size);
+    }
+    (*block).freeptr = datastart;
+    (*block).prev = null_mut();
+    (*block).next = null_mut();
 }
 
 /*
@@ -818,6 +883,47 @@ pub unsafe extern "C" fn AllocSetReset(context: MemoryContext) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn AllocSetDelete(context: MemoryContext) {
+    /*
+     * PERF: when the context goes on a freelist that has room, the usual
+     * case, it is put there first and then reset, rather than the other way
+     * round, so that the reset is a tail call and this needs no stack frame;
+     * everything else is 19.0's code, in AllocSetDeleteOther().  The reset
+     * does not look at the freelist or at header.nextchild, and without
+     * MEMORY_CONTEXT_CHECKING (whose checks could warn) it cannot fail, so
+     * the result is the same.  Builds with the checks run 19.0's order.
+     */
+    #[cfg(not(MEMORY_CONTEXT_CHECKING))]
+    {
+        let set: AllocSet = context as AllocSet;
+
+        if (*set).freeListIndex >= 0 {
+            let freelist: *mut AllocSetFreeList = (&raw mut context_freelists)
+                .cast::<AllocSetFreeList>()
+                .add((*set).freeListIndex as usize);
+
+            if (*freelist).num_free < MAX_FREE_CONTEXTS {
+                /* Now add the just-deleted context to the freelist. */
+                (*set).header.nextchild = (*freelist).first_free as MemoryContext;
+                (*freelist).first_free = set;
+                (*freelist).num_free += 1;
+
+                /*
+                 * Reset the context, if it needs it, so that we aren't
+                 * hanging on to more than the initial malloc chunk.
+                 */
+                if !(*context).isReset {
+                    MemoryContextResetOnly(context);
+                }
+                return;
+            }
+        }
+    }
+    AllocSetDeleteOther(context);
+}
+
+/* PERF: AllocSetDelete() as 19.0 writes it; see there */
+#[inline(never)]
+unsafe fn AllocSetDeleteOther(context: MemoryContext) {
     let set: AllocSet = context as AllocSet;
     let mut block: AllocBlock = (*set).blocks;
     let keepersize: Size; /* PG_USED_FOR_ASSERTS_ONLY */
@@ -1233,6 +1339,52 @@ pub unsafe extern "C" fn AllocSetAlloc(
     size: Size,
     flags: c_int,
 ) -> *mut c_void {
+    AllocSetAllocImpl::<false>(context, size, flags)
+}
+
+/*
+ * PERF: palloc0() of an AllocSet context, without a stack frame: the code of
+ * AllocSetAlloc() followed by palloc0()'s zeroing of the chunk, which
+ * palloc0() would otherwise do after AllocSetAlloc() returned.  The chunk
+ * chosen and the bytes cleared are the same (see zero_alloc()); flags is 0,
+ * as palloc0() passes it.
+ */
+#[inline(never)]
+pub(crate) unsafe fn AllocSetAllocZero(context: MemoryContext, size: Size) -> *mut c_void {
+    AllocSetAllocImpl::<true>(context, size, 0)
+}
+
+/* PERF: AllocSetAllocLarge(), then the zeroing of palloc0() */
+#[inline(never)]
+unsafe fn AllocSetAllocLargeZero(context: MemoryContext, size: Size, flags: c_int) -> *mut c_void {
+    let ret: *mut c_void = AllocSetAllocLarge(context, size, flags);
+
+    zero_alloc(ret, size)
+}
+
+/* PERF: AllocSetAllocFromNewBlock(), then the zeroing of palloc0() */
+#[inline(never)]
+unsafe fn AllocSetAllocFromNewBlockZero(
+    context: MemoryContext,
+    size: Size,
+    flags: c_int,
+    fidx: c_int,
+) -> *mut c_void {
+    let ret: *mut c_void = AllocSetAllocFromNewBlock(context, size, flags, fidx);
+
+    zero_alloc(ret, size)
+}
+
+/*
+ * PERF: the body of AllocSetAlloc() in 19.0, and with ZERO the zeroing of
+ * palloc0() at each return (AllocSetAllocZero()).
+ */
+#[inline(always)]
+unsafe fn AllocSetAllocImpl<const ZERO: bool>(
+    context: MemoryContext,
+    size: Size,
+    flags: c_int,
+) -> *mut c_void {
     let set: AllocSet = context as AllocSet;
     let block: AllocBlock;
     let chunk: *mut MemoryChunk;
@@ -1250,6 +1402,9 @@ pub unsafe extern "C" fn AllocSetAlloc(
      * AllocSetAllocLarge().
      */
     if size > (*set).allocChunkLimit as Size {
+        if ZERO {
+            return AllocSetAllocLargeZero(context, size, flags);
+        }
         return AllocSetAllocLarge(context, size, flags);
     }
 
@@ -1303,6 +1458,9 @@ pub unsafe extern "C" fn AllocSetAlloc(
         /* Disallow access to the chunk header. */
         VALGRIND_MAKE_MEM_NOACCESS(chunk, ALLOC_CHUNKHDRSZ);
 
+        if ZERO {
+            return zero_alloc(MemoryChunkGetPointer(chunk), size);
+        }
         return MemoryChunkGetPointer(chunk);
     }
 
@@ -1320,10 +1478,18 @@ pub unsafe extern "C" fn AllocSetAlloc(
      * chunk into that block.  Else must start a new one.
      */
     if unlikely(availspace < (chunk_size + ALLOC_CHUNKHDRSZ)) {
+        if ZERO {
+            return AllocSetAllocFromNewBlockZero(context, size, flags, fidx);
+        }
         return AllocSetAllocFromNewBlock(context, size, flags, fidx);
     }
 
     /* There's enough space on the current block, so allocate from that */
+    if ZERO {
+        let ret: *mut c_void = AllocSetAllocChunkFromBlock(context, block, size, chunk_size, fidx);
+
+        return zero_alloc(ret, size);
+    }
     AllocSetAllocChunkFromBlock(context, block, size, chunk_size, fidx)
 }
 
@@ -1399,80 +1565,113 @@ pub unsafe extern "C" fn AllocSetFree(pointer: *mut c_void) {
 
         free(block as *mut c_void);
     } else {
-        let block: AllocBlock = MemoryChunkGetBlock(chunk) as AllocBlock;
-        let fidx: c_int;
-        let link: *mut AllocFreeListLink;
+        AllocSetFreeChunk(pointer, chunk);
+    }
+}
 
+/*
+ * PERF: the branch of AllocSetFree() for a chunk that is not external, as
+ * 19.0 writes it; AllocSetFree() and pfree() (through AllocSetFreeFromPfree())
+ * both use it.
+ */
+#[inline(always)]
+#[allow(unused_variables)] /* pointer: used by the checking code only */
+unsafe fn AllocSetFreeChunk(pointer: *mut c_void, chunk: *mut MemoryChunk) {
+    pg_func!(AllocSetFree);
+    let set: AllocSet;
+    let block: AllocBlock = MemoryChunkGetBlock(chunk) as AllocBlock;
+    let fidx: c_int;
+    let link: *mut AllocFreeListLink;
+
+    /*
+     * In this path, for speed reasons we just Assert that the referenced
+     * block is good.  We can also Assert that the value field is sane.
+     * Future field experience may show that these Asserts had better
+     * become regular runtime test-and-elog checks.
+     */
+    Assert!(AllocBlockIsValid(block));
+    set = (*block).aset;
+
+    fidx = MemoryChunkGetValue(chunk) as c_int;
+    Assert!(FreeListIdxIsValid(fidx));
+    link = GetFreeListLink(chunk);
+
+    /*
+     * It might seem odd that we use elevel ERROR for double-pfree but
+     * only WARNING for write-past-chunk-end.  But the two conditions are
+     * not very comparable.  In the double-pfree case we can prevent
+     * corruption before it happens; while if we let it go through, the
+     * result would be a corrupted freelist that allows this chunk to get
+     * re-allocated twice.  Thus the original bug could cascade into
+     * hard-to-understand misbehavior that might manifest far away from
+     * the actual source of the problem.  On the other hand, a write past
+     * chunk end can be relatively benign if just a few bytes too many
+     * were written: often, only padding or unused space gets affected.
+     * Moreover, whatever damage was done is already done, and we're just
+     * reporting after the fact with no ability to clean it up.  So just
+     * warn, like AllocSetCheck would do if the chunk didn't get freed.
+     */
+    #[cfg(MEMORY_CONTEXT_CHECKING)]
+    {
+        /* Test for previously-freed chunk */
+        if unlikely((*chunk).requested_size == InvalidAllocSize) {
+            elog!(
+                ERROR,
+                "detected double pfree in %s %p",
+                (*set).header.name,
+                chunk
+            );
+        }
+        /* Test for someone scribbling on unused space in chunk */
+        if (*chunk).requested_size < GetChunkSizeFromFreeListIdx(fidx)
+            && !sentinel_ok(pointer, (*chunk).requested_size)
+        {
+            elog!(
+                WARNING,
+                "detected write past chunk end in %s %p",
+                (*set).header.name,
+                chunk
+            );
+        }
+    }
+
+    #[cfg(CLOBBER_FREED_MEMORY)]
+    {
+        wipe_mem(pointer, GetChunkSizeFromFreeListIdx(fidx));
+    }
+    /* push this chunk onto the top of the free list */
+    VALGRIND_MAKE_MEM_DEFINED(link, size_of::<AllocFreeListLink>());
+    (*link).next = *freelist_elem(set, fidx);
+    VALGRIND_MAKE_MEM_NOACCESS(link, size_of::<AllocFreeListLink>());
+    *freelist_elem(set, fidx) = chunk;
+
+    #[cfg(MEMORY_CONTEXT_CHECKING)]
+    {
         /*
-         * In this path, for speed reasons we just Assert that the referenced
-         * block is good.  We can also Assert that the value field is sane.
-         * Future field experience may show that these Asserts had better
-         * become regular runtime test-and-elog checks.
+         * Reset requested_size to InvalidAllocSize in chunks that are on free
+         * list.
          */
-        Assert!(AllocBlockIsValid(block));
-        set = (*block).aset;
+        (*chunk).requested_size = InvalidAllocSize;
+    }
+}
 
-        fidx = MemoryChunkGetValue(chunk) as c_int;
-        Assert!(FreeListIdxIsValid(fidx));
-        link = GetFreeListLink(chunk);
+/*
+ * PERF: pfree() of a chunk whose header names MCTX_ASET_ID, which is what
+ * pfree() would reach through mcxt_methods[] (AllocSetFree()), inlined into
+ * pfree(): the usual chunk is pushed on its freelist without a further call
+ * and without a stack frame; an external chunk goes to AllocSetFree().
+ */
+#[inline(always)]
+pub(crate) unsafe fn AllocSetFreeFromPfree(pointer: *mut c_void) {
+    let chunk: *mut MemoryChunk = PointerGetMemoryChunk(pointer);
 
-        /*
-         * It might seem odd that we use elevel ERROR for double-pfree but
-         * only WARNING for write-past-chunk-end.  But the two conditions are
-         * not very comparable.  In the double-pfree case we can prevent
-         * corruption before it happens; while if we let it go through, the
-         * result would be a corrupted freelist that allows this chunk to get
-         * re-allocated twice.  Thus the original bug could cascade into
-         * hard-to-understand misbehavior that might manifest far away from
-         * the actual source of the problem.  On the other hand, a write past
-         * chunk end can be relatively benign if just a few bytes too many
-         * were written: often, only padding or unused space gets affected.
-         * Moreover, whatever damage was done is already done, and we're just
-         * reporting after the fact with no ability to clean it up.  So just
-         * warn, like AllocSetCheck would do if the chunk didn't get freed.
-         */
-        #[cfg(MEMORY_CONTEXT_CHECKING)]
-        {
-            /* Test for previously-freed chunk */
-            if unlikely((*chunk).requested_size == InvalidAllocSize) {
-                elog!(
-                    ERROR,
-                    "detected double pfree in %s %p",
-                    (*set).header.name,
-                    chunk
-                );
-            }
-            /* Test for someone scribbling on unused space in chunk */
-            if (*chunk).requested_size < GetChunkSizeFromFreeListIdx(fidx)
-                && !sentinel_ok(pointer, (*chunk).requested_size)
-            {
-                elog!(
-                    WARNING,
-                    "detected write past chunk end in %s %p",
-                    (*set).header.name,
-                    chunk
-                );
-            }
-        }
+    /* Allow access to the chunk header. */
+    VALGRIND_MAKE_MEM_DEFINED(chunk, ALLOC_CHUNKHDRSZ);
 
-        #[cfg(CLOBBER_FREED_MEMORY)]
-        {
-            wipe_mem(pointer, GetChunkSizeFromFreeListIdx(fidx));
-        }
-        /* push this chunk onto the top of the free list */
-        VALGRIND_MAKE_MEM_DEFINED(link, size_of::<AllocFreeListLink>());
-        (*link).next = *freelist_elem(set, fidx);
-        VALGRIND_MAKE_MEM_NOACCESS(link, size_of::<AllocFreeListLink>());
-        *freelist_elem(set, fidx) = chunk;
-
-        #[cfg(MEMORY_CONTEXT_CHECKING)]
-        {
-            /*
-             * Reset requested_size to InvalidAllocSize in chunks that are on free
-             * list.
-             */
-            (*chunk).requested_size = InvalidAllocSize;
-        }
+    if MemoryChunkIsExternal(chunk) {
+        AllocSetFree(pointer);
+    } else {
+        AllocSetFreeChunk(pointer, chunk);
     }
 }
 

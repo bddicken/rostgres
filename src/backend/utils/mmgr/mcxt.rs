@@ -55,6 +55,7 @@
 use core::ffi::*;
 use core::mem::size_of;
 use core::ptr::null_mut;
+use core::sync::atomic::{Ordering, compiler_fence};
 
 use pg_sys::libc::{memcpy, memset, stderr, strcat, strcmp, strcpy, strlen, strnlen};
 use pg_sys::*;
@@ -441,6 +442,94 @@ unsafe fn GetMemoryChunkHeader(pointer: *const c_void) -> uint64 {
 }
 
 /*
+ * PERF: whether 'context' is of the type with the given method id, from its
+ * methods pointer, which MemoryContextCreate() sets to that element of
+ * mcxt_methods[].  This compares data addresses, not function addresses.
+ */
+#[inline(always)]
+unsafe fn MemoryContextHasMethods(context: MemoryContext, id: MemoryContextMethodID) -> bool {
+    core::ptr::eq(
+        (*context).methods,
+        mcxt_methods.as_ptr().wrapping_add(id as usize),
+    )
+}
+
+/*
+ * PERF: MemSetAligned(ret, 0, size) for the zeroing allocators (palloc0(),
+ * MemoryContextAllocZero(), and the MCXT_ALLOC_ZERO case of
+ * palloc_extended() and MemoryContextAllocExtended()).
+ *
+ * 19.0 writes MemSetAligned there: a loop of size_t stores when size is a
+ * multiple of 8 and at most MEMSET_LOOP_LIMIT (1024), memset() otherwise.
+ * Both compilers turn that loop back into a call of bzero(), so every
+ * palloc0() pays for the length arithmetic, a call through the dylib stub and
+ * bzero()'s own dispatch on the length; makeNode() goes through here.  This
+ * clears the same bytes, [ret, ret + size) and nothing else, with a few
+ * fixed-size stores for sizes up to ZERO_INLINE_LIMIT: two or four
+ * possibly overlapping stores for 1 to 64 bytes, and 64-byte steps plus an
+ * overlapping 64-byte tail above that.  Larger sizes call memset() as
+ * MemSetAligned does.  Nothing past ret + size is written, so the sentinel
+ * byte of MEMORY_CONTEXT_CHECKING builds and the chunk's padding are left
+ * as they were.  The compiler fence in the 64-byte loop emits nothing; it
+ * only keeps LLVM from recognising the loop as a memset and calling bzero()
+ * again.  The pointer is MAXALIGNed, as every chunk pointer is, but the
+ * stores need not be aligned: the tails overlap.
+ */
+const ZERO_INLINE_LIMIT: Size = 512;
+
+#[inline(never)]
+unsafe fn zero_large(ret: *mut c_void, size: Size) -> *mut c_void {
+    memset(ret, 0, size);
+    ret
+}
+
+#[inline(always)]
+pub(crate) unsafe fn zero_alloc(ret: *mut c_void, size: Size) -> *mut c_void {
+    let s: *mut u8 = ret as *mut u8;
+
+    if size > ZERO_INLINE_LIMIT {
+        /* a tail call, so that the small sizes need no stack frame */
+        return zero_large(ret, size);
+    } else if size > 64 {
+        let mut off: Size = 0;
+
+        while off < size - 64 {
+            (s.add(off) as *mut u128).write_unaligned(0);
+            (s.add(off + 16) as *mut u128).write_unaligned(0);
+            (s.add(off + 32) as *mut u128).write_unaligned(0);
+            (s.add(off + 48) as *mut u128).write_unaligned(0);
+            off += 64;
+            /* emits nothing; keeps the loop from becoming a bzero() call */
+            compiler_fence(Ordering::SeqCst);
+        }
+        (s.add(size - 64) as *mut u128).write_unaligned(0);
+        (s.add(size - 48) as *mut u128).write_unaligned(0);
+        (s.add(size - 32) as *mut u128).write_unaligned(0);
+        (s.add(size - 16) as *mut u128).write_unaligned(0);
+    } else if size > 32 {
+        (s as *mut u128).write_unaligned(0);
+        (s.add(16) as *mut u128).write_unaligned(0);
+        (s.add(size - 32) as *mut u128).write_unaligned(0);
+        (s.add(size - 16) as *mut u128).write_unaligned(0);
+    } else if size > 16 {
+        (s as *mut u128).write_unaligned(0);
+        (s.add(size - 16) as *mut u128).write_unaligned(0);
+    } else if size >= 8 {
+        (s as *mut u64).write_unaligned(0);
+        (s.add(size - 8) as *mut u64).write_unaligned(0);
+    } else if size >= 4 {
+        (s as *mut u32).write_unaligned(0);
+        (s.add(size - 4) as *mut u32).write_unaligned(0);
+    } else if size != 0 {
+        /* 1 to 3 bytes: the first, the middle and the last */
+        *s = 0;
+        *s.add(size >> 1) = 0;
+        *s.add(size - 1) = 0;
+    }
+    ret
+}
+
+/*
  * MemoryContextTraverseNext
  *		Helper function to traverse all descendants of a memory context
  *		without recursion.
@@ -609,6 +698,25 @@ pub unsafe extern "C" fn MemoryContextInit() {
 pub unsafe extern "C" fn MemoryContextReset(context: MemoryContext) {
     Assert!(MemoryContextIsValid(context));
 
+    /*
+     * PERF: 19.0's two tests, in which a context without children (the
+     * per-row contexts reset once per row, used or not) needs no stack
+     * frame: it returns at once when isReset, or goes on to the work of
+     * MemoryContextResetOnly() by a tail call.  Deleting children is out of
+     * line.  The calls made, and their order, are 19.0's.
+     */
+    if (*context).firstchild.is_null() {
+        if !(*context).isReset {
+            MemoryContextResetOnlyWork(context);
+        }
+        return;
+    }
+    MemoryContextResetWithChildren(context);
+}
+
+/* PERF: MemoryContextReset() of a context with children, as in 19.0 */
+#[inline(never)]
+unsafe fn MemoryContextResetWithChildren(context: MemoryContext) {
     /* save a function call in common case where there are no children */
     if !(*context).firstchild.is_null() {
         MemoryContextDeleteChildren(context);
@@ -616,7 +724,8 @@ pub unsafe extern "C" fn MemoryContextReset(context: MemoryContext) {
 
     /* save a function call if no pallocs since startup or last reset */
     if !(*context).isReset {
-        MemoryContextResetOnly(context);
+        /* MemoryContextResetOnly(context), whose test was just made */
+        MemoryContextResetOnlyWork(context);
     }
 }
 
@@ -631,19 +740,51 @@ pub unsafe extern "C" fn MemoryContextResetOnly(context: MemoryContext) {
 
     /* Nothing to do if no pallocs since startup or last reset */
     if !(*context).isReset {
-        MemoryContextCallResetCallbacks(context);
-
-        /*
-         * If context->ident points into the context's memory, it will become
-         * a dangling pointer.  We could prevent that by setting it to NULL
-         * here, but that would break valid coding patterns that keep the
-         * ident elsewhere, e.g. in a parent context.  So for now we assume
-         * the programmer got it right.
-         */
-
-        (*(*context).methods).reset.unwrap_unchecked()(context);
-        (*context).isReset = true;
+        /* PERF: out of line, so that the test above needs no stack frame */
+        MemoryContextResetOnlyWork(context);
     }
+}
+
+/*
+ * PERF: the work of MemoryContextResetOnly() in 19.0, for a context that is
+ * not isReset; see there
+ */
+#[inline(never)]
+unsafe fn MemoryContextResetOnlyWork(context: MemoryContext) {
+    /*
+     * PERF: without callbacks, isReset is set before the type-specific
+     * reset rather than after it, so that the reset is a tail call and this
+     * function needs no stack frame.  No reset method reads isReset (only
+     * AllocSetIsEmpty() and AllocSetDelete() do), and without
+     * MEMORY_CONTEXT_CHECKING none can raise an error or a warning (the
+     * checks of AllocSetCheck() and its siblings are what could), so no one
+     * can see the difference.  Builds with the checks run 19.0's order.
+     */
+    #[cfg(not(MEMORY_CONTEXT_CHECKING))]
+    if (*context).reset_cbs.is_null() {
+        (*context).isReset = true;
+        (*(*context).methods).reset.unwrap_unchecked()(context);
+        return;
+    }
+
+    MemoryContextResetOnlyCallbacks(context);
+}
+
+/* PERF: MemoryContextResetOnly() of 19.0, out of line; see there */
+#[inline(never)]
+unsafe fn MemoryContextResetOnlyCallbacks(context: MemoryContext) {
+    MemoryContextCallResetCallbacks(context);
+
+    /*
+     * If context->ident points into the context's memory, it will become
+     * a dangling pointer.  We could prevent that by setting it to NULL
+     * here, but that would break valid coding patterns that keep the
+     * ident elsewhere, e.g. in a parent context.  So for now we assume
+     * the programmer got it right.
+     */
+
+    (*(*context).methods).reset.unwrap_unchecked()(context);
+    (*context).isReset = true;
 }
 
 /*
@@ -673,9 +814,31 @@ pub unsafe extern "C" fn MemoryContextResetChildren(context: MemoryContext) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn MemoryContextDelete(context: MemoryContext) {
-    let mut curr: MemoryContext;
-
     Assert!(MemoryContextIsValid(context));
+
+    /*
+     * PERF: a context with no children and no reset callbacks, the usual
+     * case, is deleted here without a stack frame: the loop below would
+     * call MemoryContextDeleteOnly() on it alone, whose callback loop does
+     * nothing, so this is the rest of MemoryContextDeleteOnly(), with the
+     * type-specific delete as a tail call.  Anything else runs 19.0's code.
+     */
+    if (*context).firstchild.is_null() && (*context).reset_cbs.is_null() {
+        /* MemoryContextDeleteOnly()'s Asserts */
+        Assert!(context != TopMemoryContext);
+        Assert!(context != CurrentMemoryContext);
+        MemoryContextSetParent(context, null_mut());
+        (*context).ident = core::ptr::null();
+        (*(*context).methods).delete_context.unwrap_unchecked()(context);
+        return;
+    }
+    MemoryContextDeleteTree(context);
+}
+
+/* PERF: the body of MemoryContextDelete() in 19.0; see there */
+#[inline(never)]
+unsafe fn MemoryContextDeleteTree(context: MemoryContext) {
+    let mut curr: MemoryContext;
 
     /*
      * Delete subcontexts from the bottom up.
@@ -1546,20 +1709,23 @@ pub unsafe extern "C" fn MemoryContextAlloc(context: MemoryContext, size: Size) 
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn MemoryContextAllocZero(context: MemoryContext, size: Size) -> *mut c_void {
-    let ret: *mut c_void;
-
     Assert!(MemoryContextIsValid(context));
     AssertNotInCriticalSection(context);
 
     (*context).isReset = false;
 
-    ret = (*(*context).methods).alloc.unwrap_unchecked()(context, size, 0);
+    /* PERF: as in palloc0() */
+    #[cfg(not(USE_VALGRIND))]
+    if MemoryContextHasMethods(context, MCTX_ASET_ID) {
+        return crate::aset::AllocSetAllocZero(context, size);
+    }
+    #[cfg(not(USE_VALGRIND))]
+    if MemoryContextHasMethods(context, MCTX_GENERATION_ID) {
+        return crate::generation::GenerationAllocZero(context, size);
+    }
 
-    VALGRIND_MEMPOOL_ALLOC(context, ret, size);
-
-    MemSetAligned(ret, 0, size);
-
-    ret
+    /* PERF: the rest is palloc0()'s, as it is in 19.0 */
+    palloc0_any(context, size)
 }
 
 /*
@@ -1596,7 +1762,8 @@ pub unsafe extern "C" fn MemoryContextAllocExtended(
     VALGRIND_MEMPOOL_ALLOC(context, ret, size);
 
     if (flags & MCXT_ALLOC_ZERO) != 0 {
-        MemSetAligned(ret, 0, size);
+        /* PERF: MemSetAligned(ret, 0, size), see zero_alloc() */
+        zero_alloc(ret, size);
     }
 
     ret
@@ -1709,7 +1876,6 @@ pub unsafe extern "C" fn palloc(size: Size) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn palloc0(size: Size) -> *mut c_void {
     /* duplicates MemoryContextAllocZero to avoid increased overhead */
-    let ret: *mut c_void;
     let context: MemoryContext = CurrentMemoryContext;
 
     Assert!(MemoryContextIsValid(context));
@@ -1717,14 +1883,44 @@ pub unsafe extern "C" fn palloc0(size: Size) -> *mut c_void {
 
     (*context).isReset = false;
 
+    /*
+     * PERF: in an AllocSet context, the usual kind, the allocation and the
+     * zeroing below are one function without a stack frame
+     * (AllocSetAllocZero()): what the alloc method would do, then the same
+     * bytes cleared.  The test compares the context's methods pointer, which
+     * MemoryContextCreate() sets to an element of mcxt_methods[], with that
+     * element's address (data, not a function address).  Other kinds of
+     * context take 19.0's path, in palloc0_any().  Under Valgrind the pool
+     * request must come between the two, so the general path is kept.
+     */
+    #[cfg(not(USE_VALGRIND))]
+    if MemoryContextHasMethods(context, MCTX_ASET_ID) {
+        return crate::aset::AllocSetAllocZero(context, size);
+    }
+    /* PERF: the same for a Generation context */
+    #[cfg(not(USE_VALGRIND))]
+    if MemoryContextHasMethods(context, MCTX_GENERATION_ID) {
+        return crate::generation::GenerationAllocZero(context, size);
+    }
+
+    palloc0_any(context, size)
+}
+
+/*
+ * PERF: the rest of palloc0() in 19.0, out of line so that palloc0() itself
+ * needs no stack frame.
+ */
+#[inline(never)]
+unsafe fn palloc0_any(context: MemoryContext, size: Size) -> *mut c_void {
+    let ret: *mut c_void;
+
     ret = (*(*context).methods).alloc.unwrap_unchecked()(context, size, 0);
     /* We expect OOM to be handled by the alloc function */
     Assert!(!ret.is_null());
     VALGRIND_MEMPOOL_ALLOC(context, ret, size);
 
-    MemSetAligned(ret, 0, size);
-
-    ret
+    /* PERF: MemSetAligned(ret, 0, size), see zero_alloc() */
+    zero_alloc(ret, size)
 }
 
 #[unsafe(no_mangle)]
@@ -1748,7 +1944,8 @@ pub unsafe extern "C" fn palloc_extended(size: Size, flags: c_int) -> *mut c_voi
     VALGRIND_MEMPOOL_ALLOC(context, ret, size);
 
     if (flags & MCXT_ALLOC_ZERO) != 0 {
-        MemSetAligned(ret, 0, size);
+        /* PERF: MemSetAligned(ret, 0, size), see zero_alloc() */
+        zero_alloc(ret, size);
     }
 
     ret
@@ -1921,6 +2118,19 @@ pub unsafe extern "C" fn palloc_aligned(size: Size, alignto: Size, flags: c_int)
 pub unsafe extern "C" fn pfree(pointer: *mut c_void) {
     #[cfg(USE_VALGRIND)]
     let context: MemoryContext = GetMemoryChunkContext(pointer);
+
+    /*
+     * PERF: a chunk of an AllocSet, the usual kind, is freed by AllocSetFree()
+     * inlined here (AllocSetFreeFromPfree()) rather than through the
+     * mcxt_methods[] entry, which is AllocSetFree(): the same code, without
+     * the indirect call.  Under Valgrind the pool request follows the free,
+     * so the general path is kept.
+     */
+    #[cfg(not(USE_VALGRIND))]
+    if GetMemoryChunkMethodID(pointer) == MCTX_ASET_ID {
+        crate::aset::AllocSetFreeFromPfree(pointer);
+        return;
+    }
 
     MCXT_METHOD!(pointer, free_p)(pointer);
 

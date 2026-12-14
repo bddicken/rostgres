@@ -27,6 +27,13 @@
  *-------------------------------------------------------------------------
  */
 
+#[cfg(all(
+    not(any(HAVE_ELF_AUX_INFO, target_os = "netbsd")),
+    USE_PMULL_CRC32C_WITH_RUNTIME_CHECK,
+    USE_ARMV8_CRC32C,
+    target_os = "macos"
+))]
+use core::ffi::c_int;
 #[cfg(any(HAVE_ELF_AUX_INFO, HAVE_GETAUXVAL))]
 use core::ffi::c_ulong;
 use core::ffi::c_void;
@@ -198,6 +205,40 @@ unsafe fn pg_pmull_available() -> bool {
 }
 
 /*
+ * PERF: whether the CPU has the PMULL instructions, on macOS (see
+ * pg_comp_crc32c_choose()).
+ */
+#[cfg(all(
+    USE_PMULL_CRC32C_WITH_RUNTIME_CHECK,
+    USE_ARMV8_CRC32C,
+    target_os = "macos"
+))]
+unsafe fn pg_pmull_available_macos() -> bool {
+    /* <sys/sysctl.h>, which the bindings do not cover on macOS */
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const core::ffi::c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let mut value: c_int = 0;
+    let mut len: usize = size_of::<c_int>();
+
+    sysctlbyname(
+        c"hw.optional.arm.FEAT_PMULL".as_ptr(),
+        (&raw mut value).cast::<c_void>(),
+        &raw mut len,
+        core::ptr::null_mut(),
+        0,
+    ) == 0
+        && len == size_of::<c_int>()
+        && value == 1
+}
+
+/*
  * This gets called on the first call. It replaces the function pointer
  * so that subsequent calls are routed directly to the chosen implementation.
  */
@@ -224,6 +265,25 @@ unsafe extern "C" fn pg_comp_crc32c_choose(
         if pg_pmull_available() {
             pg_comp_crc32c = Some(pg_comp_crc32c_pmull);
         }
+    }
+
+    /*
+     * PERF: 19.0 has no run-time detection on macOS, so it stays with
+     * pg_comp_crc32c_armv8() there even where the CPU has the PMULL
+     * instructions, which every Apple CPU has.  The kernel reports them as
+     * hw.optional.arm.FEAT_PMULL; where it does, use the PMULL routine that
+     * 19.0 uses on Linux and the BSDs for the same CPUs.  It computes the
+     * same CRC-32C (inputs under 80 bytes go to pg_comp_crc32c_armv8()
+     * itself); the CRC Extension it also needs is what USE_ARMV8_CRC32C
+     * already assumes.
+     */
+    #[cfg(all(
+        USE_PMULL_CRC32C_WITH_RUNTIME_CHECK,
+        USE_ARMV8_CRC32C,
+        target_os = "macos"
+    ))]
+    if pg_pmull_available_macos() {
+        pg_comp_crc32c = Some(pg_comp_crc32c_pmull);
     }
 
     pg_comp_crc32c.unwrap_unchecked()(crc, data, len)

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """TPC-H on two installs: the 22 queries, timed by the clock, B against A.
 
-    port/perf/tpch.py gen     --sf 2 --data DIR
-    port/perf/tpch.py prepare --install A --data DIR --template TDIR
+    port/perf/tpch.py gen     --sf 2 --data DIR [--chunks N]
+    port/perf/tpch.py prepare --install A --data DIR --template TDIR [--remove-data]
     port/perf/tpch.py run     --a A --b B --template TDIR [--rounds 3]
                               [--out FILE.tsv] [--label L] [--workers N]
                               [--shared-buffers 1GB] [--only 1,6,14]
+                              [--no-warmup] [--workdir DIR]
     port/perf/tpch.py icount  --template TDIR [--only 1,6,14] [--out FILE.tsv]
                               LABEL=INSTALL ...
 
@@ -13,9 +14,15 @@ gen      writes the eight tables as CSV with DuckDB's port of dbgen
          (`pip install duckdb`; run this step with that Python).  It also
          rewrites tpch/qNN.sql from DuckDB's copy of the 22 queries with the
          specification's validation parameters, when --queries is given.
-prepare  builds a data directory with install A: schema, COPY, primary keys
-         and three foreign-key indexes, VACUUM (FREEZE, ANALYZE), CHECKPOINT.
-         It is never written afterwards.
+         Above scale factor 2 the data is generated in chunks of about that
+         size (--chunks, default sf/2), so that memory use does not grow
+         with the scale factor; a table is then several files, TABLE.NNN.csv.
+         About 1.1 GB of CSV per unit of scale factor.
+prepare  builds a data directory with install A: schema, COPY FREEZE without
+         WAL (wal_level = minimal), primary keys and three foreign-key
+         indexes, VACUUM (FREEZE, ANALYZE), CHECKPOINT.  It is never written
+         afterwards.  About 1.7 GB per unit of scale factor; --remove-data
+         deletes the CSV files once they are loaded.
 run      gives each side its own copy of the template (a clone on APFS), so
          both have the very same pages and the very same statistics, and
          therefore the same plans.  One server runs at a time.  Each side
@@ -28,12 +35,13 @@ icount   instructions retired by each query in a single-user backend (so no
          reference.  Hardly moved by what else the machine does, so this is
          the comparison to run while other jobs compile.  macOS only.
 
-The point of the default sizes: scale factor 2 is about 5 GB of tables and
+The point of the default sizes: scale factor 2 is 3.3 GB of tables and
 indexes, against shared_buffers = 1GB, so the buffer pool turns over all
 the time and the queries read through the kernel's page cache; on a machine
 whose memory holds the whole database that is not disk I/O, and on one that
 does not, it is.  Queries run with up to --workers parallel workers per
-Gather (default 2, PostgreSQL's default).
+Gather (default 2, PostgreSQL's default).  For a run that does read the
+disk, see suite.sh --tpch-large (scale factor 30, about 49 GB).
 
 This is not an audited TPC-H result: no refresh functions, no throughput
 test, one query stream, and the timings are of single queries.
@@ -98,20 +106,62 @@ max_parallel_workers_per_gather = {workers}
 """
 
 
+# rows per unit of scale factor; lineitem's count is not a round number
+ROWS = {"region": 5, "nation": 25}
+ROWS_PER_SF = {"supplier": 10_000, "customer": 150_000, "part": 200_000, "partsupp": 800_000, "orders": 1_500_000}
+
+
+def need_space(where, gb, what):
+    d = os.path.abspath(where)
+    while not os.path.exists(d):
+        d = os.path.dirname(d)
+    free = shutil.disk_usage(d).free / 2**30
+    if free < gb:
+        sys.exit(f"{what} needs about {gb:.0f} GB in {d}, which has {free:.0f} GB free")
+
+
+def csv_files(data, t):
+    """The file or, from a chunked gen, files of one table, in order."""
+    return sorted(f for f in os.listdir(data) if re.fullmatch(re.escape(t) + r"(\.\d+)?\.csv", f))
+
+
 def gen(args):
     import duckdb  # only this step needs it
 
+    need_space(args.data, 1.2 * args.sf, "the CSV files")
     os.makedirs(args.data, exist_ok=True)
-    con = duckdb.connect()
-    con.execute("INSTALL tpch; LOAD tpch")
-    con.execute(f"CALL dbgen(sf={args.sf})")
+    if any(csv_files(args.data, t) for t in TABLES):
+        sys.exit(f"{args.data} already holds CSV files: remove them to generate again")
+    chunks = args.chunks or max(1, math.ceil(args.sf / 2))
+    rows = dict.fromkeys(TABLES, 0)
+    for step in range(chunks):
+        # a connection per chunk: an in-memory database that is dropped with it
+        con = duckdb.connect()
+        con.execute("INSTALL tpch; LOAD tpch")
+        if chunks == 1:
+            con.execute(f"CALL dbgen(sf={args.sf})")
+        else:
+            con.execute(f"CALL dbgen(sf={args.sf}, children={chunks}, step={step})")
+        for t in TABLES:
+            n = con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+            if n == 0:
+                continue
+            name = f"{t}.csv" if chunks == 1 else f"{t}.{step:03d}.csv"
+            con.execute(f"COPY {t} TO '{args.data}/{name}' (FORMAT CSV, HEADER false)")
+            rows[t] += n
+        con.close()
+        if chunks > 1:
+            print(f"chunk {step + 1} of {chunks} done", file=sys.stderr, flush=True)
     for t in TABLES:
-        con.execute(f"COPY {t} TO '{args.data}/{t}.csv' (FORMAT CSV, HEADER false)")
-        n = con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-        print(f"{t:9s} {n:10d} rows")
+        print(f"{t:9s} {rows[t]:11d} rows")
+        want = ROWS.get(t) or (t in ROWS_PER_SF and round(ROWS_PER_SF[t] * args.sf))
+        if want and rows[t] != want:
+            sys.exit(f"{t}: expected {want} rows at scale factor {args.sf}")
     with open(os.path.join(args.data, "sf"), "w") as f:
         f.write(str(args.sf) + "\n")
     if args.queries:
+        con = duckdb.connect()
+        con.execute("INSTALL tpch; LOAD tpch")
         os.makedirs(QDIR, exist_ok=True)
         for nr, text in con.execute("SELECT query_nr, query FROM tpch_queries() ORDER BY 1").fetchall():
             with open(os.path.join(QDIR, f"q{nr:02d}.sql"), "w") as f:
@@ -130,6 +180,8 @@ def start(prefix, data, sock, port, conf):
 
 
 def stop(prefix, data):
+    if not os.path.exists(os.path.join(data, "postmaster.pid")):
+        return
     pg(prefix, "pg_ctl", "-D", data, "-w", "-t", "600", "-m", "fast", "stop", stdout=subprocess.DEVNULL)
 
 
@@ -142,17 +194,27 @@ def prepare(args):
     data = os.path.abspath(args.template)
     if os.path.exists(data):
         sys.exit(f"{data} exists: remove it to prepare again")
+    src = os.path.abspath(args.data)
+    files = {t: csv_files(src, t) for t in TABLES}
+    if not all(files.values()):
+        sys.exit(f"{src} lacks the CSV files of {[t for t in TABLES if not files[t]]}: run gen first")
+    sf = float(open(os.path.join(src, "sf")).read())
+    need_space(data, 2.0 * sf, "the template data directory")
     sock = tempfile.mkdtemp(prefix="rstp.", dir="/tmp")
     pg(args.install, "initdb", "-D", data, "--auth", "trust", "--no-sync", "--no-instructions",
        "--encoding=UTF8", "--locale=C", check=True, stdout=subprocess.DEVNULL)
-    conf = SETTINGS.format(shared_buffers="2GB", workers=0) + "fsync = off\n"
+    # no WAL for the load: wal_level = minimal, and each table is filled in
+    # the transaction that truncates it; FREEZE so that no later reader
+    # has to set hint bits
+    conf = (SETTINGS.format(shared_buffers="2GB", workers=0)
+            + "fsync = off\nwal_level = minimal\nmax_wal_senders = 0\nmax_wal_size = 4GB\n")
     start(args.install, data, sock, 55471, conf)
     try:
         psql(args.install, sock, 55471, "-c", SCHEMA, check=True)
         for t in TABLES:
             t0 = time.time()
-            psql(args.install, sock, 55471, "-c",
-                 f"COPY {t} FROM '{os.path.abspath(args.data)}/{t}.csv' (FORMAT csv)", check=True)
+            copies = "".join(f"COPY {t} FROM '{src}/{f}' (FORMAT csv, FREEZE); " for f in files[t])
+            psql(args.install, sock, 55471, "-c", f"BEGIN; TRUNCATE {t}; {copies}COMMIT;", check=True)
             print(f"load {t:9s} {time.time() - t0:7.1f} s", flush=True)
         t0 = time.time()
         psql(args.install, sock, 55471, "-c", INDEXES, check=True)
@@ -171,11 +233,17 @@ def prepare(args):
         stop(args.install, data)
         shutil.rmtree(sock, ignore_errors=True)
     os.remove(os.path.join(data, "postgresql.auto.conf"))
-    shutil.copy(os.path.join(os.path.abspath(args.data), "sf"), os.path.join(data, "tpch-sf"))
+    shutil.copy(os.path.join(src, "sf"), os.path.join(data, "tpch-sf"))
+    if args.remove_data:
+        for t in TABLES:
+            for f in files[t]:
+                os.remove(os.path.join(src, f))
+        os.remove(os.path.join(src, "sf"))
 
 
 def clone(src, dst):
     # APFS: a clone, instant and sharing blocks; elsewhere a copy
+    src = os.path.realpath(src)
     if subprocess.run(["cp", "-c", "-R", src, dst], stderr=subprocess.DEVNULL).returncode != 0:
         shutil.rmtree(dst, ignore_errors=True)
         subprocess.run(["cp", "-R", src, dst], check=True)
@@ -245,6 +313,7 @@ def icount(args):
 def run(args):
     queries = chosen(args)
     work = tempfile.mkdtemp(prefix="rstp.", dir=args.workdir)
+    socks = tempfile.mkdtemp(prefix="rstp.", dir="/tmp")  # a socket's path must be short
     prefix = {"a": args.a, "b": args.b}
     port = {"a": 55472, "b": 55473}
     conf = SETTINGS.format(shared_buffers=args.shared_buffers, workers=args.workers)
@@ -252,15 +321,15 @@ def run(args):
     digest = {}
     try:
         for s in "ab":
-            os.makedirs(f"{work}/{s}s")
+            os.makedirs(f"{socks}/{s}")
             clone(os.path.abspath(args.template), f"{work}/{s}")
 
         def one_pass(s, record):
-            start(prefix[s], f"{work}/{s}", f"{work}/{s}s", port[s], conf)
+            start(prefix[s], f"{work}/{s}", f"{socks}/{s}", port[s], conf)
             try:
                 for q in queries:
                     t0 = time.perf_counter()
-                    p = psql(prefix[s], f"{work}/{s}s", port[s], "-A", "-t", "-f", os.path.join(QDIR, q),
+                    p = psql(prefix[s], f"{socks}/{s}", port[s], "-A", "-t", "-f", os.path.join(QDIR, q),
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                     dt = time.perf_counter() - t0
                     if p.returncode != 0:
@@ -272,7 +341,7 @@ def run(args):
             finally:
                 stop(prefix[s], f"{work}/{s}")
 
-        for s in "ab":
+        for s in "ab" if args.warmup else "":
             one_pass(s, False)
             print(f"warm-up of {s} done", file=sys.stderr, flush=True)
         for r in range(args.rounds):
@@ -283,6 +352,7 @@ def run(args):
         for s in "ab":
             stop(prefix[s], f"{work}/{s}")
         shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(socks, ignore_errors=True)
 
     size = open(os.path.join(args.template, "tpch-size")).read().split("|")[0]
     sf = open(os.path.join(args.template, "tpch-sf")).read().strip()
@@ -319,11 +389,13 @@ def main():
     g = sub.add_parser("gen")
     g.add_argument("--sf", type=float, default=2)
     g.add_argument("--data", required=True)
+    g.add_argument("--chunks", type=int, help="generate in this many pieces (default: sf/2)")
     g.add_argument("--queries", action="store_true", help="rewrite tpch/qNN.sql from DuckDB's copies")
     p = sub.add_parser("prepare")
     p.add_argument("--install", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--template", required=True)
+    p.add_argument("--remove-data", action="store_true", help="delete the CSV files once loaded")
     r = sub.add_parser("run")
     r.add_argument("--a", required=True)
     r.add_argument("--b", required=True)
@@ -334,7 +406,8 @@ def main():
     r.add_argument("--only")
     r.add_argument("--out")
     r.add_argument("--label")
-    r.add_argument("--workdir", default="/tmp")
+    r.add_argument("--workdir", default="/tmp", help="where the two copies live; same volume as the template")
+    r.add_argument("--no-warmup", dest="warmup", action="store_false", help="skip the untimed first pass")
     i = sub.add_parser("icount")
     i.add_argument("--template", required=True)
     i.add_argument("--shared-buffers", default="1GB")

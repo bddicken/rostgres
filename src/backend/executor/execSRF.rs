@@ -34,6 +34,39 @@ pg_check_decl!(ExecInitFunctionResultSet(_, _, _));
 pg_check_decl!(ExecMakeFunctionResultSet(_, _, _, _, _));
 
 /*
+ * PERF: pgstat_init_function_usage() and pgstat_end_function_usage(), for
+ * the calls made once per row here.  When the function's calls are not
+ * counted (pgstat_track_functions <= flinfo->fn_stats: always for a
+ * built-in function, and for any function with track_functions = none, the
+ * default), pgstat_init_function_usage() only sets fcu->fs to NULL and
+ * returns, and pgstat_end_function_usage() returns at once on that NULL.
+ * The same two tests are made here, and the functions called only when
+ * they have more to do, so that each row saves two calls.
+ */
+#[inline(always)]
+unsafe fn pgstat_init_function_usage_fast(
+    fcinfo: FunctionCallInfo,
+    fcu: *mut PgStat_FunctionCallUsage,
+) {
+    if pgstat_track_functions <= (*(*fcinfo).flinfo).fn_stats as c_int {
+        /* stats not wanted */
+        (*fcu).fs = null_mut();
+        return;
+    }
+    pgstat_init_function_usage(fcinfo, fcu);
+}
+
+/* PERF: see pgstat_init_function_usage_fast() */
+#[inline(always)]
+unsafe fn pgstat_end_function_usage_fast(fcu: *mut PgStat_FunctionCallUsage, finalize: bool) {
+    /* stats not wanted? */
+    if (*fcu).fs.is_null() {
+        return;
+    }
+    pgstat_end_function_usage(fcu, finalize);
+}
+
+/*
  * Prepare function call in FROM (ROWS FROM) for execution.
  *
  * This is used by nodeFunctionscan.c.
@@ -226,13 +259,13 @@ pub unsafe extern "C" fn ExecMakeTableFunctionResult(
 
             /* Call the function or expression one time */
             if (*setexpr).elidedFuncState.is_null() {
-                pgstat_init_function_usage(fcinfo, fcusage.as_mut_ptr());
+                pgstat_init_function_usage_fast(fcinfo, fcusage.as_mut_ptr()); /* PERF: see there */
 
                 (*fcinfo).isnull = false;
                 rsinfo.isDone = ExprSingleResult;
                 result = FunctionCallInvoke(fcinfo);
 
-                pgstat_end_function_usage(
+                pgstat_end_function_usage_fast(
                     fcusage.as_mut_ptr(),
                     rsinfo.isDone != ExprMultipleResult,
                 );
@@ -676,7 +709,7 @@ pub unsafe extern "C" fn ExecMakeFunctionResultSet(
         }
 
         if callit {
-            pgstat_init_function_usage(fcinfo, fcusage.as_mut_ptr());
+            pgstat_init_function_usage_fast(fcinfo, fcusage.as_mut_ptr()); /* PERF: see there */
 
             (*fcinfo).isnull = false;
             rsinfo.isDone = ExprSingleResult;
@@ -684,7 +717,10 @@ pub unsafe extern "C" fn ExecMakeFunctionResultSet(
             *isNull = (*fcinfo).isnull;
             *isDone = rsinfo.isDone;
 
-            pgstat_end_function_usage(fcusage.as_mut_ptr(), rsinfo.isDone != ExprMultipleResult);
+            pgstat_end_function_usage_fast(
+                fcusage.as_mut_ptr(),
+                rsinfo.isDone != ExprMultipleResult,
+            );
         } else {
             /* for a strict SRF, result for NULL is an empty set */
             result = 0 as Datum;

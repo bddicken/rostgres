@@ -39,6 +39,7 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 | `report.py` | tables from the result files: `report.py sqlbench LABEL=FILE...` puts runs side by side, `report.py behavior FILE...` sums the behavior suite's timings per directory of tests. |
 | `oltp.sh` | instructions retired by one backend on a fixed script of short statements: pgbench's select-only and TPC-B statements, prepared or simple protocol, and `sqlbench.py`'s two scripts. The measure for the OLTP path (below). |
 | `tpch.py` | TPC-H: the 22 queries on a database larger than `shared_buffers`, on both servers in turn; median per query, B relative to A, and whether both returned the same rows. `tpch.py icount` gives instructions retired per query instead, for when the machine is busy. See "TPC-H" below. |
+| `suite.sh` | `sqlbench.py`, `pgbench.sh` and `tpch.py` one after the other on an idle machine, results into `results/`; with `--tpch-large` also TPC-H at scale factor 30, a database larger than this machine's memory (hours). |
 
 Run the comparisons on an otherwise idle machine. A difference under about
 2% in one workload is within the noise of a single run.
@@ -285,11 +286,14 @@ on a database that does not fit in `shared_buffers`, with parallel workers.
 
 ```sh
 python3 -m venv venv && venv/bin/pip install duckdb     # only "gen" needs it
-venv/bin/python port/perf/tpch.py gen --sf 2 --data /scratch/tpch-data
-port/perf/tpch.py prepare --install $A --data /scratch/tpch-data --template /scratch/tpch-template
-port/perf/tpch.py run --a $A --b $B --template /scratch/tpch-template --out port/perf/results/tpch-LABEL.tsv
-port/perf/tpch.py icount --template /scratch/tpch-template C=$A new=$B
+venv/bin/python port/perf/tpch.py gen --sf 2 --data /scratch/tpch/sf2/csv
+port/perf/tpch.py prepare --install $A --data /scratch/tpch/sf2/csv --template /scratch/tpch/sf2/template
+port/perf/tpch.py run --a $A --b $B --template /scratch/tpch/sf2/template --out port/perf/results/tpch-LABEL.tsv
+port/perf/tpch.py icount --template /scratch/tpch/sf2/template C=$A new=$B
 ```
+
+`suite.sh` does the first three when run with `PERF_TPCH_DIR=/scratch/tpch`
+(and `PERF_PYTHON=venv/bin/python` the first time).
 
 - The data comes from DuckDB's port of `dbgen`, and so do the query texts
   in `tpch/` (the specification's validation parameters).
@@ -308,3 +312,31 @@ port/perf/tpch.py icount --template /scratch/tpch-template C=$A new=$B
   takes about 4 minutes; `icount` about 30 seconds per install.
 - This is not an audited TPC-H result: one query stream, no refresh
   functions, single queries timed.
+
+### The large run
+
+```sh
+PERF_A=$A PERF_B=$B PERF_TPCH_DIR=/scratch/tpch PERF_PYTHON=venv/bin/python \
+    port/perf/suite.sh --only tpch-large LABEL        # or --tpch-large: the whole suite, then this
+```
+
+Scale factor 30 is 30 GB of raw data and a database of about 49 GB (1.63
+GB per unit of scale factor, measured at scale factor 2): three times the
+16 GB of memory of the machine this work is done on, so the kernel's page
+cache cannot hold it and the queries read the disk. It runs with
+`shared_buffers = 4GB` and 2 rounds after the untimed pass. It is not part
+of the default suite because of what it costs:
+
+- disk: about 33 GB of CSV while loading (generated in 15 pieces, deleted
+  once loaded), 49 GB for the template, and the queries' temporary files;
+  `tpch.py` refuses to start with less than it needs free. The two
+  servers' copies are clones and take no space on APFS; elsewhere they are
+  real copies, 49 GB each.
+- time: not measured yet. The load is some tens of minutes; a pass over
+  the 22 queries is 15 times the data of the 15-second pass at scale
+  factor 2 and reads the disk, and there are six passes.
+
+`PERF_TPCH_LARGE_SF` and `PERF_TPCH_LARGE_ROUNDS` change the size and the
+number of rounds. As of this writing the large run has been tested end to
+end only at scale factor 0.1, where generation in pieces gives byte for
+byte the files of generation in one go; it has not been run at 30.

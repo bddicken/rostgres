@@ -1392,6 +1392,55 @@ unsafe fn _bt_checkkeys(
 }
 
 /*
+ * Evaluate a scan key's operator, index value as left argument and
+ * sk_argument as right argument.
+ *
+ * PERF: 19.0 calls DatumGetBool(FunctionCall2Coll(&key->sk_func, ...)).
+ * When the operator's function is a built-in comparison of int2, int4, int8
+ * or oid with itself (identified by fn_oid), we compute here the value that
+ * function returns (see int.c, int8.c, oid.c): they ignore the collation,
+ * cannot fail and never return NULL, so skipping the fmgr call is not
+ * visible.  fn_oid names the function proper, so both arguments have that
+ * function's argument type.  Every other function is still called through
+ * fmgr. *
+ * (fn_oid is compared as a c_int, the type of the F_* constants: the
+ * conversion from Oid is one to one.)
+ */
+#[inline(always)]
+unsafe fn _bt_call_qual_op(key: ScanKey, datum: Datum) -> bool {
+    let arg: Datum = (*key).sk_argument;
+
+    match (*key).sk_func.fn_oid as c_int {
+        F_INT4EQ => DatumGetInt32(datum) == DatumGetInt32(arg),
+        F_INT4LT => DatumGetInt32(datum) < DatumGetInt32(arg),
+        F_INT4LE => DatumGetInt32(datum) <= DatumGetInt32(arg),
+        F_INT4GT => DatumGetInt32(datum) > DatumGetInt32(arg),
+        F_INT4GE => DatumGetInt32(datum) >= DatumGetInt32(arg),
+        F_INT8EQ => DatumGetInt64(datum) == DatumGetInt64(arg),
+        F_INT8LT => DatumGetInt64(datum) < DatumGetInt64(arg),
+        F_INT8LE => DatumGetInt64(datum) <= DatumGetInt64(arg),
+        F_INT8GT => DatumGetInt64(datum) > DatumGetInt64(arg),
+        F_INT8GE => DatumGetInt64(datum) >= DatumGetInt64(arg),
+        F_INT2EQ => DatumGetInt16(datum) == DatumGetInt16(arg),
+        F_INT2LT => DatumGetInt16(datum) < DatumGetInt16(arg),
+        F_INT2LE => DatumGetInt16(datum) <= DatumGetInt16(arg),
+        F_INT2GT => DatumGetInt16(datum) > DatumGetInt16(arg),
+        F_INT2GE => DatumGetInt16(datum) >= DatumGetInt16(arg),
+        F_OIDEQ => DatumGetObjectId(datum) == DatumGetObjectId(arg),
+        F_OIDLT => DatumGetObjectId(datum) < DatumGetObjectId(arg),
+        F_OIDLE => DatumGetObjectId(datum) <= DatumGetObjectId(arg),
+        F_OIDGT => DatumGetObjectId(datum) > DatumGetObjectId(arg),
+        F_OIDGE => DatumGetObjectId(datum) >= DatumGetObjectId(arg),
+        _ => DatumGetBool(FunctionCall2Coll(
+            &raw mut (*key).sk_func,
+            (*key).sk_collation,
+            datum,
+            arg,
+        )),
+    }
+}
+
+/*
  * Test whether an indextuple satisfies current scan condition.
  *
  * Return true if so, false if not.  If not, also sets *continuescan to false
@@ -1642,12 +1691,7 @@ unsafe fn _bt_check_compare(
             return false;
         }
 
-        if !DatumGetBool(FunctionCall2Coll(
-            &raw mut (*key).sk_func,
-            (*key).sk_collation,
-            datum,
-            (*key).sk_argument,
-        )) {
+        if !_bt_call_qual_op(key, datum) {
             /*
              * Tuple fails this qual.  If it's a required qual for the current
              * scan direction, then we can conclude no further tuples will

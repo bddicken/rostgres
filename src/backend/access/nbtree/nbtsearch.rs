@@ -410,7 +410,7 @@ unsafe fn _bt_binsrch(rel: Relation, key: BTScanInsert, buf: Buffer) -> OffsetNu
 
         /* We have low <= mid < high, so mid points at a real slot */
 
-        result = _bt_compare(rel, key, page, mid);
+        result = _bt_compare_inline(rel, key, page, mid);
 
         if result >= cmpval {
             low = (mid as c_int + 1) as OffsetNumber;
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn _bt_binsrch_insert(
 
         /* We have low <= mid < high, so mid points at a real slot */
 
-        result = _bt_compare(rel, key, page, mid);
+        result = _bt_compare_inline(rel, key, page, mid);
 
         if result >= cmpval {
             low = (mid as c_int + 1) as OffsetNumber;
@@ -714,6 +714,23 @@ pub unsafe extern "C" fn _bt_compare(
     page: Page,
     offnum: OffsetNumber,
 ) -> int32 {
+    _bt_compare_inline(rel, key, page, offnum)
+}
+
+/*
+ * PERF: 19.0 has only the out-of-line _bt_compare.  The binary searches
+ * (_bt_binsrch, _bt_binsrch_insert) call this always-inlined copy of its
+ * body instead, which saves the call and lets the compiler keep what is
+ * invariant across the search (tuple descriptor, first scan key) in
+ * registers.  Same code, same result.
+ */
+#[inline(always)]
+unsafe fn _bt_compare_inline(
+    rel: Relation,
+    key: BTScanInsert,
+    page: Page,
+    offnum: OffsetNumber,
+) -> int32 {
     let itupdesc: TupleDesc = RelationGetDescr(rel);
     let opaque: BTPageOpaque = BTPageGetOpaque(page);
     let itup: IndexTuple;
@@ -791,12 +808,7 @@ pub unsafe extern "C" fn _bt_compare(
              * to flip the sign of the comparison result.  (Unless it's a DESC
              * column, in which case we *don't* flip the sign.)
              */
-            result = DatumGetInt32(FunctionCall2Coll(
-                &raw mut (*scankey).sk_func,
-                (*scankey).sk_collation,
-                datum,
-                (*scankey).sk_argument,
-            ));
+            result = _bt_call_cmp_proc(scankey, datum);
 
             if ((*scankey).sk_flags & SK_BT_DESC) == 0 {
                 INVERT_COMPARE_RESULT(&raw mut result);
@@ -891,6 +903,83 @@ pub unsafe extern "C" fn _bt_compare(
     }
 
     0
+}
+
+#[cfg(STRESS_SORT_INT_MIN)]
+const A_LESS_THAN_B: int32 = INT_MIN;
+#[cfg(STRESS_SORT_INT_MIN)]
+const A_GREATER_THAN_B: int32 = INT_MAX;
+#[cfg(not(STRESS_SORT_INT_MIN))]
+const A_LESS_THAN_B: int32 = -1;
+#[cfg(not(STRESS_SORT_INT_MIN))]
+const A_GREATER_THAN_B: int32 = 1;
+
+/*
+ * Call a B-tree comparison support function, index value as left argument
+ * and sk_argument as right argument, and return its int32 result.
+ *
+ * PERF: 19.0 always calls FunctionCall2Coll(&scankey->sk_func, ...).  When
+ * the support function is one of the built-in integer comparators
+ * btint4cmp, btint8cmp, btint2cmp or btoidcmp (identified by fn_oid, as the
+ * C identifies built-ins elsewhere), we compute here exactly the value that
+ * function returns (see nbtcompare.c): those functions ignore the collation,
+ * cannot fail and never return NULL, so skipping the fmgr call is not
+ * visible.  fn_oid names the function proper, so both arguments have that
+ * function's argument type.  Every other function, user-defined opclasses
+ * included, is still called through fmgr. *
+ * (fn_oid is compared as a c_int, the type of the F_* constants: the
+ * conversion from Oid is one to one.)
+ */
+#[inline(always)]
+unsafe fn _bt_call_cmp_proc(scankey: ScanKey, datum: Datum) -> int32 {
+    let arg: Datum = (*scankey).sk_argument;
+
+    match (*scankey).sk_func.fn_oid as c_int {
+        F_BTINT4CMP => {
+            let a: int32 = DatumGetInt32(datum);
+            let b: int32 = DatumGetInt32(arg);
+            if a > b {
+                A_GREATER_THAN_B
+            } else if a == b {
+                0
+            } else {
+                A_LESS_THAN_B
+            }
+        }
+        F_BTINT8CMP => {
+            let a: int64 = DatumGetInt64(datum);
+            let b: int64 = DatumGetInt64(arg);
+            if a > b {
+                A_GREATER_THAN_B
+            } else if a == b {
+                0
+            } else {
+                A_LESS_THAN_B
+            }
+        }
+        F_BTOIDCMP => {
+            let a: Oid = DatumGetObjectId(datum);
+            let b: Oid = DatumGetObjectId(arg);
+            if a > b {
+                A_GREATER_THAN_B
+            } else if a == b {
+                0
+            } else {
+                A_LESS_THAN_B
+            }
+        }
+        F_BTINT2CMP => {
+            let a: int16 = DatumGetInt16(datum);
+            let b: int16 = DatumGetInt16(arg);
+            (a as int32).wrapping_sub(b as int32)
+        }
+        _ => DatumGetInt32(FunctionCall2Coll(
+            &raw mut (*scankey).sk_func,
+            (*scankey).sk_collation,
+            datum,
+            arg,
+        )),
+    }
 }
 
 /*

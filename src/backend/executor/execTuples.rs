@@ -2162,6 +2162,39 @@ pub unsafe extern "C" fn ExecStoreBufferHeapTuple(
     Assert!(!(*slot).tts_tupleDescriptor.is_null());
     Assert!(BufferIsValid(buffer));
 
+    /*
+     * PERF: the case of a scan returning the next tuple of the page the slot
+     * already pins, which tts_buffer_heap_store_tuple() handles without a
+     * call: a buffer slot, no tuple of the slot's own to free, and the same
+     * buffer, so the pin is kept.  The stores are the ones it and 19.0 make
+     * on that path.  Every other case, the error for a slot of another type
+     * included, goes out of line to exec_store_buffer_heap_tuple_other(),
+     * which is 19.0's code, so that this path needs no stack frame.
+     */
+    let bslot: *mut BufferHeapTupleTableSlot = slot as *mut BufferHeapTupleTableSlot;
+
+    if likely(TTS_IS_BUFFERTUPLE(slot) && !TTS_SHOULDFREE(slot) && (*bslot).buffer == buffer) {
+        (*slot).tts_flags = ((*slot).tts_flags as c_int & !TTS_FLAG_EMPTY) as uint16;
+        (*slot).tts_nvalid = 0;
+        (*bslot).base.tuple = tuple;
+        (*bslot).base.off = 0;
+        (*slot).tts_tid = (*tuple).t_self;
+        (*slot).tts_tableOid = (*tuple).t_tableOid;
+
+        return slot;
+    }
+    exec_store_buffer_heap_tuple_other(tuple, slot, buffer)
+}
+
+/* PERF: ExecStoreBufferHeapTuple's other cases, out of line; see there */
+#[inline(never)]
+unsafe extern "C" fn exec_store_buffer_heap_tuple_other(
+    tuple: HeapTuple,
+    slot: *mut TupleTableSlot,
+    buffer: Buffer,
+) -> *mut TupleTableSlot {
+    pg_func!(ExecStoreBufferHeapTuple);
+
     if unlikely(!TTS_IS_BUFFERTUPLE(slot)) {
         elog!(
             ERROR,

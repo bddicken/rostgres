@@ -435,3 +435,26 @@ statements, 3% fewer instructions on the short-statement script.
 
 **To change:** `-Drostgres_lto=disabled` per build directory, or set
 the option's default in `meson_options.txt`.
+
+## 18. A compiled regex keeps its DFAs (second performance session)
+
+Decided by the main session on 2026-12-14, the owner away.
+
+**A backend that has run regular expressions holds more memory than
+19.0's does.** Commit `1e9975a8f5` keeps the two DFAs of a compiled
+regex (search and main) between executions instead of building them in
+every `pg_regexec` call: up to 64 kB each, in the regex's own memory
+context, so up to about 4 MB with the 32-entry regex cache full. The
+contexts under `RegexpCacheMemoryContext` therefore show larger totals in
+`pg_backend_memory_contexts` than on 19.0 once a pattern has run. No
+test prints those totals; matches, sub-matches and errors are 19.0's.
+
+Entry 16 allowed an optimisation to change what a statement allocates
+on the way; this one changes what stays allocated afterwards, which is
+why it is logged. Why accepted: the regex workloads take 0.2 to 0.8 of
+C's instructions with it (text regex 0.37), where they were at 0.98,
+and the memory is bounded by the cache that already bounds compiled
+patterns.
+
+**To change:** revert `1e9975a8f5`, or lower the 64 kB limit in
+`keptdfa()` (`src/backend/regex/regexec.rs`).

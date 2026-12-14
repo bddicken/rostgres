@@ -657,12 +657,22 @@ pub static buffer_resowner_desc: ResourceOwnerDesc = ResourceOwnerDesc {
  * entry. This has to be called before using NewPrivateRefCountEntry() to fill
  * a new entry - but it's perfectly fine to not use a reserved entry.
  */
+/*
+ * PERF: the test for a slot already reserved is inlined into the callers;
+ * the search for one is ReservePrivateRefCountEntrySlow(), out of line.
+ * 19.0 has one static function, which its compiler may or may not inline.
+ */
+#[inline(always)]
 unsafe fn ReservePrivateRefCountEntry() {
     /* Already reserved (or freed), nothing to do */
-    if ReservedRefCountSlot != -1 {
+    if likely(ReservedRefCountSlot != -1) {
         return;
     }
+    ReservePrivateRefCountEntrySlow();
+}
 
+#[inline(never)]
+unsafe fn ReservePrivateRefCountEntrySlow() {
     /*
      * First search for a free entry the array, that'll be sufficient in the
      * majority of cases.
@@ -771,6 +781,68 @@ unsafe fn NewPrivateRefCountEntry(buffer: Buffer) -> *mut PrivateRefCountEntry {
 }
 
 /*
+ * The index of the last element of PrivateRefCountArrayKeys equal to buffer,
+ * or -1: 19.0's loop over the array, which keeps the last match.
+ *
+ * PERF: on arm64 and x86-64, all eight keys are compared at once with
+ * vector instructions, and the last match is taken from the mask of the
+ * comparisons; elsewhere it is 19.0's loop.  The same index either way.
+ */
+#[inline(always)]
+unsafe fn PrivateRefCountArrayFind(buffer: Buffer) -> c_int {
+    const _: () = assert!(REFCOUNT_ARRAY_ENTRIES == 8);
+    let keys: *const Buffer = PrivateRefCountArrayKeysAt(0);
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        use core::arch::aarch64::*;
+
+        let k = vdupq_n_s32(buffer);
+        let lo = vceqq_s32(vld1q_s32(keys), k);
+        let hi = vceqq_s32(vld1q_s32(keys.add(4)), k);
+        /* one byte per key, 0xff where equal, key 0 in the lowest byte */
+        let m8 = vmovn_u16(vcombine_u16(vmovn_u32(lo), vmovn_u32(hi)));
+        let mask: u64 = vget_lane_u64::<0>(vreinterpret_u64_u8(m8));
+
+        if mask == 0 {
+            -1
+        } else {
+            ((63 - mask.leading_zeros()) / 8) as c_int
+        }
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::*;
+
+        let k = _mm_set1_epi32(buffer);
+        let lo = _mm_cmpeq_epi32(_mm_loadu_si128(keys.cast::<__m128i>()), k);
+        let hi = _mm_cmpeq_epi32(_mm_loadu_si128(keys.add(4).cast::<__m128i>()), k);
+        /* two bits per key, set where equal, key 0 in the lowest bits */
+        let mask: u32 = _mm_movemask_epi8(_mm_packs_epi32(lo, hi)) as u32;
+
+        if mask == 0 {
+            -1
+        } else {
+            ((31 - mask.leading_zeros()) / 2) as c_int
+        }
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    {
+        let mut match_: c_int = -1;
+        let mut i: c_int = 0;
+
+        while i < REFCOUNT_ARRAY_ENTRIES {
+            if *keys.offset(i as isize) == buffer {
+                match_ = i;
+                /* see ReservePrivateRefCountEntry() for why we don't return */
+            }
+            i += 1;
+        }
+        match_
+    }
+}
+
+/*
  * Slow-path for GetPrivateRefCountEntry(). This is big enough to not be worth
  * inlining. This particularly seems to be true if the compiler is capable of
  * auto-vectorizing the code, as that imposes additional stack-alignment
@@ -779,21 +851,13 @@ unsafe fn NewPrivateRefCountEntry(buffer: Buffer) -> *mut PrivateRefCountEntry {
 #[inline(never)]
 unsafe fn GetPrivateRefCountEntrySlow(buffer: Buffer, do_move: bool) -> *mut PrivateRefCountEntry {
     let res: *mut PrivateRefCountEntry;
-    let mut match_: c_int = -1;
-    let mut i: c_int;
+    let match_: c_int;
 
     /*
      * First search for references in the array, that'll be sufficient in the
      * majority of cases.
      */
-    i = 0;
-    while i < REFCOUNT_ARRAY_ENTRIES {
-        if *PrivateRefCountArrayKeysAt(i) == buffer {
-            match_ = i;
-            /* see ReservePrivateRefCountEntry() for why we don't return */
-        }
-        i += 1;
-    }
+    match_ = PrivateRefCountArrayFind(buffer);
 
     if likely(match_ != -1) {
         /* update cache for the next lookup */
@@ -938,6 +1002,44 @@ unsafe fn ForgetPrivateRefCountEntry(ref_: *mut PrivateRefCountEntry) {
         Assert!(PrivateRefCountOverflowed > 0);
         PrivateRefCountOverflowed -= 1;
     }
+}
+
+/*
+ * PERF: a hint to the CPU to load the first 256 bytes of a page into the
+ * first-level cache (two cache lines on Apple's arm64, four of 64 bytes
+ * elsewhere).  Not in 19.0.  It reads nothing the program sees, cannot fault
+ * and changes no memory; where the target has no prefetch instruction it
+ * does nothing.
+ */
+#[inline(always)]
+unsafe fn prefetch_page_start(page: *const c_char) {
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    core::arch::asm!(
+        "prfm pldl1keep, [{0}]",
+        "prfm pldl1keep, [{0}, #128]",
+        in(reg) page,
+        options(nostack, preserves_flags, readonly)
+    );
+    #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
+    core::arch::asm!(
+        "prfm pldl1keep, [{0}]",
+        "prfm pldl1keep, [{0}, #64]",
+        "prfm pldl1keep, [{0}, #128]",
+        "prfm pldl1keep, [{0}, #192]",
+        in(reg) page,
+        options(nostack, preserves_flags, readonly)
+    );
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+
+        _mm_prefetch::<{ _MM_HINT_T0 }>(page.cast::<i8>());
+        _mm_prefetch::<{ _MM_HINT_T0 }>(page.wrapping_add(64).cast::<i8>());
+        _mm_prefetch::<{ _MM_HINT_T0 }>(page.wrapping_add(128).cast::<i8>());
+        _mm_prefetch::<{ _MM_HINT_T0 }>(page.wrapping_add(192).cast::<i8>());
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    let _ = page;
 }
 
 /*
@@ -1749,6 +1851,7 @@ unsafe fn ReadBuffer_common(
 ) -> Buffer {
     pg_func!(ReadBuffer_common);
     let mut operation: ReadBuffersOperation = zeroed(); /* uninitialized in the C */
+    let operation: *mut ReadBuffersOperation = &raw mut operation;
     let mut buffer: Buffer = 0; /* uninitialized in the C */
     let mut flags: c_int;
     let persistence: c_char;
@@ -1831,14 +1934,29 @@ unsafe fn ReadBuffer_common(
     if mode == RBM_ZERO_ON_ERROR {
         flags |= READ_BUFFERS_ZERO_ON_ERROR;
     }
-    operation.smgr = smgr;
-    operation.rel = rel;
-    operation.persistence = persistence;
-    operation.forknum = forkNum;
-    operation.strategy = strategy;
-    if StartReadBuffer(&raw mut operation, &raw mut buffer, blockNum, flags) {
-        WaitReadBuffers(&raw mut operation);
+    (*operation).smgr = smgr;
+    (*operation).rel = rel;
+    (*operation).persistence = persistence;
+    (*operation).forknum = forkNum;
+    (*operation).strategy = strategy;
+
+    /*
+     * PERF: StartReadBuffer() of one block, inlined: 19.0 calls the exported
+     * function, which is StartReadBuffersImpl() with *nblocks = 1 and no
+     * forwarding, as here.
+     */
+    let mut nblocks: c_int = 1;
+    if StartReadBuffersImpl(
+        operation,
+        &raw mut buffer,
+        blockNum,
+        &raw mut nblocks,
+        flags,
+        false,
+    ) {
+        WaitReadBuffers(operation);
     }
+    Assert!(nblocks == 1); /* single block can't be short */
 
     return buffer;
 }
@@ -2802,7 +2920,21 @@ unsafe fn BufferAlloc(
          */
         buf = GetBufferDescriptor(existing_buf_id as uint32);
 
-        valid = PinBuffer(buf, strategy, false);
+        /*
+         * PERF: ask the CPU to start loading the start of the page, its
+         * header and first line pointers, while the descriptor is pinned:
+         * the caller reads them as soon as this returns, and otherwise waits
+         * for the descriptor's cache miss and then the page's, one after the
+         * other.  19.0 has no such step.  The address comes from the buffer
+         * number, as BufHdrGetBlock() computes it, without reading the
+         * descriptor.  Only a hint: it reads nothing the program sees,
+         * cannot fault and changes no memory.
+         */
+        prefetch_page_start(
+            BufferBlocks.wrapping_add((existing_buf_id as Size).wrapping_mul(BLCKSZ as Size)),
+        );
+
+        valid = PinBufferInline(buf, strategy, false);
 
         /* Can release the mapping lock as soon as we've pinned it */
         LWLockRelease(newPartitionLock);
@@ -3942,6 +4074,16 @@ unsafe fn PinBuffer(
     strategy: BufferAccessStrategy,
     skip_if_not_valid: bool,
 ) -> bool {
+    PinBufferInline(buf, strategy, skip_if_not_valid)
+}
+
+/* PERF: PinBuffer(), inlined into BufferAlloc()'s path for a buffer found */
+#[inline(always)]
+unsafe fn PinBufferInline(
+    buf: *mut BufferDesc,
+    strategy: BufferAccessStrategy,
+    skip_if_not_valid: bool,
+) -> bool {
     let b: Buffer = BufferDescriptorGetBuffer(buf);
     let result: bool;
     let ref_: *mut PrivateRefCountEntry;
@@ -4119,7 +4261,69 @@ unsafe fn UnpinBuffer(buf: *mut BufferDesc) {
     UnpinBufferNoOwner(buf);
 }
 
+/*
+ * PERF: UnpinBufferNoOwner() in two parts, so that the common case sets up
+ * no stack frame: the entry found in the one-entry cache, and either a pin
+ * that stays or the last one, with no waiter and the entry in the array.
+ * The steps and their order are 19.0's; every other case goes to
+ * UnpinBufferNoOwnerSlow(), which is 19.0's body, before anything has been
+ * changed, or, for a waiter or an entry in the hash table, to
+ * UnpinBufferNoOwnerLast() once the shared count has been decremented.
+ */
+#[inline(always)]
 unsafe fn UnpinBufferNoOwner(buf: *mut BufferDesc) {
+    let b: Buffer = BufferDescriptorGetBuffer(buf);
+    let ref_: *mut PrivateRefCountEntry;
+    let old_buf_state: uint64;
+
+    Assert!(!BufferIsLocal(b));
+
+    /* GetPrivateRefCountEntry(b, false)'s cached case */
+    if unlikely(
+        PrivateRefCountEntryLast == -1
+            || (*PrivateRefCountArrayAt(PrivateRefCountEntryLast)).buffer != b,
+    ) {
+        return UnpinBufferNoOwnerSlow(buf);
+    }
+    ref_ = PrivateRefCountArrayAt(PrivateRefCountEntryLast);
+
+    Assert!((*ref_).data.refcount > 0);
+    (*ref_).data.refcount -= 1;
+    if (*ref_).data.refcount != 0 {
+        return;
+    }
+
+    VALGRIND_MAKE_MEM_NOACCESS(BufHdrGetBlock(buf), BLCKSZ as Size);
+    Assert!(!BufferLockHeldByMe(buf));
+
+    /* decrement the shared reference count */
+    /* BUF_REFCOUNT_ONE, an int, is converted to the int64 parameter */
+    old_buf_state = pg_atomic_fetch_sub_u64(&raw mut (*buf).state, BUF_REFCOUNT_ONE as int64);
+
+    if unlikely((old_buf_state & BM_PIN_COUNT_WAITER) != 0) {
+        return UnpinBufferNoOwnerLast(buf, ref_);
+    }
+
+    /* ForgetPrivateRefCountEntry(ref_): the entry is in the array */
+    Assert!((*ref_).data.refcount == 0);
+    Assert!((*ref_).data.lockmode == BUFFER_LOCK_UNLOCK);
+    (*ref_).buffer = InvalidBuffer;
+    *PrivateRefCountArrayKeysAt(PrivateRefCountEntryLast) = InvalidBuffer;
+    ReservedRefCountSlot = PrivateRefCountEntryLast;
+}
+
+/* the rest of UnpinBufferNoOwner() after the shared count went down, with a waiter */
+#[cold]
+#[inline(never)]
+unsafe fn UnpinBufferNoOwnerLast(buf: *mut BufferDesc, ref_: *mut PrivateRefCountEntry) {
+    /* Support LockBufferForCleanup() */
+    WakePinCountWaiter(buf);
+
+    ForgetPrivateRefCountEntry(ref_);
+}
+
+#[inline(never)]
+unsafe fn UnpinBufferNoOwnerSlow(buf: *mut BufferDesc) {
     let ref_: *mut PrivateRefCountEntry;
     let b: Buffer = BufferDescriptorGetBuffer(buf);
 
@@ -6525,18 +6729,107 @@ pub unsafe extern "C" fn ReleaseBuffer(buffer: Buffer) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn UnlockReleaseBuffer(buffer: Buffer) {
-    let mode: c_int;
     let buf: *mut BufferDesc;
     let ref_: *mut PrivateRefCountEntry;
+    let mode: BufferLockMode;
     let mut sub: uint64;
     let lockstate: uint64;
 
+    /*
+     * PERF: without a stack frame when the buffer's refcount entry is in the
+     * one-entry cache, in the array (it always is when it is in the cache),
+     * and nobody waits for the lock or the pin.  The steps and their order
+     * are 19.0's, below in UnlockReleaseBufferSlow(): forget the pin in the
+     * resource owner, disown the lock, drop the local pin, forget the entry
+     * when that was the last one, one atomic subtraction for lock and pin,
+     * then the wake-ups, which are out of line, and RESUME_INTERRUPTS().
+     */
     Assert!(BufferIsPinned(buffer));
 
     if BufferIsLocal(buffer) {
         UnpinLocalBuffer(buffer);
         return;
     }
+
+    if unlikely(
+        PrivateRefCountEntryLast == -1
+            || (*PrivateRefCountArrayAt(PrivateRefCountEntryLast)).buffer != buffer,
+    ) {
+        return UnlockReleaseBufferSlow(buffer);
+    }
+
+    ResourceOwnerForgetBuffer(CurrentResourceOwner, buffer);
+
+    buf = GetBufferDescriptor((buffer - 1) as uint32);
+
+    /* BufferLockDisownInternal() */
+    ref_ = PrivateRefCountArrayAt(PrivateRefCountEntryLast);
+    mode = (*ref_).data.lockmode;
+    (*ref_).data.lockmode = BUFFER_LOCK_UNLOCK;
+
+    /* compute state modification for lock release */
+    sub = BufferLockReleaseSub(mode);
+
+    /* compute state modification for pin release */
+    Assert!((*ref_).data.refcount > 0);
+    (*ref_).data.refcount -= 1;
+
+    /* no more backend local pins, reduce shared pin count */
+    if likely((*ref_).data.refcount == 0) {
+        /* See comment in UnpinBufferNoOwner() */
+        VALGRIND_MAKE_MEM_NOACCESS(BufHdrGetBlock(buf), BLCKSZ as Size);
+
+        /* BUF_REFCOUNT_ONE, an int, is converted to uint64 */
+        sub |= BUF_REFCOUNT_ONE as uint64;
+
+        /* ForgetPrivateRefCountEntry(ref_): the entry is in the array */
+        Assert!((*ref_).data.lockmode == BUFFER_LOCK_UNLOCK);
+        (*ref_).buffer = InvalidBuffer;
+        *PrivateRefCountArrayKeysAt(PrivateRefCountEntryLast) = InvalidBuffer;
+        ReservedRefCountSlot = PrivateRefCountEntryLast;
+    }
+
+    /* perform the lock and pin release in one atomic op */
+    /* sub is converted to the int64 parameter */
+    lockstate = pg_atomic_sub_fetch_u64(&raw mut (*buf).state, sub as int64);
+
+    if unlikely((lockstate & (BM_LOCK_HAS_WAITERS | BM_PIN_COUNT_WAITER)) != 0) {
+        return UnlockReleaseBufferFinish(buf, mode, lockstate);
+    }
+
+    /* nobody else can have that kind of lock */
+    Assert!((lockstate & BM_LOCK_VAL_EXCLUSIVE) == 0);
+
+    RESUME_INTERRUPTS();
+}
+
+/* UnlockReleaseBuffer() after the atomic subtraction, with waiters */
+#[cold]
+#[inline(never)]
+unsafe fn UnlockReleaseBufferFinish(buf: *mut BufferDesc, mode: BufferLockMode, lockstate: uint64) {
+    /* wake up waiters for the lock */
+    BufferLockProcessRelease(buf, mode, lockstate);
+
+    /* wake up waiter for the pin release */
+    if (lockstate & BM_PIN_COUNT_WAITER) != 0 {
+        WakePinCountWaiter(buf);
+    }
+
+    /*
+     * Now okay to allow cancel/die interrupts again, which were held when the
+     * lock was acquired.
+     */
+    RESUME_INTERRUPTS();
+}
+
+/* 19.0's UnlockReleaseBuffer() for a shared buffer */
+#[inline(never)]
+unsafe fn UnlockReleaseBufferSlow(buffer: Buffer) {
+    let mode: c_int;
+    let buf: *mut BufferDesc;
+    let ref_: *mut PrivateRefCountEntry;
+    let mut sub: uint64;
+    let lockstate: uint64;
 
     ResourceOwnerForgetBuffer(CurrentResourceOwner, buffer);
 
@@ -6827,11 +7120,49 @@ pub unsafe extern "C" fn UnlockBuffers() {
  *
  * Callers should provide a constant for mode, for more efficient code
  * generation.
+ *
+ * PERF: BufferLockAcquire() in parts, so that the common case sets up no
+ * stack frame: the refcount entry found in the one-entry cache and the lock
+ * granted at the first attempt.  The steps and their order are 19.0's.  An
+ * entry not in the cache goes to BufferLockAcquireSlow(), 19.0's body, before
+ * anything has been done; a first attempt that fails goes on in
+ * BufferLockAcquireWait() from where 19.0's loop goes on.
  */
-#[inline]
+#[inline(always)]
 unsafe fn BufferLockAcquire(buffer: Buffer, buf_hdr: *mut BufferDesc, mode: BufferLockMode) {
     let entry: *mut PrivateRefCountEntry;
-    let mut extraWaits: c_int = 0;
+
+    Assert!(BufferIsValid(buffer));
+    Assert!(!BufferIsLocal(buffer));
+
+    /* GetPrivateRefCountEntry(buffer, true)'s cached case */
+    if unlikely(
+        PrivateRefCountEntryLast == -1
+            || (*PrivateRefCountArrayAt(PrivateRefCountEntryLast)).buffer != buffer,
+    ) {
+        return BufferLockAcquireSlow(buffer, buf_hdr, mode);
+    }
+    entry = PrivateRefCountArrayAt(PrivateRefCountEntryLast);
+
+    /*
+     * We better not already hold a lock on the buffer.
+     */
+    Assert!((*entry).data.lockmode == BUFFER_LOCK_UNLOCK);
+
+    HOLD_INTERRUPTS();
+
+    if unlikely(BufferLockAttempt(buf_hdr, mode)) {
+        return BufferLockAcquireWait(buf_hdr, mode, entry);
+    }
+
+    /* Remember that we now hold this lock */
+    (*entry).data.lockmode = mode;
+}
+
+/* 19.0's BufferLockAcquire() */
+#[inline(never)]
+unsafe fn BufferLockAcquireSlow(buffer: Buffer, buf_hdr: *mut BufferDesc, mode: BufferLockMode) {
+    let entry: *mut PrivateRefCountEntry;
 
     /*
      * Get reference to the refcount entry before we hold the lock, it seems
@@ -6851,19 +7182,50 @@ unsafe fn BufferLockAcquire(buffer: Buffer, buf_hdr: *mut BufferDesc, mode: Buff
      */
     HOLD_INTERRUPTS();
 
+    if likely(!BufferLockAttempt(buf_hdr, mode)) {
+        /* Remember that we now hold this lock */
+        (*entry).data.lockmode = mode;
+        return;
+    }
+    BufferLockAcquireWait(buf_hdr, mode, entry);
+}
+
+/*
+ * The rest of BufferLockAcquire() after a first BufferLockAttempt() that
+ * failed: 19.0's loop from the step after that attempt.
+ */
+#[cold]
+#[inline(never)]
+unsafe fn BufferLockAcquireWait(
+    buf_hdr: *mut BufferDesc,
+    mode: BufferLockMode,
+    entry: *mut PrivateRefCountEntry,
+) {
+    let mut extraWaits: c_int = 0;
+    let mut first_attempt_done: bool = true;
+
+    /*
+     * We better not already hold a lock on the buffer.
+     */
+    Assert!((*entry).data.lockmode == BUFFER_LOCK_UNLOCK);
+
     loop {
         let mut wait_event: uint32 = 0; /* initialized to avoid compiler warning */
         let mut mustwait: bool;
 
         /*
          * Try to grab the lock the first time, we're not in the waitqueue
-         * yet/anymore.
+         * yet/anymore.  (Done, and failed, by the caller the first time
+         * round.)
          */
-        mustwait = BufferLockAttempt(buf_hdr, mode);
+        if !first_attempt_done {
+            mustwait = BufferLockAttempt(buf_hdr, mode);
 
-        if likely(!mustwait) {
-            break;
+            if likely(!mustwait) {
+                break;
+            }
         }
+        first_attempt_done = false;
 
         /*
          * Ok, at this point we couldn't grab the lock on the first try. We
@@ -6947,7 +7309,62 @@ unsafe fn BufferLockAcquire(buffer: Buffer, buf_hdr: *mut BufferDesc, mode: Buff
 /*
  * Release a previously acquired buffer content lock.
  */
+/*
+ * PERF: BufferLockUnlock() without a stack frame when the refcount entry is
+ * in the one-entry cache and the lock has no waiters.  The steps and their
+ * order are 19.0's: BufferLockDisownInternal(), the atomic subtraction,
+ * BufferLockProcessRelease() (which does nothing without
+ * BM_LOCK_HAS_WAITERS, so it is called, out of line, only with it), then
+ * RESUME_INTERRUPTS().
+ */
+#[inline(always)]
 unsafe fn BufferLockUnlock(buffer: Buffer, buf_hdr: *mut BufferDesc) {
+    let ref_: *mut PrivateRefCountEntry;
+    let mode: BufferLockMode;
+    let oldstate: uint64;
+
+    /* BufferLockDisownInternal(), with GetPrivateRefCountEntry()'s cached case */
+    if unlikely(
+        PrivateRefCountEntryLast == -1
+            || (*PrivateRefCountArrayAt(PrivateRefCountEntryLast)).buffer != buffer,
+    ) {
+        return BufferLockUnlockSlow(buffer, buf_hdr);
+    }
+    ref_ = PrivateRefCountArrayAt(PrivateRefCountEntryLast);
+    mode = (*ref_).data.lockmode;
+    (*ref_).data.lockmode = BUFFER_LOCK_UNLOCK;
+
+    /* sub (a uint64) is converted to the parameter's int64 */
+    oldstate = pg_atomic_sub_fetch_u64(
+        &raw mut (*buf_hdr).state,
+        BufferLockReleaseSub(mode) as int64,
+    );
+
+    if unlikely((oldstate & BM_LOCK_HAS_WAITERS) != 0) {
+        return BufferLockUnlockFinish(buf_hdr, mode, oldstate);
+    }
+
+    /* nobody else can have that kind of lock */
+    Assert!((oldstate & BM_LOCK_VAL_EXCLUSIVE) == 0);
+
+    RESUME_INTERRUPTS();
+}
+
+/* BufferLockUnlock() after the atomic subtraction, with waiters */
+#[cold]
+#[inline(never)]
+unsafe fn BufferLockUnlockFinish(buf_hdr: *mut BufferDesc, mode: BufferLockMode, oldstate: uint64) {
+    BufferLockProcessRelease(buf_hdr, mode, oldstate);
+
+    /*
+     * Now okay to allow cancel/die interrupts.
+     */
+    RESUME_INTERRUPTS();
+}
+
+/* 19.0's BufferLockUnlock() */
+#[inline(never)]
+unsafe fn BufferLockUnlockSlow(buffer: Buffer, buf_hdr: *mut BufferDesc) {
     let mode: BufferLockMode;
     let oldstate: uint64;
     let sub: uint64;

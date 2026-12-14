@@ -33,6 +33,17 @@ pg_check_decl!(BufTableLookup(_, _));
 pg_check_decl!(BufTableInsert(_, _, _));
 pg_check_decl!(BufTableDelete(_, _));
 
+unsafe extern "C" {
+    /* utils/hash/dynahash.rs */
+    fn pg_rs_hash_search_blob(
+        hashp: *mut HTAB,
+        keyPtr: *const c_void,
+        hashvalue: uint32,
+        action: HASHACTION,
+        foundPtr: *mut bool,
+    ) -> *mut c_void;
+}
+
 /* entry for buffer lookup hashtable */
 #[repr(C)]
 struct BufferLookupEnt {
@@ -119,7 +130,16 @@ unsafe extern "C" fn BufTableShmemRequest(_arg: *mut c_void) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn BufTableHashCode(tagPtr: *mut BufferTag) -> uint32 {
-    get_hash_value(SharedBufHash, tagPtr as *const c_void)
+    /*
+     * PERF: 19.0 calls get_hash_value(SharedBufHash, tagPtr), which calls the
+     * table's hash function through a pointer.  The table is created above
+     * with HASH_BLOBS and a key that is not 4 bytes long, for which
+     * hash_create() picks tag_hash(), and tag_hash() is
+     * hash_bytes(key, keysize): called here directly, it gives the same
+     * value.
+     */
+    const _: () = assert!(size_of::<BufferTag>() != size_of::<uint32>());
+    hash_bytes(tagPtr as *const c_uchar, size_of::<BufferTag>() as c_int)
 }
 
 /*
@@ -132,7 +152,14 @@ pub unsafe extern "C" fn BufTableHashCode(tagPtr: *mut BufferTag) -> uint32 {
 pub unsafe extern "C" fn BufTableLookup(tagPtr: *mut BufferTag, hashcode: uint32) -> c_int {
     let result: *mut BufferLookupEnt;
 
-    result = hash_search_with_hash_value(
+    /*
+     * PERF: hash_search_with_hash_value() for a table of HASH_BLOBS keys
+     * (created above without HASH_COMPARE or HASH_KEYCOPY), which compares
+     * and copies the key without calling memcmp() or memcpy()
+     * (dynahash.rs); the same here and in BufTableInsert() and
+     * BufTableDelete().
+     */
+    result = pg_rs_hash_search_blob(
         SharedBufHash,
         tagPtr as *const c_void,
         hashcode,
@@ -169,7 +196,7 @@ pub unsafe extern "C" fn BufTableInsert(
     Assert!(buf_id >= 0); /* -1 is reserved for not-in-table */
     Assert!((*tagPtr).blockNum != P_NEW); /* invalid tag */
 
-    result = hash_search_with_hash_value(
+    result = pg_rs_hash_search_blob(
         SharedBufHash,
         tagPtr as *const c_void,
         hashcode,
@@ -198,7 +225,7 @@ pub unsafe extern "C" fn BufTableDelete(tagPtr: *mut BufferTag, hashcode: uint32
     pg_func!(BufTableDelete);
     let result: *mut BufferLookupEnt;
 
-    result = hash_search_with_hash_value(
+    result = pg_rs_hash_search_blob(
         SharedBufHash,
         tagPtr as *const c_void,
         hashcode,

@@ -1142,13 +1142,21 @@ unsafe fn read_stream_begin_impl(
      * the ReadBuffersOperation objects and leave them that way, to avoid
      * wasting CPU cycles writing to them for each read.
      */
+    /*
+     * PERF: stream->ios is read once, not once per store: the stores could
+     * alias it as far as the compiler knows (19.0's compiler knows they do
+     * not, from their types).  The stores are the same.
+     */
+    let ios: *mut InProgressIO = (*stream).ios;
     let mut i: c_int = 0;
     while i < max_ios {
-        (*ios_at(stream, i)).op.rel = rel;
-        (*ios_at(stream, i)).op.smgr = smgr;
-        (*ios_at(stream, i)).op.persistence = persistence;
-        (*ios_at(stream, i)).op.forknum = forknum;
-        (*ios_at(stream, i)).op.strategy = strategy;
+        let io: *mut InProgressIO = ios.offset(i as isize);
+
+        (*io).op.rel = rel;
+        (*io).op.smgr = smgr;
+        (*io).op.persistence = persistence;
+        (*io).op.forknum = forknum;
+        (*io).op.strategy = strategy;
         i += 1;
     }
 

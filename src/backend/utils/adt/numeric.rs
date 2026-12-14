@@ -6239,6 +6239,83 @@ unsafe fn do_numeric_accum(state: *mut NumericAggState, newval: Numeric) {
 }
 
 /*
+ * PERF: do_numeric_accum() for a state without sumX2 and a finite value
+ * that fits the accumulator as it is, read in place from the datum.
+ *
+ * 19.0 detoasts the value (a palloc'd copy of a short-header datum),
+ * unpacks it with init_var_from_num(), updates maxScale and N, switches to
+ * the aggregate context and calls accum_sum_add().  When no carry is due
+ * (num_uncarried < NBASE - 1), the value's weight is below the
+ * accumulator's, the carry digit is still free (have_carry_space) and the
+ * value's digits end within the accumulator's (val_rscale <=
+ * accum_rscale), accum_sum_rescale() allocates nothing and only raises
+ * dscale, and accum_sum_add() adds the digits in place: that is all this
+ * does, in the same order and with the same arithmetic, so the state is
+ * the same.  The context switch is left out because nothing is allocated
+ * in between.  Anything else returns false and takes the general path.
+ */
+#[inline(always)]
+unsafe fn small_numeric_accum(state: *mut NumericAggState, d: Datum) -> bool {
+    use core::ptr::read_unaligned as rd;
+    let mut v = NumericView {
+        digits: null(),
+        ndigits: 0,
+        weight: 0,
+        dscale: 0,
+        neg: false,
+    };
+    let accum: *mut NumericSumAccum = &raw mut (*state).sumX;
+
+    if (*state).calcSumX2 || !numeric_view(d, &mut v) {
+        return false;
+    }
+    let val_ndigits: c_int = v.ndigits as c_int;
+    if (*accum).num_uncarried == NBASE - 1
+        || v.weight >= (*accum).weight
+        || !(*accum).have_carry_space
+        || val_ndigits.wrapping_sub(v.weight).wrapping_sub(1)
+            > (*accum)
+                .ndigits
+                .wrapping_sub((*accum).weight)
+                .wrapping_sub(1)
+    {
+        return false;
+    }
+
+    /* do_numeric_accum() */
+    if v.dscale > (*state).maxScale {
+        (*state).maxScale = v.dscale;
+        (*state).maxScaleCount = 1;
+    } else if v.dscale == (*state).maxScale {
+        (*state).maxScaleCount = (*state).maxScaleCount.wrapping_add(1);
+    }
+    (*state).N = (*state).N.wrapping_add(1);
+
+    /* accum_sum_rescale(), with nothing to enlarge */
+    if v.dscale > (*accum).dscale {
+        (*accum).dscale = v.dscale;
+    }
+
+    /* accum_sum_add() */
+    let accum_digits: *mut int32 = if v.neg {
+        (*accum).neg_digits
+    } else {
+        (*accum).pos_digits
+    };
+    let mut i: c_int = (*accum).weight.wrapping_sub(v.weight);
+    let mut val_i: c_int = 0;
+    while val_i < val_ndigits {
+        let dig: NumericDigit = rd(v.digits.add(2 * val_i as usize) as *const NumericDigit);
+        *accum_digits.offset(i as isize) =
+            (*accum_digits.offset(i as isize)).wrapping_add(dig as int32);
+        i += 1;
+        val_i += 1;
+    }
+    (*accum).num_uncarried = (*accum).num_uncarried.wrapping_add(1);
+    true
+}
+
+/*
  * Attempt to remove an input value from the aggregated state.
  *
  * If the value cannot be removed then the function will return false; the
@@ -6478,7 +6555,7 @@ pub unsafe extern "C" fn numeric_avg_accum(fcinfo: FunctionCallInfo) -> Datum {
         state = makeNumericAggState(fcinfo, false);
     }
 
-    if !PG_ARGISNULL(fcinfo, 1) {
+    if !PG_ARGISNULL(fcinfo, 1) && !small_numeric_accum(state, PG_GETARG_DATUM(fcinfo, 1)) {
         let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
         do_numeric_accum(state, numeric_arg_local(fcinfo, 1, &raw mut argbuf1));
     }
@@ -14607,6 +14684,56 @@ unsafe fn accum_sum_final(accum: *mut NumericSumAccum, result: *mut NumericVar) 
 
     /* Perform final carry */
     accum_sum_carry(accum);
+
+    /*
+     * PERF: when the negative sum is zero (every input was positive), 19.0's
+     * add_var(pos_var, neg_var) below compares the absolute values: if the
+     * positive sum is zero too, zero_var() with dscale = accum->dscale;
+     * otherwise sub_abs(pos_var, neg_var), whose result has pos_var's
+     * weight, ndigits and digits (minus zero), sign NUMERIC_POS and dscale
+     * accum->dscale, in a fresh buffer of ndigits + 1 digits whose first is
+     * the spare zero, then stripped.  Build that directly, without the two
+     * digit copies (which 19.0 never frees, and which nothing reads
+     * afterwards) and the subtraction.
+     */
+    {
+        let ndigits: c_int = (*accum).ndigits;
+        let mut neg_zero: bool = true;
+        let mut pos_zero: bool = true;
+        i = 0;
+        while i < ndigits {
+            neg_zero &= *(*accum).neg_digits.offset(i as isize) == 0;
+            pos_zero &= *(*accum).pos_digits.offset(i as isize) == 0;
+            i += 1;
+        }
+        if neg_zero {
+            if pos_zero {
+                zero_var(result);
+                (*result).dscale = (*accum).dscale;
+            } else {
+                let res_buf: *mut NumericDigit = digitbuf_alloc(ndigits.wrapping_add(1));
+                *res_buf.add(0) = 0; /* spare digit for later rounding */
+                i = 0;
+                while i < ndigits {
+                    Assert!(*(*accum).pos_digits.offset(i as isize) < NBASE);
+                    *res_buf.offset(i as isize + 1) =
+                        *(*accum).pos_digits.offset(i as isize) as int16;
+                    i += 1;
+                }
+                digitbuf_free((*result).buf);
+                (*result).ndigits = ndigits;
+                (*result).buf = res_buf;
+                (*result).digits = res_buf.add(1);
+                (*result).weight = (*accum).weight;
+                (*result).sign = NUMERIC_POS;
+                (*result).dscale = (*accum).dscale;
+                strip_var(result);
+            }
+            /* Remove leading/trailing zeroes */
+            strip_var(result);
+            return;
+        }
+    }
 
     /* Create NumericVars representing the positive and negative sums */
     init_var(&raw mut pos_var);

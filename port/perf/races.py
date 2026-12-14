@@ -19,7 +19,7 @@ import argparse, collections, html, pathlib, statistics
 
 HERE = pathlib.Path(__file__).resolve().parent
 # Purple for Rostgres, and a green that goes with it for Postgres.
-SIDES = (("a", "Postgres", "#3ddc97"), ("b", "Rostgres", "#8b5cf6"))
+SIDES = (("a", "Postgres", "#2fd6a1"), ("b", "Rostgres", "#7c5cff"))
 
 # The picture, in its own units: a frame, a heading, and two lanes, each a
 # dark label and a track that runs to the inside of the frame.
@@ -27,7 +27,7 @@ W, PAD, BORDER = 520, 16, 2
 HEAD = 44                      # height of the heading above the lanes
 LANE, GAP = 58, 4
 LABEL = 132                    # as wide as its two lines need, and no wider
-R = LANE / 2 + 1               # a ball is 2 taller than its lane
+R = (LANE + GAP) / 2           # a ball fills its lane and the gap: the two touch
 H = PAD + HEAD + 2 * LANE + GAP + PAD + 6
 FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
@@ -100,14 +100,14 @@ def svg(heading, unit, decimals, higher, a, b):
         f'height="{H}" role="img" aria-label="{text(alt)}">',
         f"<title>{text(alt)}</title>",
         "<style>"
-        f"text {{ font-family: {FONT}; }}"
+        f"text {{ font-family: {FONT}; letter-spacing: -0.04em; }}"
         ".ball { animation: race linear infinite alternate; }"
         f"@keyframes race {{ from {{ transform: translateX(0); }} "
         f"to {{ transform: translateX({travel:g}px); }} }}"
         "@media (prefers-reduced-motion: reduce) { .ball { animation: none; } }"
         "</style>",
         f'<rect x="{BORDER / 2}" y="{BORDER / 2}" width="{W - BORDER}" height="{H - BORDER}" '
-        f'rx="6" fill="#eee" stroke="#444" stroke-width="{BORDER}"/>',
+        f'rx="6" fill="#f2f1f7" stroke="#bcb9cb" stroke-width="{BORDER}"/>',
         f'<text x="{PAD}" y="{PAD + 24}" font-size="19" font-weight="700" fill="#0b0b0b">'
         f"{text(heading)}</text>",
         f'<text x="{W - PAD}" y="{PAD + 24}" font-size="19" fill="#52514e" text-anchor="end">'
@@ -118,13 +118,13 @@ def svg(heading, unit, decimals, higher, a, b):
         seconds = cost[side] / best
         rest = travel * best / cost[side]
         out += [
-            f'<rect x="{PAD}" y="{y}" width="{LABEL}" height="{LANE}" rx="4" fill="#444"/>',
+            f'<rect x="{PAD}" y="{y}" width="{LABEL}" height="{LANE}" rx="4" fill="#3b3948"/>',
             f'<text x="{PAD + LABEL / 2}" y="{y + 26}" font-size="21" fill="#fff" '
             f'text-anchor="middle">{text(name)}</text>',
             f'<text x="{PAD + LABEL / 2}" y="{y + 47}" font-size="15.5" fill="#ddd" '
             f'text-anchor="middle">{text(shown[side])}</text>',
             f'<circle class="ball" cx="{left:g}" cy="{y + LANE / 2:g}" r="{R - 0.5:g}" '
-            f'fill="{colour}" stroke="#444" stroke-width="1" '
+            f'fill="{colour}" stroke="#1c163c" stroke-opacity=".3" stroke-width="1" '
             f'style="transform:translateX({rest:.1f}px);animation-duration:{seconds:.3f}s"/>',
         ]
     out.append("</svg>")

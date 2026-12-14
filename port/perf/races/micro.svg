@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 202" width="520" height="202" role="img" aria-label="79 micro-benchmarks: C Postgres 24.65 s, Rostgres 13.96 s, Rostgres is 1.77× faster">
 <title>79 micro-benchmarks: C Postgres 24.65 s, Rostgres 13.96 s, Rostgres is 1.77× faster</title>
-<style>text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }.ball { animation: race linear infinite alternate; }@keyframes race { from { transform: translateX(0); } to { transform: translateX(310px); } }@media (prefers-reduced-motion: reduce) { .ball { animation: none; } }</style>
-<rect x="1.0" y="1.0" width="518" height="200" rx="6" fill="#eee" stroke="#444" stroke-width="2"/>
+<style>text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: -0.04em; }.ball { animation: race linear infinite alternate; }@keyframes race { from { transform: translateX(0); } to { transform: translateX(308px); } }@media (prefers-reduced-motion: reduce) { .ball { animation: none; } }</style>
+<rect x="1.0" y="1.0" width="518" height="200" rx="6" fill="#f2f1f7" stroke="#bcb9cb" stroke-width="2"/>
 <text x="16" y="40" font-size="19" font-weight="700" fill="#0b0b0b">79 micro-benchmarks</text>
 <text x="504" y="40" font-size="19" fill="#52514e" text-anchor="end">1.77× faster</text>
-<rect x="16" y="60" width="132" height="58" rx="4" fill="#444"/>
+<rect x="16" y="60" width="132" height="58" rx="4" fill="#3b3948"/>
 <text x="82.0" y="86" font-size="21" fill="#fff" text-anchor="middle">Rostgres</text>
 <text x="82.0" y="107" font-size="15.5" fill="#ddd" text-anchor="middle">13.96 s</text>
-<circle class="ball" cx="178" cy="89" r="29.5" fill="#8b5cf6" stroke="#444" stroke-width="1" style="transform:translateX(310.0px);animation-duration:1.000s"/>
-<rect x="16" y="122" width="132" height="58" rx="4" fill="#444"/>
+<circle class="ball" cx="179" cy="89" r="30.5" fill="#7c5cff" stroke="#1c163c" stroke-opacity=".3" stroke-width="1" style="transform:translateX(308.0px);animation-duration:1.000s"/>
+<rect x="16" y="122" width="132" height="58" rx="4" fill="#3b3948"/>
 <text x="82.0" y="148" font-size="21" fill="#fff" text-anchor="middle">Postgres</text>
 <text x="82.0" y="169" font-size="15.5" fill="#ddd" text-anchor="middle">24.65 s</text>
-<circle class="ball" cx="178" cy="151" r="29.5" fill="#3ddc97" stroke="#444" stroke-width="1" style="transform:translateX(175.6px);animation-duration:1.765s"/>
+<circle class="ball" cx="179" cy="151" r="30.5" fill="#2fd6a1" stroke="#1c163c" stroke-opacity=".3" stroke-width="1" style="transform:translateX(174.5px);animation-duration:1.765s"/>
 </svg>

@@ -37,6 +37,7 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 | `isweep.py` | `single.sh` for every workload of `sqlbench.py` on several installs: a table of instructions retired relative to the first. The comparison to run between changes while other jobs are compiling. |
 | `compat/run-behavior.sh --jobs 1 --sides-in-turn --timings FILE` | the behavior suite, timed per test and server (`compat/behavior/README.md`, "Timing"). About 7 minutes. |
 | `report.py` | tables from the result files: `report.py sqlbench LABEL=FILE...` puts runs side by side, `report.py behavior FILE...` sums the behavior suite's timings per directory of tests. |
+| `oltp.sh` | instructions retired by one backend on a fixed script of short statements: pgbench's select-only and TPC-B statements, prepared or simple protocol, and `sqlbench.py`'s two scripts. The measure for the OLTP path (below). |
 
 Run the comparisons on an otherwise idle machine. A difference under about
 2% in one workload is within the noise of a single run.
@@ -228,3 +229,48 @@ above fits fewer terms than in L (the stack depth exemption of
 `compat/EXEMPTIONS.md`); and the profile goes stale as the source changes
 (rerun the script after a change; functions whose code changed lose their
 profile and are built as without it). Linux is unbuilt in this mode.
+
+## Measuring the OLTP path
+
+pgbench's tps moves by a few percent between runs, more than the
+difference between builds on short statements. `oltp.sh` counts the
+instructions the backend retires instead:
+
+```sh
+port/perf/oltp.sh <install> <template dir> <script> [runs]
+```
+
+The scripts: `select` (30,000 executions of pgbench's select-only statement,
+prepared, extended protocol), `tpcb` (6,000 pgbench TPC-B transactions,
+prepared), `select-simple` and `tpcb-simple` (the same through the simple
+protocol), `short` and `catalog` (`sqlbench.py`'s "12k short selects" and
+"catalog queries and DDL"). The template data directory (scale-20 pgbench
+tables plus `sqlbench.py`'s tables, autovacuum and fsync off) is made on
+first use and only ever copied (an APFS clone on macOS), so every run and
+every install starts from the same data; one template made with one install
+serves all installs of the same on-disk format.
+
+Two ways of counting, both excluding start-up and shutdown:
+
+- **Server** (the plain script names). `oltpcount.c`, a libpq client, runs
+  the script against a server started on a copy of the template, once to
+  warm up and then measured, and reads the serving backend's counters from
+  outside the process (`proc_pid_rusage` on macOS, `perf_event_open` on
+  Linux). The prepared scripts are sent in pipelines of 100 statements, each
+  with its own Sync (`OLTP_PIPELINE=0` sends them one at a time, as pgbench
+  does). This is the path pgbench takes. The count includes the kernel's
+  work for the backend (`send` for every statement, interrupts), so runs
+  differ by 1 to 2% upward from a floor that repeats to about 0.1%: compare
+  the minimum over several runs (the script prints it; `OLTP_REPEAT`
+  measured runs per server start, default 3).
+- **Single-user** (`select-single`, `tpcb-single`, ...). The same statements
+  in a single-user backend, the prepared ones as `PREPARE`/`EXECUTE`, with
+  `icount()` (`icount.c`, an SQL function built against the install's
+  `pg_config` and loaded as a temporary function) called before and after
+  the measured half. Fewer system calls, so less noise (about 0.1%; take the
+  minimum of 5 runs on a busy machine), but no extended protocol, and the
+  single-user output (`printf` of every row) is part of the count.
+
+Both are macOS and Linux; on Linux the counters need `perf_event_paranoid`
+at 2 or below (user-space counts only then). `OLTP_TOOLS` is where the
+helper programs are built (default `/tmp/oltp-tools-$UID`).

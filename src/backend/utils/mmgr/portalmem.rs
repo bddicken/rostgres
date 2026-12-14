@@ -81,11 +81,26 @@ const _: () = assert!(offset_of!(PortalHashEnt, portal) == 64);
 static mut PortalHashTable: *mut HTAB = null_mut();
 
 /*
+ * PERF: the portal of the empty name (the unnamed portal of the extended
+ * protocol) while it is in PortalHashTable, else NULL.  Set and cleared by
+ * the only two places that add to or remove from the table, so a lookup of
+ * the empty name finds in it exactly what 19.0's hash_search(HASH_FIND)
+ * finds, which has no other effect.  Every Bind and Execute looks the
+ * unnamed portal up, and each lookup hashes and compares the name.
+ */
+static mut UnnamedPortal: Portal = null_mut();
+
+/*
  * The C's PortalHashTableLookup(NAME, PORTAL) macro.  PORTAL is assigned to,
  * so it is passed by address.
  */
 unsafe fn PortalHashTableLookup(NAME: *const c_char, PORTAL: *mut Portal) {
     let hentry: *mut PortalHashEnt;
+
+    if *NAME == 0 {
+        *PORTAL = UnnamedPortal;
+        return;
+    }
 
     hentry = hash_search(
         PortalHashTable,
@@ -121,6 +136,9 @@ unsafe fn PortalHashTableInsert(PORTAL: Portal, NAME: *const c_char) {
     (*hentry).portal = PORTAL;
     /* To avoid duplicate storage, make PORTAL->name point to htab entry */
     (*PORTAL).name = (&raw mut (*hentry).portalname) as *const c_char;
+    if *NAME == 0 {
+        UnnamedPortal = PORTAL;
+    }
 }
 
 /*
@@ -131,6 +149,9 @@ unsafe fn PortalHashTableDelete(PORTAL: Portal) {
     pg_func!(PortalDrop);
     let hentry: *mut PortalHashEnt;
 
+    if *(*PORTAL).name == 0 {
+        UnnamedPortal = null_mut();
+    }
     hentry = hash_search(
         PortalHashTable,
         (*PORTAL).name as *const c_void,
@@ -834,6 +855,18 @@ pub unsafe extern "C" fn PreCommit_Portals(isPrepare: bool) -> bool {
     let mut status = MaybeUninit::<HASH_SEQ_STATUS>::uninit();
     let mut hentry: *mut PortalHashEnt;
 
+    /*
+     * PERF: 19.0 scans the hash table here, also when it is empty, which it
+     * is at the second call from CommitTransaction's loop and after the
+     * drop of the last portal below.  A scan of an empty table finds
+     * nothing, and its hash_seq_init and hash_seq_term register and
+     * unregister the scan, which leaves nothing behind: the same result
+     * without it.
+     */
+    if hash_get_num_entries(PortalHashTable) == 0 {
+        return false;
+    }
+
     hash_seq_init(status.as_mut_ptr(), PortalHashTable);
 
     loop {
@@ -920,6 +953,10 @@ pub unsafe extern "C" fn PreCommit_Portals(isPrepare: bool) -> bool {
          * caused a drop of the next portal in the hash chain.
          */
         hash_seq_term(status.as_mut_ptr());
+        /* PERF: as above, an empty table needs no new scan */
+        if hash_get_num_entries(PortalHashTable) == 0 {
+            break;
+        }
         hash_seq_init(status.as_mut_ptr(), PortalHashTable);
     }
 

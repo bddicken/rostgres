@@ -1231,6 +1231,50 @@ unsafe fn heapgettup(scan: HeapScanDesc, dir: ScanDirection, nkeys: c_int, key: 
  * heapgettup is 1-based.
  * ----------------
  */
+#[inline(always)]
+unsafe fn heapgettup_pagemode_next_on_page(
+    scan: HeapScanDesc,
+    dir: ScanDirection,
+    key: ScanKey,
+) -> bool {
+    /*
+     * PERF: the common case of heapgettup_pagemode(), done inline in
+     * heap_getnextslot() before the full function is called: a forward scan
+     * without scan keys that already has a page, whose next visible tuple is
+     * on that page.  19.0 takes the same path through heapgettup_pagemode()
+     * ("continue from previously returned page/tuple", then one turn of the
+     * in-page loop, which returns at once as key is NULL): the same
+     * lineindex and linesleft, the same fields of rs_ctup set (the block
+     * number of t_self was set when the page was read), the same
+     * rs_cindex.  When this returns false nothing was changed, and
+     * heapgettup_pagemode() is called as 19.0 does.
+     */
+    if !(*scan).rs_inited || dir != ForwardScanDirection || !key.is_null() {
+        return false;
+    }
+    let lineindex: uint32 = (*scan).rs_cindex.wrapping_add(1);
+    /* linesleft = rs_ntuples - lineindex, as uint32: test linesleft > 0 */
+    if (*scan).rs_ntuples.wrapping_sub(lineindex) == 0 {
+        return false;
+    }
+
+    let tuple: HeapTuple = &raw mut (*scan).rs_ctup;
+    let page: Page = BufferGetPage((*scan).rs_cbuf);
+    let rs_vistuples: *mut OffsetNumber = (&raw mut (*scan).rs_vistuples).cast::<OffsetNumber>();
+
+    Assert!(lineindex < (*scan).rs_ntuples);
+    let lineoff: OffsetNumber = *rs_vistuples.wrapping_add(lineindex as usize);
+    let lpp: ItemId = PageGetItemId(page, lineoff);
+    Assert!(ItemIdIsNormal(lpp));
+
+    (*tuple).t_data = PageGetItem(page, lpp) as HeapTupleHeader;
+    (*tuple).t_len = ItemIdGetLength(lpp) as uint32;
+    ItemPointerSetOffsetNumber(&raw mut (*tuple).t_self, lineoff);
+
+    (*scan).rs_cindex = lineindex;
+    true
+}
+
 unsafe fn heapgettup_pagemode(scan: HeapScanDesc, dir: ScanDirection, nkeys: c_int, key: ScanKey) {
     let tuple: HeapTuple = &raw mut (*scan).rs_ctup;
     let mut page: Page = null_mut();
@@ -1697,7 +1741,9 @@ pub unsafe extern "C" fn heap_getnextslot(
     /* Note: no locking manipulations needed */
 
     if ((*sscan).rs_flags & SO_ALLOW_PAGEMODE as uint32) != 0 {
-        heapgettup_pagemode(scan, direction, (*sscan).rs_nkeys, (*sscan).rs_key);
+        if !heapgettup_pagemode_next_on_page(scan, direction, (*sscan).rs_key) {
+            heapgettup_pagemode(scan, direction, (*sscan).rs_nkeys, (*sscan).rs_key);
+        }
     } else {
         heapgettup(scan, direction, (*sscan).rs_nkeys, (*sscan).rs_key);
     }

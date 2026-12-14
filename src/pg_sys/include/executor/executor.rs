@@ -347,7 +347,20 @@ pub unsafe fn ExecQualAndReset(state: *mut ExprState, econtext: *mut ExprContext
 /// ```
 #[inline(always)]
 pub unsafe fn ResetExprContext(econtext: *mut ExprContext) {
-    MemoryContextReset((*econtext).ecxt_per_tuple_memory)
+    let context: MemoryContext = (*econtext).ecxt_per_tuple_memory;
+
+    /*
+     * PERF: 19.0 calls MemoryContextReset() for every tuple.  That function
+     * does nothing when the context has no children and nothing was
+     * allocated since the last reset (`firstchild` is NULL and `isReset` is
+     * set), which is the usual case in a scan loop.  Test those two fields
+     * here and call it only when it has something to do: the effect is the
+     * same, without the call.
+     */
+    if (*context).firstchild.is_null() && (*context).isReset {
+        return;
+    }
+    MemoryContextReset(context)
 }
 
 /// Get an EState's per-output-tuple exprcontext, making it if first use

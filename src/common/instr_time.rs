@@ -411,8 +411,9 @@ const TSC_CALIBRATION_SKIPS: c_int = 100;
 #[cfg(target_arch = "x86_64")]
 const TSC_CALIBRATION_STABLE_CYCLES: c_int = 10;
 /*
- * The int64s are converted to double for the division, the int 1000s for
- * the products; `(uint32) freq_khz` is the compiled C's conversion
+ * The int64s are converted to double for the division, the int 1000s (and
+ * the 1 of the stability test) for the products, which is why they are
+ * written 1000.0 and 1.0; `(uint32) freq_khz` is the compiled C's conversion
  * (double_to_uint32_as_c).
  */
 #[cfg(target_arch = "x86_64")]
@@ -480,14 +481,13 @@ unsafe fn pg_tsc_calibrate_frequency() -> uint32 {
             continue;
         }
 
-        freq_khz = ((elapsed_ticks as f64 / elapsed_ns as f64) * 1000 as f64) * 1000 as f64;
+        freq_khz = ((elapsed_ticks as f64 / elapsed_ns as f64) * 1000.0) * 1000.0;
 
         /*
          * Once freq_khz / prev_freq_khz is small, check if it stays that way.
          * If it does for long enough, we've got a winner frequency.
          */
-        if prev_freq_khz != 0.0 && pg_sys::libc::fabs(1 as f64 - freq_khz / prev_freq_khz) < 0.0001
-        {
+        if prev_freq_khz != 0.0 && pg_sys::libc::fabs(1.0 - freq_khz / prev_freq_khz) < 0.0001 {
             stable_count += 1;
             if stable_count >= TSC_CALIBRATION_STABLE_CYCLES {
                 break;

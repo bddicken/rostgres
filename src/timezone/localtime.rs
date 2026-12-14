@@ -1668,6 +1668,8 @@ static mut timesub_cache: TimesubCache = TimesubCache {
 
 /* about 35000 years either side of 1970, and a week */
 const TIMESUB_CACHE_T_LIMIT: pg_time_t = 1 << 40;
+/* SECSPERDAY and offset are int_fast32_t: an i64 on Linux, an i32 on macOS */
+#[allow(clippy::unnecessary_cast)]
 const TIMESUB_CACHE_OFFSET_LIMIT: i64 = 7 * SECSPERDAY as i64;
 
 unsafe fn timesub(
@@ -1697,6 +1699,7 @@ unsafe fn timesub(
      * values far inside the range where the C's overflow checks can fail.
      */
     let mut cache_day: Option<pg_time_t> = None;
+    #[allow(clippy::unnecessary_cast)]
     if (sp.is_null() || (*sp).leapcnt == 0)
         && (-TIMESUB_CACHE_T_LIMIT..=TIMESUB_CACHE_T_LIMIT).contains(&*timep)
         && (-TIMESUB_CACHE_OFFSET_LIMIT..=TIMESUB_CACHE_OFFSET_LIMIT).contains(&(offset as i64))

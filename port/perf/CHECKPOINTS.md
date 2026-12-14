@@ -38,6 +38,7 @@ How to read the numbers:
 | 3 | `perf-cp3` | 71f13eca27 | 0.769 | -1.7% | 0.755 | 1.01 / 1.02 |
 | 4 | `perf-cp4` | 490b809032 | 0.758 | -2.2% | 0.739 | 1.03 / 1.01 |
 | 5 | `perf-cp5` | 121a25c0cd | 0.755 | -0.4% | 0.736 | 1.03 / 1.03 |
+| 6 | `perf-cp6` | 9a48eefd70 | 0.733 | -2.5% | 0.728 | 1.05 / 1.03 |
 
 ## Checkpoint 0: before the performance work
 
@@ -169,3 +170,64 @@ recursive CTE 0.74 to 0.69 (-7%), index-only scan 0.87 to 0.82 (-6%).
 - Checks: gate passed on 121a25c0cd. On the LTO build: replay identical,
   behavior suite 158 of 158, upstream tests 355 passed, 0 failed. Linux
   check passed on 90ca554cc2 (this checkpoint plus this file).
+
+## Checkpoint 6: write path, operators in the interpreter, planner memos, buffer and lock managers (03:40)
+
+| Commit | Change |
+|---|---|
+| 6ee2accc78 | line pointers read and written as one 32-bit unit |
+| c61ef5b08e | CRC-32C on macOS: the PMULL routine when the CPU has it |
+| 43a6559646 | WAL insertion: CRC in one pass after the copy, positions by addition |
+| f52b3c9ed8 | heap delete and update: packed sort of TIDs, large buffers out of the frame |
+| b00f48bf7e | B-tree insert: `_bt_split` kept out of `_bt_insertonpg`'s frame |
+| de767673db | set-returning functions: no per-row usage accounting when off |
+| d79acfc957 | interpreter: built-in operators and aggregate transitions computed in the step |
+| c8edcb393c | `downcase_identifier` eight bytes at a time |
+| 0734d7af2d | `enforce_generic_type_consistency`: array left uninitialized, as in C |
+| 534c346517 | catalog caches: memos for operators, functions, names, operator families |
+| d498d791e0 | dynahash: a search for tables with plain byte keys |
+| b7d1941299 | LWLocks: uncontended acquire and release without a stack frame |
+| 7651b57e9a | resource owners: enlarge and forget-last without a stack frame |
+| 3662e9ad51 | buffer manager: cheaper pin, lock and release of a cached page |
+| 615fa33c94 | lock manager: cheaper relation locks |
+| 9a48eefd70 | predicate locks: test for a serializable transaction before the call |
+
+- Instructions 0.752 to 0.733 in the same sweep (-2.5%); time 0.738 to
+  0.728 in the same run (-1.4%).
+- Largest in time, relative to C, before to after: update 10% 0.92 to 0.80
+  (-13%), index-only scan 0.69 to 0.62 (-10%), generate_series 0.72 to 0.66
+  (-9%), merge join 0.78 to 0.71 (-9%), sql function calls 0.88 to 0.81
+  (-8%), delete 10% 0.89 to 0.83 (-7%), nested loop index scan 0.82 to 0.77
+  (-6%), seqscan filter count 0.86 to 0.81 (-6%), catalog script 0.95 to
+  0.91 (-4%).
+- Short statements, instructions of one backend relative to C (`oltp.sh`,
+  idle machine, minimum of 5 to 15 runs), before to after:
+
+  | Script | Checkpoint 5 | Checkpoint 6 |
+  |---|---|---|
+  | pgbench select-only, prepared | 0.858 | 0.821 (-4.3%) |
+  | pgbench TPC-B, prepared | 0.906 | 0.857 (-5.4%) |
+  | pgbench select-only, simple protocol | 0.907 | 0.857 (-5.5%) |
+  | pgbench TPC-B, simple protocol | 0.914 | 0.874 (-4.4%) |
+  | 12k short selects | 0.885 | 0.846 (-4.4%) |
+  | catalog queries and DDL | 0.936 | 0.883 (-5.6%) |
+
+  The backend's cycles for the prepared select are 0.84 of C's and its
+  elapsed time for the pipelined script 0.76.
+- pgbench throughput 1.04 / 1.02 to 1.05 / 1.03 in the same run. It moves
+  far less than the backend's own cost: with 4 clients on a socket, the
+  client, the kernel's socket work and scheduling are most of a
+  transaction.
+- Three of the four agents missed the aims they were given (5 to 8%
+  fewer instructions on their targets; they reached 1 to 5%).
+- Looked slower in the benchmark run and were measured again, checkpoint 5
+  against 6 directly, 8 rounds: int to text and back 1.009, COPY in csv
+  1.008, text upper/concat/length 1.004, text to numeric 0.989. Noise or
+  under 1%. `create index int` read 1.09 against C: in that run both
+  servers took 370 to 520 ms for what takes 245 ms (the disk was busy);
+  its instructions are 0.86 of C's.
+- The behavior suite gained `queries/catalog_changes_under_planning` (159
+  tests), which fails if any of the new memos is not invalidated.
+- Checks: gate passed on 9a48eefd70. On the LTO build: replay identical,
+  behavior suite 159 of 159, upstream tests 355 passed, 0 failed. Linux
+  check passed on 9a48eefd70.

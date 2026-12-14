@@ -49,7 +49,7 @@ faster than pristine 19.0** (`$A` below), not merely equal to it.
 ```sh
 W=$PWD            # your worktree
 A=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oracle-install     # pristine 19.0, no cassert: the reference
-B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b6-install        # Rostgres before your change (checkpoint 5, 121a25c0cd), no cassert, thin LTO
+B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b7-install        # Rostgres before your change (checkpoint 6, 9a48eefd70), no cassert, thin LTO
 port/tools/pg-configure.sh . build-perf "$W/build-perf/install" -Dcassert=false -Dinjection_points=false
 ninja -j 3 -C build-perf install   # rebuild with the same command after each change
 ```

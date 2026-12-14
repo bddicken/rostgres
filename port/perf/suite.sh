@@ -6,10 +6,13 @@
 #
 # Steps, and what each writes into port/perf/results (or $PERF_OUT):
 #
-#   sqlbench     sqlbench.py, 4 rounds               sqlbench-LABEL.tsv        4 min
+#   sqlbench     sqlbench.py, 2 passes of 2 rounds   sqlbench-LABEL.tsv        6 min
 #   pgbench      pgbench.sh, 3 rounds of 15 s        pgbench-LABEL.tsv         4 min
 #   tpch         tpch.py, scale factor 2, 3 rounds   tpch-LABEL.tsv            4 min
 #   tpch-large   tpch.py, scale factor 30, 2 rounds  tpch-sf30-LABEL.tsv       hours
+#
+# In every step only one server is running at any time: A and B never
+# share the machine, not even idle.
 #
 # The first three run by default.  tpch-large runs only when asked for,
 # with --tpch-large (in addition to the others) or --only tpch-large: it is
@@ -68,7 +71,8 @@ for step in $steps; do
 	case $step in
 	sqlbench)
 		say "sqlbench"
-		python3 "$here/sqlbench.py" --a "$PERF_A" --b "$PERF_B" --rounds 4 --label "$label" --out "$out/sqlbench-$label.tsv"
+		python3 "$here/sqlbench.py" --a "$PERF_A" --b "$PERF_B" --in-turn --passes 2 --rounds 2 \
+			--label "$label" --out "$out/sqlbench-$label.tsv"
 		;;
 	pgbench)
 		say "pgbench"

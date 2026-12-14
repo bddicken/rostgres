@@ -138,6 +138,8 @@ def gen(args):
         # a connection per chunk: an in-memory database that is dropped with it
         con = duckdb.connect()
         con.execute("INSTALL tpch; LOAD tpch")
+        if args.threads:
+            con.execute(f"SET threads = {args.threads}")
         if chunks == 1:
             con.execute(f"CALL dbgen(sf={args.sf})")
         else:
@@ -390,6 +392,7 @@ def main():
     g.add_argument("--sf", type=float, default=2)
     g.add_argument("--data", required=True)
     g.add_argument("--chunks", type=int, help="generate in this many pieces (default: sf/2)")
+    g.add_argument("--threads", type=int, help="DuckDB threads (default: all cores)")
     g.add_argument("--queries", action="store_true", help="rewrite tpch/qNN.sql from DuckDB's copies")
     p = sub.add_parser("prepare")
     p.add_argument("--install", required=True)

@@ -3,6 +3,7 @@
 
     port/perf/sqlbench.py [--a DIR] [--b DIR] [--rounds N] [--only REGEX]
                           [--out FILE.tsv] [--label TEXT]
+                          [--in-turn [--passes N]]
 
 A is the reference (pristine 19.0 built without cassert), B is this tree
 built without cassert.  Each side gets its own fresh cluster with the same
@@ -10,6 +11,14 @@ settings and the same data.  Every workload is run --rounds times on each
 side, the two sides in turn and in alternating order, never at the same
 time.  What is reported is the median of the server-side statement time
 (psql's \\timing), and B's time relative to A's.
+
+By default both servers are up for the whole run and only one of them is
+executing a statement.  With --in-turn only one server exists at any
+time: a pass creates a cluster for one side, runs the setup and every
+workload on it (once untimed, then --rounds times), stops and removes it,
+and does the same for the other side; --passes passes (default 2)
+alternate which side goes first, and the median is over all of a side's
+timed runs.
 
 The defaults for --a and --b come from PERF_A and PERF_B in the
 environment (port/perf/README.md).
@@ -199,6 +208,9 @@ def main():
     ap.add_argument("--only", default=None)
     ap.add_argument("--out", default=None)
     ap.add_argument("--label", default="")
+    ap.add_argument("--in-turn", action="store_true",
+                    help="only one server exists at any time: a pass runs everything on one side, then on the other")
+    ap.add_argument("--passes", type=int, default=2, help="with --in-turn: passes, alternating which side goes first")
     args = ap.parse_args()
     if not args.a or not args.b:
         sys.exit("give --a and --b, or set PERF_A and PERF_B")
@@ -223,23 +235,25 @@ def main():
             sys.exit(f"no timing for {sql!r}: {r.stdout} {r.stderr}")
         return sum(ms)
 
+    def create(side):
+        prefix = sides[side]
+        d = f"{tmp}/{side}"
+        os.makedirs(f"{d}/s")
+        subprocess.run([f"{prefix}/bin/initdb", "-D", f"{d}/data", "--auth", "trust", "--no-sync",
+                        "--no-instructions", "--encoding=UTF8", "--locale=C"],
+                       check=True, stdout=subprocess.DEVNULL, env=env)
+        with open(f"{d}/data/postgresql.conf", "a") as f:
+            f.write(SETTINGS + f"unix_socket_directories = '{d}/s'\nport = {port[side]}\n")
+        subprocess.run([f"{prefix}/bin/pg_ctl", "-D", f"{d}/data", "-l", f"{d}/log", "-w", "start"],
+                       check=True, stdout=subprocess.DEVNULL, env=env)
+
+    def destroy(side):
+        subprocess.run([f"{sides[side]}/bin/pg_ctl", "-D", f"{tmp}/{side}/data", "-m", "fast", "-w", "stop"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        shutil.rmtree(f"{tmp}/{side}", ignore_errors=True)
+
     results = []  # (name, [a times], [b times])
     try:
-        for side, prefix in sides.items():
-            d = f"{tmp}/{side}"
-            os.makedirs(f"{d}/s")
-            subprocess.run([f"{prefix}/bin/initdb", "-D", f"{d}/data", "--auth", "trust", "--no-sync",
-                            "--no-instructions", "--encoding=UTF8", "--locale=C"],
-                           check=True, stdout=subprocess.DEVNULL, env=env)
-            with open(f"{d}/data/postgresql.conf", "a") as f:
-                f.write(SETTINGS + f"unix_socket_directories = '{d}/s'\nport = {port[side]}\n")
-            subprocess.run([f"{prefix}/bin/pg_ctl", "-D", f"{d}/data", "-l", f"{d}/log", "-w", "start"],
-                           check=True, stdout=subprocess.DEVNULL, env=env)
-        for name, sql in SETUP:
-            ta = psql("a", sql)
-            tb = psql("b", sql)
-            results.append((name, [ta], [tb]))
-            print(f"{name:36s} a {ta:9.1f}  b {tb:9.1f}", flush=True)
         scripts = {}
         for name, gen in SCRIPTS:
             path = f"{tmp}/{re.sub(r'[^a-z0-9]+', '_', name)}.sql"
@@ -247,6 +261,48 @@ def main():
                 f.write(gen())
             scripts[name] = path
         todo = [(n, s, None) for n, s in WORKLOADS] + [(n, None, scripts[n]) for n, _ in SCRIPTS]
+        if args.in_turn:
+            # One server at a time.  A pass is, for one side and then the
+            # other: a new data directory, the setup, every workload
+            # (one untimed run, then --rounds timed ones), server stopped
+            # and data directory removed.  Passes alternate the order.
+            setup = {n: {"a": [], "b": []} for n, _ in SETUP}
+            timed = {n: {"a": [], "b": []} for n, _, _ in todo if not only or only.search(n)}
+            for p in range(args.passes):
+                for side in ("ab" if p % 2 == 0 else "ba"):
+                    create(side)
+                    try:
+                        for name, sql in SETUP:
+                            setup[name][side].append(psql(side, sql))
+                        for name, sql, path in todo:
+                            if name not in timed:
+                                continue
+                            for i in range(args.rounds + 1):
+                                ms = psql(side, sql, path)
+                                if i > 0:
+                                    timed[name][side].append(ms)
+                    finally:
+                        destroy(side)
+                    print(f"pass {p + 1}, side {side} done", file=sys.stderr, flush=True)
+            for name, t in setup.items():
+                ta, tb = statistics.median(t["a"]), statistics.median(t["b"])
+                results.append((name, [ta], [tb]))
+                print(f"{name:36s} a {ta:9.1f}  b {tb:9.1f}", flush=True)
+            for name, t in timed.items():
+                # at least two entries each, which is what marks a timed workload below
+                ta, tb = t["a"] * (1 + (len(t["a"]) == 1)), t["b"] * (1 + (len(t["b"]) == 1))
+                results.append((name, ta, tb))
+                ma, mb = statistics.median(ta), statistics.median(tb)
+                print(f"{name:36s} a {ma:9.1f}  b {mb:9.1f}  b/a {mb / ma:6.3f}", flush=True)
+            todo = []
+        else:
+            for side in sides:
+                create(side)
+            for name, sql in SETUP:
+                ta = psql("a", sql)
+                tb = psql("b", sql)
+                results.append((name, [ta], [tb]))
+                print(f"{name:36s} a {ta:9.1f}  b {tb:9.1f}", flush=True)
         for name, sql, path in todo:
             if only and not only.search(name):
                 continue

@@ -7190,7 +7190,8 @@ pub unsafe extern "C" fn ExecEvalScalarArrayOp(state: *mut ExprState, op: *mut E
     }
 
     /* Else okay to fetch and detoast the array */
-    arr = DatumGetArrayTypeP(*(*op).resvalue);
+    /* PERF: DatumGetArrayTypeP() in 19.0; see saop_array_fast() */
+    arr = saop_array_fast(*(*op).resvalue);
 
     /*
      * If the array is empty, we return either FALSE or TRUE per the useOr
@@ -7198,7 +7199,8 @@ pub unsafe extern "C" fn ExecEvalScalarArrayOp(state: *mut ExprState, op: *mut E
      * evaluate the operator zero times, it matters not whether it would want
      * to return NULL.
      */
-    nitems = ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr));
+    /* PERF: ArrayGetNItems() in 19.0; see saop_nitems_fast() */
+    nitems = saop_nitems_fast(ARR_NDIM(arr), ARR_DIMS(arr));
     if nitems <= 0 {
         *(*op).resvalue = BoolGetDatum(!useOr);
         *(*op).resnull = false;
@@ -7268,8 +7270,26 @@ unsafe fn ExecEvalArrayCompareInternal(
     let mut bitmap: *mut uint8;
     let mut bitmask: c_int;
     let strictfunc: bool = (*(*fcinfo).flinfo).fn_strict;
+    /* PERF: not in 19.0; see saop_call() */
+    let fn_oid: Oid = (*(*fcinfo).flinfo).fn_oid;
+    let skernel: u8 = if strictfunc {
+        SAOP_STRING_KERNEL_FOR(fn_oid)
+    } else {
+        SAOP_S_NONE
+    };
+    let kernel2: u8 = if strictfunc {
+        EEO_KERNEL_OF(fn_oid, 1)
+    } else {
+        EEO_K_NONE
+    };
+    let mut left: SaopLeft = SaopLeft {
+        state: SAOP_LEFT_UNKNOWN,
+        data: null_mut(),
+        len: 0,
+    };
 
-    nitems = ArrayGetNItems(ARR_NDIM(arr), ARR_DIMS(arr));
+    /* PERF: ArrayGetNItems() in 19.0; see saop_nitems_fast() */
+    nitems = saop_nitems_fast(ARR_NDIM(arr), ARR_DIMS(arr));
 
     /* Initialize result appropriately depending on useOr */
     *result = BoolGetDatum(!useOr);
@@ -7303,7 +7323,8 @@ unsafe fn ExecEvalArrayCompareInternal(
             thisresult = 0 as Datum;
         } else {
             (*fcinfo).isnull = false;
-            thisresult = (*(*fcinfo).flinfo).fn_addr.unwrap_unchecked()(fcinfo);
+            /* PERF: a call through fn_addr in 19.0; see saop_call() */
+            thisresult = saop_call(fcinfo, skernel, kernel2, &raw mut left);
         }
 
         /* Combine results per OR or AND semantics */
@@ -7333,6 +7354,207 @@ unsafe fn ExecEvalArrayCompareInternal(
         }
         i += 1;
     }
+}
+
+/*
+ * PERF: DatumGetArrayTypeP() (pg_detoast_datum()) without the call when the
+ * array is not toasted, compressed or short-header: pg_detoast_datum()
+ * returns such a datum unchanged and calls detoast_attr() for any other,
+ * which is what is done here.
+ */
+#[inline(always)]
+unsafe fn saop_array_fast(X: Datum) -> *mut ArrayType {
+    let p: *mut varlena = DatumGetPointer(X) as *mut varlena;
+
+    if VARATT_IS_EXTENDED(p) {
+        detoast_attr(p) as *mut ArrayType
+    } else {
+        p as *mut ArrayType
+    }
+}
+
+/*
+ * PERF: ArrayGetNItems(ndim, dims) without the call for the arrays of zero
+ * or one dimension whose size is in range: ArrayGetNItemsSafe() returns 0
+ * for ndim <= 0 and, for one dimension of size 0 to MaxArraySize, that
+ * size.  Anything else (more dimensions, a size out of range, which raises
+ * an error) goes to ArrayGetNItems() as in 19.0.
+ */
+#[inline(always)]
+unsafe fn saop_nitems_fast(ndim: c_int, dims: *const c_int) -> c_int {
+    if ndim <= 0 {
+        0
+    } else if ndim == 1 && *dims >= 0 && (*dims as Size) <= MaxArraySize {
+        *dims
+    } else {
+        ArrayGetNItems(ndim, dims)
+    }
+}
+
+/*
+ * PERF: the comparison of "scalar op ANY/ALL (array)" without fmgr.
+ *
+ * 19.0 calls the operator's function through fn_addr for each element.
+ * When the function is strict (so both arguments are not NULL when it is
+ * called) and is a built-in one with an EEO_KERNEL2 kernel (int4eq() and
+ * the other integer and float comparisons; see EEO_KERNEL2), the kernel
+ * computes its result, or gives up and the function is called.  When it is
+ * bpchareq(), bpcharne(), texteq() or textne(), saop_string() computes the
+ * result, or gives up and the function is called.  Built-in functions are
+ * recognised by OID, as EEO_STEP_KERNEL does (fmgr_info() gives a built-in
+ * OID the built-in function, without any fmgr hook), and are not counted by
+ * track_functions.
+ */
+const SAOP_S_NONE: u8 = 0;
+const SAOP_S_BPCHAREQ: u8 = 1;
+const SAOP_S_BPCHARNE: u8 = 2;
+const SAOP_S_TEXTEQ: u8 = 3;
+const SAOP_S_TEXTNE: u8 = 4;
+
+#[inline(always)]
+fn SAOP_STRING_KERNEL_FOR(fn_oid: Oid) -> u8 {
+    match fn_oid as i32 {
+        F_BPCHAREQ => SAOP_S_BPCHAREQ,
+        F_BPCHARNE => SAOP_S_BPCHARNE,
+        F_TEXTEQ => SAOP_S_TEXTEQ,
+        F_TEXTNE => SAOP_S_TEXTNE,
+        _ => SAOP_S_NONE,
+    }
+}
+
+/* PERF: what saop_string() knows of the scalar (left) argument */
+const SAOP_LEFT_UNKNOWN: u8 = 0;
+const SAOP_LEFT_FAST: u8 = 1;
+const SAOP_LEFT_CALL: u8 = 2;
+
+struct SaopLeft {
+    state: u8,
+    /* when state is SAOP_LEFT_FAST: the data and the length compared */
+    data: *const c_char,
+    len: c_int,
+}
+
+#[inline(always)]
+unsafe fn saop_call(
+    fcinfo: FunctionCallInfo,
+    skernel: u8,
+    kernel2: u8,
+    left: *mut SaopLeft,
+) -> Datum {
+    if skernel != SAOP_S_NONE {
+        if let Some(d) = saop_string(fcinfo, skernel, left) {
+            return d;
+        }
+    } else if kernel2 != EEO_K_NONE {
+        let args: *mut NullableDatum = fcinfo_args(fcinfo);
+
+        if let Some(d) = EEO_KERNEL2(kernel2, (*args.add(0)).value, args.add(1)) {
+            return d;
+        }
+    }
+    (*(*fcinfo).flinfo).fn_addr.unwrap_unchecked()(fcinfo)
+}
+
+/*
+ * PERF: bpchareq(), bpcharne(), texteq() and textne() (varchar.c,
+ * varlena.c), for both arguments not NULL, as the strict function is called.
+ * Each of them, when neither argument is compressed or external (so
+ * fetching them detoasts nothing and cannot fail), first checks the
+ * collation (check_collation_set(): an error if it is not valid), then
+ * gets its locale with pg_newlocale_from_collation() (here through
+ * saop_locale()); if the locale is deterministic, the result is whether
+ * the two strings are bytewise equal
+ * (texteq() compares the lengths from toast_raw_datum_size(), which for
+ * such values are the data lengths plus VARHDRSZ, and then the bytes; the
+ * bpchar functions compare the lengths and bytes without trailing spaces,
+ * bcTruelen()); otherwise it is varstr_cmp(), and the function is called.
+ * The same is done here for the scalar argument once per array (the
+ * collation and the scalar do not change between elements), and the
+ * collation and locale are looked up when the function would first look
+ * them up, at the first element that is compared: an error is raised by
+ * the same call at the same point.  None (the function is called) when an
+ * argument is compressed or external, the collation is not valid (the
+ * function raises the error), or the locale is not deterministic.
+ */
+/*
+ * PERF: a one-entry cache in front of pg_newlocale_from_collation() for
+ * saop_string(), as varlena.rs keeps for the string functions (the executor
+ * cannot reach that one).  pg_newlocale_from_collation() returns, for a
+ * given valid collation OID, the same pointer every time it returns at all:
+ * default_locale (set once), &c_locale, or the locale of the CollationCache
+ * entry, which lives in TopMemoryContext and is never removed or replaced
+ * (pg_locale.c).  A call that raises an error stores nothing here, so it is
+ * repeated next time as in 19.0.  Backends are single-threaded.
+ */
+static mut saop_locale_collid: Oid = InvalidOid;
+static mut saop_locale_cached: pg_locale_t = null_mut();
+
+#[inline(always)]
+unsafe fn saop_locale(collid: Oid) -> pg_locale_t {
+    if collid == saop_locale_collid && OidIsValid(collid) {
+        return saop_locale_cached;
+    }
+
+    let locale: pg_locale_t = pg_newlocale_from_collation(collid);
+
+    saop_locale_collid = collid;
+    saop_locale_cached = locale;
+    locale
+}
+
+#[inline(always)]
+unsafe fn saop_string(fcinfo: FunctionCallInfo, skernel: u8, left: *mut SaopLeft) -> Option<Datum> {
+    let args: *mut NullableDatum = fcinfo_args(fcinfo);
+    let b: *mut varlena = DatumGetPointer((*args.add(1)).value) as *mut varlena;
+    let bpchar: bool = skernel == SAOP_S_BPCHAREQ || skernel == SAOP_S_BPCHARNE;
+    let blen: c_int;
+    let equal: bool;
+
+    if VARATT_IS_COMPRESSED(b) || VARATT_IS_EXTERNAL(b) {
+        return None;
+    }
+    if (*left).state == SAOP_LEFT_UNKNOWN {
+        let a: *mut varlena = DatumGetPointer((*args.add(0)).value) as *mut varlena;
+        let collid: Oid = (*fcinfo).fncollation;
+
+        if VARATT_IS_COMPRESSED(a)
+            || VARATT_IS_EXTERNAL(a)
+            || !OidIsValid(collid)
+            || !(*saop_locale(collid)).deterministic
+        {
+            (*left).state = SAOP_LEFT_CALL;
+        } else {
+            (*left).state = SAOP_LEFT_FAST;
+            (*left).data = VARDATA_ANY(a);
+            (*left).len = VARSIZE_ANY_EXHDR(a) as c_int;
+            if bpchar {
+                (*left).len = bpchar_truelen_fast((*left).data, (*left).len);
+            }
+        }
+    }
+    if (*left).state != SAOP_LEFT_FAST {
+        return None;
+    }
+
+    blen = if bpchar {
+        bpchar_truelen_fast(VARDATA_ANY(b), VARSIZE_ANY_EXHDR(b) as c_int)
+    } else {
+        VARSIZE_ANY_EXHDR(b) as c_int
+    };
+    equal = blen == (*left).len
+        && memeq_small(
+            (*left).data as *const c_void,
+            VARDATA_ANY(b) as *const c_void,
+            blen as usize,
+        );
+
+    Some(BoolGetDatum(
+        if skernel == SAOP_S_BPCHAREQ || skernel == SAOP_S_TEXTEQ {
+            equal
+        } else {
+            !equal
+        },
+    ))
 }
 
 /*

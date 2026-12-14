@@ -1234,7 +1234,15 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
     new_relfrozen_xid: *mut TransactionId,
     new_relmin_mxid: *mut MultiXactId,
 ) {
-    let mut prstate: PruneState = core::mem::zeroed(); /* uninitialized in the C */
+    /*
+     * PERF: uninitialized, as in the C; zeroing it cost a 7 kB memset on
+     * every call.  As in 19.0, prune_freeze_setup() writes every scalar
+     * field, the arrays are read only below the counts kept with them, and
+     * prune_freeze_plan() sets processed[] and htsv[] for every item on the
+     * page before reading them.
+     */
+    let mut prstate_buf: MaybeUninit<PruneState> = MaybeUninit::uninit();
+    let prstate: *mut PruneState = prstate_buf.as_mut_ptr();
     let do_freeze: bool;
     let do_prune: bool;
     let do_hint_prune: bool;
@@ -1244,27 +1252,17 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
     let mut conflict_xid: TransactionId;
 
     /* Initialize prstate */
-    prune_freeze_setup(
-        params,
-        new_relfrozen_xid,
-        new_relmin_mxid,
-        presult,
-        &raw mut prstate,
-    );
+    prune_freeze_setup(params, new_relfrozen_xid, new_relmin_mxid, presult, prstate);
 
     /*
      * If the VM is set but PD_ALL_VISIBLE is clear, fix that corruption
      * before pruning and freezing so that the page and VM start out in a
      * consistent state.
      */
-    if (prstate.old_vmbits as c_int & VISIBILITYMAP_VALID_BITS) != 0
-        && !PageIsAllVisible(prstate.page)
+    if ((*prstate).old_vmbits as c_int & VISIBILITYMAP_VALID_BITS) != 0
+        && !PageIsAllVisible((*prstate).page)
     {
-        heap_page_fix_vm_corruption(
-            &raw mut prstate,
-            InvalidOffsetNumber,
-            VM_CORRUPT_MISSING_PAGE_HINT,
-        );
+        heap_page_fix_vm_corruption(prstate, InvalidOffsetNumber, VM_CORRUPT_MISSING_PAGE_HINT);
     }
 
     /*
@@ -1275,11 +1273,11 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      * cleared old_vmbits.
      */
     if ((*params).options & HEAP_PAGE_PRUNE_ALLOW_FAST_PATH) != 0
-        && ((prstate.old_vmbits as c_int & VISIBILITYMAP_ALL_FROZEN) != 0
-            || ((prstate.old_vmbits as c_int & VISIBILITYMAP_ALL_VISIBLE) != 0
-                && !prstate.attempt_freeze))
+        && (((*prstate).old_vmbits as c_int & VISIBILITYMAP_ALL_FROZEN) != 0
+            || (((*prstate).old_vmbits as c_int & VISIBILITYMAP_ALL_VISIBLE) != 0
+                && !(*prstate).attempt_freeze))
     {
-        prune_freeze_fast_path(&raw mut prstate, presult);
+        prune_freeze_fast_path(prstate, presult);
         return;
     }
 
@@ -1289,7 +1287,7 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      * Prepare queue of state changes to later be executed in a critical
      * section.
      */
-    prune_freeze_plan(&raw mut prstate, off_loc);
+    prune_freeze_plan(prstate, off_loc);
 
     /*
      * After processing all the live tuples on the page, if the newest xmin
@@ -1297,13 +1295,13 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      * be all-visible. This should be done before determining whether or not
      * to opportunistically freeze.
      */
-    if prstate.set_all_visible
-        && TransactionIdIsNormal(prstate.newest_live_xid)
-        && GlobalVisTestXidConsideredRunning(prstate.vistest, prstate.newest_live_xid, true)
+    if (*prstate).set_all_visible
+        && TransactionIdIsNormal((*prstate).newest_live_xid)
+        && GlobalVisTestXidConsideredRunning((*prstate).vistest, (*prstate).newest_live_xid, true)
     {
-        /* prstate.set_all_visible = prstate.set_all_frozen = false; */
-        prstate.set_all_visible = false;
-        prstate.set_all_frozen = false;
+        /* (*prstate).set_all_visible = (*prstate).set_all_frozen = false; */
+        (*prstate).set_all_visible = false;
+        (*prstate).set_all_frozen = false;
     }
 
     /*
@@ -1313,7 +1311,7 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      */
     did_tuple_hint_fpi = fpi_before != pgWalUsage.wal_fpi;
 
-    do_prune = prstate.nredirected > 0 || prstate.ndead > 0 || prstate.nunused > 0;
+    do_prune = (*prstate).nredirected > 0 || (*prstate).ndead > 0 || (*prstate).nunused > 0;
 
     /*
      * Even if we don't prune anything, if we found a new value for the
@@ -1321,18 +1319,13 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      * bit.
      */
     do_hint_prune =
-        PageGetPruneXid(prstate.page) != prstate.new_prune_xid || PageIsFull(prstate.page);
+        PageGetPruneXid((*prstate).page) != (*prstate).new_prune_xid || PageIsFull((*prstate).page);
 
     /*
      * Decide if we want to go ahead with freezing according to the freeze
      * plans we prepared, or not.
      */
-    do_freeze = heap_page_will_freeze(
-        did_tuple_hint_fpi,
-        do_prune,
-        do_hint_prune,
-        &raw mut prstate,
-    );
+    do_freeze = heap_page_will_freeze(did_tuple_hint_fpi, do_prune, do_hint_prune, prstate);
 
     /*
      * While scanning the line pointers, we did not clear
@@ -1347,23 +1340,23 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      * update set_all_visible and set_all_frozen so that they reflect the true
      * state of the page for setting PD_ALL_VISIBLE and VM bits.
      */
-    if prstate.lpdead_items > 0 {
-        /* prstate.set_all_visible = prstate.set_all_frozen = false; */
-        prstate.set_all_visible = false;
-        prstate.set_all_frozen = false;
+    if (*prstate).lpdead_items > 0 {
+        /* (*prstate).set_all_visible = (*prstate).set_all_frozen = false; */
+        (*prstate).set_all_visible = false;
+        (*prstate).set_all_frozen = false;
     }
 
-    Assert!(!prstate.set_all_frozen || prstate.set_all_visible);
-    Assert!(!prstate.set_all_visible || prstate.attempt_set_vm);
-    Assert!(!prstate.set_all_visible || (prstate.lpdead_items == 0));
+    Assert!(!(*prstate).set_all_frozen || (*prstate).set_all_visible);
+    Assert!(!(*prstate).set_all_visible || (*prstate).attempt_set_vm);
+    Assert!(!(*prstate).set_all_visible || ((*prstate).lpdead_items == 0));
 
-    do_set_vm = heap_page_will_set_vm(&raw mut prstate, (*params).reason, do_prune, do_freeze);
+    do_set_vm = heap_page_will_set_vm(prstate, (*params).reason, do_prune, do_freeze);
 
     /*
      * new_vmbits should be 0 regardless of whether or not the page is
      * all-visible if we do not intend to set the VM.
      */
-    Assert!(do_set_vm || prstate.new_vmbits == 0);
+    Assert!(do_set_vm || (*prstate).new_vmbits == 0);
 
     /*
      * The snapshot conflict horizon for the whole record is the most
@@ -1371,18 +1364,18 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      */
     conflict_xid = InvalidTransactionId;
     if do_set_vm {
-        conflict_xid = prstate.newest_live_xid;
+        conflict_xid = (*prstate).newest_live_xid;
     }
-    if do_freeze && TransactionIdFollows(prstate.pagefrz.FreezePageConflictXid, conflict_xid) {
-        conflict_xid = prstate.pagefrz.FreezePageConflictXid;
+    if do_freeze && TransactionIdFollows((*prstate).pagefrz.FreezePageConflictXid, conflict_xid) {
+        conflict_xid = (*prstate).pagefrz.FreezePageConflictXid;
     }
-    if do_prune && TransactionIdFollows(prstate.latest_xid_removed, conflict_xid) {
-        conflict_xid = prstate.latest_xid_removed;
+    if do_prune && TransactionIdFollows((*prstate).latest_xid_removed, conflict_xid) {
+        conflict_xid = (*prstate).latest_xid_removed;
     }
 
     /* Lock vmbuffer before entering a critical section */
     if do_set_vm {
-        LockBuffer(prstate.vmbuffer, BUFFER_LOCK_EXCLUSIVE);
+        LockBuffer((*prstate).vmbuffer, BUFFER_LOCK_EXCLUSIVE);
     }
 
     /* Any error while applying the changes is critical */
@@ -1393,14 +1386,14 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
          * Update the page's pd_prune_xid field to either zero, or the lowest
          * XID of any soon-prunable tuple.
          */
-        (*(prstate.page as PageHeader)).pd_prune_xid = prstate.new_prune_xid;
+        (*((*prstate).page as PageHeader)).pd_prune_xid = (*prstate).new_prune_xid;
 
         /*
          * Also clear the "page is full" flag, since there's no point in
          * repeating the prune/defrag process until something else happens to
          * the page.
          */
-        PageClearFull(prstate.page);
+        PageClearFull((*prstate).page);
 
         /*
          * If that's all we had to do to the page, this is a non-WAL-logged
@@ -1411,7 +1404,7 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
          * for the VM to be set and PD_ALL_VISIBLE to be clear.
          */
         if !do_freeze && !do_prune && !do_set_vm {
-            MarkBufferDirtyHint(prstate.buffer, true);
+            MarkBufferDirtyHint((*prstate).buffer, true);
         }
     }
 
@@ -1419,22 +1412,22 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
         /* Apply the planned item changes and repair page fragmentation. */
         if do_prune {
             heap_page_prune_execute(
-                prstate.buffer,
+                (*prstate).buffer,
                 false,
-                &raw mut prstate.redirected as *mut OffsetNumber,
-                prstate.nredirected,
-                &raw mut prstate.nowdead as *mut OffsetNumber,
-                prstate.ndead,
-                &raw mut prstate.nowunused as *mut OffsetNumber,
-                prstate.nunused,
+                &raw mut (*prstate).redirected as *mut OffsetNumber,
+                (*prstate).nredirected,
+                &raw mut (*prstate).nowdead as *mut OffsetNumber,
+                (*prstate).ndead,
+                &raw mut (*prstate).nowunused as *mut OffsetNumber,
+                (*prstate).nunused,
             );
         }
 
         if do_freeze {
             heap_freeze_prepared_tuples(
-                prstate.buffer,
-                &raw mut prstate.frozen as *mut HeapTupleFreeze,
-                prstate.nfrozen,
+                (*prstate).buffer,
+                &raw mut (*prstate).frozen as *mut HeapTupleFreeze,
+                (*prstate).nfrozen,
             );
         }
 
@@ -1452,42 +1445,42 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
              * buffer with PD_ALL_VISIBLE already set and the VM bits clear,
              * so there is no point in optimizing it.
              */
-            PageSetAllVisible(prstate.page);
-            PageClearPrunable(prstate.page);
+            PageSetAllVisible((*prstate).page);
+            PageClearPrunable((*prstate).page);
             let _ = visibilitymap_set(
-                prstate.block,
-                prstate.vmbuffer,
-                prstate.new_vmbits,
-                (*prstate.relation).rd_locator,
+                (*prstate).block,
+                (*prstate).vmbuffer,
+                (*prstate).new_vmbits,
+                (*(*prstate).relation).rd_locator,
             );
         }
 
-        MarkBufferDirty(prstate.buffer);
+        MarkBufferDirty((*prstate).buffer);
 
         /*
          * Emit a WAL XLOG_HEAP2_PRUNE* record showing what we did
          */
-        if RelationNeedsWAL(prstate.relation) {
+        if RelationNeedsWAL((*prstate).relation) {
             log_heap_prune_and_freeze(
-                prstate.relation,
-                prstate.buffer,
+                (*prstate).relation,
+                (*prstate).buffer,
                 if do_set_vm {
-                    prstate.vmbuffer
+                    (*prstate).vmbuffer
                 } else {
                     InvalidBuffer
                 },
-                if do_set_vm { prstate.new_vmbits } else { 0 },
+                if do_set_vm { (*prstate).new_vmbits } else { 0 },
                 conflict_xid,
                 do_prune, /* cleanup lock */
                 (*params).reason,
-                &raw mut prstate.frozen as *mut HeapTupleFreeze,
-                prstate.nfrozen,
-                &raw mut prstate.redirected as *mut OffsetNumber,
-                prstate.nredirected,
-                &raw mut prstate.nowdead as *mut OffsetNumber,
-                prstate.ndead,
-                &raw mut prstate.nowunused as *mut OffsetNumber,
-                prstate.nunused,
+                &raw mut (*prstate).frozen as *mut HeapTupleFreeze,
+                (*prstate).nfrozen,
+                &raw mut (*prstate).redirected as *mut OffsetNumber,
+                (*prstate).nredirected,
+                &raw mut (*prstate).nowdead as *mut OffsetNumber,
+                (*prstate).ndead,
+                &raw mut (*prstate).nowunused as *mut OffsetNumber,
+                (*prstate).nunused,
             );
         }
     }
@@ -1495,7 +1488,7 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
     END_CRIT_SECTION();
 
     if do_set_vm {
-        LockBuffer(prstate.vmbuffer, BUFFER_LOCK_UNLOCK);
+        LockBuffer((*prstate).vmbuffer, BUFFER_LOCK_UNLOCK);
     }
 
     /*
@@ -1508,67 +1501,67 @@ pub unsafe extern "C" fn heap_page_prune_and_freeze(
      */
     /* heap_page_is_all_visible() is declared only in assert-enabled builds */
     #[cfg(USE_ASSERT_CHECKING)]
-    if prstate.set_all_visible {
+    if (*prstate).set_all_visible {
         let mut debug_cutoff: TransactionId = 0;
         let mut debug_all_frozen: bool = false;
 
-        Assert!(prstate.lpdead_items == 0);
+        Assert!((*prstate).lpdead_items == 0);
 
         Assert!(heap_page_is_all_visible(
-            prstate.relation,
-            prstate.buffer,
-            prstate.vistest,
+            (*prstate).relation,
+            (*prstate).buffer,
+            (*prstate).vistest,
             &raw mut debug_all_frozen,
             &raw mut debug_cutoff,
             off_loc
         ));
 
-        Assert!(!TransactionIdIsValid(debug_cutoff) || debug_cutoff == prstate.newest_live_xid);
+        Assert!(!TransactionIdIsValid(debug_cutoff) || debug_cutoff == (*prstate).newest_live_xid);
 
         /*
          * It's possible the page is composed entirely of frozen tuples but is
          * not set all-frozen in the VM and did not pass
          * HEAP_PAGE_PRUNE_FREEZE. In this case, it's possible
          * heap_page_is_all_visible() finds the page completely frozen, even
-         * though prstate.set_all_frozen is false.
+         * though (*prstate).set_all_frozen is false.
          */
-        Assert!(!prstate.set_all_frozen || debug_all_frozen);
+        Assert!(!(*prstate).set_all_frozen || debug_all_frozen);
     }
 
     /* Copy information back for caller */
-    (*presult).ndeleted = prstate.ndeleted;
-    (*presult).nnewlpdead = prstate.ndead;
-    (*presult).nfrozen = prstate.nfrozen;
-    (*presult).live_tuples = prstate.live_tuples;
-    (*presult).recently_dead_tuples = prstate.recently_dead_tuples;
-    (*presult).hastup = prstate.hastup;
+    (*presult).ndeleted = (*prstate).ndeleted;
+    (*presult).nnewlpdead = (*prstate).ndead;
+    (*presult).nfrozen = (*prstate).nfrozen;
+    (*presult).live_tuples = (*prstate).live_tuples;
+    (*presult).recently_dead_tuples = (*prstate).recently_dead_tuples;
+    (*presult).hastup = (*prstate).hastup;
 
-    (*presult).lpdead_items = prstate.lpdead_items;
+    (*presult).lpdead_items = (*prstate).lpdead_items;
     /* the presult->deadoffsets array was already filled in */
 
     (*presult).newly_all_visible = false;
     (*presult).newly_all_frozen = false;
     (*presult).newly_all_visible_frozen = false;
     if do_set_vm {
-        if (prstate.old_vmbits as c_int & VISIBILITYMAP_ALL_VISIBLE) == 0 {
+        if ((*prstate).old_vmbits as c_int & VISIBILITYMAP_ALL_VISIBLE) == 0 {
             (*presult).newly_all_visible = true;
-            if prstate.set_all_frozen {
+            if (*prstate).set_all_frozen {
                 (*presult).newly_all_visible_frozen = true;
             }
-        } else if (prstate.old_vmbits as c_int & VISIBILITYMAP_ALL_FROZEN) == 0
-            && prstate.set_all_frozen
+        } else if ((*prstate).old_vmbits as c_int & VISIBILITYMAP_ALL_FROZEN) == 0
+            && (*prstate).set_all_frozen
         {
             (*presult).newly_all_frozen = true;
         }
     }
 
-    if prstate.attempt_freeze {
+    if (*prstate).attempt_freeze {
         if (*presult).nfrozen > 0 {
-            *new_relfrozen_xid = prstate.pagefrz.FreezePageRelfrozenXid;
-            *new_relmin_mxid = prstate.pagefrz.FreezePageRelminMxid;
+            *new_relfrozen_xid = (*prstate).pagefrz.FreezePageRelfrozenXid;
+            *new_relmin_mxid = (*prstate).pagefrz.FreezePageRelminMxid;
         } else {
-            *new_relfrozen_xid = prstate.pagefrz.NoFreezePageRelfrozenXid;
-            *new_relmin_mxid = prstate.pagefrz.NoFreezePageRelminMxid;
+            *new_relfrozen_xid = (*prstate).pagefrz.NoFreezePageRelfrozenXid;
+            *new_relmin_mxid = (*prstate).pagefrz.NoFreezePageRelminMxid;
         }
     }
 }

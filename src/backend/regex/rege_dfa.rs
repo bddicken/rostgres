@@ -48,13 +48,14 @@
  */
 
 use core::ffi::*;
+use core::mem::size_of;
 use core::ptr::null_mut;
 
 use pg_sys::*;
 
 use crate::regexec::{
     ERR, FDEBUG, FEWCOLORS, FEWSTATES, HASH, HIT, ISERR, LOCKED, NOPROGRESS, POSTSTATE, STARTER,
-    WORK, arcp, dfa, getladfa, smalldfa, sset, vars,
+    WORK, arcp, dfa, getladfa, gutsx, smalldfa, sset, vars,
 };
 
 /*
@@ -183,6 +184,28 @@ pub(crate) unsafe fn longest(
     } else {
         while cp < realstop {
             co = GETCOLOR(cm, *cp);
+            /*
+             * PERF: 19.0 takes outs[co] for each character.  Where that is
+             * css itself (a self-loop, sset.selfloop), each step only moves
+             * cp and sets css->lastseen to it; this steps over the whole run
+             * of such characters and sets lastseen once, to the same final
+             * value.  Nothing reads lastseen in between.
+             */
+            let sl: u64 = (*css).selfloop;
+            if (co as c_uint) < 64 && (sl >> co as c_uint) & 1 != 0 {
+                loop {
+                    cp = cp.add(1);
+                    if cp >= realstop {
+                        break;
+                    }
+                    co = GETCOLOR(cm, *cp);
+                    if !((co as c_uint) < 64 && (sl >> co as c_uint) & 1 != 0) {
+                        break;
+                    }
+                }
+                (*css).lastseen = cp;
+                continue;
+            }
             ss = *(*css).outs.offset(co as isize);
             if ss.is_null() {
                 ss = miss(v, d, css, co, cp.add(1), start);
@@ -379,6 +402,30 @@ pub(crate) unsafe fn shortest(
     } else {
         while cp < realmax {
             co = GETCOLOR(cm, *cp);
+            /*
+             * PERF: a run of self-loops, as in longest().  Not from a
+             * POSTSTATE state set, where 19.0 tests for the end of the
+             * search after each character.
+             */
+            let sl: u64 = (*css).selfloop;
+            if (co as c_uint) < 64
+                && (sl >> co as c_uint) & 1 != 0
+                && ((*css).flags & POSTSTATE) == 0
+            {
+                loop {
+                    cp = cp.add(1);
+                    if cp >= realmax {
+                        break;
+                    }
+                    co = GETCOLOR(cm, *cp);
+                    if !((co as c_uint) < 64 && (sl >> co as c_uint) & 1 != 0) {
+                        break;
+                    }
+                }
+                (*css).lastseen = cp;
+                ss = css;
+                continue;
+            }
             ss = *(*css).outs.offset(co as isize);
             if ss.is_null() {
                 ss = miss(v, d, css, co, cp.add(1), start);
@@ -799,6 +846,131 @@ pub(crate) unsafe fn newdfa(
 }
 
 /*
+ * PERF: keptdfa - get the DFA that find() or cfind() needs, kept with the
+ * compiled regex between pg_regexec() calls.
+ *
+ * 19.0 calls newdfa() here in every call, and so starts every search with an
+ * empty state-set cache.  A DFA's cache is transparent to the result: an
+ * entry holds the state set an NFA reaches, which depends only on the state
+ * set before and the colour, and an entry built under a lookaround
+ * constraint is never linked (miss()); 19.0 itself reuses one DFA for every
+ * starting point of find()'s loop.  What a search must not inherit is reset:
+ * initialize() forgets every entry's lastseen and the DFA's lastpost and
+ * lastnopr, and the fields newdfa() sets per call are set again here.
+ * Eviction (pickss()) may choose other entries than in 19.0; any unlocked
+ * entry is a correct choice, and an inherited entry, whose lastseen is NULL,
+ * is always old enough, so the "nobody's old enough" error can be reached
+ * no more often than in 19.0.
+ *
+ * The DFA is kept only where 19.0 would build the same one in each call: not
+ * under REG_SMALL (which changes the cache size), not where newdfa() fails
+ * (it is called then, and fails as in 19.0), and not when the DFA would take
+ * more than KEPTDFA_MAX bytes; in those cases this is newdfa().  It is
+ * allocated in one chunk in the compiled regex's memory context, freed by
+ * rfree() or with the context.  After an error, releasedfa() drops it.
+ *
+ * Every miss() runs INTERRUPT(); a search with a kept DFA may miss nowhere,
+ * so INTERRUPT() runs here once, before the DFA is used, as 19.0's first
+ * miss() of a search does.  A longjmp out of INTERRUPT() in miss() leaves the
+ * cache consistent: miss() changes nothing before it.
+ */
+const KEPTDFA_MAX: usize = 64 * 1024;
+
+pub(crate) unsafe fn keptdfa(
+    v: *mut vars,
+    which: usize,
+    cnfa: *mut cnfa,
+    cm: *mut colormap,
+    sml: *mut smalldfa, /* preallocated space, for newdfa() */
+) -> *mut dfa {
+    let slot: *mut *mut dfa = (&raw mut (*((*v).g as *mut gutsx)).kept as *mut *mut dfa).add(which);
+    let mut d: *mut dfa = *slot;
+
+    if (*v).eflags & REG_SMALL != 0 {
+        return newdfa(v, cnfa, cm, sml);
+    }
+
+    if d.is_null() {
+        let nss: usize = (*cnfa).nstates.wrapping_mul(2) as usize;
+        let wordsper: usize = ((*cnfa).nstates as usize)
+            .wrapping_add(UBITS)
+            .wrapping_sub(1)
+            / UBITS;
+        let ncolors: usize = (*cnfa).ncolors as usize;
+
+        Assert!(!cnfa.is_null() && (*cnfa).nstates != 0);
+        /* the sizes newdfa() accepts; otherwise let it report the error */
+        if !(nss <= FEWSTATES as usize && (*cnfa).ncolors <= FEWCOLORS)
+            && (wordsper >= (libc::INT_MAX as usize) / nss.wrapping_add(WORK as usize)
+                || ncolors >= (libc::INT_MAX as usize) / nss)
+        {
+            return newdfa(v, cnfa, cm, sml);
+        }
+        let nouts: usize = nss * ncolors;
+        let ssoff: usize = size_of::<dfa>();
+        let outsoff: usize = ssoff + nss * size_of::<sset>();
+        let incoff: usize = outsoff + nouts * size_of::<*mut sset>();
+        let statesoff: usize = incoff + nouts * size_of::<arcp>();
+        let total: usize = statesoff + (nss + WORK as usize) * wordsper * size_of::<c_uint>();
+        if total > KEPTDFA_MAX {
+            return newdfa(v, cnfa, cm, sml);
+        }
+        let base: *mut u8 = MemoryContextAllocExtended(
+            GetMemoryChunkContext((*v).g as *mut c_void),
+            total,
+            MCXT_ALLOC_NO_OOM as c_int,
+        ) as *mut u8;
+        if base.is_null() {
+            return newdfa(v, cnfa, cm, sml);
+        }
+        d = base as *mut dfa;
+        (*d).ssets = base.add(ssoff) as *mut sset;
+        (*d).outsarea = base.add(outsoff) as *mut *mut sset;
+        (*d).incarea = base.add(incoff) as *mut arcp;
+        (*d).statesarea = base.add(statesoff) as *mut c_uint;
+        (*d).work = (*d).statesarea.add(nss * wordsper);
+        (*d).ismalloced = true; /* one chunk: freedfa() frees d */
+        (*d).arraysmalloced = false;
+        (*d).nssets = nss as c_int;
+        (*d).nssused = 0;
+        (*d).nstates = (*cnfa).nstates;
+        (*d).ncolors = (*cnfa).ncolors;
+        (*d).wordsper = wordsper as c_int;
+        (*d).cnfa = cnfa;
+        (*d).cm = cm;
+        (*d).search = (*d).ssets;
+        *slot = d;
+    } else {
+        Assert!((*d).cnfa == cnfa && (*d).cm == cm);
+        INTERRUPT((*v).re);
+    }
+    (*d).lastpost = null_mut();
+    (*d).lastnopr = null_mut();
+    (*d).backno = -1;
+    (*d).backmax = 0;
+    (*d).backmin = (*d).backmax;
+    d
+}
+
+/*
+ * PERF: releasedfa - what 19.0's freedfa() is after find() or cfind() is done
+ * with a DFA from keptdfa(): a kept DFA stays (dropped if the search ended in
+ * an error), any other is freed.
+ */
+pub(crate) unsafe fn releasedfa(v: *mut vars, which: usize, d: *mut dfa) {
+    let slot: *mut *mut dfa = (&raw mut (*((*v).g as *mut gutsx)).kept as *mut *mut dfa).add(which);
+
+    if d == *slot {
+        if ISERR(v) {
+            *slot = null_mut();
+            freedfa(d);
+        }
+        return;
+    }
+    freedfa(d);
+}
+
+/*
  * freedfa - free a DFA
  */
 pub(crate) unsafe fn freedfa(d: *mut dfa) {
@@ -925,6 +1097,11 @@ pub(crate) unsafe fn miss(
      */
     INTERRUPT((*v).re);
 
+    /* PERF: a colour already found to lead nowhere (sset.dead) */
+    if (co as c_uint) < 64 && ((*css).dead >> co as c_uint) & 1 != 0 {
+        return null_mut();
+    }
+
     /*
      * What set of states would we end up in after consuming the co character?
      * We first consider PLAIN arcs that consume the character, and then look
@@ -962,6 +1139,10 @@ pub(crate) unsafe fn miss(
         i += 1;
     }
     if gotstate == 0 {
+        /* PERF: remember it (sset.dead) */
+        if (co as c_uint) < 64 {
+            (*css).dead |= 1u64 << co as c_uint;
+        }
         return null_mut(); /* character cannot reach any new state */
     }
     dolacons = (*cnfa).flags & HASLACONS;
@@ -1059,6 +1240,10 @@ pub(crate) unsafe fn miss(
             p.offset_from((*d).ssets) as c_int
         );
         *(*css).outs.offset(co as isize) = p;
+        /* PERF: note a self-loop (sset.selfloop) */
+        if p == css && (co as c_uint) < 64 {
+            (*css).selfloop |= 1u64 << co as c_uint;
+        }
         *(*css).inchain.offset(co as isize) = (*p).ins;
         (*p).ins.ss = css;
         (*p).ins.co = co;
@@ -1231,6 +1416,10 @@ pub(crate) unsafe fn getvacant(
     {
         (*d).lastnopr = (*ss).lastseen;
     }
+
+    /* PERF: its outarcs are gone, and its states will change */
+    (*ss).selfloop = 0;
+    (*ss).dead = 0;
 
     ss
 }

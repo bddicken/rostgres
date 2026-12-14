@@ -104,6 +104,8 @@ use crate::regc_nfa::{
     freestate, moveins, moveouts, newarc, newnfa, newstate, optimize, removeconstraints,
     single_color_transition, specialcolors,
 };
+use crate::rege_dfa::freedfa;
+use crate::regexec::gutsx;
 
 #[cfg(REG_DEBUG)]
 use crate::regc_color::dumpcolors;
@@ -384,11 +386,16 @@ pub unsafe extern "C" fn pg_regcomp(
     (*re).re_fns = VS(&raw const functions) as *mut c_char;
 
     /* more complex setup, malloced things */
-    (*re).re_guts = VS(MALLOC(size_of::<guts>())) as *mut c_char;
+    /*
+     * PERF: 19.0 allocates a struct guts; this is the guts followed by the
+     * DFAs pg_regexec() keeps between calls (struct gutsx, regexec.rs).
+     */
+    (*re).re_guts = VS(MALLOC(size_of::<gutsx>())) as *mut c_char;
     if (*re).re_guts.is_null() {
         return freev(v, REG_ESPACE);
     }
     g = (*re).re_guts as *mut guts;
+    (*((*re).re_guts as *mut gutsx)).kept = [null_mut(); 2];
     (*g).tree = null_mut();
     initcm(v, &raw mut (*g).cmap);
     (*v).cm = &raw mut (*g).cmap;
@@ -2512,6 +2519,12 @@ pub(crate) unsafe extern "C" fn rfree(re: *mut regex_t) {
         }
         if !NULLCNFA(&raw const (*g).search) {
             freecnfa(&raw mut (*g).search);
+        }
+        /* PERF: the DFAs pg_regexec() kept (keptdfa(), rege_dfa.rs) */
+        for d in (*(g as *mut gutsx)).kept {
+            if !d.is_null() {
+                freedfa(d);
+            }
         }
         FREE(g);
     }

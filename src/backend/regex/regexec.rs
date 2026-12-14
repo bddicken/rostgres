@@ -76,7 +76,7 @@ use core::ptr::null_mut;
 
 use pg_sys::*;
 
-use crate::rege_dfa::{freedfa, hash, longest, newdfa, shortest};
+use crate::rege_dfa::{freedfa, hash, keptdfa, longest, newdfa, releasedfa, shortest};
 
 pg_check_decl!(pg_regexec(_, _, _, _, _, _, _, _));
 
@@ -99,6 +99,19 @@ pub(crate) struct sset {
     pub(crate) lastseen: *mut chr,   /* last entered on arrival here */
     pub(crate) outs: *mut *mut sset, /* outarc vector indexed by color */
     pub(crate) inchain: *mut arcp,   /* chain-pointer vector for outarcs */
+    /*
+     * PERF: two fields 19.0 does not have, both about colours below 64 and
+     * both valid while the state set's states are (getvacant() clears them).
+     * selfloop: bit co is set while outs[co] is this state set (a self-loop),
+     * which lets the scanning loops of shortest() and longest() step over a
+     * run of such characters without loading outs[co] for each.  dead: bit co
+     * is set once miss() found that colour co leads to no state at all;
+     * 19.0 caches no transition for that and recomputes it in every miss(),
+     * which returns NULL again: the result depends only on the states and
+     * the colour (no lookaround constraint is consulted before it).
+     */
+    pub(crate) selfloop: u64,
+    pub(crate) dead: u64,
 }
 
 /* #define  HASH(bv, nw)	 (((nw) == 1) ? *(bv) : hash(bv, nw)) */
@@ -166,6 +179,26 @@ pub(crate) struct smalldfa {
 }
 
 pub(crate) const DOMALLOC: *mut smalldfa = null_mut(); /* force malloc */
+
+/*
+ * PERF: 19.0 builds the search DFA and the main DFA of find() and cfind()
+ * afresh in every pg_regexec() call, so that each call starts with an empty
+ * state-set cache and goes through miss() for every transition it takes.
+ * Here the compiled regex keeps those two DFAs between calls (keptdfa() in
+ * rege_dfa.rs), in a struct that pg_regcomp() allocates in place of struct
+ * guts: the guts, followed by the two kept DFAs.  The cache is transparent
+ * to the result: 19.0 itself reuses one DFA for every starting point that
+ * find() tries, relying on initialize() to forget where each cached state
+ * set was last seen.  Only regcomp.rs allocates guts; rfree() frees the kept
+ * DFAs.
+ */
+pub(crate) const KEPT_SEARCH: usize = 0; /* DFA of guts->search */
+pub(crate) const KEPT_TREE: usize = 1; /* DFA of guts->tree->cnfa */
+#[repr(C)]
+pub(crate) struct gutsx {
+    pub(crate) g: guts, /* must be first */
+    pub(crate) kept: [*mut dfa; 2],
+}
 
 /* internal variables, bundled for easy passing around */
 #[repr(C)]
@@ -545,7 +578,13 @@ pub(crate) unsafe fn find(v: *mut vars, cnfa: *mut cnfa, cm: *mut colormap) -> c
     };
 
     /* first, a shot with the search RE */
-    s = newdfa(v, &raw mut (*(*v).g).search, cm, &raw mut (*v).dfa1);
+    s = keptdfa(
+        v,
+        KEPT_SEARCH,
+        &raw mut (*(*v).g).search,
+        cm,
+        &raw mut (*v).dfa1,
+    );
     if s.is_null() {
         return (*v).err;
     }
@@ -560,7 +599,7 @@ pub(crate) unsafe fn find(v: *mut vars, cnfa: *mut cnfa, cm: *mut colormap) -> c
         &raw mut cold,
         null_mut::<c_int>(),
     );
-    freedfa(s);
+    releasedfa(v, KEPT_SEARCH, s);
     NOERR!(v);
     if (*(*v).g).cflags & REG_EXPECT != 0 {
         Assert!(!(*v).details.is_null());
@@ -585,7 +624,7 @@ pub(crate) unsafe fn find(v: *mut vars, cnfa: *mut cnfa, cm: *mut colormap) -> c
     open = cold;
     cold = null_mut();
     MDEBUG!(v, "between %ld and %ld\n", LOFF(v, open), LOFF(v, close));
-    d = newdfa(v, cnfa, cm, &raw mut (*v).dfa1);
+    d = keptdfa(v, KEPT_TREE, cnfa, cm, &raw mut (*v).dfa1);
     if d.is_null() {
         return (*v).err;
     }
@@ -606,7 +645,7 @@ pub(crate) unsafe fn find(v: *mut vars, cnfa: *mut cnfa, cm: *mut colormap) -> c
             end = longest(v, d, begin, (*v).stop, &raw mut hitend);
         }
         if ISERR(v) {
-            freedfa(d);
+            releasedfa(v, KEPT_TREE, d);
             return (*v).err;
         }
         if hitend != 0 && cold.is_null() {
@@ -618,7 +657,7 @@ pub(crate) unsafe fn find(v: *mut vars, cnfa: *mut cnfa, cm: *mut colormap) -> c
         begin = begin.add(1);
     }
     Assert!(!end.is_null()); /* search RE succeeded so loop should */
-    freedfa(d);
+    releasedfa(v, KEPT_TREE, d);
 
     /* and pin down details */
     Assert!((*v).nmatch > 0);
@@ -650,20 +689,26 @@ pub(crate) unsafe fn cfind(v: *mut vars, cnfa: *mut cnfa, cm: *mut colormap) -> 
     let mut cold: *mut chr = null_mut(); /* uninitialized in the C */
     let ret: c_int;
 
-    s = newdfa(v, &raw mut (*(*v).g).search, cm, &raw mut (*v).dfa1);
+    s = keptdfa(
+        v,
+        KEPT_SEARCH,
+        &raw mut (*(*v).g).search,
+        cm,
+        &raw mut (*v).dfa1,
+    );
     if s.is_null() {
         return (*v).err;
     }
-    d = newdfa(v, cnfa, cm, &raw mut (*v).dfa2);
+    d = keptdfa(v, KEPT_TREE, cnfa, cm, &raw mut (*v).dfa2);
     if d.is_null() {
-        freedfa(s);
+        releasedfa(v, KEPT_SEARCH, s);
         return (*v).err;
     }
 
     ret = cfindloop(v, cnfa, cm, d, s, &raw mut cold);
 
-    freedfa(d);
-    freedfa(s);
+    releasedfa(v, KEPT_TREE, d);
+    releasedfa(v, KEPT_SEARCH, s);
     NOERR!(v);
     if (*(*v).g).cflags & REG_EXPECT != 0 {
         Assert!(!(*v).details.is_null());

@@ -1305,6 +1305,7 @@ pub unsafe extern "C" fn GetLWLockIdentifier(classId: uint32, eventId: uint16) -
  *
  * Returns true if the lock isn't free and we need to wait.
  */
+#[inline(always)]
 unsafe fn LWLockAttemptLock(lock: *mut LWLock, mode: LWLockMode) -> bool {
     let mut old_state: uint32;
 
@@ -1458,6 +1459,7 @@ unsafe fn LWLockWaitListUnlock(lock: *mut LWLock) {
 /*
  * Wakeup all the lockers that currently have a chance to acquire the lock.
  */
+#[inline(never)]
 unsafe fn LWLockWakeup(lock: *mut LWLock) {
     let mut new_wake_in_progress: bool = false;
     let mut wokeup_somebody: bool = false;
@@ -1718,10 +1720,53 @@ unsafe fn LWLockDequeueSelf(lock: *mut LWLock) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn LWLockAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool {
+    /*
+     * PERF: the uncontended case without a stack frame.  19.0 runs one body
+     * for every case: the check of num_held_lwlocks, HOLD_INTERRUPTS(), a
+     * first LWLockAttemptLock(), and on success the entry in held_lwlocks.
+     * This does the very same steps in the same order; only when the first
+     * attempt says the lock must be waited for does it go on, in
+     * LWLockAcquireSlow(), from the step where 19.0's loop goes on (queue
+     * ourselves, attempt again, sleep), so the waits, wait events and the
+     * order of atomic operations on the lock are 19.0's.  Builds with
+     * LWLOCK_STATS or LOCK_DEBUG, which count and log every acquisition,
+     * always take the full path.
+     */
+    #[cfg(not(any(LWLOCK_STATS, LOCK_DEBUG)))]
+    {
+        Assert!(mode == LW_SHARED || mode == LW_EXCLUSIVE);
+        Assert!(!(MyProc.is_null() && IsUnderPostmaster));
+
+        if likely(num_held_lwlocks < MAX_SIMUL_LWLOCKS) {
+            HOLD_INTERRUPTS();
+
+            if likely(!LWLockAttemptLock(lock, mode)) {
+                let n: c_int = num_held_lwlocks;
+
+                (*held_lwlock(n)).lock = lock;
+                (*held_lwlock(n)).mode = mode;
+                num_held_lwlocks = n + 1;
+                return true;
+            }
+            return LWLockAcquireSlow(lock, mode, true);
+        }
+    }
+    LWLockAcquireSlow(lock, mode, false)
+}
+
+/*
+ * The rest of LWLockAcquire(): all of it when attempted is false; when it
+ * is true, the caller has done everything up to and including a first
+ * LWLockAttemptLock() that failed, and this goes on from there.
+ */
+#[cold]
+#[inline(never)]
+unsafe fn LWLockAcquireSlow(lock: *mut LWLock, mode: LWLockMode, attempted: bool) -> bool {
     pg_func!(LWLockAcquire);
     let proc: *mut PGPROC = MyProc;
     let mut result: bool = true;
     let mut extraWaits: c_int = 0;
+    let mut first_attempt_done: bool = attempted;
     #[cfg(LWLOCK_STATS)]
     let lwstats: *mut lwlock_stats;
 
@@ -1753,17 +1798,19 @@ pub unsafe extern "C" fn LWLockAcquire(lock: *mut LWLock, mode: LWLockMode) -> b
      */
     Assert!(!(proc.is_null() && IsUnderPostmaster));
 
-    /* Ensure we will have room to remember the lock */
-    if num_held_lwlocks >= MAX_SIMUL_LWLOCKS {
-        elog!(ERROR, "too many LWLocks taken");
-    }
+    if !attempted {
+        /* Ensure we will have room to remember the lock */
+        if num_held_lwlocks >= MAX_SIMUL_LWLOCKS {
+            elog!(ERROR, "too many LWLocks taken");
+        }
 
-    /*
-     * Lock out cancel/die interrupts until we exit the code section protected
-     * by the LWLock.  This ensures that interrupts will not interfere with
-     * manipulations of data structures in shared memory.
-     */
-    HOLD_INTERRUPTS();
+        /*
+         * Lock out cancel/die interrupts until we exit the code section
+         * protected by the LWLock.  This ensures that interrupts will not
+         * interfere with manipulations of data structures in shared memory.
+         */
+        HOLD_INTERRUPTS();
+    }
 
     /*
      * Loop here to try to acquire lock after each time we are signaled by
@@ -1786,18 +1833,22 @@ pub unsafe extern "C" fn LWLockAcquire(lock: *mut LWLock, mode: LWLockMode) -> b
 
         /*
          * Try to grab the lock the first time, we're not in the waitqueue
-         * yet/anymore.
+         * yet/anymore.  (Already done, and failed, by LWLockAcquire() the
+         * first time round when first_attempt_done is set.)
          */
-        mustwait = LWLockAttemptLock(lock, mode);
+        if !first_attempt_done {
+            mustwait = LWLockAttemptLock(lock, mode);
 
-        if !mustwait {
-            LOG_LWDEBUG(
-                c"LWLockAcquire".as_ptr(),
-                lock,
-                c"immediately acquired lock".as_ptr(),
-            );
-            break; /* got the lock */
+            if !mustwait {
+                LOG_LWDEBUG(
+                    c"LWLockAcquire".as_ptr(),
+                    lock,
+                    c"immediately acquired lock".as_ptr(),
+                );
+                break; /* got the lock */
+            }
         }
+        first_attempt_done = false;
 
         /*
          * Ok, at this point we couldn't grab the lock on the first try. We
@@ -2399,9 +2450,57 @@ pub unsafe extern "C" fn LWLockUpdateVar(
  * debug cases of missing wakeups during lock release.
  */
 /* check_waiters is set in an if/else, as in the C */
-#[allow(clippy::needless_bool_assign)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn LWLockRelease(lock: *mut LWLock) {
+    /*
+     * PERF: the release of the most recently acquired lock without a stack
+     * frame.  19.0 searches held_lwlocks backwards from the last entry, which
+     * is the one found here, so nothing is moved down; the rest is 19.0's:
+     * the same atomic subtraction, the same test for waiters to wake (done
+     * by LWLockWakeup(), out of line), then RESUME_INTERRUPTS().  Any other
+     * position, and builds with LOCK_DEBUG, take the full path.
+     */
+    #[cfg(not(LOCK_DEBUG))]
+    {
+        let n: c_int = num_held_lwlocks - 1;
+
+        if likely(n >= 0 && (*held_lwlock(n)).lock == lock) {
+            let mode: LWLockMode = (*held_lwlock(n)).mode;
+            let oldstate: uint32;
+
+            num_held_lwlocks = n;
+
+            /* (the unsigned LW_VAL_EXCLUSIVE is converted to the int32 parameter) */
+            if mode == LW_EXCLUSIVE {
+                oldstate =
+                    pg_atomic_sub_fetch_u32(&raw mut (*lock).state, LW_VAL_EXCLUSIVE as int32);
+            } else {
+                oldstate = pg_atomic_sub_fetch_u32(&raw mut (*lock).state, LW_VAL_SHARED);
+            }
+
+            /* nobody else can have that kind of lock */
+            Assert!((oldstate & LW_VAL_EXCLUSIVE) == 0);
+
+            if unlikely(
+                (oldstate & LW_FLAG_HAS_WAITERS) != 0
+                    && (oldstate & LW_FLAG_WAKE_IN_PROGRESS) == 0
+                    && (oldstate & LW_LOCK_MASK) == 0,
+            ) {
+                LWLockWakeup(lock);
+            }
+
+            RESUME_INTERRUPTS();
+            return;
+        }
+    }
+    LWLockReleaseSlow(lock);
+}
+
+/* LWLockRelease() of a lock that is not the most recently acquired one */
+#[allow(clippy::needless_bool_assign)]
+#[cold]
+#[inline(never)]
+unsafe fn LWLockReleaseSlow(lock: *mut LWLock) {
     pg_func!(LWLockRelease);
     let mode: LWLockMode;
     let oldstate: uint32;

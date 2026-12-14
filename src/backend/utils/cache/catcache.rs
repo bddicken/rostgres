@@ -378,6 +378,12 @@ unsafe fn GetCCHashEqFuncs(
  *
  * Compute the hash value associated with a given set of lookup keys
  */
+/*
+ * PERF: always inlined, so that each SearchCatCacheN() hashes exactly its
+ * N keys with no test of nkeys, as the C compiler arranges for 19.0's
+ * static function.
+ */
+#[inline(always)]
 unsafe fn CatalogCacheComputeHashValue(
     cache: *mut CatCache,
     nkeys: c_int,
@@ -713,6 +719,9 @@ pub unsafe extern "C" fn CatCacheInvalidate(cache: *mut CatCache, hashValue: uin
 
     CACHE_elog!(DEBUG2, "CatCacheInvalidate: called");
 
+    /* PERF: empty the memos of lsyscache.rs that copy this cache */
+    super::lsyscache::catcache_memo_invalidate((*cache).id);
+
     /*
      * We don't bother to check whether the cache has finished initialization
      * yet; if not, there will be no entries in it so no problem.
@@ -825,6 +834,9 @@ unsafe fn ResetCatalogCache(cache: *mut CatCache, debug_discard: bool) {
         end: null_mut(),
     };
     let mut i: c_int;
+
+    /* PERF: empty the memos of lsyscache.rs that copy this cache */
+    super::lsyscache::catcache_memo_invalidate((*cache).id);
 
     /* Remove each list in this cache, or at least mark it dead */
     i = 0;
@@ -1525,8 +1537,11 @@ pub unsafe extern "C" fn SearchCatCache4(
 
 /*
  * Work-horse for SearchCatCache/SearchCatCacheN.
+ *
+ * PERF: always inlined into SearchCatCache() and each SearchCatCacheN(), as
+ * 19.0's static inline function is, so that nkeys is a constant there.
  */
-#[inline]
+#[inline(always)]
 unsafe fn SearchCatCacheInternal(
     cache: *mut CatCache,
     nkeys: c_int,
@@ -1847,6 +1862,7 @@ pub unsafe extern "C" fn ReleaseCatCache(tuple: HeapTuple) {
     ReleaseCatCacheWithOwner(tuple, CurrentResourceOwner);
 }
 
+#[inline(always)]
 unsafe fn ReleaseCatCacheWithOwner(tuple: HeapTuple, resowner: ResourceOwner) {
     let ct: *mut CatCTup =
         (tuple as *mut c_char).wrapping_sub(offset_of!(CatCTup, tuple)) as *mut CatCTup;

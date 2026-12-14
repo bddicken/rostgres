@@ -1405,8 +1405,6 @@ pub unsafe extern "C" fn TupleDescInitEntry(
     attdim: c_int,
 ) {
     pg_func!(TupleDescInitEntry);
-    let tuple: HeapTuple;
-    let typeForm: Form_pg_type;
     let att: Form_pg_attribute;
 
     /*
@@ -1456,23 +1454,37 @@ pub unsafe extern "C" fn TupleDescInitEntry(
     (*att).attinhcount = 0;
     /* variable-length fields are not present in tupledescs */
 
-    tuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(oidtypeid));
-    if !HeapTupleIsValid(tuple) {
+    /*
+     * PERF: the pg_type fields come from the memo in lsyscache.rs, which
+     * holds what the catalog cache would return (see the comment there).
+     */
+    if !pg_rs_type_memo_tupdesc(
+        oidtypeid,
+        &raw mut (*att).attlen,
+        &raw mut (*att).attbyval,
+        &raw mut (*att).attalign,
+        &raw mut (*att).attstorage,
+        &raw mut (*att).attcollation,
+    ) {
         elog!(ERROR, "cache lookup failed for type %u", oidtypeid);
     }
-    typeForm = GETSTRUCT(tuple) as Form_pg_type;
 
     (*att).atttypid = oidtypeid;
-    (*att).attlen = (*typeForm).typlen;
-    (*att).attbyval = (*typeForm).typbyval;
-    (*att).attalign = (*typeForm).typalign;
-    (*att).attstorage = (*typeForm).typstorage;
     (*att).attcompression = InvalidCompressionMethod as c_char;
-    (*att).attcollation = (*typeForm).typcollation;
 
     populate_compact_attribute(desc, attributeNumber as c_int - 1);
+}
 
-    ReleaseSysCache(tuple);
+unsafe extern "C" {
+    /* utils/cache/lsyscache.rs */
+    fn pg_rs_type_memo_tupdesc(
+        typid: Oid,
+        typlen: *mut int16,
+        typbyval: *mut bool,
+        typalign: *mut c_char,
+        typstorage: *mut c_char,
+        typcollation: *mut Oid,
+    ) -> bool;
 }
 
 /*

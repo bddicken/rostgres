@@ -270,6 +270,23 @@ pub unsafe extern "C" fn get_op_opfamily_properties(
     let tp: HeapTuple;
     let amop_tup: Form_pg_amop;
 
+    /* PERF: the memo below, when it has the row */
+    memo_check_pid();
+    let e: *mut AmopMemo = (&raw mut AMOP_MEMO)
+        .cast::<AmopMemo>()
+        .add((opno ^ opfamily) as usize % AMOP_MEMO_SIZE);
+    if (*e).generation == AMOP_MEMO_GEN
+        && (*e).opno == opno
+        && (*e).opfamily == opfamily
+        && (*e).ordering_op == ordering_op
+    {
+        *strategy = (*e).strategy;
+        *lefttype = (*e).lefttype;
+        *righttype = (*e).righttype;
+        return;
+    }
+    let generation: u64 = AMOP_MEMO_GEN;
+
     tp = SearchSysCache3(
         AMOPOPID,
         ObjectIdGetDatum(opno),
@@ -288,7 +305,229 @@ pub unsafe extern "C" fn get_op_opfamily_properties(
     *strategy = (*amop_tup).amopstrategy as c_int;
     *lefttype = (*amop_tup).amoplefttype;
     *righttype = (*amop_tup).amoprighttype;
+    if AMOP_MEMO_GEN == generation {
+        *e = AmopMemo {
+            generation,
+            opno,
+            opfamily,
+            ordering_op,
+            strategy: *strategy,
+            lefttype: *lefttype,
+            righttype: *righttype,
+        };
+    }
     ReleaseSysCache(tp);
+}
+
+/*
+ * PERF: memos of catalog fields read on every execution of a statement.
+ *
+ * Executing a prepared statement looks up the same few pg_type rows (the
+ * parameter's input function, the result column's output function and
+ * storage, the result tuple descriptor) and the same pg_amop row (the index
+ * qualifier's strategy) every time.  19.0 searches the catalog cache for
+ * each, which costs about 200 instructions a time: hash the key, walk the
+ * bucket, take a reference and register it with the resource owner, then
+ * release it.  These memos keep the few fields copied out of the last rows
+ * found, indexed by key.
+ *
+ * A memo never answers for a row the catalog cache would not answer for
+ * from memory: it is filled only from a row the catalog cache returned, and
+ * it is emptied whenever the catalog cache drops or invalidates any entry
+ * of the cache it copies (CatCacheInvalidate() and ResetCatalogCache() call
+ * catcache_memo_invalidate()).  So a lookup that the memo answers is one
+ * that 19.0 answers from the catalog cache, without reading the catalog,
+ * taking a lock or processing invalidation messages; the result, and every
+ * statistics counter, is the same.  Lookups that fail, or find a row the
+ * caller rejects (a shell type, say), take 19.0's path, error included.  A
+ * row found while an invalidation was being processed (during the search,
+ * for a catalog cache miss) is used but not kept.
+ *
+ * The memos are process-local; the generation counters below say which
+ * entries are current, and an entry from a parent process (the postmaster
+ * forks children) is never current in the child.
+ */
+#[derive(Clone, Copy)]
+struct TypeMemo {
+    generation: u64,
+    oid: Oid,
+    typlen: int16,
+    typbyval: bool,
+    typalign: c_char,
+    typstorage: c_char,
+    typtype: c_char,
+    typisdefined: bool,
+    typcollation: Oid,
+    typbasetype: Oid,
+    typtypmod: int32,
+    typinput: Oid,
+    typoutput: Oid,
+    typelem: Oid,
+}
+
+const TYPE_MEMO_SIZE: usize = 64;
+
+static mut TYPE_MEMO: [TypeMemo; TYPE_MEMO_SIZE] = [TypeMemo {
+    generation: 0,
+    oid: InvalidOid,
+    typlen: 0,
+    typbyval: false,
+    typalign: 0,
+    typstorage: 0,
+    typtype: 0,
+    typisdefined: false,
+    typcollation: InvalidOid,
+    typbasetype: InvalidOid,
+    typtypmod: 0,
+    typinput: InvalidOid,
+    typoutput: InvalidOid,
+    typelem: InvalidOid,
+}; TYPE_MEMO_SIZE];
+
+/* holds a row found while invalidations were processed: never current */
+static mut TYPE_MEMO_SCRATCH: TypeMemo = TypeMemo {
+    generation: 0,
+    oid: InvalidOid,
+    typlen: 0,
+    typbyval: false,
+    typalign: 0,
+    typstorage: 0,
+    typtype: 0,
+    typisdefined: false,
+    typcollation: InvalidOid,
+    typbasetype: InvalidOid,
+    typtypmod: 0,
+    typinput: InvalidOid,
+    typoutput: InvalidOid,
+    typelem: InvalidOid,
+};
+
+#[derive(Clone, Copy)]
+struct AmopMemo {
+    generation: u64,
+    opno: Oid,
+    opfamily: Oid,
+    ordering_op: bool,
+    strategy: c_int,
+    lefttype: Oid,
+    righttype: Oid,
+}
+
+const AMOP_MEMO_SIZE: usize = 16;
+
+static mut AMOP_MEMO: [AmopMemo; AMOP_MEMO_SIZE] = [AmopMemo {
+    generation: 0,
+    opno: InvalidOid,
+    opfamily: InvalidOid,
+    ordering_op: false,
+    strategy: 0,
+    lefttype: InvalidOid,
+    righttype: InvalidOid,
+}; AMOP_MEMO_SIZE];
+
+/* current generations; entries with another generation are empty */
+static mut TYPE_MEMO_GEN: u64 = 1;
+static mut AMOP_MEMO_GEN: u64 = 1;
+/* the process the current generations belong to */
+static mut MEMO_PID: c_int = 0;
+
+/*
+ * Called by the catalog cache whenever it invalidates or resets entries of
+ * cache cacheId.
+ */
+pub unsafe fn catcache_memo_invalidate(cacheId: c_int) {
+    if cacheId == TYPEOID as c_int {
+        TYPE_MEMO_GEN += 1;
+    } else if cacheId == AMOPOPID as c_int {
+        AMOP_MEMO_GEN += 1;
+    }
+}
+
+#[inline(always)]
+unsafe fn memo_check_pid() {
+    if MEMO_PID != MyProcPid {
+        MEMO_PID = MyProcPid;
+        TYPE_MEMO_GEN += 1;
+        AMOP_MEMO_GEN += 1;
+    }
+}
+
+/*
+ * The pg_type fields of typid, or null if the catalog cache has no such
+ * type (the caller then reports the error 19.0 reports).
+ */
+#[inline]
+unsafe fn type_memo(typid: Oid) -> *const TypeMemo {
+    memo_check_pid();
+    let e: *mut TypeMemo = (&raw mut TYPE_MEMO)
+        .cast::<TypeMemo>()
+        .add(typid as usize % TYPE_MEMO_SIZE);
+    if (*e).generation == TYPE_MEMO_GEN && (*e).oid == typid {
+        return e;
+    }
+    type_memo_fill(typid, e)
+}
+
+#[inline(never)]
+unsafe fn type_memo_fill(typid: Oid, slot: *mut TypeMemo) -> *const TypeMemo {
+    let generation: u64 = TYPE_MEMO_GEN;
+    let tp: HeapTuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
+    if !HeapTupleIsValid(tp) {
+        return null();
+    }
+    let t: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
+    let e: *mut TypeMemo = if TYPE_MEMO_GEN == generation {
+        slot
+    } else {
+        &raw mut TYPE_MEMO_SCRATCH
+    };
+    *e = TypeMemo {
+        generation: if TYPE_MEMO_GEN == generation {
+            generation
+        } else {
+            0
+        },
+        oid: typid,
+        typlen: (*t).typlen,
+        typbyval: (*t).typbyval,
+        typalign: (*t).typalign,
+        typstorage: (*t).typstorage,
+        typtype: (*t).typtype,
+        typisdefined: (*t).typisdefined,
+        typcollation: (*t).typcollation,
+        typbasetype: (*t).typbasetype,
+        typtypmod: (*t).typtypmod,
+        typinput: (*t).typinput,
+        typoutput: (*t).typoutput,
+        typelem: (*t).typelem,
+    };
+    ReleaseSysCache(tp);
+    e
+}
+
+/*
+ * The fields TupleDescInitEntry() copies from pg_type; false if there is no
+ * such type.  For tupdesc.rs, in another crate.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_rs_type_memo_tupdesc(
+    typid: Oid,
+    typlen: *mut int16,
+    typbyval: *mut bool,
+    typalign: *mut c_char,
+    typstorage: *mut c_char,
+    typcollation: *mut Oid,
+) -> bool {
+    let m: *const TypeMemo = type_memo(typid);
+    if m.is_null() {
+        return false;
+    }
+    *typlen = (*m).typlen;
+    *typbyval = (*m).typbyval;
+    *typalign = (*m).typalign;
+    *typstorage = (*m).typstorage;
+    *typcollation = (*m).typcollation;
+    true
 }
 
 /*
@@ -2722,19 +2961,9 @@ pub unsafe extern "C" fn get_typisdefined(typid: Oid) -> bool {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_typlen(typid: Oid) -> int16 {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if HeapTupleIsValid(tp) {
-        let typtup: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
-        let result: int16;
-
-        result = (*typtup).typlen;
-        ReleaseSysCache(tp);
-        result
-    } else {
-        0
-    }
+    /* PERF: through the memo; the same fallback when there is no such type */
+    let m: *const TypeMemo = type_memo(typid);
+    if !m.is_null() { (*m).typlen } else { 0 }
 }
 
 /*
@@ -2745,19 +2974,9 @@ pub unsafe extern "C" fn get_typlen(typid: Oid) -> int16 {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_typbyval(typid: Oid) -> bool {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if HeapTupleIsValid(tp) {
-        let typtup: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
-        let result: bool;
-
-        result = (*typtup).typbyval;
-        ReleaseSysCache(tp);
-        result
-    } else {
-        false
-    }
+    /* PERF: through the memo; the same fallback when there is no such type */
+    let m: *const TypeMemo = type_memo(typid);
+    if !m.is_null() { (*m).typbyval } else { false }
 }
 
 /*
@@ -2773,17 +2992,14 @@ pub unsafe extern "C" fn get_typbyval(typid: Oid) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_typlenbyval(typid: Oid, typlen: *mut int16, typbyval: *mut bool) {
     pg_func!(get_typlenbyval);
-    let tp: HeapTuple;
-    let typtup: Form_pg_type;
 
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: through the memo */
+    let m: *const TypeMemo = type_memo(typid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for type %u", typid);
     }
-    typtup = GETSTRUCT(tp) as Form_pg_type;
-    *typlen = (*typtup).typlen;
-    *typbyval = (*typtup).typbyval;
-    ReleaseSysCache(tp);
+    *typlen = (*m).typlen;
+    *typbyval = (*m).typbyval;
 }
 
 /*
@@ -2799,18 +3015,15 @@ pub unsafe extern "C" fn get_typlenbyvalalign(
     typalign: *mut c_char,
 ) {
     pg_func!(get_typlenbyvalalign);
-    let tp: HeapTuple;
-    let typtup: Form_pg_type;
 
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: through the memo */
+    let m: *const TypeMemo = type_memo(typid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for type %u", typid);
     }
-    typtup = GETSTRUCT(tp) as Form_pg_type;
-    *typlen = (*typtup).typlen;
-    *typbyval = (*typtup).typbyval;
-    *typalign = (*typtup).typalign;
-    ReleaseSysCache(tp);
+    *typlen = (*m).typlen;
+    *typbyval = (*m).typbyval;
+    *typalign = (*m).typalign;
 }
 
 /*
@@ -2950,16 +3163,10 @@ pub unsafe extern "C" fn get_typalign(typid: Oid) -> c_char {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_typstorage(typid: Oid) -> c_char {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if HeapTupleIsValid(tp) {
-        let typtup: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
-        let result: c_char;
-
-        result = (*typtup).typstorage;
-        ReleaseSysCache(tp);
-        result
+    /* PERF: through the memo; the same fallback when there is no such type */
+    let m: *const TypeMemo = type_memo(typid);
+    if !m.is_null() {
+        (*m).typstorage
     } else {
         TYPSTORAGE_PLAIN as c_char
     }
@@ -3077,25 +3284,19 @@ pub unsafe extern "C" fn getBaseTypeAndTypmod(mut typid: Oid, typmod: *mut int32
      * We loop to find the bottom base type in a stack of domains.
      */
     loop {
-        let tup: HeapTuple;
-        let typTup: Form_pg_type;
-
-        tup = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-        if !HeapTupleIsValid(tup) {
+        /* PERF: through the memo */
+        let m: *const TypeMemo = type_memo(typid);
+        if m.is_null() {
             elog!(ERROR, "cache lookup failed for type %u", typid);
         }
-        typTup = GETSTRUCT(tup) as Form_pg_type;
-        if (*typTup).typtype != TYPTYPE_DOMAIN as c_char {
+        if (*m).typtype != TYPTYPE_DOMAIN as c_char {
             /* Not a domain, so done */
-            ReleaseSysCache(tup);
             break;
         }
 
         Assert!(*typmod == -1);
-        typid = (*typTup).typbasetype;
-        *typmod = (*typTup).typtypmod;
-
-        ReleaseSysCache(tup);
+        typid = (*m).typbasetype;
+        *typmod = (*m).typtypmod;
     }
 
     typid
@@ -3164,16 +3365,10 @@ pub unsafe extern "C" fn get_typavgwidth(typid: Oid, typmod: int32) -> int32 {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_typtype(typid: Oid) -> c_char {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if HeapTupleIsValid(tp) {
-        let typtup: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
-        let result: c_char;
-
-        result = (*typtup).typtype;
-        ReleaseSysCache(tp);
-        result
+    /* PERF: through the memo; the same fallback when there is no such type */
+    let m: *const TypeMemo = type_memo(typid);
+    if !m.is_null() {
+        (*m).typtype
     } else {
         b'\0' as c_char
     }
@@ -3408,6 +3603,22 @@ pub unsafe extern "C" fn getTypeInputInfo(type_: Oid, typInput: *mut Oid, typIOP
     let typeTuple: HeapTuple;
     let pt: Form_pg_type;
 
+    /* PERF: the memo, unless 19.0 reports an error here */
+    let m: *const TypeMemo = type_memo(type_);
+    if m.is_null() {
+        elog!(ERROR, "cache lookup failed for type %u", type_);
+    }
+    if (*m).typisdefined && OidIsValid((*m).typinput) {
+        *typInput = (*m).typinput;
+        /* getTypeIOParam(): typelem if valid, else the type's own OID */
+        *typIOParam = if OidIsValid((*m).typelem) {
+            (*m).typelem
+        } else {
+            type_
+        };
+        return;
+    }
+
     typeTuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(type_));
     if !HeapTupleIsValid(typeTuple) {
         elog!(ERROR, "cache lookup failed for type %u", type_);
@@ -3452,6 +3663,17 @@ pub unsafe extern "C" fn getTypeOutputInfo(
     pg_func!(getTypeOutputInfo);
     let typeTuple: HeapTuple;
     let pt: Form_pg_type;
+
+    /* PERF: the memo, unless 19.0 reports an error here */
+    let m: *const TypeMemo = type_memo(type_);
+    if m.is_null() {
+        elog!(ERROR, "cache lookup failed for type %u", type_);
+    }
+    if (*m).typisdefined && OidIsValid((*m).typoutput) {
+        *typOutput = (*m).typoutput;
+        *typIsVarlena = (!(*m).typbyval) && ((*m).typlen == -1);
+        return;
+    }
 
     typeTuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(type_));
     if !HeapTupleIsValid(typeTuple) {
@@ -3626,16 +3848,10 @@ pub unsafe extern "C" fn get_typmodout(typid: Oid) -> Oid {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_typcollation(typid: Oid) -> Oid {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typid));
-    if HeapTupleIsValid(tp) {
-        let typtup: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
-        let result: Oid;
-
-        result = (*typtup).typcollation;
-        ReleaseSysCache(tp);
-        result
+    /* PERF: through the memo; the same fallback when there is no such type */
+    let m: *const TypeMemo = type_memo(typid);
+    if !m.is_null() {
+        (*m).typcollation
     } else {
         InvalidOid
     }

@@ -30,6 +30,8 @@ use core::ptr::null_mut;
 use pg_sys::libc::{INT_MAX, SIZE_MAX, ceil, memcpy, memset};
 use pg_sys::*;
 
+use crate::execGrouping::fast_int_hash;
+
 pg_check_decl!(MultiExecHash(_));
 pg_check_decl!(ExecInitHash(_, _, _));
 pg_check_decl!(ExecEndHash(_));
@@ -77,6 +79,71 @@ unsafe extern "C" fn ExecHash(pstate: *mut PlanState) -> *mut TupleTableSlot {
         "Hash node does not support ExecProcNode call convention"
     );
     /* return NULL; is unreachable: elog(ERROR) does not return */
+}
+
+/*
+ * PERF: a fast path for a join on one built-in integer key.
+ *
+ * 19.0 computes each tuple's hash value by running an ExprState (a fetch, a
+ * call of the type's hash function through fmgr), and tests each candidate
+ * inner tuple of the right hash value by storing it in hj_HashTupleSlot and
+ * running the hash clauses' ExprState (two fetches, a deform, a call of the
+ * equality function through fmgr).  ExecHashJoinFastInit (nodeHashjoin.rs)
+ * fills this in when the join has one hash clause, a strict operator whose
+ * keys are plain Vars of a built-in integer type hashed by hashint2,
+ * hashint4, hashoid or hashint8 (found by OID): then the hash values are
+ * computed directly, fast_int_hash giving what the function gives and a NULL
+ * key giving what EEOP_HASHDATUM_FIRST_STRICT gives (a NULL result, value
+ * 0).  When the operator's function is int2eq, int4eq, int8eq or oideq (by
+ * OID) and the inner key is at a fixed offset, a candidate inner tuple
+ * without NULLs is compared directly too; only a match is stored in
+ * hj_HashTupleSlot, as 19.0 leaves it for the join's quals and projection.
+ * None of these functions allocates, raises an error or has side effects.
+ *
+ * The state lives after HashJoinTableData in the same allocation, which
+ * only ExecHashTableCreate makes.  It keeps the chunk in the same size class
+ * (sizeof(HashJoinTableData) is 240; with these 8 bytes there is still room
+ * for the sentinel byte of a MEMORY_CONTEXT_CHECKING build).
+ */
+#[repr(C)]
+pub(crate) struct HashJoinFast {
+    /* outer key's attribute number in the outer tuple; 0: no fast path */
+    pub(crate) outer_attno: AttrNumber,
+    /* inner key's attribute number in the inner tuple */
+    pub(crate) inner_attno: AttrNumber,
+    /* fast_int_hash's width for each side's hash function */
+    pub(crate) outer_width: uint8,
+    pub(crate) inner_width: uint8,
+    /* width of the equality function's arguments; 0: no fast comparison */
+    pub(crate) eq_width: uint8,
+    /* offset of the inner key from the start of the tuple's data */
+    pub(crate) inner_off: uint8,
+}
+
+const _: () = {
+    assert!(size_of::<HashJoinTableData>() == 240);
+    assert!(size_of::<HashJoinFast>() == 8);
+    assert!(core::mem::align_of::<HashJoinFast>() <= 8);
+};
+
+#[inline(always)]
+pub(crate) unsafe fn HashJoinTableFast(hashtable: HashJoinTable) -> *mut HashJoinFast {
+    hashtable
+        .cast::<c_char>()
+        .add(size_of::<HashJoinTableData>())
+        .cast::<HashJoinFast>()
+}
+
+/* no fast path */
+pub(crate) unsafe fn HashJoinFastReset(hashtable: HashJoinTable) {
+    let fast: *mut HashJoinFast = HashJoinTableFast(hashtable);
+
+    (*fast).outer_attno = 0;
+    (*fast).inner_attno = 0;
+    (*fast).outer_width = 0;
+    (*fast).inner_width = 0;
+    (*fast).eq_width = 0;
+    (*fast).inner_off = 0;
 }
 
 /* ----------------------------------------------------------------
@@ -127,12 +194,22 @@ unsafe fn MultiExecPrivateHash(node: *mut HashState) {
     let mut slot: *mut TupleTableSlot;
     let econtext: *mut ExprContext;
     let mut nullTuples: f64 = 0.0;
+    /* PERF: see HashJoinFast */
+    let fast: *const HashJoinFast;
+    /* PERF: tuples whose link into their bucket is deferred */
+    let mut pending: HashPending = HashPending {
+        n: 0,
+        head: 0,
+        tuples: [null_mut(); HASH_PENDING],
+        bucketnos: [0; HASH_PENDING],
+    };
 
     /*
      * get state info from node
      */
     outerNode = outerPlanState(node);
     hashtable = (*node).hashtable;
+    fast = HashJoinTableFast(hashtable);
 
     /*
      * set expression context
@@ -159,7 +236,18 @@ unsafe fn MultiExecPrivateHash(node: *mut HashState) {
 
         ResetExprContext(econtext);
 
-        hashdatum = ExecEvalExprSwitchContext((*node).hash_expr, econtext, &raw mut isnull);
+        if (*fast).inner_attno != 0 {
+            /* PERF: hash_expr computed directly; see HashJoinFast */
+            let d: Datum = slot_getattr(slot, (*fast).inner_attno as c_int, &raw mut isnull);
+
+            hashdatum = if isnull {
+                0 as Datum
+            } else {
+                UInt32GetDatum(fast_int_hash((*fast).inner_width, d))
+            };
+        } else {
+            hashdatum = ExecEvalExprSwitchContext((*node).hash_expr, econtext, &raw mut isnull);
+        }
 
         if !isnull {
             /* normal case with a non-null join key */
@@ -169,10 +257,19 @@ unsafe fn MultiExecPrivateHash(node: *mut HashState) {
             bucketNumber = ExecHashGetSkewBucket(hashtable, hashvalue);
             if bucketNumber != INVALID_SKEW_BUCKET_NO {
                 /* It's a skew tuple, so put it into that hash table */
+                /* PERF: link the deferred tuples first; see HashPending */
+                HashPendingFlush(hashtable, &raw mut pending);
                 ExecHashSkewTableInsert(hashtable, slot, hashvalue, bucketNumber);
             } else {
                 /* Not subject to skew optimization, so insert normally */
-                ExecHashTableInsert(hashtable, slot, hashvalue);
+                /*
+                 * PERF: ExecHashTableInsert, with the link into the bucket
+                 * deferred when it can be; see HashPending.
+                 */
+                if !ExecHashTableInsertVirtual(hashtable, slot, hashvalue, &raw mut pending) {
+                    HashPendingFlush(hashtable, &raw mut pending);
+                    ExecHashTableInsert(hashtable, slot, hashvalue);
+                }
             }
             (*hashtable).totalTuples += 1.0;
         } else if (*node).keep_null_tuples {
@@ -185,6 +282,9 @@ unsafe fn MultiExecPrivateHash(node: *mut HashState) {
         }
         /* else we can discard the tuple immediately */
     }
+
+    /* PERF: link the deferred tuples; see HashPending */
+    HashPendingFlush(hashtable, &raw mut pending);
 
     /* resize the hash table if needed (NTUP_PER_BUCKET exceeded) */
     if (*hashtable).nbuckets != (*hashtable).nbuckets_optimal {
@@ -524,7 +624,10 @@ pub unsafe extern "C" fn ExecHashTableCreate(state: *mut HashState) -> HashJoinT
      * per-query memory context.  Everything else should be kept inside the
      * subsidiary hashCxt, batchCxt or spillCxt.
      */
-    hashtable = palloc_object::<HashJoinTableData>();
+    /* PERF: with the fast-path state after it; see HashJoinFast */
+    hashtable = palloc(size_of::<HashJoinTableData>() + size_of::<HashJoinFast>())
+        .cast::<HashJoinTableData>();
+    HashJoinFastReset(hashtable);
     (*hashtable).nbuckets = nbuckets;
     (*hashtable).nbuckets_original = nbuckets;
     (*hashtable).nbuckets_optimal = nbuckets;
@@ -1993,6 +2096,11 @@ pub unsafe extern "C" fn ExecHashTableInsert(
     slot: *mut TupleTableSlot,
     hashvalue: uint32,
 ) {
+    /* PERF: a virtual tuple for the current batch is formed in place */
+    if ExecHashTableInsertVirtual(hashtable, slot, hashvalue, null_mut()) {
+        return;
+    }
+
     let mut shouldFree: bool = false;
     let tuple: MinimalTuple = ExecFetchSlotMinimalTuple(slot, &raw mut shouldFree);
     let mut bucketno: c_int = 0;
@@ -2033,38 +2141,7 @@ pub unsafe extern "C" fn ExecHashTableInsert(
         (*hashTuple).next.unshared = *(*hashtable).buckets.unshared.offset(bucketno as isize);
         *(*hashtable).buckets.unshared.offset(bucketno as isize) = hashTuple;
 
-        /*
-         * Increase the (optimal) number of buckets if we just exceeded the
-         * NTUP_PER_BUCKET threshold, but only when there's still a single
-         * batch.  Note that totalTuples - skewTuples is a reliable indicator
-         * of the hash table's size only as long as there's just one batch.
-         */
-        if (*hashtable).nbatch == 1
-            && ((*hashtable).totalTuples - (*hashtable).skewTuples)
-                > (*hashtable).nbuckets_optimal.wrapping_mul(NTUP_PER_BUCKET) as f64
-        {
-            /* Guard against integer overflow and alloc size overflow */
-            if (*hashtable).nbuckets_optimal <= INT_MAX / 2
-                && (*hashtable).nbuckets_optimal.wrapping_mul(2) as usize
-                    <= MaxAllocSize / size_of::<HashJoinTuple>()
-            {
-                (*hashtable).nbuckets_optimal = (*hashtable).nbuckets_optimal.wrapping_mul(2);
-                (*hashtable).log2_nbuckets_optimal =
-                    (*hashtable).log2_nbuckets_optimal.wrapping_add(1);
-            }
-        }
-
-        /* Account for space used, and back off if we've used too much */
-        (*hashtable).spaceUsed = (*hashtable).spaceUsed.wrapping_add(hashTupleSize as usize);
-        if (*hashtable).spaceUsed > (*hashtable).spacePeak {
-            (*hashtable).spacePeak = (*hashtable).spaceUsed;
-        }
-        if (*hashtable).spaceUsed.wrapping_add(
-            ((*hashtable).nbuckets_optimal as usize).wrapping_mul(size_of::<HashJoinTuple>()),
-        ) > (*hashtable).spaceAllowed
-        {
-            ExecHashIncreaseNumBatches(hashtable);
-        }
+        ExecHashTableInsertAccount(hashtable, hashTupleSize, null_mut());
     } else {
         /*
          * put the tuple into a temp file for later batches
@@ -2081,6 +2158,262 @@ pub unsafe extern "C" fn ExecHashTableInsert(
     if shouldFree {
         heap_free_minimal_tuple(tuple);
     }
+}
+
+/*
+ * The end of ExecHashTableInsert's in-memory branch, after the tuple has been
+ * pushed onto its bucket: the bucket count and space accounting.  (PERF: a
+ * function of its own only so that ExecHashTableInsertVirtual runs the same
+ * code.)
+ */
+#[inline(always)]
+unsafe fn ExecHashTableInsertAccount(
+    hashtable: HashJoinTable,
+    hashTupleSize: c_int,
+    pending: *mut HashPending,
+) {
+    /*
+     * Increase the (optimal) number of buckets if we just exceeded the
+     * NTUP_PER_BUCKET threshold, but only when there's still a single
+     * batch.  Note that totalTuples - skewTuples is a reliable indicator
+     * of the hash table's size only as long as there's just one batch.
+     */
+    if (*hashtable).nbatch == 1
+        && ((*hashtable).totalTuples - (*hashtable).skewTuples)
+            > (*hashtable).nbuckets_optimal.wrapping_mul(NTUP_PER_BUCKET) as f64
+    {
+        /* Guard against integer overflow and alloc size overflow */
+        if (*hashtable).nbuckets_optimal <= INT_MAX / 2
+            && (*hashtable).nbuckets_optimal.wrapping_mul(2) as usize
+                <= MaxAllocSize / size_of::<HashJoinTuple>()
+        {
+            (*hashtable).nbuckets_optimal = (*hashtable).nbuckets_optimal.wrapping_mul(2);
+            (*hashtable).log2_nbuckets_optimal = (*hashtable).log2_nbuckets_optimal.wrapping_add(1);
+        }
+    }
+
+    /* Account for space used, and back off if we've used too much */
+    (*hashtable).spaceUsed = (*hashtable).spaceUsed.wrapping_add(hashTupleSize as usize);
+    if (*hashtable).spaceUsed > (*hashtable).spacePeak {
+        (*hashtable).spacePeak = (*hashtable).spaceUsed;
+    }
+    if (*hashtable).spaceUsed.wrapping_add(
+        ((*hashtable).nbuckets_optimal as usize).wrapping_mul(size_of::<HashJoinTuple>()),
+    ) > (*hashtable).spaceAllowed
+    {
+        /* PERF: the buckets complete before they are rebuilt */
+        if !pending.is_null() {
+            HashPendingFlush(hashtable, pending);
+        }
+        ExecHashIncreaseNumBatches(hashtable);
+    }
+}
+
+/*
+ * PERF: deferred links into the buckets, while MultiExecPrivateHash builds
+ * the table.
+ *
+ * Pushing a tuple onto its bucket's list reads and writes a random entry of
+ * the bucket array, which for a big table misses the cache on nearly every
+ * tuple.  Instead the tuple's link is queued here with a prefetch of that
+ * entry, and done HASH_PENDING tuples later, when the entry has arrived.
+ * The links are done in the order the tuples came, and every other reader or
+ * writer of the bucket array (a skew-table insert, which can move tuples into
+ * the buckets; ExecHashTableInsert's own path; ExecHashIncreaseNumBatches and
+ * ExecHashIncreaseNumBuckets, which rebuild them from the chunks) runs only
+ * after the queue has been emptied.  So every bucket's list is the same, in
+ * the same order, whenever anything looks at it, and the tuples are in the
+ * same chunks in the same order (dense_alloc is not deferred).  A prefetch
+ * reads nothing the program sees.  An error during the build abandons the
+ * table, queue and all, as it would 19.0's.
+ */
+const HASH_PENDING: usize = 8;
+
+struct HashPending {
+    n: usize,
+    head: usize,
+    tuples: [HashJoinTuple; HASH_PENDING],
+    bucketnos: [c_int; HASH_PENDING],
+}
+
+/* hint that the bucket array entry p is about to be read and written */
+#[inline(always)]
+unsafe fn HashPrefetchBucket(p: *const HashJoinTuple) {
+    #[cfg(target_arch = "aarch64")]
+    core::arch::asm!("prfm pstl1keep, [{0}]", in(reg) p,
+                     options(nostack, preserves_flags, readonly));
+    #[cfg(target_arch = "x86_64")]
+    core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(p as *const i8);
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    let _ = p;
+}
+
+/* do the oldest queued link */
+#[inline(always)]
+unsafe fn HashPendingLinkOldest(hashtable: HashJoinTable, pending: *mut HashPending) {
+    let i: usize = (*pending).head;
+    let hashTuple: HashJoinTuple = (*pending).tuples[i];
+    let bucketno: c_int = (*pending).bucketnos[i];
+
+    /* Push it onto the front of the bucket's list */
+    (*hashTuple).next.unshared = *(*hashtable).buckets.unshared.offset(bucketno as isize);
+    *(*hashtable).buckets.unshared.offset(bucketno as isize) = hashTuple;
+
+    (*pending).head = (i + 1) % HASH_PENDING;
+    (*pending).n -= 1;
+}
+
+/* queue the link of hashTuple into bucket bucketno */
+#[inline(always)]
+unsafe fn HashPendingPush(
+    hashtable: HashJoinTable,
+    pending: *mut HashPending,
+    hashTuple: HashJoinTuple,
+    bucketno: c_int,
+) {
+    let i: usize;
+
+    if (*pending).n == HASH_PENDING {
+        HashPendingLinkOldest(hashtable, pending);
+    }
+    HashPrefetchBucket((*hashtable).buckets.unshared.offset(bucketno as isize));
+    i = ((*pending).head + (*pending).n) % HASH_PENDING;
+    (*pending).tuples[i] = hashTuple;
+    (*pending).bucketnos[i] = bucketno;
+    (*pending).n += 1;
+}
+
+/* do all queued links, oldest first */
+#[inline(always)]
+unsafe fn HashPendingFlush(hashtable: HashJoinTable, pending: *mut HashPending) {
+    let mut n: usize = (*pending).n;
+
+    while n > 0 {
+        HashPendingLinkOldest(hashtable, pending);
+        n -= 1;
+    }
+}
+
+/*
+ * PERF: ExecHashTableInsert for a virtual slot whose tuple goes into the
+ * in-memory table.  19.0 forms the minimal tuple with
+ * ExecFetchSlotMinimalTuple (heap_form_minimal_tuple: palloc0, fill), copies
+ * it into the dense_alloc'd HashJoinTuple, and frees it.  This forms it in
+ * the HashJoinTuple directly: the same length, the same zeroed bytes, the
+ * same header and heap_fill_tuple on the same values, so the bytes in the
+ * table are the same; the bucket, the accounting and everything after are
+ * the same code.  Returns false, having done nothing, for any other case:
+ * not a virtual slot, more columns than heap_form_minimal_tuple accepts (it
+ * raises the error then), a tuple for a later batch, or a tuple big enough
+ * for a chunk of its own (where dense_alloc's request could fail with a
+ * message showing a different size than palloc0's).  With pending not NULL
+ * the link into the bucket is queued there (see HashPending).
+ */
+#[inline(always)]
+unsafe fn ExecHashTableInsertVirtual(
+    hashtable: HashJoinTable,
+    slot: *mut TupleTableSlot,
+    hashvalue: uint32,
+    pending: *mut HashPending,
+) -> bool {
+    let tupleDescriptor: TupleDesc;
+    let values: *const Datum;
+    let isnull: *const bool;
+    let numberOfAttributes: c_int;
+    let mut hasnull: bool = false;
+    let mut len: Size;
+    let data_len: Size;
+    let hoff: c_int;
+    let hashTupleSize: c_int;
+    let hashTuple: HashJoinTuple;
+    let tuple: MinimalTuple;
+    let mut bucketno: c_int = 0;
+    let mut batchno: c_int = 0;
+    let mut i: c_int;
+
+    if (*slot).tts_ops != &raw const TTSOpsVirtual {
+        return false;
+    }
+    tupleDescriptor = (*slot).tts_tupleDescriptor;
+    numberOfAttributes = (*tupleDescriptor).natts;
+    if numberOfAttributes > MaxTupleAttributeNumber {
+        return false;
+    }
+
+    ExecHashGetBucketAndBatch(hashtable, hashvalue, &raw mut bucketno, &raw mut batchno);
+    if batchno != (*hashtable).curbatch {
+        return false;
+    }
+
+    /* heap_form_minimal_tuple's size computation */
+    values = (*slot).tts_values;
+    isnull = (*slot).tts_isnull;
+    i = 0;
+    while i < numberOfAttributes {
+        if *isnull.offset(i as isize) {
+            hasnull = true;
+            break;
+        }
+        i += 1;
+    }
+    len = SizeofMinimalTupleHeader;
+    if hasnull {
+        len = len.wrapping_add(BITMAPLEN(numberOfAttributes) as Size);
+    }
+    len = MAXALIGN(len); /* align user data safely */
+    hoff = len as c_int;
+    data_len = heap_compute_data_size(tupleDescriptor, values, isnull);
+    len = len.wrapping_add(data_len);
+
+    if MAXALIGN(HJTUPLE_OVERHEAD.wrapping_add(len)) > HASH_CHUNK_THRESHOLD {
+        return false;
+    }
+
+    /* Create the HashJoinTuple */
+    hashTupleSize = HJTUPLE_OVERHEAD.wrapping_add(len) as c_int;
+    hashTuple = dense_alloc(hashtable, hashTupleSize as Size) as HashJoinTuple;
+
+    (*hashTuple).hashvalue = hashvalue;
+
+    /* heap_form_minimal_tuple's palloc0 and fill, in place */
+    tuple = HJTUPLE_MINTUPLE(hashTuple);
+    memset(tuple as *mut c_void, 0, len);
+    (*tuple).t_len = len as uint32;
+    /* HeapTupleHeaderSetNatts(tuple, numberOfAttributes), written out: */
+    (*tuple).t_infomask2 =
+        (((*tuple).t_infomask2 as c_int & !HEAP_NATTS_MASK) | numberOfAttributes) as uint16;
+    (*tuple).t_hoff = (hoff as Size).wrapping_add(MINIMAL_TUPLE_OFFSET) as uint8;
+    heap_fill_tuple(
+        tupleDescriptor,
+        values,
+        isnull,
+        (tuple as *mut c_char).add(hoff as usize),
+        data_len,
+        &raw mut (*tuple).t_infomask,
+        if hasnull {
+            (&raw mut (*tuple).t_bits).cast::<uint8>()
+        } else {
+            null_mut()
+        },
+    );
+
+    /*
+     * We always reset the tuple-matched flag on insertion (a no-op on a
+     * freshly formed tuple, kept as ExecHashTableInsert has it).
+     */
+    HeapTupleHeaderClearMatch(tuple);
+
+    /* Push it onto the front of the bucket's list (or queue that) */
+    if pending.is_null() {
+        (*hashTuple).next.unshared = *(*hashtable).buckets.unshared.offset(bucketno as isize);
+        *(*hashtable).buckets.unshared.offset(bucketno as isize) = hashTuple;
+    } else {
+        HashPendingPush(hashtable, pending, hashTuple, bucketno);
+    }
+
+    ExecHashTableInsertAccount(hashtable, hashTupleSize, pending);
+
+    true
 }
 
 /*
@@ -2307,6 +2640,29 @@ pub unsafe extern "C" fn ExecScanHashBucket(
         if (*hashTuple).hashvalue == hashvalue {
             let inntuple: *mut TupleTableSlot;
 
+            /* PERF: the hash clause tested directly; see HashJoinFast */
+            match HashJoinFastQual(hashtable, HJTUPLE_MINTUPLE(hashTuple), econtext) {
+                HJ_FAST_FALSE => {
+                    /* ExecQualAndReset's reset */
+                    HashJoinResetPerTuple(econtext);
+                    hashTuple = (*hashTuple).next.unshared;
+                    continue;
+                }
+                HJ_FAST_TRUE => {
+                    inntuple = ExecStoreMinimalTuple(
+                        HJTUPLE_MINTUPLE(hashTuple),
+                        (*hjstate).hj_HashTupleSlot,
+                        false, /* do not pfree */
+                    );
+                    (*econtext).ecxt_innertuple = inntuple;
+                    /* ExecQualAndReset's reset */
+                    HashJoinResetPerTuple(econtext);
+                    (*hjstate).hj_CurTuple = hashTuple;
+                    return true;
+                }
+                _ => {}
+            }
+
             /* insert hashtable's tuple into exec slot so ExecQual sees it */
             inntuple = ExecStoreMinimalTuple(
                 HJTUPLE_MINTUPLE(hashTuple),
@@ -2328,6 +2684,69 @@ pub unsafe extern "C" fn ExecScanHashBucket(
      * no match
      */
     false
+}
+
+/* HashJoinFastQual's results */
+const HJ_FAST_FALSE: c_int = 0;
+const HJ_FAST_TRUE: c_int = 1;
+const HJ_FAST_UNKNOWN: c_int = 2;
+
+/*
+ * PERF: the hash clause's value for the inner tuple tuple and the current
+ * outer tuple, computed directly (see HashJoinFast): HJ_FAST_TRUE or
+ * HJ_FAST_FALSE as ExecQual would give, or HJ_FAST_UNKNOWN where the caller
+ * must run the ExprState (no fast comparison for this join, or a tuple with
+ * NULLs or fewer attributes, where the key's offset is not the fixed one).
+ * The operator is strict, so a NULL outer key makes the clause NULL: false.
+ */
+#[inline(always)]
+unsafe fn HashJoinFastQual(
+    hashtable: HashJoinTable,
+    tuple: MinimalTuple,
+    econtext: *mut ExprContext,
+) -> c_int {
+    let fast: *const HashJoinFast = HashJoinTableFast(hashtable);
+    let mut isnull: bool = false;
+    let d: Datum;
+    let p: *const c_char;
+    let equal: bool;
+
+    if (*fast).eq_width == 0
+        || ((*tuple).t_infomask as c_int & HEAP_HASNULL) != 0
+        /* HeapTupleHeaderGetNatts(tuple), written out for a MinimalTuple */
+        || ((*tuple).t_infomask2 as c_int & HEAP_NATTS_MASK) < (*fast).inner_attno as c_int
+    {
+        return HJ_FAST_UNKNOWN;
+    }
+    d = slot_getattr(
+        (*econtext).ecxt_outertuple,
+        (*fast).outer_attno as c_int,
+        &raw mut isnull,
+    );
+    if isnull {
+        return HJ_FAST_FALSE;
+    }
+    p = (tuple as *const c_char)
+        .add((*tuple).t_hoff as usize - MINIMAL_TUPLE_OFFSET + (*fast).inner_off as usize);
+    equal = match (*fast).eq_width {
+        2 => DatumGetInt16(d) == p.cast::<int16>().read(),
+        4 => DatumGetInt32(d) == p.cast::<int32>().read(),
+        _ => DatumGetInt64(d) == p.cast::<int64>().read(),
+    };
+    if equal { HJ_FAST_TRUE } else { HJ_FAST_FALSE }
+}
+
+/*
+ * MemoryContextReset(econtext->ecxt_per_tuple_memory), with its two tests
+ * made here so that the common case (nothing to do) makes no call.
+ */
+#[inline(always)]
+unsafe fn HashJoinResetPerTuple(econtext: *mut ExprContext) {
+    let cxt: MemoryContext = (*econtext).ecxt_per_tuple_memory;
+
+    if !(*cxt).firstchild.is_null() || !(*cxt).isReset {
+        MemoryContextReset(cxt);
+    }
 }
 
 /*

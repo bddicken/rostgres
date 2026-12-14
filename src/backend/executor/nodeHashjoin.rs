@@ -168,6 +168,9 @@ use core::ptr::null_mut;
 
 use pg_sys::*;
 
+use crate::execGrouping::fast_int_hash;
+use crate::nodeHash::{HashJoinFast, HashJoinTableFast};
+
 pg_check_decl!(ExecInitHashJoin(_, _, _));
 pg_check_decl!(ExecEndHashJoin(_));
 pg_check_decl!(ExecHashJoinSaveTuple(_, _, _, _));
@@ -337,6 +340,11 @@ unsafe fn ExecHashJoinImpl(pstate: *mut PlanState, parallel: bool) -> *mut Tuple
                      */
                     hashtable = ExecHashTableCreate(hashNode);
                     (*node).hj_HashTable = hashtable;
+
+                    /* PERF: see HashJoinFast */
+                    if !parallel {
+                        ExecHashJoinFastInit(node, hashNode, hashtable);
+                    }
 
                     /*
                      * Execute the Hash node, to build the hash table.  If using
@@ -1131,6 +1139,151 @@ pub unsafe extern "C" fn ExecEndHashJoin(node: *mut HashJoinState) {
 }
 
 /*
+ * PERF: fill in the hash table's HashJoinFast (nodeHash.rs) when this join
+ * qualifies for it: one hash clause, outer_key = inner_key with a strict
+ * operator, both keys plain Vars (of the outer plan's and of the Hash
+ * node's output) of a built-in integer type whose hash function, found by
+ * OID through the operator as ExecInitHashJoin finds it, is hashint2,
+ * hashint4, hashoid or hashint8.  The direct comparison also needs the
+ * operator's function to be int2eq, int4eq, int8eq or oideq on both keys'
+ * own type, and every attribute before the inner key to have a fixed length,
+ * so that the key's offset in a tuple without NULLs is the one computed here
+ * as slot_deform_heap_tuple computes it.  Otherwise it stays as
+ * ExecHashTableCreate left it: no fast path.
+ */
+unsafe fn ExecHashJoinFastInit(
+    node: *mut HashJoinState,
+    hashNode: *mut HashState,
+    hashtable: HashJoinTable,
+) {
+    let fast: *mut HashJoinFast = HashJoinTableFast(hashtable);
+    let plan: *mut HashJoin = (*node).js.ps.plan as *mut HashJoin;
+    let hash: *mut Hash = (*hashNode).ps.plan as *mut Hash;
+    let hashop: Oid;
+    let mut outer_fn: Oid = InvalidOid;
+    let mut inner_fn: Oid = InvalidOid;
+    let okey: *mut Var;
+    let ikey: *mut Var;
+    let outer_width: uint8;
+    let inner_width: uint8;
+
+    if list_length((*plan).hashoperators) != 1
+        || list_length((*plan).hashkeys) != 1
+        || list_length((*hash).hashkeys) != 1
+    {
+        return;
+    }
+    hashop = linitial_oid((*plan).hashoperators);
+    if !op_strict(hashop) || !get_op_hash_functions(hashop, &raw mut outer_fn, &raw mut inner_fn) {
+        return;
+    }
+    okey = *linitial((*plan).hashkeys) as *mut Var;
+    ikey = *linitial((*hash).hashkeys) as *mut Var;
+    if !IsA(okey, T_Var)
+        || !IsA(ikey, T_Var)
+        || (*okey).varno != OUTER_VAR
+        || (*ikey).varno != OUTER_VAR
+        || (*okey).varattno <= 0
+        || (*ikey).varattno <= 0
+    {
+        return;
+    }
+    outer_width = HashJoinFastWidth(outer_fn, (*okey).vartype);
+    inner_width = HashJoinFastWidth(inner_fn, (*ikey).vartype);
+    if outer_width == 0 || inner_width == 0 {
+        return;
+    }
+
+    (*fast).outer_attno = (*okey).varattno;
+    (*fast).inner_attno = (*ikey).varattno;
+    (*fast).outer_width = outer_width;
+    (*fast).inner_width = inner_width;
+
+    /* the direct comparison */
+    if list_length((*plan).hashclauses) == 1 && outer_width == inner_width {
+        let clause: *mut OpExpr = *linitial((*plan).hashclauses) as *mut OpExpr;
+        let desc: TupleDesc = (*(*node).hj_HashTupleSlot).tts_tupleDescriptor;
+        let width: uint8;
+        let mut off: usize = 0;
+        let mut i: c_int;
+
+        if !IsA(clause, T_OpExpr) || (*clause).opno != hashop || list_length((*clause).args) != 2 {
+            return;
+        }
+        let larg: *mut Var = *linitial((*clause).args) as *mut Var;
+        let rarg: *mut Var = *lsecond((*clause).args) as *mut Var;
+
+        if !IsA(larg, T_Var)
+            || !IsA(rarg, T_Var)
+            || (*larg).varno != OUTER_VAR
+            || (*rarg).varno != INNER_VAR
+            || (*larg).varattno != (*okey).varattno
+            || (*rarg).varattno != (*ikey).varattno
+            || (*larg).vartype != (*okey).vartype
+            || (*rarg).vartype != (*ikey).vartype
+            || (*okey).vartype != (*ikey).vartype
+        {
+            return;
+        }
+        width = match (*clause).opfuncid {
+            f if f == F_INT2EQ as Oid => 2,
+            f if f == F_INT4EQ as Oid || f == F_OIDEQ as Oid => 4,
+            f if f == F_INT8EQ as Oid => 8,
+            _ => return,
+        };
+        if width != outer_width
+            || (*ikey).varattno as c_int > (*desc).natts
+            || (*TupleDescAttr(desc, (*ikey).varattno as c_int - 1)).attlen as c_int
+                != width as c_int
+            || !(*TupleDescAttr(desc, (*ikey).varattno as c_int - 1)).attbyval
+        {
+            return;
+        }
+
+        /* the inner key's offset, as slot_deform_heap_tuple computes it */
+        i = 0;
+        while i < (*ikey).varattno as c_int - 1 {
+            let a: Form_pg_attribute = TupleDescAttr(desc, i);
+
+            if (*a).attlen <= 0 {
+                return;
+            }
+            off = att_align_nominal(off, (*a).attalign);
+            off += (*a).attlen as usize;
+            i += 1;
+        }
+        off = att_align_nominal(
+            off,
+            (*TupleDescAttr(desc, (*ikey).varattno as c_int - 1)).attalign,
+        );
+        if off > 255 {
+            return;
+        }
+
+        (*fast).eq_width = width;
+        (*fast).inner_off = off as uint8;
+    }
+}
+
+/*
+ * PERF: fast_int_hash's width for a hash function and the type of the Var it
+ * hashes, or 0 when it is not one of the four it knows.
+ */
+unsafe fn HashJoinFastWidth(hashfn: Oid, vartype: Oid) -> uint8 {
+    if hashfn == F_HASHINT2 as Oid && vartype == INT2OID as Oid {
+        2
+    } else if (hashfn == F_HASHINT4 as Oid && vartype == INT4OID as Oid)
+        || (hashfn == F_HASHOID as Oid && vartype == OIDOID as Oid)
+    {
+        4
+    } else if hashfn == F_HASHINT8 as Oid && vartype == INT8OID as Oid {
+        8
+    } else {
+        0
+    }
+}
+
+/*
  * ExecHashJoinOuterGetTuple
  *
  *		get the next outer tuple for a parallel oblivious hashjoin: either by
@@ -1153,6 +1306,8 @@ unsafe fn ExecHashJoinOuterGetTuple(
     let hashtable: HashJoinTable = (*hjstate).hj_HashTable;
     let curbatch: c_int = (*hashtable).curbatch;
     let mut slot: *mut TupleTableSlot;
+    /* PERF: see HashJoinFast */
+    let fast: *const HashJoinFast = HashJoinTableFast(hashtable);
 
     if curbatch == 0 {
         /* if it is the first pass */
@@ -1177,11 +1332,22 @@ unsafe fn ExecHashJoinOuterGetTuple(
 
             ResetExprContext(econtext);
 
-            *hashvalue = DatumGetUInt32(ExecEvalExprSwitchContext(
-                (*hjstate).hj_OuterHash,
-                econtext,
-                is_null,
-            ));
+            if (*fast).outer_attno != 0 {
+                /* PERF: hj_OuterHash computed directly; see HashJoinFast */
+                let d: Datum = slot_getattr(slot, (*fast).outer_attno as c_int, is_null);
+
+                *hashvalue = if *is_null {
+                    0
+                } else {
+                    fast_int_hash((*fast).outer_width, d)
+                };
+            } else {
+                *hashvalue = DatumGetUInt32(ExecEvalExprSwitchContext(
+                    (*hjstate).hj_OuterHash,
+                    econtext,
+                    is_null,
+                ));
+            }
 
             if !*is_null {
                 /* normal case with a non-null join key */

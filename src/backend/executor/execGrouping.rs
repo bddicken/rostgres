@@ -131,6 +131,8 @@ impl SimpleHash for tuplehash {
         TupleHashTableHash_internal(tb.cast::<tuplehash_hash>(), key)
     }
 
+    /* PERF: inline into the template's functions, as a C compiler does */
+    #[inline(always)]
     unsafe fn SH_EQUAL(tb: *mut SH_TYPE<tuplehash>, a: MinimalTuple, b: MinimalTuple) -> bool {
         TupleHashTableMatch(tb.cast::<tuplehash_hash>(), a, b) == 0
     }
@@ -280,6 +282,200 @@ pub unsafe extern "C" fn tuplehash_estimate_space(nentries: f64) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tuplehash_stat(tb: *mut tuplehash_hash) {
     SH_STAT::<tuplehash>(tb.cast::<SH_TYPE<tuplehash>>())
+}
+
+/*
+ * PERF: a fast path for a table keyed on built-in integer columns.
+ *
+ * 19.0 hashes each input tuple by running tab_hash_expr (fetches, a call of
+ * each key type's hash function through fmgr) and compares it with a
+ * candidate entry by storing the entry's tuple in tableslot and running
+ * tab_eq_func (fetches, a deform of the stored tuple, a call of each
+ * equality function through fmgr).  When the table has one to
+ * TUPLEHASH_FAST_MAXCOLS key columns, each a by-value attribute whose hash
+ * function is hashint2, hashint4, hashoid or hashint8 of its width, the hash
+ * value is computed directly; when each one's equality function is int2eq,
+ * int4eq, oideq or int8eq of its width and every attribute before the last
+ * key has a fixed length, so is the comparison (functions found by OID, never
+ * by address):
+ *
+ * - hash: what ExecBuildHash32FromAttrs's steps compute.  Starting from the
+ *   initial value hash_iv (0 without one), each column rotates the value left by one
+ *   bit and xors in the column's hash, nothing for a NULL
+ *   (EEOP_HASHDATUM_NEXT32; EEOP_HASHDATUM_FIRST, used for the first column
+ *   without an initial value, gives the same: 0 rotated is 0); the hash is
+ *   fast_int_hash, what the function returns.  Then murmurhash32 as before.
+ * - match: per column, NULL and NULL are not distinct, NULL and a value are,
+ *   and two values compare as the equality function compares them; the
+ *   tuples match when every column does.  The stored keys are read at their
+ *   fixed offsets, those slot_deform_heap_tuple computes for a tuple without
+ *   NULLs; only such a tuple, with all the key attributes, is compared this
+ *   way.  Any other takes 19.0's path.
+ *
+ * Both only while the table's own expressions are in use (in_hash_expr and
+ * cur_eq_func are tab_hash_expr and tab_eq_func); FindTupleHashEntry's
+ * cross-type expressions take 19.0's path.  None of these functions
+ * allocates, raises an error or has side effects, so skipping the fmgr calls,
+ * and the reset of the exprcontext's (empty) per-tuple memory, changes
+ * nothing that can be seen.
+ *
+ * The state lives after TupleHashTableData in the same allocation, which
+ * only BuildTupleHashTable makes.  sizeof(TupleHashTableData) is 112; with
+ * these 14 bytes the request is 126, in the same 128-byte chunk class as
+ * before, with room for the sentinel byte of a MEMORY_CONTEXT_CHECKING
+ * build, so the memory a context reports does not change.
+ */
+const TUPLEHASH_FAST_MAXCOLS: usize = 4;
+
+#[repr(C)]
+struct TupleHashTableFast {
+    /* hash with fast_int_hash instead of tab_hash_expr */
+    hash_fast: bool,
+    /* compare the keys read directly instead of running tab_eq_func */
+    eq_fast: bool,
+    /* per key column: fast_int_hash's width (2, 4 or 8) */
+    width: [uint8; TUPLEHASH_FAST_MAXCOLS],
+    /* per key column: offset from the start of the tuple's data */
+    off: [uint8; TUPLEHASH_FAST_MAXCOLS],
+    /* the hash's initial value (hash_iv), in native byte order */
+    iv: [uint8; 4],
+}
+
+const TUPLEHASH_ALLOC_SIZE: usize =
+    size_of::<TupleHashTableData>() + size_of::<TupleHashTableFast>();
+
+const _: () = {
+    assert!(size_of::<TupleHashTableData>() == 112);
+    assert!(core::mem::align_of::<TupleHashTableFast>() <= 8);
+    assert!(TUPLEHASH_ALLOC_SIZE < 128);
+};
+
+#[inline(always)]
+unsafe fn tuplehash_fast(hashtable: TupleHashTable) -> *mut TupleHashTableFast {
+    hashtable
+        .cast::<c_char>()
+        .add(size_of::<TupleHashTableData>())
+        .cast::<TupleHashTableFast>()
+}
+
+/*
+ * PERF: decide whether the table qualifies for the fast path above; see
+ * there.
+ */
+unsafe fn tuplehash_fast_init(
+    fast: *mut TupleHashTableFast,
+    inputDesc: TupleDesc,
+    numCols: c_int,
+    keyColIdx: *const AttrNumber,
+    eqfuncoids: *const Oid,
+    hashfunctions: *const FmgrInfo,
+    hash_iv: uint32,
+) {
+    let mut eq_fast: bool = true;
+    let mut hash_fast: bool = true;
+    let mut maxattno: c_int = 0;
+    let mut off: usize = 0;
+    let mut i: c_int;
+
+    (*fast).hash_fast = false;
+    (*fast).eq_fast = false;
+    (*fast).width = [0; TUPLEHASH_FAST_MAXCOLS];
+    (*fast).off = [0; TUPLEHASH_FAST_MAXCOLS];
+    (*fast).iv = hash_iv.to_ne_bytes();
+
+    if numCols < 1 || numCols as usize > TUPLEHASH_FAST_MAXCOLS {
+        return;
+    }
+
+    i = 0;
+    while i < numCols {
+        let attno: c_int = *keyColIdx.offset(i as isize) as c_int;
+        let att: Form_pg_attribute;
+        let width: uint8;
+        let eqfn: Oid = *eqfuncoids.offset(i as isize);
+        let hashfn: Oid = (*hashfunctions.offset(i as isize)).fn_oid;
+
+        if attno < 1 || attno > (*inputDesc).natts {
+            return;
+        }
+        att = TupleDescAttr(inputDesc, attno - 1);
+        if !(*att).attbyval || (*att).attisdropped {
+            return;
+        }
+        width = match (*att).attlen {
+            2 => 2,
+            4 => 4,
+            8 => 8,
+            _ => return,
+        };
+        eq_fast &= match width {
+            2 => eqfn == F_INT2EQ as Oid,
+            4 => eqfn == F_INT4EQ as Oid || eqfn == F_OIDEQ as Oid,
+            _ => eqfn == F_INT8EQ as Oid,
+        };
+        hash_fast &= match width {
+            2 => hashfn == F_HASHINT2 as Oid,
+            4 => hashfn == F_HASHINT4 as Oid || hashfn == F_HASHOID as Oid,
+            _ => hashfn == F_HASHINT8 as Oid,
+        };
+        (*fast).width[i as usize] = width;
+        maxattno = Max(maxattno, attno);
+        i += 1;
+    }
+    if !eq_fast && !hash_fast {
+        return;
+    }
+
+    /*
+     * The keys' offsets, as slot_deform_heap_tuple computes them without
+     * NULLs.  Only the comparison reads them.
+     */
+    i = 0;
+    while eq_fast && i < maxattno {
+        let a: Form_pg_attribute = TupleDescAttr(inputDesc, i);
+        let mut k: c_int = 0;
+
+        if (*a).attlen <= 0 || off > 248 {
+            eq_fast = false;
+            break;
+        }
+        off = att_align_nominal(off, (*a).attalign);
+        while k < numCols {
+            if *keyColIdx.offset(k as isize) as c_int == i + 1 {
+                (*fast).off[k as usize] = off as uint8;
+            }
+            k += 1;
+        }
+        off += (*a).attlen as usize;
+        i += 1;
+    }
+
+    (*fast).eq_fast = eq_fast;
+    (*fast).hash_fast = hash_fast;
+}
+
+/*
+ * PERF: what hashint2 (width 2), hashint4 or hashoid (width 4) or hashint8
+ * (width 8) returns for the non-NULL Datum d, as an uint32: the first three
+ * hash the value as an uint32 (an int2 sign-extended first, as hashint2
+ * does), hashint8 folds the high half into the low half first.  Also used
+ * by nodeHash.rs and nodeHashjoin.rs.
+ */
+#[inline(always)]
+pub(crate) unsafe fn fast_int_hash(width: uint8, d: Datum) -> uint32 {
+    if width == 8 {
+        let val: int64 = DatumGetInt64(d);
+        let mut lohalf: uint32 = val as uint32;
+        let hihalf: uint32 = (val >> 32) as uint32;
+
+        lohalf ^= if val >= 0 { hihalf } else { !hihalf };
+        hash_bytes_uint32(lohalf)
+    } else if width == 2 {
+        hash_bytes_uint32(DatumGetInt16(d) as int32 as uint32)
+    } else {
+        /* DatumGetInt32 and DatumGetObjectId keep the same 32 bits */
+        hash_bytes_uint32(DatumGetUInt32(d))
+    }
 }
 
 /*****************************************************************************
@@ -504,7 +700,8 @@ pub unsafe extern "C" fn BuildTupleHashTable(
 
     oldcontext = MemoryContextSwitchTo(metacxt);
 
-    hashtable = palloc_object::<TupleHashTableData>();
+    /* PERF: with the fast-path state after it; see TupleHashTableFast */
+    hashtable = palloc(TUPLEHASH_ALLOC_SIZE).cast::<TupleHashTableData>();
 
     (*hashtable).numCols = numCols;
     (*hashtable).keyColIdx = keyColIdx;
@@ -528,6 +725,17 @@ pub unsafe extern "C" fn BuildTupleHashTable(
     if use_variable_hash_iv {
         hash_iv = murmurhash32(ParallelWorkerNumber as uint32);
     }
+
+    /* PERF: see TupleHashTableFast */
+    tuplehash_fast_init(
+        tuplehash_fast(hashtable),
+        inputDesc,
+        numCols,
+        keyColIdx,
+        eqfuncoids,
+        hashfunctions,
+        hash_iv,
+    );
 
     (*hashtable).hashtab = tuplehash_create(metacxt, nbuckets, hashtable.cast::<c_void>());
 
@@ -803,13 +1011,51 @@ pub unsafe extern "C" fn FindTupleHashEntry(
  * Also, the caller must select an appropriate memory context for running
  * the hash functions.
  */
+/* static inline in the C; PERF: kept inline now that it has the fast path */
+#[inline(always)]
 unsafe fn TupleHashTableHash_internal(tb: *mut tuplehash_hash, tuple: MinimalTuple) -> uint32 {
     let hashtable: TupleHashTable = (*tb).private_data as TupleHashTable;
     let hashkey: uint32;
     let slot: *mut TupleTableSlot;
     let mut isnull: bool = false;
 
-    if tuple.is_null() {
+    if tuple.is_null()
+        && (*tuplehash_fast(hashtable)).hash_fast
+        && (*hashtable).in_hash_expr == (*hashtable).tab_hash_expr
+    {
+        /* PERF: tab_hash_expr computed directly; see TupleHashTableFast */
+        let fast: *mut TupleHashTableFast = tuplehash_fast(hashtable);
+        let inputslot: *mut TupleTableSlot = (*hashtable).inputslot;
+        let mut h: uint32 = uint32::from_ne_bytes((*fast).iv);
+        let mut i: c_int = 0;
+
+        (*(*hashtable).exprcontext).ecxt_innertuple = inputslot;
+        if (*hashtable).numCols == 1 {
+            /* the loop below for one column, without the loop */
+            let d: Datum =
+                slot_getattr(inputslot, *(*hashtable).keyColIdx as c_int, &raw mut isnull);
+
+            h = pg_rotate_left32(h, 1);
+            if !isnull {
+                h ^= fast_int_hash((*fast).width[0], d);
+            }
+            i = 1;
+        }
+        while i < (*hashtable).numCols {
+            let d: Datum = slot_getattr(
+                inputslot,
+                *(*hashtable).keyColIdx.offset(i as isize) as c_int,
+                &raw mut isnull,
+            );
+
+            h = pg_rotate_left32(h, 1);
+            if !isnull {
+                h ^= fast_int_hash((*fast).width[i as usize], d);
+            }
+            i += 1;
+        }
+        hashkey = h;
+    } else if tuple.is_null() {
         /* Process the current input tuple for the table */
         (*(*hashtable).exprcontext).ecxt_innertuple = (*hashtable).inputslot;
         hashkey = DatumGetUInt32(ExecEvalExpr(
@@ -898,6 +1144,8 @@ unsafe fn LookupTupleHashEntry_internal(
 /*
  * See whether two tuples (presumably of the same hash value) match
  */
+/* PERF: inline into the template's functions, as a C compiler does with it */
+#[inline(always)]
 unsafe fn TupleHashTableMatch(
     tb: *mut tuplehash_hash,
     tuple1: MinimalTuple,
@@ -915,6 +1163,75 @@ unsafe fn TupleHashTableMatch(
      * could be supported too, but is not currently required.
      */
     Assert!(!tuple1.is_null());
+
+    /*
+     * PERF: tab_eq_func computed directly when the stored tuple has the keys
+     * at their fixed offsets; see TupleHashTableFast.
+     */
+    if (*tuplehash_fast(hashtable)).eq_fast
+        && (*hashtable).cur_eq_func == (*hashtable).tab_eq_func
+        && ((*tuple1).t_infomask as c_int & HEAP_HASNULL) == 0
+    {
+        let fast: *mut TupleHashTableFast = tuplehash_fast(hashtable);
+        /* HeapTupleHeaderGetNatts(tuple1), written out for a MinimalTuple */
+        let natts: c_int = (*tuple1).t_infomask2 as c_int & HEAP_NATTS_MASK;
+        let data: *const c_char =
+            (tuple1 as *const c_char).add((*tuple1).t_hoff as usize - MINIMAL_TUPLE_OFFSET);
+        let mut i: c_int = 0;
+
+        Assert!(tuple2.is_null());
+        if (*hashtable).numCols == 1 {
+            /* the loop below for one column, without the loop */
+            let attno: c_int = *(*hashtable).keyColIdx as c_int;
+            let mut isnull: bool = false;
+            let d: Datum;
+            let p: *const c_char = data.add((*fast).off[0] as usize);
+
+            if attno <= natts {
+                d = slot_getattr((*hashtable).inputslot, attno, &raw mut isnull);
+                if isnull {
+                    /* a NULL key is distinct from the stored value */
+                    return 1;
+                }
+                return match (*fast).width[0] {
+                    2 => DatumGetInt16(d) != p.cast::<int16>().read(),
+                    4 => DatumGetInt32(d) != p.cast::<int32>().read(),
+                    _ => DatumGetInt64(d) != p.cast::<int64>().read(),
+                } as c_int;
+            }
+            /* a tuple missing the attribute: 19.0's path */
+            i = -1;
+        }
+        while i >= 0 && i < (*hashtable).numCols {
+            let attno: c_int = *(*hashtable).keyColIdx.offset(i as isize) as c_int;
+            let mut isnull: bool = false;
+            let d: Datum;
+            let p: *const c_char;
+
+            if attno > natts {
+                /* a tuple missing the attribute: 19.0's path */
+                break;
+            }
+            d = slot_getattr((*hashtable).inputslot, attno, &raw mut isnull);
+            if isnull {
+                /* a NULL key is distinct from the stored value */
+                return 1;
+            }
+            p = data.add((*fast).off[i as usize] as usize);
+            if match (*fast).width[i as usize] {
+                2 => DatumGetInt16(d) != p.cast::<int16>().read(),
+                4 => DatumGetInt32(d) != p.cast::<int32>().read(),
+                _ => DatumGetInt64(d) != p.cast::<int64>().read(),
+            } {
+                return 1;
+            }
+            i += 1;
+        }
+        if i == (*hashtable).numCols {
+            return 0;
+        }
+    }
+
     slot1 = (*hashtable).tableslot;
     ExecStoreMinimalTuple(tuple1, slot1, false);
     Assert!(tuple2.is_null());

@@ -830,3 +830,73 @@ pub unsafe fn memcpy_small(dst: *mut c_void, src: *const c_void, n: usize) {
         *dst = *src;
     }
 }
+
+/// PERF: memcmp(a, b, n) == 0 for strings that are usually a few bytes long
+/// (the data of a short char(n) or text being compared for equality).  Not
+/// a twin of anything in c.h: a shared helper for callers that 19.0 writes
+/// as memcmp(a, b, n) == 0 or != 0, which only ask whether the bytes are
+/// equal.  Up to 16 bytes are compared as two overlapping unaligned loads
+/// of one power-of-two width from each side, which together cover exactly
+/// bytes 0 to n-1 and read nothing outside a[0..n) and b[0..n); the strings
+/// are equal iff both pairs of loads are equal.  Longer strings still call
+/// memcmp().
+#[inline(always)]
+pub unsafe fn memeq_small(a: *const c_void, b: *const c_void, n: usize) -> bool {
+    use core::ptr::read_unaligned as rd;
+    let a = a as *const u8;
+    let b = b as *const u8;
+    if n >= 8 {
+        if n <= 16 {
+            (rd(a as *const u64) ^ rd(b as *const u64))
+                | (rd(a.add(n - 8) as *const u64) ^ rd(b.add(n - 8) as *const u64))
+                == 0
+        } else {
+            crate::libc::memcmp(a as *const c_void, b as *const c_void, n) == 0
+        }
+    } else if n >= 4 {
+        (rd(a as *const u32) ^ rd(b as *const u32))
+            | (rd(a.add(n - 4) as *const u32) ^ rd(b.add(n - 4) as *const u32))
+            == 0
+    } else if n >= 2 {
+        (rd(a as *const u16) ^ rd(b as *const u16))
+            | (rd(a.add(n - 2) as *const u16) ^ rd(b.add(n - 2) as *const u16))
+            == 0
+    } else if n == 1 {
+        *a == *b
+    } else {
+        true
+    }
+}
+
+/// PERF: the length of s[0..len) without its trailing spaces, as
+/// bpchartruelen() (varchar.c) computes it with a loop that tests one byte
+/// at a time from the end.  Not a twin of anything in c.h: a shared helper
+/// for char(n) comparisons in utils/adt and the executor.  Eight bytes are
+/// tested at a time from the end, as a little-endian word, while all of
+/// them are spaces; the first word that is not all spaces gives the
+/// position of its last non-space byte (its highest nonzero byte after an
+/// XOR with eight spaces), which is where the byte loop would stop.  Fewer
+/// than eight bytes left are tested one by one, as in 19.0.  A len of zero
+/// or less is returned as is, as the C loop does.
+#[inline(always)]
+pub unsafe fn bpchar_truelen_fast(s: *const c_char, len: c_int) -> c_int {
+    const SPACES: u64 = 0x2020_2020_2020_2020;
+    let mut i: isize = len as isize;
+
+    while i >= 8 {
+        let w: u64 = u64::from_le(core::ptr::read_unaligned(s.offset(i - 8) as *const u64));
+        let x: u64 = w ^ SPACES;
+
+        if x != 0 {
+            return (i - (x.leading_zeros() / 8) as isize) as c_int;
+        }
+        i -= 8;
+    }
+    while i > 0 {
+        if *s.offset(i - 1) != b' ' as c_char {
+            break;
+        }
+        i -= 1;
+    }
+    i as c_int
+}

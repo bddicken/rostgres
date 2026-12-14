@@ -21,6 +21,8 @@ use core::ptr::null_mut;
 use pg_sys::libc::{memcmp, memcpy, memset, strlen};
 use pg_sys::*;
 
+use crate::varlena::{PG_GETARG_TEXT_PP_fast, pg_newlocale_from_collation_cached};
+
 pg_check_decl!(bpcharin(_));
 pg_check_decl!(bpcharout(_));
 pg_check_decl!(bpcharrecv(_));
@@ -716,25 +718,31 @@ pub unsafe extern "C" fn varchartypmodout(fcinfo: FunctionCallInfo) -> Datum {
 /* "True" length (not counting trailing blanks) of a BpChar */
 #[inline(always)]
 unsafe fn bcTruelen(arg: *mut BpChar) -> c_int {
-    bpchartruelen(VARDATA_ANY(arg), VARSIZE_ANY_EXHDR(arg) as c_int)
+    /* PERF: bpchartruelen() in 19.0; see pg_sys's bpchar_truelen_fast() */
+    bpchar_truelen_fast(VARDATA_ANY(arg), VARSIZE_ANY_EXHDR(arg) as c_int)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpchartruelen(s: *mut c_char, len: c_int) -> c_int {
-    let mut i: c_int;
-
     /*
      * Note that we rely on the assumption that ' ' is a singleton unit on
      * every supported multibyte server encoding.
      */
-    i = len.wrapping_sub(1);
-    while i >= 0 {
-        if *s.offset(i as isize) != b' ' as c_char {
-            break;
-        }
-        i -= 1;
-    }
-    i + 1
+    /*
+     * PERF: 19.0 tests one byte at a time from the end here; see pg_sys's
+     * bpchar_truelen_fast(), which returns the same length.
+     */
+    bpchar_truelen_fast(s, len)
+}
+
+/*
+ * PERF: PG_GETARG_BPCHAR_PP() (pg_detoast_datum_packed()) without the call
+ * when the argument is a plain or short-header varlena, which that function
+ * returns unchanged; see varlena.rs's DatumGetTextPP_fast().
+ */
+#[inline(always)]
+unsafe fn PG_GETARG_BPCHAR_PP_fast(fcinfo: FunctionCallInfo, n: usize) -> *mut BpChar {
+    PG_GETARG_TEXT_PP_fast(fcinfo, n) as *mut BpChar
 }
 
 #[unsafe(no_mangle)]
@@ -788,8 +796,8 @@ unsafe fn check_collation_set(collid: Oid) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpchareq(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let result: bool;
@@ -801,7 +809,8 @@ pub unsafe extern "C" fn bpchareq(fcinfo: FunctionCallInfo) -> Datum {
     len1 = bcTruelen(arg1);
     len2 = bcTruelen(arg2);
 
-    mylocale = pg_newlocale_from_collation(collid);
+    /* PERF: pg_newlocale_from_collation() in 19.0; see varlena.rs */
+    mylocale = pg_newlocale_from_collation_cached(collid);
 
     if (*mylocale).deterministic {
         /*
@@ -811,11 +820,12 @@ pub unsafe extern "C" fn bpchareq(fcinfo: FunctionCallInfo) -> Datum {
         if len1 != len2 {
             result = false;
         } else {
-            result = memcmp(
+            /* PERF: memcmp(...) == 0 in 19.0; see pg_sys's memeq_small() */
+            result = memeq_small(
                 VARDATA_ANY(arg1) as *const c_void,
                 VARDATA_ANY(arg2) as *const c_void,
                 len1 as usize,
-            ) == 0;
+            );
         }
     } else {
         result = varstr_cmp(VARDATA_ANY(arg1), len1, VARDATA_ANY(arg2), len2, collid) == 0;
@@ -829,8 +839,8 @@ pub unsafe extern "C" fn bpchareq(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpcharne(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let result: bool;
@@ -842,7 +852,8 @@ pub unsafe extern "C" fn bpcharne(fcinfo: FunctionCallInfo) -> Datum {
     len1 = bcTruelen(arg1);
     len2 = bcTruelen(arg2);
 
-    mylocale = pg_newlocale_from_collation(collid);
+    /* PERF: pg_newlocale_from_collation() in 19.0; see varlena.rs */
+    mylocale = pg_newlocale_from_collation_cached(collid);
 
     if (*mylocale).deterministic {
         /*
@@ -852,11 +863,12 @@ pub unsafe extern "C" fn bpcharne(fcinfo: FunctionCallInfo) -> Datum {
         if len1 != len2 {
             result = true;
         } else {
-            result = memcmp(
+            /* PERF: memcmp(...) != 0 in 19.0; see pg_sys's memeq_small() */
+            result = !memeq_small(
                 VARDATA_ANY(arg1) as *const c_void,
                 VARDATA_ANY(arg2) as *const c_void,
                 len1 as usize,
-            ) != 0;
+            );
         }
     } else {
         result = varstr_cmp(VARDATA_ANY(arg1), len1, VARDATA_ANY(arg2), len2, collid) != 0;
@@ -870,8 +882,8 @@ pub unsafe extern "C" fn bpcharne(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpcharlt(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let cmp: c_int;
@@ -895,8 +907,8 @@ pub unsafe extern "C" fn bpcharlt(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpcharle(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let cmp: c_int;
@@ -920,8 +932,8 @@ pub unsafe extern "C" fn bpcharle(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpchargt(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let cmp: c_int;
@@ -945,8 +957,8 @@ pub unsafe extern "C" fn bpchargt(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpcharge(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let cmp: c_int;
@@ -970,8 +982,8 @@ pub unsafe extern "C" fn bpcharge(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bpcharcmp(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
-    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 1);
+    let arg1: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
+    let arg2: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 1);
     let len1: c_int;
     let len2: c_int;
     let cmp: c_int;
@@ -1061,7 +1073,7 @@ pub unsafe extern "C" fn bpchar_smaller(fcinfo: FunctionCallInfo) -> Datum {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hashbpchar(fcinfo: FunctionCallInfo) -> Datum {
     pg_func!(hashbpchar);
-    let key: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
+    let key: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
     let collid: Oid = PG_GET_COLLATION(fcinfo);
     let keydata: *mut c_char;
     let keylen: c_int;
@@ -1080,7 +1092,8 @@ pub unsafe extern "C" fn hashbpchar(fcinfo: FunctionCallInfo) -> Datum {
     keydata = VARDATA_ANY(key);
     keylen = bcTruelen(key);
 
-    mylocale = pg_newlocale_from_collation(collid);
+    /* PERF: pg_newlocale_from_collation() in 19.0; see varlena.rs */
+    mylocale = pg_newlocale_from_collation_cached(collid);
 
     if (*mylocale).deterministic {
         result = hash_any(keydata as *const c_uchar, keylen);
@@ -1124,7 +1137,7 @@ pub unsafe extern "C" fn hashbpchar(fcinfo: FunctionCallInfo) -> Datum {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hashbpcharextended(fcinfo: FunctionCallInfo) -> Datum {
     pg_func!(hashbpcharextended);
-    let key: *mut BpChar = PG_GETARG_BPCHAR_PP(fcinfo, 0);
+    let key: *mut BpChar = PG_GETARG_BPCHAR_PP_fast(fcinfo, 0);
     let collid: Oid = PG_GET_COLLATION(fcinfo);
     let keydata: *mut c_char;
     let keylen: c_int;
@@ -1143,7 +1156,8 @@ pub unsafe extern "C" fn hashbpcharextended(fcinfo: FunctionCallInfo) -> Datum {
     keydata = VARDATA_ANY(key);
     keylen = bcTruelen(key);
 
-    mylocale = pg_newlocale_from_collation(collid);
+    /* PERF: pg_newlocale_from_collation() in 19.0; see varlena.rs */
+    mylocale = pg_newlocale_from_collation_cached(collid);
 
     if (*mylocale).deterministic {
         result = hash_any_extended(

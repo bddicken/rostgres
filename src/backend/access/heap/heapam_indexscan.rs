@@ -26,6 +26,11 @@ pg_check_decl!(heapam_index_fetch_end(_));
 pg_check_decl!(heap_hot_search_buffer(_, _, _, _, _, _, _));
 pg_check_decl!(heapam_index_fetch_tuple(_, _, _, _, _, _));
 
+unsafe extern "C" {
+    /* storage/lmgr/predicate.rs: static in the C, exported there */
+    static MySerializableXact: *mut SERIALIZABLEXACT;
+}
+
 /* ------------------------------------------------------------------------
  * Index Scan Callbacks for heap AM
  * ------------------------------------------------------------------------
@@ -191,16 +196,30 @@ pub unsafe extern "C" fn heap_hot_search_buffer(
         if !skip {
             /* If it's visible per the snapshot, we must return it */
             valid = HeapTupleSatisfiesVisibility(heapTuple, snapshot, buffer);
-            HeapCheckForSerializableConflictOut(valid, relation, heapTuple, buffer, snapshot);
+
+            /*
+             * PERF: HeapCheckForSerializableConflictOut() and
+             * PredicateLockTID() both return at once, doing nothing, when
+             * MySerializableXact is InvalidSerializableXact (no serializable
+             * transaction): that is their first test (in
+             * CheckForSerializableConflictOutNeeded() and
+             * SerializationNeededForRead()).  The test is made here, before
+             * each call, which saves the calls in the common case.
+             */
+            if MySerializableXact != InvalidSerializableXact {
+                HeapCheckForSerializableConflictOut(valid, relation, heapTuple, buffer, snapshot);
+            }
 
             if valid {
                 ItemPointerSetOffsetNumber(tid, offnum);
-                PredicateLockTID(
-                    relation,
-                    &raw mut (*heapTuple).t_self,
-                    snapshot,
-                    HeapTupleHeaderGetXmin((*heapTuple).t_data),
-                );
+                if MySerializableXact != InvalidSerializableXact {
+                    PredicateLockTID(
+                        relation,
+                        &raw mut (*heapTuple).t_self,
+                        snapshot,
+                        HeapTupleHeaderGetXmin((*heapTuple).t_data),
+                    );
+                }
                 if !all_dead.is_null() {
                     *all_dead = false;
                 }

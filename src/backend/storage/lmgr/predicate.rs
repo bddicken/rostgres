@@ -682,6 +682,12 @@ static mut LocalPredicateLockHash: *mut HTAB = null_mut();
  * for quick reference. Also, remember if we have written anything that could
  * cause a rw-conflict.
  */
+/*
+ * PERF: exported (static in the C), so that heapam_indexscan.rs can skip its
+ * calls into this file with the very test they begin with; nothing outside
+ * this file writes it.
+ */
+#[unsafe(no_mangle)]
 static mut MySerializableXact: *mut SERIALIZABLEXACT = InvalidSerializableXact;
 static mut MyXactDidWrite: bool = false;
 
@@ -3022,6 +3028,24 @@ pub unsafe extern "C" fn PredicateLockTID(
     snapshot: Snapshot,
     tuple_xid: TransactionId,
 ) {
+    /*
+     * PERF: the first test of SerializationNeededForRead(), which has no side
+     * effect, made here without a stack frame; the body, which makes it
+     * again, is PredicateLockTID_impl().
+     */
+    if MySerializableXact == InvalidSerializableXact {
+        return;
+    }
+    PredicateLockTID_impl(relation, tid, snapshot, tuple_xid)
+}
+
+#[inline(never)]
+unsafe fn PredicateLockTID_impl(
+    relation: Relation,
+    tid: *const ItemPointerData,
+    snapshot: Snapshot,
+    tuple_xid: TransactionId,
+) {
     /* uninitialized in the C */
     let mut tag: PREDICATELOCKTARGETTAG = zeroed();
 
@@ -4476,6 +4500,22 @@ pub unsafe extern "C" fn CheckForSerializableConflictOutNeeded(
     relation: Relation,
     snapshot: Snapshot,
 ) -> bool {
+    /*
+     * PERF: the first test of SerializationNeededForRead(), which has no side
+     * effect, made here without a stack frame; the body, which makes it
+     * again, is CheckForSerializableConflictOutNeeded_impl().
+     */
+    if MySerializableXact == InvalidSerializableXact {
+        return false;
+    }
+    CheckForSerializableConflictOutNeeded_impl(relation, snapshot)
+}
+
+#[inline(never)]
+unsafe fn CheckForSerializableConflictOutNeeded_impl(
+    relation: Relation,
+    snapshot: Snapshot,
+) -> bool {
     pg_func!(CheckForSerializableConflictOutNeeded);
     if !SerializationNeededForRead(relation, snapshot) {
         return false;
@@ -4512,6 +4552,23 @@ pub unsafe extern "C" fn CheckForSerializableConflictOutNeeded(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn CheckForSerializableConflictOut(
+    relation: Relation,
+    xid: TransactionId,
+    snapshot: Snapshot,
+) {
+    /*
+     * PERF: the first test of SerializationNeededForRead(), which has no side
+     * effect, made here without a stack frame; the body, which makes it
+     * again, is CheckForSerializableConflictOut_impl().
+     */
+    if MySerializableXact == InvalidSerializableXact {
+        return;
+    }
+    CheckForSerializableConflictOut_impl(relation, xid, snapshot)
+}
+
+#[inline(never)]
+unsafe fn CheckForSerializableConflictOut_impl(
     relation: Relation,
     xid: TransactionId,
     snapshot: Snapshot,
@@ -4863,6 +4920,23 @@ unsafe fn CheckTargetForConflictsIn(targettag: *mut PREDICATELOCKTARGETTAG) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn CheckForSerializableConflictIn(
+    relation: Relation,
+    tid: *const ItemPointerData,
+    blkno: BlockNumber,
+) {
+    /*
+     * PERF: the first test of SerializationNeededForWrite(), which has no side
+     * effect, made here without a stack frame; the body, which makes it
+     * again, is CheckForSerializableConflictIn_impl().
+     */
+    if MySerializableXact == InvalidSerializableXact {
+        return;
+    }
+    CheckForSerializableConflictIn_impl(relation, tid, blkno)
+}
+
+#[inline(never)]
+unsafe fn CheckForSerializableConflictIn_impl(
     relation: Relation,
     tid: *const ItemPointerData,
     blkno: BlockNumber,

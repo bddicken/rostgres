@@ -40,6 +40,7 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 | `oltp.sh` | instructions retired by one backend on a fixed script of short statements: pgbench's select-only and TPC-B statements, prepared or simple protocol, and `sqlbench.py`'s two scripts. The measure for the OLTP path (below). |
 | `tpch.py` | TPC-H: the 22 queries on a database larger than `shared_buffers`, on both servers in turn; median per query, B relative to A, and whether both returned the same rows. `tpch.py icount` gives instructions retired per query instead, for when the machine is busy. See "TPC-H" below. |
 | `tpcc.py` | TPC-C: the five transactions in their standard mix, 30 warehouses (3.1 GB), driven by pgbench with 4 clients, on both servers in turn; transactions per second and B relative to A, with the specification's consistency conditions checked after every run. See "TPC-C" below. |
+| `races.py` | draws the animated pictures of the top-level README from one label's result files: one SVG per benchmark in `races/`, a ball for each server. Run it again after a new measurement, and update the README's table to match. |
 | `suite.sh` | `sqlbench.py`, `pgbench.sh`, `tpch.py` and `tpcc.py` one after the other on an idle machine, one server at a time, results into `results/`. About 25 minutes. |
 
 Run the comparisons on an otherwise idle machine. A difference under about

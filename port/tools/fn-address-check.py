@@ -224,7 +224,7 @@ def interp_entries(source_root):
     m = re.search(r"^static EEO_FUSIONS\b[^=]*=\s*\[(.*?)^\];", text, re.M | re.S)
     if not m:
         fail(f"no EEO_FUSIONS in {INTERP}")
-    for n, args in re.findall(r"fuse([234])::<([^>]*)>\(\)", strip_comments(m.group(1))):
+    for n, args in re.findall(r"fuse([1234])::<([^>]*)>\(\)", strip_comments(m.group(1))):
         args = ", ".join(a.strip() for a in args.split(","))
         entries.append((f"fuse{n}::<{args}>", f"EEO_FUSED{n}::<{args}>"))
     nf = re.search(r"const EEO_NFUSIONS: usize = (\d+);", text)

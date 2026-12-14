@@ -431,7 +431,18 @@ pub unsafe extern "C" fn index_deform_tuple(
 
     tp = (tup as *mut c_char).wrapping_add(IndexInfoFindDataOffset((*tup).t_info));
 
-    index_deform_tuple_internal(
+    /* PERF: see index_deform_tuple_fast */
+    if index_deform_tuple_fast(
+        tupleDescriptor,
+        values,
+        isnull,
+        tp,
+        IndexTupleHasNulls(tup) as c_int,
+    ) {
+        return;
+    }
+
+    index_deform_tuple_slow(
         tupleDescriptor,
         values,
         isnull,
@@ -439,6 +450,59 @@ pub unsafe extern "C" fn index_deform_tuple(
         bp,
         IndexTupleHasNulls(tup) as c_int,
     );
+}
+
+/*
+ * PERF: the case of index_deform_tuple_internal in which the tuple has no
+ * NULLs and every attribute has a cached offset (all fixed width, as in an
+ * index on integer columns).  19.0 handles it in the first loop of the
+ * function, which then runs to the end and finds nothing left to do (attnum
+ * == natts == firstNullAttr); this is that loop alone, small enough to be
+ * inlined into callers without the register saves the whole function needs.
+ * Returns false, having done nothing, in every other case.
+ */
+#[inline(always)]
+unsafe fn index_deform_tuple_fast(
+    tupleDescriptor: TupleDesc,
+    values: *mut Datum,
+    isnull: *mut bool,
+    tp: *mut c_char,
+    hasnulls: c_int,
+) -> bool {
+    let natts: c_int = (*tupleDescriptor).natts;
+    let cattrs: *const CompactAttribute =
+        (&raw const (*tupleDescriptor).compact_attrs).cast::<CompactAttribute>();
+
+    if hasnulls != 0 || natts > (*tupleDescriptor).firstNonCachedOffsetAttr {
+        return false;
+    }
+
+    /* Assert to protect callers who allocate fixed-size arrays */
+    Assert!(natts <= INDEX_MAX_KEYS);
+
+    let mut off: uint32 = 0;
+    let mut attnum: usize = 0;
+    while attnum < natts as usize {
+        let cattr: *const CompactAttribute = cattrs.add(attnum);
+
+        /* #ifdef USE_ASSERT_CHECKING: verify attcacheoff, as the C's loop does */
+        if ASSERT_CHECKING {
+            off = att_nominal_alignby(off as usize, (*cattr).attalignby as usize) as uint32;
+            Assert!(off == (*cattr).attcacheoff as uint32);
+            off = off.wrapping_add((*cattr).attlen as uint32);
+        }
+
+        *isnull.add(attnum) = false;
+        *values.add(attnum) = fetch_att_noerr(
+            tp.wrapping_offset((*cattr).attcacheoff as isize),
+            (*cattr).attbyval,
+            (*cattr).attlen as c_int,
+        );
+        attnum += 1;
+    }
+    let _ = off;
+
+    true
 }
 
 /*
@@ -450,6 +514,27 @@ pub unsafe extern "C" fn index_deform_tuple(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn index_deform_tuple_internal(
+    tupleDescriptor: TupleDesc,
+    values: *mut Datum,
+    isnull: *mut bool,
+    tp: *mut c_char,
+    bp: *mut uint8,
+    hasnulls: c_int,
+) {
+    /* PERF: see index_deform_tuple_fast */
+    if index_deform_tuple_fast(tupleDescriptor, values, isnull, tp, hasnulls) {
+        return;
+    }
+
+    index_deform_tuple_slow(tupleDescriptor, values, isnull, tp, bp, hasnulls);
+}
+
+/*
+ * The body of 19.0's index_deform_tuple_internal, for the cases
+ * index_deform_tuple_fast does not take.
+ */
+#[inline(never)]
+unsafe fn index_deform_tuple_slow(
     tupleDescriptor: TupleDesc,
     values: *mut Datum,
     isnull: *mut bool,

@@ -304,25 +304,61 @@ pub unsafe extern "C" fn heap_compute_data_size_ext(
     isnull: *const bool,
     allow_huge: bool,
 ) -> Size {
+    let mut hasnull: bool = false;
+
+    compute_data_size_inline(tupleDesc, values, isnull, allow_huge, &raw mut hasnull)
+}
+
+/*
+ * PERF: the body of heap_compute_data_size_ext, inlined into the functions
+ * that form tuples, and telling them as well whether any attribute is NULL.
+ * 19.0's heap_form_tuple and heap_form_minimal_tuple scan isnull[] for a
+ * NULL first and call heap_compute_data_size next, which reads isnull[] a
+ * second time; *hasnull is set here exactly when that first scan would have
+ * found a NULL (nothing between the two can raise an error or change
+ * isnull[]).  Fixed-width attributes, which can be neither packable nor
+ * expanded, are tested for first; they take the third branch of the C,
+ * TYPEALIGN then an overflow-checked add of attlen, as below.  The order of
+ * the attributes, the arithmetic and the error are those of the C.
+ */
+#[inline(always)]
+unsafe fn compute_data_size_inline(
+    tupleDesc: TupleDesc,
+    values: *const Datum,
+    isnull: *const bool,
+    allow_huge: bool,
+    hasnull: *mut bool,
+) -> Size {
+    /* the error below reports the C's function */
     pg_func!(heap_compute_data_size_ext);
     let mut data_length: Size = 0;
     let numberOfAttributes: c_int = (*tupleDesc).natts;
 
-    let mut i: c_int = 0;
-    while i < numberOfAttributes {
+    let mut i: usize = 0;
+    while i < numberOfAttributes as usize {
         let val: Datum;
-        let atti: *mut CompactAttribute;
-        let mut ovfl: bool = false; /* uninitialized in the C */
+        let atti: *const CompactAttribute;
+        let attlen: int16;
+        let ovfl: bool;
 
-        if *isnull.offset(i as isize) {
+        if *isnull.add(i) {
+            *hasnull = true;
             i += 1;
             continue;
         }
 
-        val = *values.offset(i as isize);
-        atti = TupleDescCompactAttr(tupleDesc, i);
+        val = *values.add(i);
+        atti = TupleDescCompactAttr(tupleDesc, i as c_int);
+        attlen = (*atti).attlen;
 
-        if COMPACT_ATTR_IS_PACKABLE(atti) && VARATT_CAN_MAKE_SHORT(DatumGetPointer(val)) {
+        if attlen > 0 {
+            /*
+             * att_datum_alignby with attlen != -1, then
+             * att_addlength_datum_overflow with attlen > 0
+             */
+            data_length = TYPEALIGN((*atti).attalignby as usize, data_length);
+            ovfl = pg_add_size_overflow(data_length, attlen as Size, &raw mut data_length);
+        } else if COMPACT_ATTR_IS_PACKABLE(atti) && VARATT_CAN_MAKE_SHORT(DatumGetPointer(val)) {
             /*
              * we're anticipating converting to a short varlena header, so
              * adjust length and don't count any alignment
@@ -332,7 +368,7 @@ pub unsafe extern "C" fn heap_compute_data_size_ext(
                 VARATT_CONVERTED_SHORT_SIZE(DatumGetPointer(val)),
                 &raw mut data_length,
             );
-        } else if (*atti).attlen == -1 && VARATT_IS_EXTERNAL_EXPANDED(DatumGetPointer(val)) {
+        } else if attlen == -1 && VARATT_IS_EXTERNAL_EXPANDED(DatumGetPointer(val)) {
             /*
              * we want to flatten the expanded value so that the constructed
              * tuple doesn't depend on it
@@ -344,14 +380,16 @@ pub unsafe extern "C" fn heap_compute_data_size_ext(
                 &raw mut data_length,
             );
         } else {
+            let mut o: bool = false; /* uninitialized in the C */
+
             data_length = att_datum_alignby(
                 data_length,
                 (*atti).attalignby as usize,
-                (*atti).attlen as c_int,
+                attlen as c_int,
                 val,
             );
-            data_length =
-                att_addlength_datum_overflow(data_length, (*atti).attlen, val, &raw mut ovfl);
+            data_length = att_addlength_datum_overflow(data_length, attlen, val, &raw mut o);
+            ovfl = o;
         }
 
         /*
@@ -489,6 +527,219 @@ unsafe fn fill_val(
 }
 
 /*
+ * PERF: zero the alignment padding between the end of the previous datum
+ * and the aligned start of the next, [from, to).  19.0 has the whole tuple
+ * zeroed by palloc0 before heap_fill_tuple writes into it; the forming
+ * functions below allocate with palloc and zero only what the fill does not
+ * write: the header, these gaps, and (see fill_tuple_data) any remainder.
+ * A gap is shorter than the largest alignment, 8 bytes (typalign_to_alignby
+ * gives 1, 2, 4 or 8); anything longer is left to memset.
+ */
+#[inline(always)]
+unsafe fn zero_gap(from: *mut c_char, to: *mut c_char) {
+    let gap: usize = to.addr().wrapping_sub(from.addr());
+
+    if gap == 0 {
+        return;
+    }
+    if unlikely(gap >= 8) {
+        memset(from as *mut c_void, 0, gap);
+        return;
+    }
+
+    let mut p: *mut c_char = from;
+
+    if gap & 1 != 0 {
+        *p = 0;
+        p = p.wrapping_add(1);
+    }
+    if gap & 2 != 0 {
+        p.cast::<uint16>().write_unaligned(0);
+        p = p.wrapping_add(2);
+    }
+    if gap & 4 != 0 {
+        p.cast::<uint32>().write_unaligned(0);
+    }
+}
+
+/*
+ * PERF: zero 'len' bytes at 'p', for the header of a tuple being formed.
+ * 'len' is at least 'min', a constant, so the stores for the first 'min'
+ * bytes are emitted inline rather than through memset; the rest, if any,
+ * goes to memset.
+ */
+#[inline(always)]
+unsafe fn zero_header(p: *mut c_char, len: usize, min: usize) {
+    let mut i: usize = 0;
+
+    Assert!(len >= min);
+    while i + 8 <= min {
+        p.wrapping_add(i).cast::<uint64>().write_unaligned(0);
+        i += 8;
+    }
+    while i < min {
+        *p.wrapping_add(i) = 0;
+        i += 1;
+    }
+    if unlikely(len > min) {
+        memset(p.wrapping_add(min) as *mut c_void, 0, len - min);
+    }
+}
+
+/*
+ * PERF: heap_fill_tuple's loop over fill_val, for memory that has not been
+ * zeroed.  It writes the same bytes as 19.0's fill_val does into zeroed
+ * memory, and zeroes the bytes fill_val leaves untouched: the alignment
+ * padding before an aligned datum (zero_gap), the area an expanded object is
+ * flattened into (EOH_flatten_into may rely on it being zeroed, as it is in
+ * 19.0), and whatever lies between the last datum and 'end' (nothing, when
+ * the size came from heap_compute_data_size, as it always does in 19.0).
+ * Every byte of the null bitmap is written, as fill_val writes each byte as
+ * it reaches it (0, then the bits of the non-null attributes).
+ *
+ * BITMAP is fill_val's `bit != NULL`: without a bitmap, isnull[] is not
+ * read and every attribute is stored, as in the C.  ZEROED says the caller
+ * zeroed the area, as heap_fill_tuple's callers must: then the remainder is
+ * left alone (heap_fill_tuple's data_size is only asserted on in 19.0, and
+ * a caller's wrong value must not make us write).  The infomask bits are
+ * collected in a local and stored once.  The test of attbyval comes first,
+ * as in fill_val.
+ */
+#[inline(always)]
+unsafe fn fill_tuple_data<const BITMAP: bool, const ZEROED: bool>(
+    tupleDesc: TupleDesc,
+    values: *const Datum,
+    isnull: *const bool,
+    mut data: *mut c_char,
+    end: *mut c_char,
+    infomask: *mut uint16,
+    bit: *mut uint8,
+) {
+    /* errors from the helpers below report the C's function */
+    pg_func!(heap_fill_tuple);
+    let numberOfAttributes: usize = (*tupleDesc).natts as usize;
+    let mut flags: c_int = 0;
+    let mut i: usize = 0;
+
+    while i < numberOfAttributes {
+        let att: *const CompactAttribute = TupleDescCompactAttr(tupleDesc, i as c_int);
+        let datum: Datum;
+        let data_length: Size;
+
+        if BITMAP {
+            let bp: *mut uint8 = bit.add(i >> 3);
+
+            if i & 7 == 0 {
+                *bp = 0x0;
+            }
+            if *isnull.add(i) {
+                flags |= HEAP_HASNULL;
+                i += 1;
+                continue;
+            }
+            *bp |= (1 << (i & 7)) as uint8;
+        }
+
+        datum = *values.add(i);
+
+        if (*att).attbyval {
+            /* pass-by-value */
+            let aligned: *mut c_char =
+                data.with_addr(att_nominal_alignby(data.addr(), (*att).attalignby as usize));
+
+            zero_gap(data, aligned);
+            data = aligned;
+            store_att_byval(data, datum, (*att).attlen as c_int);
+            data_length = (*att).attlen as Size;
+        } else if (*att).attlen == -1 {
+            /* varlena */
+            let val: Pointer = DatumGetPointer(datum);
+
+            flags |= HEAP_HASVARWIDTH;
+            if VARATT_IS_EXTERNAL(val) {
+                if VARATT_IS_EXTERNAL_EXPANDED(val) {
+                    /*
+                     * we want to flatten the expanded value so that the
+                     * constructed tuple doesn't depend on it
+                     */
+                    let eoh: *mut ExpandedObjectHeader = DatumGetEOHP(datum);
+                    let aligned: *mut c_char = data
+                        .with_addr(att_nominal_alignby(data.addr(), (*att).attalignby as usize));
+
+                    zero_gap(data, aligned);
+                    data = aligned;
+                    data_length = EOH_get_flat_size(eoh);
+                    memset(data as *mut c_void, 0, data_length);
+                    EOH_flatten_into(eoh, data as *mut c_void, data_length);
+                } else {
+                    flags |= HEAP_HASEXTERNAL;
+                    /* no alignment, since it's short by definition */
+                    data_length = VARSIZE_EXTERNAL(val);
+                    memcpy(data as *mut c_void, val as *const c_void, data_length);
+                }
+            } else if VARATT_IS_SHORT(val) {
+                /* no alignment for short varlenas */
+                data_length = VARSIZE_SHORT(val);
+                memcpy(data as *mut c_void, val as *const c_void, data_length);
+            } else if CompactAttribute::attispackable_raw(att) && VARATT_CAN_MAKE_SHORT(val) {
+                /* convert to short varlena -- no alignment */
+                data_length = VARATT_CONVERTED_SHORT_SIZE(val);
+                SET_VARSIZE_SHORT(data, data_length);
+                memcpy(
+                    data.wrapping_add(1) as *mut c_void,
+                    VARDATA(val) as *const c_void,
+                    data_length.wrapping_sub(1),
+                );
+            } else {
+                /* full 4-byte header varlena */
+                let aligned: *mut c_char =
+                    data.with_addr(att_nominal_alignby(data.addr(), (*att).attalignby as usize));
+
+                zero_gap(data, aligned);
+                data = aligned;
+                data_length = VARSIZE(val);
+                memcpy(data as *mut c_void, val as *const c_void, data_length);
+            }
+        } else if (*att).attlen == -2 {
+            /* cstring ... never needs alignment */
+            flags |= HEAP_HASVARWIDTH;
+            Assert!((*att).attalignby as usize == size_of::<c_char>());
+            data_length = strlen(DatumGetCString(datum)).wrapping_add(1);
+            memcpy(
+                data as *mut c_void,
+                DatumGetPointer(datum) as *const c_void,
+                data_length,
+            );
+        } else {
+            /* fixed-length pass-by-reference */
+            let aligned: *mut c_char =
+                data.with_addr(att_nominal_alignby(data.addr(), (*att).attalignby as usize));
+
+            zero_gap(data, aligned);
+            data = aligned;
+            Assert!((*att).attlen > 0);
+            data_length = (*att).attlen as Size;
+            memcpy(
+                data as *mut c_void,
+                DatumGetPointer(datum) as *const c_void,
+                data_length,
+            );
+        }
+
+        data = data.wrapping_add(data_length);
+        i += 1;
+    }
+
+    *infomask = ((*infomask as c_int & !(HEAP_HASNULL | HEAP_HASVARWIDTH | HEAP_HASEXTERNAL))
+        | flags) as uint16;
+
+    Assert!(data == end);
+    if !ZEROED && unlikely(data < end) {
+        memset(data as *mut c_void, 0, end.addr() - data.addr());
+    }
+}
+
+/*
  * heap_fill_tuple
  *		Load data portion of a tuple from values/isnull arrays
  *
@@ -523,6 +774,22 @@ pub unsafe extern "C" fn heap_fill_tuple(
         /* just to keep compiler quiet */
         bitP = null_mut();
         bitmask = 0;
+    }
+
+    /*
+     * PERF: with both arrays given, which is every caller in core, the loop
+     * is fill_tuple_data's, specialised for the presence of a bitmap.  It
+     * writes the same bytes into the caller's zeroed area.
+     */
+    if likely(!values.is_null() && !isnull.is_null()) {
+        let end: *mut c_char = data.wrapping_add(data_size);
+
+        if !bit.is_null() {
+            fill_tuple_data::<true, true>(tupleDesc, values, isnull, data, end, infomask, bit);
+        } else {
+            fill_tuple_data::<false, true>(tupleDesc, values, isnull, data, end, infomask, bit);
+        }
+        return;
     }
 
     *infomask =
@@ -1223,7 +1490,6 @@ pub unsafe extern "C" fn heap_form_tuple(
     let hoff: c_int;
     let mut hasnull: bool = false;
     let numberOfAttributes: c_int = (*tupleDescriptor).natts;
-    let mut i: c_int;
 
     if numberOfAttributes > MaxTupleAttributeNumber {
         ereport!(
@@ -1238,16 +1504,11 @@ pub unsafe extern "C" fn heap_form_tuple(
     }
 
     /*
-     * Check for nulls
+     * Check for nulls and determine the size of the data area.
+     *
+     * PERF: one pass where 19.0 makes two (compute_data_size_inline).
      */
-    i = 0;
-    while i < numberOfAttributes {
-        if *isnull.offset(i as isize) {
-            hasnull = true;
-            break;
-        }
-        i += 1;
-    }
+    data_len = compute_data_size_inline(tupleDescriptor, values, isnull, false, &raw mut hasnull);
 
     /*
      * Determine total space needed
@@ -1261,15 +1522,23 @@ pub unsafe extern "C" fn heap_form_tuple(
     len = MAXALIGN(len); /* align user data safely */
     hoff = len as c_int;
 
-    data_len = heap_compute_data_size(tupleDescriptor, values, isnull);
-
     len = len.wrapping_add(data_len);
 
     /*
-     * Allocate and zero the space needed.  Note that the tuple body and
-     * HeapTupleData management structure are allocated in one chunk.
+     * Allocate the space needed.  Note that the tuple body and HeapTupleData
+     * management structure are allocated in one chunk.
+     *
+     * PERF: 19.0 allocates with palloc0.  As in heap_form_minimal_tuple, the
+     * same size is allocated with palloc, the HeapTupleData and the header
+     * up to t_hoff are zeroed, and fill_tuple_data writes every byte of the
+     * data area.
      */
-    tuple = palloc0(HEAPTUPLESIZE.wrapping_add(len)) as HeapTuple;
+    tuple = palloc(HEAPTUPLESIZE.wrapping_add(len)) as HeapTuple;
+    zero_header(
+        tuple as *mut c_char,
+        HEAPTUPLESIZE.wrapping_add(hoff as usize),
+        HEAPTUPLESIZE + MAXALIGN(offset_of!(HeapTupleHeaderData, t_bits)),
+    );
     td = (tuple as *mut c_char).wrapping_add(HEAPTUPLESIZE) as HeapTupleHeader;
     (*tuple).t_data = td;
 
@@ -1297,19 +1566,35 @@ pub unsafe extern "C" fn heap_form_tuple(
 
     heap_tuple_set_datum(td, tupleDescriptor, len as uint32);
 
-    heap_fill_tuple(
-        tupleDescriptor,
-        values,
-        isnull,
-        (td as *mut c_char).wrapping_add(hoff as usize),
-        data_len,
-        &raw mut (*td).t_infomask,
+    {
+        let data: *mut c_char = (td as *mut c_char).wrapping_add(hoff as usize);
+        let end: *mut c_char = data.wrapping_add(data_len);
+        let infomask: *mut uint16 = &raw mut (*td).t_infomask;
+
         if hasnull {
-            (&raw mut (*td).t_bits).cast::<uint8>()
+            let bit: *mut uint8 = (&raw mut (*td).t_bits).cast::<uint8>();
+
+            fill_tuple_data::<true, false>(
+                tupleDescriptor,
+                values,
+                isnull,
+                data,
+                end,
+                infomask,
+                bit,
+            );
         } else {
-            null_mut()
-        },
-    );
+            fill_tuple_data::<false, false>(
+                tupleDescriptor,
+                values,
+                isnull,
+                data,
+                end,
+                infomask,
+                null_mut(),
+            );
+        }
+    }
 
     tuple
 }
@@ -2408,7 +2693,6 @@ pub unsafe extern "C" fn heap_form_minimal_tuple(
     let hoff: c_int;
     let mut hasnull: bool = false;
     let numberOfAttributes: c_int = (*tupleDescriptor).natts;
-    let mut i: c_int;
 
     Assert!(extra == MAXALIGN(extra));
 
@@ -2425,16 +2709,11 @@ pub unsafe extern "C" fn heap_form_minimal_tuple(
     }
 
     /*
-     * Check for nulls
+     * Check for nulls and determine the size of the data area.
+     *
+     * PERF: one pass where 19.0 makes two (compute_data_size_inline).
      */
-    i = 0;
-    while i < numberOfAttributes {
-        if *isnull.offset(i as isize) {
-            hasnull = true;
-            break;
-        }
-        i += 1;
-    }
+    data_len = compute_data_size_inline(tupleDescriptor, values, isnull, false, &raw mut hasnull);
 
     /*
      * Determine total space needed
@@ -2448,38 +2727,65 @@ pub unsafe extern "C" fn heap_form_minimal_tuple(
     len = MAXALIGN(len); /* align user data safely */
     hoff = len as c_int;
 
-    data_len = heap_compute_data_size(tupleDescriptor, values, isnull);
-
     len = len.wrapping_add(data_len);
 
     /*
-     * Allocate and zero the space needed.
+     * Allocate the space needed.
+     *
+     * PERF: 19.0 allocates with palloc0 and lets heap_fill_tuple write into
+     * the zeroed memory.  Here the same size is allocated with palloc and
+     * every byte is written once: 'extra' and the header (fields, bitmap and
+     * padding up to t_hoff) are zeroed, and fill_tuple_data writes the data
+     * area including its padding.  The result is byte for byte the C's.
      */
-    mem = palloc0(len.wrapping_add(extra)) as *mut c_char;
+    mem = palloc(len.wrapping_add(extra)) as *mut c_char;
+    if unlikely(extra != 0) {
+        memset(mem as *mut c_void, 0, extra);
+    }
     tuple = mem.wrapping_add(extra) as MinimalTuple;
+    zero_header(
+        tuple as *mut c_char,
+        hoff as usize,
+        MAXALIGN(SizeofMinimalTupleHeader),
+    );
 
     /*
      * And fill in the information.
      */
     (*tuple).t_len = len as uint32;
-    /* HeapTupleHeaderSetNatts(tuple, numberOfAttributes), written out: */
-    (*tuple).t_infomask2 =
-        (((*tuple).t_infomask2 as c_int & !HEAP_NATTS_MASK) | numberOfAttributes) as uint16;
+    /* HeapTupleHeaderSetNatts(tuple, numberOfAttributes) on a zeroed field */
+    (*tuple).t_infomask2 = numberOfAttributes as uint16;
     (*tuple).t_hoff = (hoff as Size).wrapping_add(MINIMAL_TUPLE_OFFSET) as uint8;
 
-    heap_fill_tuple(
-        tupleDescriptor,
-        values,
-        isnull,
-        (tuple as *mut c_char).wrapping_add(hoff as usize),
-        data_len,
-        &raw mut (*tuple).t_infomask,
+    {
+        let data: *mut c_char = (tuple as *mut c_char).wrapping_add(hoff as usize);
+        let end: *mut c_char = data.wrapping_add(data_len);
+        let infomask: *mut uint16 = &raw mut (*tuple).t_infomask;
+
         if hasnull {
-            (&raw mut (*tuple).t_bits).cast::<uint8>()
+            let bit: *mut uint8 = (&raw mut (*tuple).t_bits).cast::<uint8>();
+
+            fill_tuple_data::<true, false>(
+                tupleDescriptor,
+                values,
+                isnull,
+                data,
+                end,
+                infomask,
+                bit,
+            );
         } else {
-            null_mut()
-        },
-    );
+            fill_tuple_data::<false, false>(
+                tupleDescriptor,
+                values,
+                isnull,
+                data,
+                end,
+                infomask,
+                null_mut(),
+            );
+        }
+    }
 
     tuple
 }

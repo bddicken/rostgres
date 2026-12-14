@@ -382,7 +382,14 @@ unsafe extern "C" fn tts_heap_getsomeattrs(slot: *mut TupleTableSlot, natts: c_i
 
     Assert!(!TTS_EMPTY(slot));
 
-    slot_deform_heap_tuple(slot, (*hslot).tuple, &raw mut (*hslot).off, natts, false);
+    slot_deform_heap_tuple(
+        slot,
+        (*hslot).tuple,
+        &raw mut (*hslot).off,
+        natts,
+        false,
+        false,
+    );
 }
 
 unsafe extern "C" fn tts_heap_getsysattr(
@@ -584,7 +591,14 @@ unsafe extern "C" fn tts_minimal_getsomeattrs(slot: *mut TupleTableSlot, natts: 
 
     Assert!(!TTS_EMPTY(slot));
 
-    slot_deform_heap_tuple(slot, (*mslot).tuple, &raw mut (*mslot).off, natts, true);
+    slot_deform_heap_tuple(
+        slot,
+        (*mslot).tuple,
+        &raw mut (*mslot).off,
+        natts,
+        true,
+        true,
+    );
 }
 
 /*
@@ -797,6 +811,7 @@ unsafe extern "C" fn tts_buffer_heap_getsomeattrs(slot: *mut TupleTableSlot, nat
         (*bslot).base.tuple,
         &raw mut (*bslot).base.off,
         natts,
+        false,
         false,
     );
 }
@@ -1108,6 +1123,7 @@ unsafe fn slot_deform_heap_tuple(
     offp: *mut uint32,
     reqnatts: c_int,
     support_cstring: bool,
+    cstring_out_of_line: bool,
 ) {
     let cattrs: *mut CompactAttribute;
     let mut cattr: *mut CompactAttribute;
@@ -1127,6 +1143,49 @@ unsafe fn slot_deform_heap_tuple(
     Assert!((*tupleDesc).firstNonCachedOffsetAttr >= 0);
 
     isnull = (*slot).tts_isnull;
+
+    /*
+     * PERF: the tuple has no NULLs and every requested attribute has a cached
+     * offset and is present in the tuple (or guaranteed to be).  19.0 gets
+     * there through the code below: its guaranteed-attribute loop and then
+     * its cached-offset loop, both of which read each attribute at
+     * tp + attcacheoff with fetch_att_noerr (for a guaranteed attribute
+     * attbyval is known to be true), set isnull to false, and leave 'off'
+     * just past the last attribute read, attcacheoff + attlen; no other loop
+     * has anything left to do, no missing attribute is fetched.  This is
+     * the same work without the set-up the general case needs.  If nothing
+     * is requested beyond tts_nvalid, 19.0 leaves *offp as it is and sets
+     * tts_nvalid to reqnatts, as this does.
+     */
+    if !HeapTupleHasNulls(tuple)
+        && reqnatts <= (*tupleDesc).firstNonCachedOffsetAttr
+        && (reqnatts <= (*slot).tts_first_nonguaranteed || reqnatts <= HeapTupleHeaderGetNatts(tup))
+    {
+        let cattrs: *const CompactAttribute =
+            (&raw const (*tupleDesc).compact_attrs).cast::<CompactAttribute>();
+        let values: *mut Datum = (*slot).tts_values;
+        let tp: *const c_char =
+            (tup as *const c_char).add(MAXALIGN(offset_of!(HeapTupleHeaderData, t_bits)));
+        let mut attnum: usize = (*slot).tts_nvalid as usize;
+        let mut off: uint32 = *offp;
+
+        Assert!(tp == (tup as *const c_char).add((*tup).t_hoff as usize));
+
+        while attnum < reqnatts as usize {
+            let cattr: *const CompactAttribute = cattrs.add(attnum);
+            let attlen: c_int = (*cattr).attlen as c_int;
+
+            *isnull.add(attnum) = false;
+            off = (*cattr).attcacheoff as uint32;
+            *values.add(attnum) = fetch_att_noerr(tp.add(off as usize), (*cattr).attbyval, attlen);
+            off = off.wrapping_add(attlen as uint32);
+            attnum += 1;
+        }
+
+        (*slot).tts_nvalid = reqnatts as AttrNumber;
+        *offp = off;
+        return;
+    }
 
     /*
      * Some callers may form and deform tuples prior to NOT NULL constraints
@@ -1290,17 +1349,25 @@ unsafe fn slot_deform_heap_tuple(
             cattr = cattrs.add(attnum);
             attlen = (*cattr).attlen as c_int;
 
+            /* PERF: see slot_deform_minimal_cstring */
+            if support_cstring && cstring_out_of_line && attlen == -2 {
+                (*slot).tts_nvalid = attnum as AttrNumber;
+                *offp = off;
+                slot_deform_minimal_cstring(slot, tuple, offp, reqnatts);
+                return;
+            }
+
             /*
              * Only emit the cstring-related code in align_fetch_then_add() when
              * cstring support is needed.  We assume support_cstring will be
              * passed as a const to allow the compiler to eliminate this branch.
              */
-            if !support_cstring {
+            if !support_cstring || cstring_out_of_line {
                 pg_assume!(attlen > 0 || attlen == -1);
             }
 
             /* align 'off', fetch the datum, and increment off beyond the datum */
-            *values.add(attnum) = align_fetch_then_add(
+            *values.add(attnum) = deform_fetch_then_add(
                 tp,
                 &raw mut off,
                 (*cattr).attbyval,
@@ -1327,13 +1394,21 @@ unsafe fn slot_deform_heap_tuple(
             cattr = cattrs.add(attnum);
             attlen = (*cattr).attlen as c_int;
 
+            /* PERF: see slot_deform_minimal_cstring */
+            if support_cstring && cstring_out_of_line && attlen == -2 {
+                (*slot).tts_nvalid = attnum as AttrNumber;
+                *offp = off;
+                slot_deform_minimal_cstring(slot, tuple, offp, reqnatts);
+                return;
+            }
+
             /* As above, only emit cstring code when needed. */
-            if !support_cstring {
+            if !support_cstring || cstring_out_of_line {
                 pg_assume!(attlen > 0 || attlen == -1);
             }
 
             /* align 'off', fetch the datum, and increment off beyond the datum */
-            *values.add(attnum) = align_fetch_then_add(
+            *values.add(attnum) = deform_fetch_then_add(
                 tp,
                 &raw mut off,
                 (*cattr).attbyval,
@@ -1368,6 +1443,98 @@ unsafe fn slot_deform_heap_tuple(
 
     /* Save current offset for next execution */
     *offp = off;
+}
+
+/*
+ * PERF: a cstring attribute in a minimal tuple.  19.0 inlines the cstring
+ * case (a call to strlen) into tts_minimal_getsomeattrs, and that call makes
+ * the whole function save and restore its registers on every call, for a
+ * case that only tuples of a few internal paths have.  Here the inlined loops
+ * stop at a cstring attribute and hand over to this out-of-line copy of the
+ * deforming code, which handles cstrings in place.  It resumes where the loop
+ * stopped, as an incremental call does: tts_nvalid is the attribute reached
+ * and *offp its unaligned offset, both as they would be had a previous call
+ * stopped just before it (an attribute of length -2 lies past every cached
+ * offset and every guaranteed attribute, so the resumed call takes *offp).
+ * The values, the isnull array and the offset left in *offp are those of a
+ * single 19.0 call.
+ */
+#[inline(never)]
+#[cold]
+unsafe fn slot_deform_minimal_cstring(
+    slot: *mut TupleTableSlot,
+    tuple: HeapTuple,
+    offp: *mut uint32,
+    reqnatts: c_int,
+) {
+    slot_deform_heap_tuple(slot, tuple, offp, reqnatts, true, false);
+}
+
+/*
+ * PERF: align_fetch_then_add (access/tupmacs.h) for slot_deform_heap_tuple,
+ * with the varlena case first and its header byte read once.  19.0 tests
+ * VARATT_IS_SHORT at 'off', aligns 'off' if it is not short, and then calls
+ * VARSIZE_ANY at the (perhaps new) offset, which reads the same byte again
+ * and tests it for VARATT_IS_1B_E and VARATT_IS_1B.  When the datum is short
+ * 'off' does not move, so VARSIZE_ANY sees the byte already tested: it is
+ * VARSIZE_EXTERNAL for a 1B_E header and VARSIZE_1B for any other 1B one,
+ * which is what is computed here.  The other cases are the C's, as in
+ * align_fetch_then_add.
+ */
+#[inline(always)]
+unsafe fn deform_fetch_then_add(
+    tupptr: *const c_char,
+    off: *mut uint32,
+    attbyval: bool,
+    attlen: c_int,
+    attalignby: uint8,
+) -> Datum {
+    if attlen == -1 {
+        let p: *const c_char = tupptr.add(*off as usize);
+        let size: Size;
+
+        if VARATT_IS_SHORT(p) {
+            size = if VARATT_IS_1B_E(p) {
+                VARSIZE_EXTERNAL(p)
+            } else {
+                VARSIZE_1B(p) as Size
+            };
+            *off = (*off as usize).wrapping_add(size) as uint32;
+            return PointerGetDatum(p);
+        }
+        *off = TYPEALIGN(attalignby as usize, *off as usize) as uint32;
+
+        let p: *const c_char = tupptr.add(*off as usize);
+
+        *off = (*off as usize).wrapping_add(VARSIZE_ANY(p)) as uint32;
+        PointerGetDatum(p)
+    } else if attlen > 0 {
+        let offset_ptr: *const c_char;
+
+        *off = TYPEALIGN(attalignby as usize, *off as usize) as uint32;
+        offset_ptr = tupptr.add(*off as usize);
+        *off = (*off).wrapping_add(attlen as uint32);
+        if attbyval {
+            return match attlen {
+                4 => Int32GetDatum(*(offset_ptr as *const int32)),
+                2 => Int16GetDatum(*(offset_ptr as *const int16)),
+                1 => CharGetDatum(*offset_ptr),
+                _ => {
+                    Assert!(attlen as usize == size_of::<int64>());
+                    Int64GetDatum(*(offset_ptr as *const int64))
+                }
+            };
+        }
+        PointerGetDatum(offset_ptr)
+    } else {
+        Assert!(attlen == -2);
+        *off = TYPEALIGN(attalignby as usize, *off as usize) as uint32;
+
+        let p: *const c_char = tupptr.add(*off as usize);
+
+        *off = (*off as usize).wrapping_add(strlen(p).wrapping_add(1)) as uint32;
+        PointerGetDatum(p)
+    }
 }
 
 #[unsafe(no_mangle)]

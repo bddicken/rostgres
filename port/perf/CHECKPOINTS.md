@@ -89,4 +89,5 @@ sequential scan, B-tree comparisons, JSON. Details and the full table are in
   jump on x86-64 macOS and Linux. Not yet run on x86-64 hardware.
 - Checks: gate passed on 71f13eca27. On the build without assertions (thin
   LTO): regression replay identical, behavior suite 157 of 157, upstream
-  tests 355 passed, 0 failed, 35 skipped. Linux check: see the next entry.
+  tests 355 passed, 0 failed, 35 skipped. Linux check passed on 71f13eca27
+  (assert build, so without LTO; the function-address check ran there).

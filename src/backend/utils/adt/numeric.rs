@@ -928,6 +928,129 @@ fn NUMERIC_CAN_BE_SHORT(scale: c_int, weight: c_int) -> bool {
 }
 
 /*
+ * PERF: a stack buffer for one numeric argument, see numeric_arg_local().
+ * A short-header (1-byte) varlena is at most 0x7F bytes long, header
+ * included, so its 4-byte-header form is at most 4 + 126 bytes.
+ */
+#[repr(C, align(8))]
+struct NumericArgBuf(MaybeUninit<[u8; 136]>);
+
+impl NumericArgBuf {
+    #[inline(always)]
+    const fn new() -> Self {
+        NumericArgBuf(MaybeUninit::uninit())
+    }
+}
+
+/*
+ * PERF: numeric_arg_local() -
+ *
+ *	PG_GETARG_NUMERIC() for a function that neither returns its argument
+ *	nor keeps a pointer to it past its return.  19.0's PG_GETARG_NUMERIC()
+ *	is pg_detoast_datum(), which for a short-header inline datum (nearly
+ *	every numeric read from a table) pallocs VARSIZE_ANY_EXHDR + 4 bytes and
+ *	copies the datum there with a 4-byte header (heap_tuple_untoast_attr ->
+ *	detoast_attr, the VARATT_IS_SHORT branch).  This builds exactly the same
+ *	bytes in the caller's stack buffer instead: no palloc, no function
+ *	calls.  A 4-byte-header uncompressed datum is returned as is, as
+ *	pg_detoast_datum() does; compressed and external datums still go
+ *	through pg_detoast_datum().  The copy only lives as long as the
+ *	caller's frame, which is why the caller must not let it escape.
+ */
+#[inline(always)]
+unsafe fn numeric_arg_local(
+    fcinfo: FunctionCallInfo,
+    n: usize,
+    buf: *mut NumericArgBuf,
+) -> Numeric {
+    let datum: *mut varlena = DatumGetPointer(PG_GETARG_DATUM(fcinfo, n)) as *mut varlena;
+
+    if VARATT_IS_4B_U(datum) {
+        return datum as Numeric;
+    }
+    if VARATT_IS_1B(datum) && !VARATT_IS_1B_E(datum) {
+        /* detoast_attr(): data_size = VARSIZE_SHORT(attr) - VARHDRSZ_SHORT */
+        let data_size: Size = (VARSIZE_1B(datum) as Size).wrapping_sub(VARHDRSZ_SHORT);
+        let dst: *mut u8 = buf as *mut u8;
+
+        SET_VARSIZE(dst, data_size.wrapping_add(VARHDRSZ as Size));
+        core::ptr::copy_nonoverlapping(
+            (datum as *const u8).add(VARHDRSZ_SHORT),
+            dst.add(VARHDRSZ as usize),
+            data_size,
+        );
+        return dst as Numeric;
+    }
+    pg_detoast_datum(datum) as Numeric
+}
+
+/*
+ * PERF: numeric_arg_escape() -
+ *
+ *	For a function that returns its argument: if numeric_arg_local() put
+ *	the argument in the stack buffer, return a palloc'd copy of it, the
+ *	same bytes in an allocation of the same size as 19.0's detoasted copy;
+ *	otherwise the pointer itself, as 19.0 returns it.
+ */
+#[inline(always)]
+unsafe fn numeric_arg_escape(num: Numeric, buf: *mut NumericArgBuf) -> Numeric {
+    if num as *mut u8 == buf as *mut u8 {
+        duplicate_numeric(num)
+    } else {
+        num
+    }
+}
+
+/*
+ * PERF: PG_FREE_IF_COPY() for an argument fetched by numeric_arg_local().
+ * 19.0 pfrees the detoasted copy here; a copy in the stack buffer needs no
+ * freeing.
+ */
+#[inline(always)]
+unsafe fn numeric_arg_free(
+    fcinfo: FunctionCallInfo,
+    num: Numeric,
+    n: usize,
+    buf: *mut NumericArgBuf,
+) {
+    if num as *mut u8 != buf as *mut u8 {
+        PG_FREE_IF_COPY(fcinfo, num, n);
+    }
+}
+
+/*
+ * PERF: scratch digit buffers.
+ *
+ * 19.0's add_abs(), sub_abs(), mul_var_short() and div_var_int() palloc a
+ * digit buffer for their result; numeric_add/sub/mul/div then copy the
+ * digits into the result Numeric (make_result_safe) and pfree the buffer
+ * (free_var).  When the caller passes a scratch buffer on its stack that is
+ * large enough, these functions put the digits there instead and leave
+ * result->buf NULL, so that free_var() has nothing to free: the digits,
+ * weight, sign and dscale computed are the same, only where the digits live
+ * differs.  The caller must be done with the var before its frame ends.
+ */
+const NUMERIC_SCRATCH_DIGITS: usize = 64;
+
+#[inline(always)]
+unsafe fn scratch_digitbuf_alloc(
+    ndigits: c_int,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
+) -> *mut NumericDigit {
+    if ndigits <= slen {
+        sbuf
+    } else {
+        digitbuf_alloc(ndigits)
+    }
+}
+
+#[inline(always)]
+fn scratch_buf_owner(res_buf: *mut NumericDigit, sbuf: *mut NumericDigit) -> *mut NumericDigit {
+    if res_buf == sbuf { null_mut() } else { res_buf }
+}
+
+/*
  * The C declares the file's static functions here, before their
  * definitions.  Rust needs no forward declarations.
  */
@@ -1130,7 +1253,8 @@ pub unsafe extern "C" fn numeric_in(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_out(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut x: NumericVar = zeroed(); /* uninitialized in the C */
     let str: *mut c_char;
 
@@ -1482,7 +1606,8 @@ pub unsafe extern "C" fn numeric_recv(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_send(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut x: NumericVar = zeroed(); /* uninitialized in the C */
     let mut buf = MaybeUninit::<StringInfoData>::uninit();
     let mut i: c_int;
@@ -1568,7 +1693,8 @@ pub unsafe extern "C" fn numeric_support(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let typmod: int32 = PG_GETARG_INT32(fcinfo, 1);
     let new: Numeric;
     let precision: c_int;
@@ -1747,7 +1873,8 @@ pub unsafe extern "C" fn numerictypmodout(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_abs(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let res: Numeric;
 
     /*
@@ -1772,7 +1899,8 @@ pub unsafe extern "C" fn numeric_abs(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_uminus(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let res: Numeric;
 
     /*
@@ -1810,7 +1938,8 @@ pub unsafe extern "C" fn numeric_uminus(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_uplus(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
 
     NumericGetDatum(duplicate_numeric(num) as pg_sys::Numeric)
 }
@@ -1854,7 +1983,8 @@ unsafe fn numeric_sign_internal(num: Numeric) -> c_int {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_sign(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
 
     /*
      * Handle NaN (infinities can be handled normally)
@@ -1889,7 +2019,8 @@ pub unsafe extern "C" fn numeric_sign(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_round(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut scale: int32 = PG_GETARG_INT32(fcinfo, 1);
     let res: Numeric;
     let mut arg: NumericVar = zeroed(); /* uninitialized in the C */
@@ -1943,7 +2074,8 @@ pub unsafe extern "C" fn numeric_round(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_trunc(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut scale: int32 = PG_GETARG_INT32(fcinfo, 1);
     let res: Numeric;
     let mut arg: NumericVar = zeroed(); /* uninitialized in the C */
@@ -1993,7 +2125,8 @@ pub unsafe extern "C" fn numeric_trunc(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_ceil(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let res: Numeric;
     let mut result: NumericVar = zeroed(); /* uninitialized in the C */
 
@@ -2020,7 +2153,8 @@ pub unsafe extern "C" fn numeric_ceil(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_floor(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let res: Numeric;
     let mut result: NumericVar = zeroed(); /* uninitialized in the C */
 
@@ -2869,98 +3003,112 @@ unsafe fn numeric_abbrev_convert_var(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_cmp(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: c_int;
 
     result = cmp_numerics(num1, num2);
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     Int32GetDatum(result)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_eq(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: bool;
 
     result = cmp_numerics(num1, num2) == 0;
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     BoolGetDatum(result)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_ne(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: bool;
 
     result = cmp_numerics(num1, num2) != 0;
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     BoolGetDatum(result)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_gt(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: bool;
 
     result = cmp_numerics(num1, num2) > 0;
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     BoolGetDatum(result)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_ge(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: bool;
 
     result = cmp_numerics(num1, num2) >= 0;
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     BoolGetDatum(result)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_lt(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: bool;
 
     result = cmp_numerics(num1, num2) < 0;
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     BoolGetDatum(result)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_le(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let result: bool;
 
     result = cmp_numerics(num1, num2) <= 0;
 
-    PG_FREE_IF_COPY(fcinfo, num1, 0);
-    PG_FREE_IF_COPY(fcinfo, num2, 1);
+    numeric_arg_free(fcinfo, num1, 0, &raw mut argbuf0);
+    numeric_arg_free(fcinfo, num2, 1, &raw mut argbuf1);
 
     BoolGetDatum(result)
 }
@@ -3154,7 +3302,8 @@ pub unsafe extern "C" fn in_range_numeric_numeric(fcinfo: FunctionCallInfo) -> D
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hash_numeric(fcinfo: FunctionCallInfo) -> Datum {
-    let key: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let key: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let digit_hash: Datum;
     let result: Datum;
     let mut weight: c_int;
@@ -3248,7 +3397,8 @@ pub unsafe extern "C" fn hash_numeric(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hash_numeric_extended(fcinfo: FunctionCallInfo) -> Datum {
-    let key: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let key: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let seed: uint64 = PG_GETARG_INT64(fcinfo, 1) as uint64;
     let digit_hash: Datum;
     let result: Datum;
@@ -3330,8 +3480,10 @@ pub unsafe extern "C" fn hash_numeric_extended(fcinfo: FunctionCallInfo) -> Datu
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_add(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
-    let num2: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 1);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: pg_sys::Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1) as pg_sys::Numeric;
     let res: pg_sys::Numeric;
 
     res = numeric_add_safe(num1, num2, null_mut());
@@ -3393,7 +3545,15 @@ pub unsafe extern "C" fn numeric_add_safe(
     init_var_from_num(num2, &raw mut arg2);
 
     init_var(&raw mut result);
-    add_var(&raw const arg1, &raw const arg2, &raw mut result);
+    /* PERF: the result digits go to a stack buffer, see scratch_digitbuf_alloc() */
+    let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+    add_var_sb(
+        &raw const arg1,
+        &raw const arg2,
+        &raw mut result,
+        scratch.as_mut_ptr(),
+        NUMERIC_SCRATCH_DIGITS as c_int,
+    );
 
     res = make_result_safe(&raw const result, escontext);
 
@@ -3409,8 +3569,10 @@ pub unsafe extern "C" fn numeric_add_safe(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_sub(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
-    let num2: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 1);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: pg_sys::Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1) as pg_sys::Numeric;
     let res: pg_sys::Numeric;
 
     res = numeric_sub_safe(num1, num2, null_mut());
@@ -3472,7 +3634,15 @@ pub unsafe extern "C" fn numeric_sub_safe(
     init_var_from_num(num2, &raw mut arg2);
 
     init_var(&raw mut result);
-    sub_var(&raw const arg1, &raw const arg2, &raw mut result);
+    /* PERF: the result digits go to a stack buffer, see scratch_digitbuf_alloc() */
+    let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+    sub_var_sb(
+        &raw const arg1,
+        &raw const arg2,
+        &raw mut result,
+        scratch.as_mut_ptr(),
+        NUMERIC_SCRATCH_DIGITS as c_int,
+    );
 
     res = make_result_safe(&raw const result, escontext);
 
@@ -3488,8 +3658,10 @@ pub unsafe extern "C" fn numeric_sub_safe(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_mul(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
-    let num2: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 1);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: pg_sys::Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1) as pg_sys::Numeric;
     let res: pg_sys::Numeric;
 
     res = numeric_mul_safe(num1, num2, (*fcinfo).context);
@@ -3604,12 +3776,37 @@ pub unsafe extern "C" fn numeric_mul_safe(
     init_var_from_num(num2, &raw mut arg2);
 
     init_var(&raw mut result);
-    mul_var(
-        &raw const arg1,
-        &raw const arg2,
-        &raw mut result,
-        arg1.dscale.wrapping_add(arg2.dscale),
-    );
+    /*
+     * PERF: mul_var() hands operands with rscale = the sum of their dscales
+     * and a shorter one of one to six digits to mul_var_short(); do the same
+     * here, giving it a stack buffer for the result digits (see
+     * scratch_digitbuf_alloc()).  Every other case is mul_var() as in 19.0.
+     */
+    let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+    {
+        let (short1, short2): (*const NumericVar, *const NumericVar) =
+            if arg1.ndigits > arg2.ndigits {
+                (&raw const arg2, &raw const arg1)
+            } else {
+                (&raw const arg1, &raw const arg2)
+            };
+        if (*short1).ndigits >= 1 && (*short1).ndigits <= 6 {
+            mul_var_short_sb(
+                short1,
+                short2,
+                &raw mut result,
+                scratch.as_mut_ptr(),
+                NUMERIC_SCRATCH_DIGITS as c_int,
+            );
+        } else {
+            mul_var(
+                &raw const arg1,
+                &raw const arg2,
+                &raw mut result,
+                arg1.dscale.wrapping_add(arg2.dscale),
+            );
+        }
+    }
 
     if result.dscale > NUMERIC_DSCALE_MAX {
         round_var(&raw mut result, NUMERIC_DSCALE_MAX);
@@ -3629,8 +3826,10 @@ pub unsafe extern "C" fn numeric_mul_safe(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_div(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
-    let num2: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 1);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: pg_sys::Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1) as pg_sys::Numeric;
     let res: pg_sys::Numeric;
 
     res = numeric_div_safe(num1, num2, null_mut());
@@ -3735,14 +3934,49 @@ pub unsafe extern "C" fn numeric_div_safe(
         /*
          * Do the divide and return the result
          */
-        div_var(
-            &raw const arg1,
-            &raw const arg2,
-            &raw mut result,
-            rscale,
-            true,
-            true,
-        );
+        /*
+         * PERF: div_var() hands a divisor of one or two digits to
+         * div_var_int(); do the same here, giving it a stack buffer for the
+         * result digits (see scratch_digitbuf_alloc()).  The divisor is
+         * nonzero (checked above), as div_var() checks first.
+         */
+        let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+        if arg2.ndigits <= 2 {
+            let mut idivisor: c_int;
+            let mut idivisor_weight: c_int;
+
+            idivisor = *arg2.digits.add(0) as c_int;
+            idivisor_weight = arg2.weight;
+            if arg2.ndigits == 2 {
+                idivisor = idivisor
+                    .wrapping_mul(NBASE)
+                    .wrapping_add(*arg2.digits.add(1) as c_int);
+                idivisor_weight = idivisor_weight.wrapping_sub(1);
+            }
+            if arg2.sign == NUMERIC_NEG {
+                idivisor = idivisor.wrapping_neg();
+            }
+
+            div_var_int_sb(
+                &raw const arg1,
+                idivisor,
+                idivisor_weight,
+                &raw mut result,
+                rscale,
+                true,
+                scratch.as_mut_ptr(),
+                NUMERIC_SCRATCH_DIGITS as c_int,
+            );
+        } else {
+            div_var(
+                &raw const arg1,
+                &raw const arg2,
+                &raw mut result,
+                rscale,
+                true,
+                true,
+            );
+        }
 
         res = make_result_safe(&raw const result, escontext);
 
@@ -3768,8 +4002,10 @@ pub unsafe extern "C" fn numeric_div_safe(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_div_trunc(fcinfo: FunctionCallInfo) -> Datum {
     pg_func!(numeric_div_trunc);
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
     let mut arg1: NumericVar = zeroed(); /* uninitialized in the C */
     let mut arg2: NumericVar = zeroed(); /* uninitialized in the C */
     let mut result: NumericVar = zeroed(); /* uninitialized in the C */
@@ -3873,8 +4109,10 @@ pub unsafe extern "C" fn numeric_div_trunc(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_mod(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
-    let num2: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 1);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: pg_sys::Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1) as pg_sys::Numeric;
     let res: pg_sys::Numeric;
 
     res = numeric_mod_safe(num1, num2, null_mut());
@@ -3959,7 +4197,8 @@ pub unsafe extern "C" fn numeric_mod_safe(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_inc(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut arg: NumericVar = zeroed(); /* uninitialized in the C */
     let res: Numeric;
 
@@ -3991,17 +4230,19 @@ pub unsafe extern "C" fn numeric_inc(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_smaller(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
 
     /*
      * Use cmp_numerics so that this will agree with the comparison operators,
      * particularly as regards comparisons involving NaN.
      */
     if cmp_numerics(num1, num2) < 0 {
-        NumericGetDatum(num1 as pg_sys::Numeric)
+        NumericGetDatum(numeric_arg_escape(num1, &raw mut argbuf0) as pg_sys::Numeric)
     } else {
-        NumericGetDatum(num2 as pg_sys::Numeric)
+        NumericGetDatum(numeric_arg_escape(num2, &raw mut argbuf1) as pg_sys::Numeric)
     }
 }
 
@@ -4012,17 +4253,19 @@ pub unsafe extern "C" fn numeric_smaller(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_larger(fcinfo: FunctionCallInfo) -> Datum {
-    let num1: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
-    let num2: Numeric = PG_GETARG_NUMERIC(fcinfo, 1) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
+    let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num2: Numeric = numeric_arg_local(fcinfo, 1, &raw mut argbuf1);
 
     /*
      * Use cmp_numerics so that this will agree with the comparison operators,
      * particularly as regards comparisons involving NaN.
      */
     if cmp_numerics(num1, num2) > 0 {
-        NumericGetDatum(num1 as pg_sys::Numeric)
+        NumericGetDatum(numeric_arg_escape(num1, &raw mut argbuf0) as pg_sys::Numeric)
     } else {
-        NumericGetDatum(num2 as pg_sys::Numeric)
+        NumericGetDatum(numeric_arg_escape(num2, &raw mut argbuf1) as pg_sys::Numeric)
     }
 }
 
@@ -5023,7 +5266,8 @@ pub unsafe extern "C" fn numeric_int4_safe(num: pg_sys::Numeric, escontext: *mut
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_int4(fcinfo: FunctionCallInfo) -> Datum {
-    let num: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
     let result: int32;
 
     result = numeric_int4_safe(num, (*fcinfo).context);
@@ -5110,7 +5354,8 @@ pub unsafe extern "C" fn numeric_int8_safe(num: pg_sys::Numeric, escontext: *mut
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_int8(fcinfo: FunctionCallInfo) -> Datum {
-    let num: pg_sys::Numeric = PG_GETARG_NUMERIC(fcinfo, 0);
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
     let result: int64;
 
     result = numeric_int8_safe(num, (*fcinfo).context);
@@ -5132,7 +5377,8 @@ pub unsafe extern "C" fn int2_numeric(fcinfo: FunctionCallInfo) -> Datum {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_int2(fcinfo: FunctionCallInfo) -> Datum {
     pg_func!(numeric_int2);
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut x: NumericVar = zeroed(); /* uninitialized in the C */
     let mut val: int64 = 0; /* set by numericvar_to_int64 */
     let result: int16;
@@ -5229,7 +5475,8 @@ pub unsafe extern "C" fn float8_numeric(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_float8(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let tmp: *mut c_char;
     let mut result: Datum = 0; /* uninitialized in the C; DirectInputFunctionCallSafe() sets it */
 
@@ -5269,7 +5516,8 @@ pub unsafe extern "C" fn numeric_float8(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_float8_no_overflow(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let val: c_double;
 
     if NUMERIC_IS_SPECIAL(num) {
@@ -5344,7 +5592,8 @@ pub unsafe extern "C" fn float4_numeric(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_float4(fcinfo: FunctionCallInfo) -> Datum {
-    let num: Numeric = PG_GETARG_NUMERIC(fcinfo, 0) as Numeric;
+    let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+    let num: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let tmp: *mut c_char;
     let mut result: Datum = 0; /* uninitialized in the C; DirectInputFunctionCallSafe() sets it */
 
@@ -5687,7 +5936,8 @@ pub unsafe extern "C" fn numeric_accum(fcinfo: FunctionCallInfo) -> Datum {
     }
 
     if !PG_ARGISNULL(fcinfo, 1) {
-        do_numeric_accum(state, PG_GETARG_NUMERIC(fcinfo, 1) as Numeric);
+        let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+        do_numeric_accum(state, numeric_arg_local(fcinfo, 1, &raw mut argbuf1));
     }
 
     PointerGetDatum(state)
@@ -5800,7 +6050,8 @@ pub unsafe extern "C" fn numeric_avg_accum(fcinfo: FunctionCallInfo) -> Datum {
     }
 
     if !PG_ARGISNULL(fcinfo, 1) {
-        do_numeric_accum(state, PG_GETARG_NUMERIC(fcinfo, 1) as Numeric);
+        let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
+        do_numeric_accum(state, numeric_arg_local(fcinfo, 1, &raw mut argbuf1));
     }
 
     PointerGetDatum(state)
@@ -9227,7 +9478,22 @@ unsafe fn cmp_var_common(
  *	Full version of add functionality on variable level (handling signs).
  *	result might point to one of the operands too without danger.
  */
+/* PERF: the body of add_var() is add_var_sb(), with no scratch buffer. */
 unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut NumericVar) {
+    add_var_sb(var1, var2, result, null_mut(), 0)
+}
+
+/*
+ * PERF: add_var() with an optional scratch digit buffer, see
+ * scratch_digitbuf_alloc().
+ */
+unsafe fn add_var_sb(
+    var1: *const NumericVar,
+    var2: *const NumericVar,
+    result: *mut NumericVar,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
+) {
     /*
      * Decide on the signs of the two variables what to do
      */
@@ -9236,7 +9502,7 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
             /*
              * Both are positive result = +(ABS(var1) + ABS(var2))
              */
-            add_abs(var1, var2, result);
+            add_abs_sb(var1, var2, result, sbuf, slen);
             (*result).sign = NUMERIC_POS;
         } else {
             /*
@@ -9259,7 +9525,7 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = +(ABS(var1) - ABS(var2))
                      * ----------
                      */
-                    sub_abs(var1, var2, result);
+                    sub_abs_sb(var1, var2, result, sbuf, slen);
                     (*result).sign = NUMERIC_POS;
                 }
 
@@ -9269,7 +9535,7 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = -(ABS(var2) - ABS(var1))
                      * ----------
                      */
-                    sub_abs(var2, var1, result);
+                    sub_abs_sb(var2, var1, result, sbuf, slen);
                     (*result).sign = NUMERIC_NEG;
                 }
 
@@ -9301,7 +9567,7 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = -(ABS(var1) - ABS(var2))
                      * ----------
                      */
-                    sub_abs(var1, var2, result);
+                    sub_abs_sb(var1, var2, result, sbuf, slen);
                     (*result).sign = NUMERIC_NEG;
                 }
 
@@ -9311,7 +9577,7 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = +(ABS(var2) - ABS(var1))
                      * ----------
                      */
-                    sub_abs(var2, var1, result);
+                    sub_abs_sb(var2, var1, result, sbuf, slen);
                     (*result).sign = NUMERIC_POS;
                 }
 
@@ -9324,7 +9590,7 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
              * result = -(ABS(var1) + ABS(var2))
              * ----------
              */
-            add_abs(var1, var2, result);
+            add_abs_sb(var1, var2, result, sbuf, slen);
             (*result).sign = NUMERIC_NEG;
         }
     }
@@ -9336,7 +9602,22 @@ unsafe fn add_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
  *	Full version of sub functionality on variable level (handling signs).
  *	result might point to one of the operands too without danger.
  */
+/* PERF: the body of sub_var() is sub_var_sb(), with no scratch buffer. */
 unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut NumericVar) {
+    sub_var_sb(var1, var2, result, null_mut(), 0)
+}
+
+/*
+ * PERF: sub_var() with an optional scratch digit buffer, see
+ * scratch_digitbuf_alloc().
+ */
+unsafe fn sub_var_sb(
+    var1: *const NumericVar,
+    var2: *const NumericVar,
+    result: *mut NumericVar,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
+) {
     /*
      * Decide on the signs of the two variables what to do
      */
@@ -9347,7 +9628,7 @@ unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
              * result = +(ABS(var1) + ABS(var2))
              * ----------
              */
-            add_abs(var1, var2, result);
+            add_abs_sb(var1, var2, result, sbuf, slen);
             (*result).sign = NUMERIC_POS;
         } else {
             /* ----------
@@ -9372,7 +9653,7 @@ unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = +(ABS(var1) - ABS(var2))
                      * ----------
                      */
-                    sub_abs(var1, var2, result);
+                    sub_abs_sb(var1, var2, result, sbuf, slen);
                     (*result).sign = NUMERIC_POS;
                 }
 
@@ -9382,7 +9663,7 @@ unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = -(ABS(var2) - ABS(var1))
                      * ----------
                      */
-                    sub_abs(var2, var1, result);
+                    sub_abs_sb(var2, var1, result, sbuf, slen);
                     (*result).sign = NUMERIC_NEG;
                 }
 
@@ -9414,7 +9695,7 @@ unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = -(ABS(var1) - ABS(var2))
                      * ----------
                      */
-                    sub_abs(var1, var2, result);
+                    sub_abs_sb(var1, var2, result, sbuf, slen);
                     (*result).sign = NUMERIC_NEG;
                 }
 
@@ -9424,7 +9705,7 @@ unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
                      * result = +(ABS(var2) - ABS(var1))
                      * ----------
                      */
-                    sub_abs(var2, var1, result);
+                    sub_abs_sb(var2, var1, result, sbuf, slen);
                     (*result).sign = NUMERIC_POS;
                 }
 
@@ -9437,7 +9718,7 @@ unsafe fn sub_var(var1: *const NumericVar, var2: *const NumericVar, result: *mut
              * result = -(ABS(var1) + ABS(var2))
              * ----------
              */
-            add_abs(var1, var2, result);
+            add_abs_sb(var1, var2, result, sbuf, slen);
             (*result).sign = NUMERIC_NEG;
         }
     }
@@ -9792,7 +10073,22 @@ unsafe fn mul_var(
  *	has at least as many digits as var1, and the exact product var1 * var2 is
  *	requested.
  */
+/* PERF: the body of mul_var_short() is mul_var_short_sb(), with no scratch buffer. */
 unsafe fn mul_var_short(var1: *const NumericVar, var2: *const NumericVar, result: *mut NumericVar) {
+    mul_var_short_sb(var1, var2, result, null_mut(), 0)
+}
+
+/*
+ * PERF: mul_var_short() with an optional scratch digit buffer, see
+ * scratch_digitbuf_alloc().
+ */
+unsafe fn mul_var_short_sb(
+    var1: *const NumericVar,
+    var2: *const NumericVar,
+    result: *mut NumericVar,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
+) {
     let var1ndigits: c_int = (*var1).ndigits;
     let var2ndigits: c_int = (*var2).ndigits;
     let var1digits: *mut NumericDigit = (*var1).digits;
@@ -9826,7 +10122,7 @@ unsafe fn mul_var_short(var1: *const NumericVar, var2: *const NumericVar, result
     res_ndigits = var1ndigits + var2ndigits;
 
     /* Allocate result digit array */
-    res_buf = digitbuf_alloc(res_ndigits + 1);
+    res_buf = scratch_digitbuf_alloc(res_ndigits + 1, sbuf, slen);
     *res_buf.add(0) = 0; /* spare digit for later rounding */
     res_digits = res_buf.add(1);
 
@@ -10205,7 +10501,7 @@ unsafe fn mul_var_short(var1: *const NumericVar, var2: *const NumericVar, result
     /* Store the product in result */
     digitbuf_free((*result).buf);
     (*result).ndigits = res_ndigits;
-    (*result).buf = res_buf;
+    (*result).buf = scratch_buf_owner(res_buf, sbuf);
     (*result).digits = res_digits;
     (*result).weight = res_weight;
     (*result).sign = res_sign;
@@ -10860,6 +11156,7 @@ unsafe fn div_var(
  *	Divide a numeric variable by a 32-bit integer with the specified weight.
  *	The quotient var / (ival * NBASE^ival_weight) is stored in result.
  */
+/* PERF: the body of div_var_int() is div_var_int_sb(), with no scratch buffer. */
 unsafe fn div_var_int(
     var: *const NumericVar,
     ival: c_int,
@@ -10867,6 +11164,24 @@ unsafe fn div_var_int(
     result: *mut NumericVar,
     rscale: c_int,
     round: bool,
+) {
+    div_var_int_sb(var, ival, ival_weight, result, rscale, round, null_mut(), 0)
+}
+
+/*
+ * PERF: div_var_int() with an optional scratch digit buffer, see
+ * scratch_digitbuf_alloc().
+ */
+#[allow(clippy::too_many_arguments)]
+unsafe fn div_var_int_sb(
+    var: *const NumericVar,
+    ival: c_int,
+    ival_weight: c_int,
+    result: *mut NumericVar,
+    rscale: c_int,
+    round: bool,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
 ) {
     pg_func!(div_var_int);
     let var_digits: *mut NumericDigit = (*var).digits;
@@ -10917,7 +11232,7 @@ unsafe fn div_var_int(
         res_ndigits = res_ndigits.wrapping_add(1);
     }
 
-    res_buf = digitbuf_alloc(res_ndigits.wrapping_add(1));
+    res_buf = scratch_digitbuf_alloc(res_ndigits.wrapping_add(1), sbuf, slen);
     *res_buf.add(0) = 0; /* spare digit for later rounding */
     res_digits = res_buf.add(1);
 
@@ -10980,7 +11295,7 @@ unsafe fn div_var_int(
     /* Store the quotient in result */
     digitbuf_free((*result).buf);
     (*result).ndigits = res_ndigits;
-    (*result).buf = res_buf;
+    (*result).buf = scratch_buf_owner(res_buf, sbuf);
     (*result).digits = res_digits;
     (*result).weight = res_weight;
     (*result).sign = res_sign;
@@ -13129,7 +13444,17 @@ unsafe fn cmp_abs_common(
  *	Add the absolute values of two variables into result.
  *	result might point to one of the operands without danger.
  */
-unsafe fn add_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut NumericVar) {
+/*
+ * PERF: 19.0's add_abs(), with an optional scratch digit buffer, see
+ * scratch_digitbuf_alloc().
+ */
+unsafe fn add_abs_sb(
+    var1: *const NumericVar,
+    var2: *const NumericVar,
+    result: *mut NumericVar,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
+) {
     let res_buf: *mut NumericDigit;
     let res_digits: *mut NumericDigit;
     let mut res_ndigits: c_int;
@@ -13163,7 +13488,7 @@ unsafe fn add_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut
         res_ndigits = 1;
     }
 
-    res_buf = digitbuf_alloc(res_ndigits.wrapping_add(1));
+    res_buf = scratch_digitbuf_alloc(res_ndigits.wrapping_add(1), sbuf, slen);
     *res_buf.add(0) = 0; /* spare digit for later rounding */
     res_digits = res_buf.add(1);
 
@@ -13196,7 +13521,7 @@ unsafe fn add_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut
 
     digitbuf_free((*result).buf);
     (*result).ndigits = res_ndigits;
-    (*result).buf = res_buf;
+    (*result).buf = scratch_buf_owner(res_buf, sbuf);
     (*result).digits = res_digits;
     (*result).weight = res_weight;
     (*result).dscale = res_dscale;
@@ -13214,7 +13539,17 @@ unsafe fn add_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut
  *
  *	ABS(var1) MUST BE GREATER OR EQUAL ABS(var2) !!!
  */
-unsafe fn sub_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut NumericVar) {
+/*
+ * PERF: 19.0's sub_abs(), with an optional scratch digit buffer, see
+ * scratch_digitbuf_alloc().
+ */
+unsafe fn sub_abs_sb(
+    var1: *const NumericVar,
+    var2: *const NumericVar,
+    result: *mut NumericVar,
+    sbuf: *mut NumericDigit,
+    slen: c_int,
+) {
     let res_buf: *mut NumericDigit;
     let res_digits: *mut NumericDigit;
     let mut res_ndigits: c_int;
@@ -13248,7 +13583,7 @@ unsafe fn sub_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut
         res_ndigits = 1;
     }
 
-    res_buf = digitbuf_alloc(res_ndigits.wrapping_add(1));
+    res_buf = scratch_digitbuf_alloc(res_ndigits.wrapping_add(1), sbuf, slen);
     *res_buf.add(0) = 0; /* spare digit for later rounding */
     res_digits = res_buf.add(1);
 
@@ -13281,7 +13616,7 @@ unsafe fn sub_abs(var1: *const NumericVar, var2: *const NumericVar, result: *mut
 
     digitbuf_free((*result).buf);
     (*result).ndigits = res_ndigits;
-    (*result).buf = res_buf;
+    (*result).buf = scratch_buf_owner(res_buf, sbuf);
     (*result).digits = res_digits;
     (*result).weight = res_weight;
     (*result).dscale = res_dscale;

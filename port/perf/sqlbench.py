@@ -128,6 +128,17 @@ WORKLOADS = [
     ("multibyte length/substr", "SELECT sum(length(s)), count(substr(s, 30, 10)) FROM m"),
     ("multibyte LIKE", "SELECT count(*) FROM m WHERE s LIKE '%ü€%'"),
     ("multibyte upper/position", "SELECT sum(length(upper(s))), sum(position('語' in s)) FROM m"),
+    ("numeric add/sub", "SELECT sum(d + 1.5 - d) FROM t"),
+    ("numeric mul", "SELECT sum(d * 1.07) FROM t"),
+    ("numeric div", "SELECT sum(d / 3) FROM t"),
+    ("numeric round", "SELECT sum(round(d, 1)) FROM t"),
+    ("numeric sum/avg", "SELECT sum(d), avg(d) FROM t"),
+    ("numeric max", "SELECT max(d), min(d) FROM t"),
+    ("numeric compare filter", "SELECT count(*) FROM t WHERE d > 500.5"),
+    ("numeric to text", "SELECT count(d::text) FROM t"),
+    ("text to numeric", "SELECT sum(c2::numeric) FROM (SELECT (id % 100000)::text || '.25' c2 FROM t) s"),
+    ("numeric large values", "SELECT sum(x * 1.0000001 + x / 7) FROM (SELECT d * 1e40 + 123456789.123456789 x FROM t WHERE id <= 500000) s"),
+    ("numeric mixed int", "SELECT sum(a * d + b) FROM t"),
 ]
 
 # Whole psql scripts, timed by the clock: many short statements, where the

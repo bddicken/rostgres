@@ -1,0 +1,43 @@
+# A host-side test of the byte-scanning routines of the performance work
+# (port/perf/README.md, "x86-check"): compiles them from their source files
+# in the server tree and compares them with byte-by-byte references, on
+# whatever target it is built for.  Run by port/perf/x86-check.sh.
+#
+# Not a member of the server's workspace: it uses std and runs as a program.
+
+[package]
+name = "x86_check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+
+# The server workspace's lints that the included files rely on.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "allow"
+non_snake_case = "allow"
+non_camel_case_types = "allow"
+non_upper_case_globals = "allow"
+
+[lints.clippy]
+missing_safety_doc = "allow"
+bool_comparison = "allow"
+collapsible_else_if = "allow"
+collapsible_if = "allow"
+collapsible_match = "allow"
+manual_range_contains = "allow"
+needless_late_init = "allow"
+needless_return = "allow"
+# the sets of bytes are written as the callers write them
+byte_char_slices = "allow"
+
+[profile.release]
+opt-level = 3
+debug = false
+# Stricter than the server's release profile: an index that underflows in
+# a routine under test stops the run instead of wrapping.
+overflow-checks = true
+panic = "abort"
+
+[workspace]

@@ -31,6 +31,13 @@ use core::ptr::null_mut;
 use pg_sys::libc::{memcmp, memcpy, memset, strchr};
 use pg_sys::*;
 
+/*
+ * PERF: json_lex_skip_chunks(), the chunked scan of json_lex_string.  Its own
+ * file, so that port/perf/x86-check can test it outside the server.
+ */
+mod string_scan;
+use string_scan::json_lex_skip_chunks;
+
 pg_check_decl!(IsValidJsonNumber(_, _));
 pg_check_decl!(makeJsonLexContextCstringLen(_, _, _, _, _));
 pg_check_decl!(makeJsonLexContextIncremental(_, _, _));
@@ -2422,23 +2429,8 @@ unsafe fn json_lex_string(lex: *mut JsonLexContext) -> JsonParseErrorType {
              * Skip to the first byte that requires special handling, so we
              * can batch calls to jsonapi_appendBinaryStringInfo.
              */
-            /* (end - sizeof(Vector8) may point before the input, as in the C) */
-            /*
-             * PERF: 19.0 calls pg_lfind8 twice and pg_lfind8_le once per
-             * chunk, each loading the same sizeof(Vector8) bytes and stopping
-             * at the first hit.  Load the chunk once and test all three; the
-             * loop stops at the same chunk, so p ends at the same place.
-             */
-            while p < end.wrapping_sub(size_of::<Vector8>()) {
-                let mut chunk: Vector8 = core::mem::zeroed();
-
-                vector8_load(&raw mut chunk, p.cast::<uint8>());
-                if vector8_has(chunk, b'\\') | vector8_has(chunk, b'"') | vector8_has_le(chunk, 31)
-                {
-                    break;
-                }
-                p = p.add(size_of::<Vector8>());
-            }
+            /* PERF: see string_scan.rs */
+            p = json_lex_skip_chunks(p, end);
 
             while p < end {
                 if *p == b'\\' as c_char || *p == b'"' as c_char {

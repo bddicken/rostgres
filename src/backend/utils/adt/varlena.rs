@@ -195,6 +195,8 @@ struct SplitTextOutputData {
     astate: *mut ArrayBuildState,
     tupstore: *mut Tuplestorestate,
     tupdesc: TupleDesc,
+    /* PERF: set by split_text_direct_array(), see there; 0 if not used */
+    direct: Datum,
 }
 
 /*
@@ -4410,6 +4412,11 @@ pub unsafe extern "C" fn text_to_array(fcinfo: FunctionCallInfo) -> Datum {
         PG_RETURN_NULL!(fcinfo);
     }
 
+    /* PERF: the array built by split_text_direct_array() */
+    if (*tstate.as_mut_ptr()).direct != 0 {
+        return (*tstate.as_mut_ptr()).direct;
+    }
+
     if (*tstate.as_mut_ptr()).astate.is_null() {
         return PointerGetDatum(construct_empty_array(TEXTOID as Oid));
     }
@@ -4441,6 +4448,7 @@ pub unsafe extern "C" fn text_to_table(fcinfo: FunctionCallInfo) -> Datum {
     let mut tstate = MaybeUninit::<SplitTextOutputData>::uninit();
 
     (*tstate.as_mut_ptr()).astate = null_mut();
+    (*tstate.as_mut_ptr()).direct = 0;
     InitMaterializedSRF(fcinfo, MAT_SRF_USE_EXPECTED_DESC as uint32);
     (*tstate.as_mut_ptr()).tupstore = (*rsi).setResult;
     (*tstate.as_mut_ptr()).tupdesc = (*rsi).setDesc;
@@ -4528,6 +4536,16 @@ unsafe fn split_text(fcinfo: FunctionCallInfo, tstate: *mut SplitTextOutputData)
         text_position_setup(inputstring, fldsep, collation, state.as_mut_ptr());
 
         start_ptr = VARDATA_ANY(inputstring);
+
+        /* PERF: see split_text_direct_array() */
+        if (*tstate).tupstore.is_null()
+            && null_string.is_null()
+            && inputstring_len <= SPLIT_TEXT_DIRECT_MAX_LEN
+        {
+            (*tstate).direct = split_text_direct_array(inputstring, start_ptr, state.as_mut_ptr());
+            text_position_cleanup(state.as_mut_ptr());
+            return true;
+        }
 
         /*
          * PERF: 19.0 builds each field with cstring_to_text_with_len(), a
@@ -4618,6 +4636,112 @@ unsafe fn split_text(fcinfo: FunctionCallInfo, tstate: *mut SplitTextOutputData)
     }
 
     true
+}
+
+/*
+ * PERF: split_text_direct_array() -
+ *
+ *	string_to_array() with a non-empty separator and no null string, for an
+ *	input of at most SPLIT_TEXT_DIRECT_MAX_LEN bytes.  19.0 builds a text
+ *	datum for each field, copies it into an ArrayBuildState (accumArrayResult
+ *	in its own memory context) and has makeArrayResult() call
+ *	construct_md_array(), which copies each element into the result.  The
+ *	fields found are the same: the same text_position_next() calls, with
+ *	CHECK_FOR_INTERRUPTS() before each, as in split_text().  The result is
+ *	the array construct_md_array() makes from them, built in one step: no
+ *	element is NULL, so dataoffset is 0 and the data start at
+ *	ARR_OVERHEAD_NONULLS(1); ndim 1, element type text, dims[0] the number
+ *	of fields, lower bound 1; each element is a 4-byte-header text (as
+ *	cstring_to_text_with_len() makes it; PG_DETOAST_DATUM leaves it as is)
+ *	padded to text's 'i' alignment, the padding zero (palloc0, as in
+ *	construct_md_array()), in CurrentMemoryContext as makeArrayResult()
+ *	puts it.  At least one field is always found, so the result is never
+ *	the empty array.
+ *
+ *	The length bound keeps every error of 19.0's path out of reach: with
+ *	at most 16 MB of input there are at most 16M + 1 fields, so neither
+ *	accumArrayResult()'s Datum array (which fails at 64M elements) nor the
+ *	array size (at most about 4 bytes per input byte) nor MaxArraySize can
+ *	be exceeded on either path.  Longer inputs take 19.0's path.
+ */
+const SPLIT_TEXT_DIRECT_MAX_LEN: c_int = 16 * 1024 * 1024;
+
+unsafe fn split_text_direct_array(
+    inputstring: *mut text,
+    mut start_ptr: *mut c_char,
+    state: *mut TextPositionState,
+) -> Datum {
+    const NLOCAL: usize = 64;
+    let mut local = MaybeUninit::<[[u32; 2]; NLOCAL]>::uninit();
+    let local_ptr: *mut [u32; 2] = local.as_mut_ptr() as *mut [u32; 2];
+    let mut fields: *mut [u32; 2] = local_ptr;
+    let mut cap: usize = NLOCAL;
+    let mut n: usize = 0;
+    let base: *mut c_char = VARDATA_ANY(inputstring);
+    let input_end: *mut c_char = (inputstring as *mut c_char).add(VARSIZE_ANY(inputstring));
+    let mut datasz: usize = 0;
+
+    loop {
+        let found: bool;
+        let chunk_len: usize;
+        let mut end_ptr: *mut c_char = null_mut();
+
+        CHECK_FOR_INTERRUPTS();
+
+        found = text_position_next(state);
+        if !found {
+            chunk_len = input_end.offset_from(start_ptr) as usize;
+        } else {
+            end_ptr = text_position_get_match_ptr(state);
+            chunk_len = end_ptr.offset_from(start_ptr) as usize;
+        }
+
+        if n == cap {
+            let bigger: *mut [u32; 2] = palloc(cap * 2 * size_of::<[u32; 2]>()) as *mut [u32; 2];
+
+            core::ptr::copy_nonoverlapping(fields, bigger, n);
+            if fields != local_ptr {
+                pfree(fields as *mut c_void);
+            }
+            fields = bigger;
+            cap *= 2;
+        }
+        *fields.add(n) = [start_ptr.offset_from(base) as u32, chunk_len as u32];
+        n += 1;
+        datasz += INTALIGN(chunk_len + VARHDRSZ as usize);
+
+        if !found {
+            break;
+        }
+        start_ptr = end_ptr.offset((*state).last_match_len as isize);
+    }
+
+    let nbytes: usize = datasz + ARR_OVERHEAD_NONULLS(1);
+    let result: *mut ArrayType = palloc0(nbytes) as *mut ArrayType;
+
+    SET_VARSIZE(result, nbytes);
+    (*result).ndim = 1;
+    (*result).dataoffset = 0;
+    (*result).elemtype = TEXTOID as Oid;
+    *ARR_DIMS(result) = n as c_int;
+    *ARR_LBOUND(result) = 1;
+
+    let mut p: *mut c_char = ARR_DATA_PTR(result);
+    for i in 0..n {
+        let [off, len] = *fields.add(i);
+
+        SET_VARSIZE(p, len as usize + VARHDRSZ as usize);
+        copy_bytes(
+            p.add(VARHDRSZ as usize),
+            base.add(off as usize),
+            len as usize,
+        );
+        p = p.add(INTALIGN(len as usize + VARHDRSZ as usize));
+    }
+    if fields != local_ptr {
+        pfree(fields as *mut c_void);
+    }
+    PointerGetDatum(result)
 }
 
 /*

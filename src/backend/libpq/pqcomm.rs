@@ -1736,6 +1736,33 @@ unsafe extern "C" fn socket_putmessage(msgtype: c_char, s: *const c_char, len: u
         return 0;
     }
     PqCommBusy = true;
+
+    /*
+     * PERF: 19.0 always makes three internal_putbytes calls (type byte,
+     * length word, body), two of them a memcpy of 1 and 4 bytes.  When the
+     * whole message fits in the free part of the buffer, none of the three
+     * can flush (the buffer is full only at PqSendPointer >= size, and the
+     * unbuffered send needs a body at least as large as the buffer), so each
+     * copies its bytes straight after the previous ones: the same bytes land
+     * at the same places here, stored directly.
+     */
+    let room: usize = (PqSendBufferSize as usize).wrapping_sub(PqSendPointer);
+    if PqSendPointer <= PqSendBufferSize as usize && room >= 5 && len <= room - 5 {
+        let p: *mut u8 = PqSendBuffer.add(PqSendPointer).cast::<u8>();
+
+        *p = msgtype as u8;
+        core::ptr::write_unaligned(
+            p.add(1).cast::<uint32>(),
+            pg_hton32(len.wrapping_add(4) as uint32),
+        );
+        if len > 0 {
+            memcpy(p.add(5).cast::<c_void>(), s.cast::<c_void>(), len);
+        }
+        PqSendPointer += 5 + len;
+        PqCommBusy = false;
+        return 0;
+    }
+
     /* goto fail: a break out of this block */
     'fail: {
         if internal_putbytes((&raw const msgtype).cast::<c_void>(), 1) != 0 {

@@ -290,3 +290,42 @@ pub unsafe fn MemoryChunkGetBlock(chunk: *const MemoryChunk) -> *mut c_void {
     (chunk as *mut c_char).wrapping_sub(HdrMaskBlockOffset((*chunk).hdrmask) as usize)
         as *mut c_void
 }
+
+/// PERF: GetMemoryChunkSpace() (utils/mmgr/mcxt.c) with the answer for an
+/// AllocSet or Generation chunk computed in line, for callers outside
+/// mcxt.rs (tuplestore.rs).  19.0 calls the context type's get_chunk_space
+/// method through mcxt_methods[]; for a chunk that is not external,
+/// AllocSetGetChunkSpace() returns (1 << ALLOC_MINBITS) << value plus the
+/// MemoryChunk header (ALLOC_CHUNKHDRSZ), and GenerationGetChunkSpace()
+/// the header (Generation_CHUNKHDRSZ) plus value, which is what this
+/// computes from the same header word.  Every other chunk goes to
+/// GetMemoryChunkSpace() itself.  mcxt.rs has the same body, ending in the
+/// method call.
+#[inline(always)]
+pub unsafe fn GetMemoryChunkSpace_inline(pointer: *mut c_void) -> Size {
+    /* aset.c's ALLOC_MINBITS: the smallest chunk is 8 bytes */
+    const ASET_MINBITS: u32 = 3;
+    let chunk: *mut MemoryChunk = PointerGetMemoryChunk(pointer);
+
+    /* as GetMemoryChunkMethodID() checks */
+    crate::Assert!(pointer as usize == MAXALIGN(pointer as usize));
+
+    /* the methods' access marks around the header read (Valgrind only) */
+    crate::VALGRIND_MAKE_MEM_DEFINED(chunk, size_of::<MemoryChunk>());
+    let hdrmask: uint64 = (*chunk).hdrmask;
+    crate::VALGRIND_MAKE_MEM_NOACCESS(chunk, size_of::<MemoryChunk>());
+
+    let methodid: uint64 = hdrmask & MEMORY_CONTEXT_METHODID_MASK;
+
+    if HdrMaskIsExternal(hdrmask) == 0 {
+        if methodid == MCTX_ASET_ID as uint64 {
+            return ((1 as Size) << ASET_MINBITS)
+                .wrapping_shl(HdrMaskGetValue(hdrmask) as u32)
+                .wrapping_add(size_of::<MemoryChunk>());
+        }
+        if methodid == MCTX_GENERATION_ID as uint64 {
+            return size_of::<MemoryChunk>().wrapping_add(HdrMaskGetValue(hdrmask) as Size);
+        }
+    }
+    GetMemoryChunkSpace(pointer)
+}

@@ -1133,6 +1133,49 @@ pub unsafe extern "C" fn GetMemoryChunkContext(pointer: *mut c_void) -> MemoryCo
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn GetMemoryChunkSpace(pointer: *mut c_void) -> Size {
+    GetMemoryChunkSpaceInline(pointer)
+}
+
+/*
+ * PERF: GetMemoryChunkSpace() without the call through mcxt_methods[] for
+ * the chunks of the two context types that tuplestores, tuplesorts and
+ * executor nodes keep their tuples in.  19.0 reads the method id from the
+ * chunk header and calls the type's get_chunk_space method.  For a chunk
+ * that is not external, those return:
+ *
+ * - AllocSetGetChunkSpace(): GetChunkSizeFromFreeListIdx(value) +
+ *   ALLOC_CHUNKHDRSZ, that is (1 << ALLOC_MINBITS) << value, plus the
+ *   16-byte MemoryChunk header;
+ * - GenerationGetChunkSpace(): Generation_CHUNKHDRSZ (16) + value.
+ *
+ * which is what this computes from the same header word.  External chunks
+ * and every other context type take the method call, as in 19.0.  Callers
+ * in other crates use pg_sys's GetMemoryChunkSpace_inline(), the same body
+ * ending in a call of this function.
+ */
+#[inline(always)]
+unsafe fn GetMemoryChunkSpaceInline(pointer: *mut c_void) -> Size {
+    /* aset.c's ALLOC_MINBITS: the smallest chunk is 8 bytes */
+    const ASET_MINBITS: u32 = 3;
+    let chunk: *mut MemoryChunk = PointerGetMemoryChunk(pointer);
+    let methodid: uint64 = GetMemoryChunkMethodID(pointer) as uint64;
+
+    if methodid == MCTX_ASET_ID as uint64 || methodid == MCTX_GENERATION_ID as uint64 {
+        /* the methods' access marks around the header read (Valgrind only) */
+        VALGRIND_MAKE_MEM_DEFINED(chunk, size_of::<MemoryChunk>());
+        if !MemoryChunkIsExternal(chunk) {
+            let value: Size = MemoryChunkGetValue(chunk);
+
+            VALGRIND_MAKE_MEM_NOACCESS(chunk, size_of::<MemoryChunk>());
+            if methodid == MCTX_ASET_ID as uint64 {
+                return ((1 as Size) << ASET_MINBITS)
+                    .wrapping_shl(value as u32)
+                    .wrapping_add(size_of::<MemoryChunk>());
+            }
+            return size_of::<MemoryChunk>().wrapping_add(value);
+        }
+        VALGRIND_MAKE_MEM_NOACCESS(chunk, size_of::<MemoryChunk>());
+    }
     MCXT_METHOD!(pointer, get_chunk_space)(pointer)
 }
 

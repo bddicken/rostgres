@@ -863,7 +863,7 @@ pub unsafe extern "C" fn tuplestore_puttupleslot(
      * Form a MinimalTuple in working memory
      */
     tuple = ExecCopySlotMinimalTuple(slot);
-    USEMEM(state, GetMemoryChunkSpace(tuple.cast()));
+    USEMEM(state, GetMemoryChunkSpace_inline(tuple.cast()));
 
     tuplestore_puttuple_fast(state, tuple.cast());
 
@@ -910,7 +910,12 @@ pub unsafe extern "C" fn tuplestore_putvalues(
     let oldcxt: MemoryContext = MemoryContextSwitchTo((*state).context);
 
     tuple = heap_form_minimal_tuple(tdesc, values, isnull, 0);
-    USEMEM(state, GetMemoryChunkSpace(tuple.cast()));
+    /*
+     * PERF: GetMemoryChunkSpace_inline() returns GetMemoryChunkSpace()'s
+     * value without the method call for this store's Generation chunks (the
+     * twin in pg_sys says how); so do the other puts below.
+     */
+    USEMEM(state, GetMemoryChunkSpace_inline(tuple.cast()));
 
     tuplestore_puttuple_fast(state, tuple.cast());
 
@@ -1920,7 +1925,7 @@ unsafe extern "C" fn copytup_heap(state: *mut Tuplestorestate, tup: *mut c_void)
     let tuple: MinimalTuple;
 
     tuple = minimal_tuple_from_heap_tuple(tup as HeapTuple, 0);
-    USEMEM(state, GetMemoryChunkSpace(tuple.cast()));
+    USEMEM(state, GetMemoryChunkSpace_inline(tuple.cast()));
     tuple.cast()
 }
 
@@ -1950,7 +1955,7 @@ unsafe extern "C" fn writetup_heap(state: *mut Tuplestorestate, tup: *mut c_void
         );
     }
 
-    FREEMEM(state, GetMemoryChunkSpace(tuple.cast()));
+    FREEMEM(state, GetMemoryChunkSpace_inline(tuple.cast()));
     heap_free_minimal_tuple(tuple);
 }
 

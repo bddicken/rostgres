@@ -34,7 +34,7 @@ use core::ffi::*;
 use core::mem::{offset_of, size_of};
 use core::ptr::null_mut;
 
-use pg_sys::libc::{SIZE_MAX, isnan};
+use pg_sys::libc::{SIZE_MAX, isnan, memcmp};
 use pg_sys::*;
 
 pg_check_decl!(tuplehash_create(_, _, _));
@@ -339,7 +339,40 @@ struct TupleHashTableFast {
     off: [uint8; TUPLEHASH_FAST_MAXCOLS],
     /* the hash's initial value (hash_iv), in native byte order */
     iv: [uint8; 4],
+    /*
+     * one text key, see TUPLEHASH_TEXT_*: none, not yet known whether the
+     * collation is deterministic, known to be, known not to be (or no
+     * collation)
+     */
+    text: uint8,
 }
+
+/*
+ * PERF: a fast path for a table keyed on one text column.
+ *
+ * The table qualifies when its one key column is attribute 1 of the input,
+ * a varlena whose equality function is texteq and whose hash function is
+ * hashtext (text and varchar), and the table's own expressions are in use,
+ * as for the integer keys above.  For a deterministic collation 19.0's
+ * hashtext is hash_any() over the bytes of the detoasted value, and texteq
+ * is equal lengths and equal bytes; both take their collation from
+ * tab_collations[0] (ExecBuildHash32FromAttrs and ExecBuildGroupingEqual
+ * pass it as the call's collation).  Whether the collation is deterministic
+ * is learnt the first time a non-NULL key is hashed, by the same
+ * pg_newlocale_from_collation() call hashtext makes there, after the same
+ * test for an invalid collation; an invalid collation (0) takes 19.0's
+ * path, which raises its error.  A NULL key is hashed as the integer path
+ * does it (nothing xored in, hashtext is not called).  Only values that need
+ * no detoasting (an uncompressed 4-byte header, or a 1-byte header that is
+ * not an external pointer) are handled here: a compressed or external value,
+ * in the input or in the stored tuple, takes 19.0's path, so every value
+ * hashed or compared here is the very bytes hashtext and texteq would read.
+ * Neither allocates, raises an error or has side effects.
+ */
+const TUPLEHASH_TEXT_NONE: uint8 = 0;
+const TUPLEHASH_TEXT_UNKNOWN: uint8 = 1;
+const TUPLEHASH_TEXT_FAST: uint8 = 2;
+const TUPLEHASH_TEXT_SLOW: uint8 = 3;
 
 const TUPLEHASH_ALLOC_SIZE: usize =
     size_of::<TupleHashTableData>() + size_of::<TupleHashTableFast>();
@@ -362,6 +395,7 @@ unsafe fn tuplehash_fast(hashtable: TupleHashTable) -> *mut TupleHashTableFast {
  * PERF: decide whether the table qualifies for the fast path above; see
  * there.
  */
+#[allow(clippy::too_many_arguments)]
 unsafe fn tuplehash_fast_init(
     fast: *mut TupleHashTableFast,
     inputDesc: TupleDesc,
@@ -369,6 +403,7 @@ unsafe fn tuplehash_fast_init(
     keyColIdx: *const AttrNumber,
     eqfuncoids: *const Oid,
     hashfunctions: *const FmgrInfo,
+    collations: *const Oid,
     hash_iv: uint32,
 ) {
     let mut eq_fast: bool = true;
@@ -382,9 +417,24 @@ unsafe fn tuplehash_fast_init(
     (*fast).width = [0; TUPLEHASH_FAST_MAXCOLS];
     (*fast).off = [0; TUPLEHASH_FAST_MAXCOLS];
     (*fast).iv = hash_iv.to_ne_bytes();
+    (*fast).text = TUPLEHASH_TEXT_NONE;
 
     if numCols < 1 || numCols as usize > TUPLEHASH_FAST_MAXCOLS {
         return;
+    }
+
+    /* PERF: one text key in attribute 1; see TUPLEHASH_TEXT_NONE */
+    if numCols == 1 && *keyColIdx == 1 && (*inputDesc).natts >= 1 && !collations.is_null() {
+        let att: Form_pg_attribute = TupleDescAttr(inputDesc, 0);
+
+        if (*att).attlen == -1
+            && !(*att).attisdropped
+            && *eqfuncoids == F_TEXTEQ as Oid
+            && (*hashfunctions).fn_oid == F_HASHTEXT as Oid
+        {
+            (*fast).text = TUPLEHASH_TEXT_UNKNOWN;
+            return;
+        }
     }
 
     i = 0;
@@ -476,6 +526,128 @@ pub(crate) unsafe fn fast_int_hash(width: uint8, d: Datum) -> uint32 {
         /* DatumGetInt32 and DatumGetObjectId keep the same 32 bits */
         hash_bytes_uint32(DatumGetUInt32(d))
     }
+}
+
+/*
+ * PERF: whether a text value needs no detoasting: an uncompressed 4-byte
+ * header, or a 1-byte header that is not an external pointer.  For these
+ * pg_detoast_datum_packed() returns the pointer itself.
+ */
+#[inline(always)]
+unsafe fn tuplehash_text_plain(p: *const varlena) -> bool {
+    VARATT_IS_4B_U(p) || (VARATT_IS_1B(p) && !VARATT_IS_1B_E(p))
+}
+
+/*
+ * PERF: learn whether the text key's collation is deterministic, as
+ * hashtext does it on its first call; see TUPLEHASH_TEXT_NONE.
+ */
+#[cold]
+#[inline(never)]
+unsafe fn tuplehash_text_resolve(hashtable: TupleHashTable) -> bool {
+    let fast: *mut TupleHashTableFast = tuplehash_fast(hashtable);
+    let collid: Oid = *(*hashtable).tab_collations;
+
+    if collid == 0 {
+        /* 19.0's path raises "could not determine which collation ..." */
+        (*fast).text = TUPLEHASH_TEXT_SLOW;
+        return false;
+    }
+    if (*pg_newlocale_from_collation(collid)).deterministic {
+        (*fast).text = TUPLEHASH_TEXT_FAST;
+        true
+    } else {
+        (*fast).text = TUPLEHASH_TEXT_SLOW;
+        false
+    }
+}
+
+/*
+ * PERF: tab_hash_expr for one text key, computed directly; None when 19.0's
+ * path must compute it.  See TUPLEHASH_TEXT_NONE.
+ */
+#[inline(always)]
+unsafe fn tuplehash_text_hash(hashtable: TupleHashTable) -> Option<uint32> {
+    let fast: *mut TupleHashTableFast = tuplehash_fast(hashtable);
+    let inputslot: *mut TupleTableSlot = (*hashtable).inputslot;
+    let mut isnull: bool = false;
+    let d: Datum = slot_getattr(inputslot, 1, &raw mut isnull);
+    let mut h: uint32 = pg_rotate_left32(uint32::from_ne_bytes((*fast).iv), 1);
+
+    if !isnull {
+        let p: *const varlena = DatumGetPointer(d) as *const varlena;
+
+        if !tuplehash_text_plain(p) {
+            return None;
+        }
+        if (*fast).text != TUPLEHASH_TEXT_FAST && !tuplehash_text_resolve(hashtable) {
+            return None;
+        }
+        /* hashtext: hash_any(VARDATA_ANY(key), VARSIZE_ANY_EXHDR(key)) */
+        h ^= hash_bytes(
+            VARDATA_ANY(p) as *const c_uchar,
+            VARSIZE_ANY_EXHDR(p) as c_int,
+        );
+    }
+    (*(*hashtable).exprcontext).ecxt_innertuple = inputslot;
+    Some(h)
+}
+
+/*
+ * PERF: tab_eq_func for one text key, computed directly: Some(1) when the
+ * input's key is distinct from the stored tuple's, Some(0) when not, None
+ * when 19.0's path must decide.  See TUPLEHASH_TEXT_NONE.
+ */
+#[inline(always)]
+unsafe fn tuplehash_text_match(hashtable: TupleHashTable, tuple1: MinimalTuple) -> Option<c_int> {
+    let mut isnull: bool = false;
+    let d: Datum;
+    let a: *const varlena;
+    let b: *const varlena;
+    let len: usize;
+
+    /* the stored key is attribute 1, not NULL, at the start of the data */
+    if ((*tuple1).t_infomask as c_int & HEAP_HASNULL) != 0
+        || ((*tuple1).t_infomask2 as c_int & HEAP_NATTS_MASK) < 1
+    {
+        return None;
+    }
+    b = (tuple1 as *const c_char).add((*tuple1).t_hoff as usize - MINIMAL_TUPLE_OFFSET)
+        as *const varlena;
+    d = slot_getattr((*hashtable).inputslot, 1, &raw mut isnull);
+    if isnull {
+        /* a NULL key is distinct from the stored value */
+        return Some(1);
+    }
+    a = DatumGetPointer(d) as *const varlena;
+    if !tuplehash_text_plain(a) || !tuplehash_text_plain(b) {
+        return None;
+    }
+    /* texteq: equal lengths, then equal bytes */
+    len = VARSIZE_ANY_EXHDR(a);
+    if len != VARSIZE_ANY_EXHDR(b) {
+        return Some(1);
+    }
+    let pa: *const u8 = VARDATA_ANY(a) as *const u8;
+    let pb: *const u8 = VARDATA_ANY(b) as *const u8;
+    let mut i: usize = 0;
+
+    if len > 32 {
+        return Some((memcmp(pa as *const c_void, pb as *const c_void, len) != 0) as c_int);
+    }
+    while len - i >= 8 {
+        if pa.add(i).cast::<u64>().read_unaligned() != pb.add(i).cast::<u64>().read_unaligned() {
+            return Some(1);
+        }
+        i += 8;
+    }
+    while i < len {
+        if *pa.add(i) != *pb.add(i) {
+            return Some(1);
+        }
+        i += 1;
+    }
+    Some(0)
 }
 
 /*****************************************************************************
@@ -734,6 +906,7 @@ pub unsafe extern "C" fn BuildTupleHashTable(
         keyColIdx,
         eqfuncoids,
         hashfunctions,
+        collations,
         hash_iv,
     );
 
@@ -1055,6 +1228,17 @@ unsafe fn TupleHashTableHash_internal(tb: *mut tuplehash_hash, tuple: MinimalTup
             i += 1;
         }
         hashkey = h;
+    } else if let Some(h) = if tuple.is_null()
+        && ((*tuplehash_fast(hashtable)).text == TUPLEHASH_TEXT_FAST
+            || (*tuplehash_fast(hashtable)).text == TUPLEHASH_TEXT_UNKNOWN)
+        && (*hashtable).in_hash_expr == (*hashtable).tab_hash_expr
+    {
+        /* PERF: tab_hash_expr computed directly; see TUPLEHASH_TEXT_NONE */
+        tuplehash_text_hash(hashtable)
+    } else {
+        None
+    } {
+        hashkey = h;
     } else if tuple.is_null() {
         /* Process the current input tuple for the table */
         (*(*hashtable).exprcontext).ecxt_innertuple = (*hashtable).inputslot;
@@ -1229,6 +1413,16 @@ unsafe fn TupleHashTableMatch(
         }
         if i == (*hashtable).numCols {
             return 0;
+        }
+    }
+
+    /* PERF: tab_eq_func computed directly; see TUPLEHASH_TEXT_NONE */
+    if (*tuplehash_fast(hashtable)).text == TUPLEHASH_TEXT_FAST
+        && (*hashtable).cur_eq_func == (*hashtable).tab_eq_func
+    {
+        Assert!(tuple2.is_null());
+        if let Some(r) = tuplehash_text_match(hashtable, tuple1) {
+            return r;
         }
     }
 

@@ -56,12 +56,9 @@
  *
  * Port notes.
  *
- * Rust has no computed goto, so this is the configuration of the C without
- * EEO_USE_COMPUTED_GOTO (that is, as the C compiles where
- * HAVE_COMPUTED_GOTO is not defined), exactly as the preprocessor gives it:
- * opcodes stay ExprEvalOp values, ExecInterpExpr dispatches with a switch,
- * EEO_FLAG_DIRECT_THREADED is never set, and ExecEvalStepOp returns the
- * opcode as it stands.  The C's two sets of dispatch macros:
+ * PERF: this is the configuration of the C with EEO_USE_COMPUTED_GOTO
+ * (as every gcc or clang build compiles it), built from functions, since
+ * Rust has no computed goto.  The C's dispatch macros:
  *
  *	#if defined(EEO_USE_COMPUTED_GOTO)
  *
@@ -74,12 +71,7 @@
  *	#define EEO_OPCODE(opcode)	((intptr_t) dispatch_table[opcode])
  *
  *	#else							(* !EEO_USE_COMPUTED_GOTO *)
- *
- *	#define EEO_SWITCH()		starteval: switch ((ExprEvalOp) op->opcode)
- *	#define EEO_CASE(name)		case name:
- *	#define EEO_DISPATCH()		goto starteval
- *	#define EEO_OPCODE(opcode)	(opcode)
- *
+ *	...
  *	#endif							(* EEO_USE_COMPUTED_GOTO *)
  *
  *	#define EEO_NEXT() \
@@ -94,15 +86,18 @@
  *			EEO_DISPATCH(); \
  *		} while (0)
  *
- * The Rust is the second branch: "starteval:" is the labelled loop
- * 'starteval around the match on (ExprEvalOp) op->opcode, EEO_DISPATCH() is
- * "continue 'starteval", and EEO_NEXT() and EEO_JUMP() are local macros of
- * ExecInterpExpr with the C's bodies.  What the first branch alone has is
- * not ported: the struct ExprEvalOpLookup, the statics dispatch_table and
- * reverse_dispatch_table, the dispatch table inside ExecInterpExpr with its
- * StaticAssertDecl and its "state == NULL" early return, the rewriting of
- * the opcodes at the end of ExecReadyInterpretedExpr, dispatch_compare_ptr,
- * the body of ExecInitInterpreter and the bsearch in ExecEvalStepOp.
+ * Each EEO_CASE(name) of ExecInterpExpr is a step function CASE_name, in
+ * the C's order and with the C's code; ExecInterpExpr's locals are an
+ * ExprInterpContext that each step function receives; EEO_DISPATCH(),
+ * EEO_NEXT() and EEO_JUMP() are functions that end a step function by
+ * calling the next one in tail position, which LLVM compiles as the C's
+ * indirect jump; the dispatch table is the static DISPATCH_TABLE, which
+ * ExecReadyInterpretedExpr uses to replace each opcode with the address of
+ * its step function, setting EEO_FLAG_DIRECT_THREADED; ExecInitInterpreter
+ * builds reverse_dispatch_table, which ExecEvalStepOp searches.  On top of
+ * the C's design, common sequences of steps run as one step function
+ * (EEO_FUSIONS).  The notes above ExprInterpContext and EEO_FUSIONS say
+ * more.
  *
  * The C's forward declarations of the static functions have no
  * counterpart.  The fast-path functions and ExecInterpExpr are stored in
@@ -116,11 +111,16 @@
  * ExecEvalFuncExprFusage and ExecEvalConstraintNotNull are #[inline(never)]
  * so that ExecInterpExpr's stack frame has the C's size (176 bytes on arm64,
  * which the recursion depth of infinite_recurse() in the wire-level replay
- * depends on); the port notes at those two functions say why.
+ * depends on); the port notes at those two functions say why.  (PERF: with
+ * the step functions, ExecInterpExpr's frame is ExprInterpContext and the
+ * frame of the step function that makes a call is added to it; the
+ * wire-level replay against 19.0 built without cassert still gives the same
+ * infinite_recurse() context.)
  *-------------------------------------------------------------------------
  */
 
 use core::ffi::{CStr, c_char, c_int, c_ulong, c_void};
+use core::marker::PhantomData;
 use core::mem::{MaybeUninit, offset_of, size_of, transmute};
 use core::ptr::null_mut;
 
@@ -182,8 +182,8 @@ pg_check_decl!(ExecEvalAggOrderedTransTuple(_, _, _));
  * #define EEO_USE_COMPUTED_GOTO
  * #endif
  *
- * Not ported: the port is the configuration without EEO_USE_COMPUTED_GOTO
- * (see the port notes above).
+ * PERF: the port is the configuration with EEO_USE_COMPUTED_GOTO (see the
+ * port notes above).
  */
 
 /*
@@ -196,7 +196,7 @@ pg_check_decl!(ExecEvalAggOrderedTransTuple(_, _, _));
  * EEO_NEXT - increment 'op' and jump to correct next step type.
  * EEO_JUMP - jump to the specified step number within the current expression.
  */
-/* (EEO_NEXT and EEO_JUMP are local macros of ExecInterpExpr.) */
+/* (PERF: functions, defined with ExprInterpContext below.) */
 
 /// `fcinfo->args`: the address of the first element of the flexible array
 /// member, to which the C array decays.
@@ -534,22 +534,511 @@ pub unsafe extern "C" fn ExecReadyInterpretedExpr(state: *mut ExprState) {
         }
     }
 
+    /* #if defined(EEO_USE_COMPUTED_GOTO) */
+
     /*
-     * #if defined(EEO_USE_COMPUTED_GOTO)
-     *
      * In the direct-threaded implementation, replace each opcode with the
      * address to jump to.  (Use ExecEvalStepOp() to get back the opcode.)
      *
-     * (the loop over the steps with op->opcode = EEO_OPCODE(op->opcode),
-     * and state->flags |= EEO_FLAG_DIRECT_THREADED)
-     *
-     * #endif
-     *
-     * Not ported: the port is the configuration without
-     * EEO_USE_COMPUTED_GOTO.
+     * PERF: the C's EEO_USE_COMPUTED_GOTO code; the address is that of the
+     * step function (see the notes above ExprInterpContext).
      */
+    let mut off: c_int = 0;
+    while off < (*state).steps_len {
+        let op: *mut ExprEvalStep = (*state).steps.offset(off as isize);
+
+        /*
+         * op->opcode = EEO_OPCODE(op->opcode);
+         *
+         * PERF: or the step function of a fused sequence that starts at op
+         * (see EEO_FUSIONS).
+         */
+        (*op).opcode = EEO_STEPFUNC(state, off);
+        off += 1;
+    }
+
+    (*state).flags = ((*state).flags as c_int | EEO_FLAG_DIRECT_THREADED) as uint8;
+
+    /* #endif							(* EEO_USE_COMPUTED_GOTO *) */
 
     (*state).evalfunc_private = transmute::<ExprStateEvalFunc, *mut c_void>(Some(ExecInterpExpr));
+}
+
+/*
+ * PERF: the C is built with EEO_USE_COMPUTED_GOTO wherever the compiler
+ * has labels as values (gcc and clang, so every 19.0 build that matters),
+ * and dispatches with one indirect jump at the end of each step's code.
+ * Until this change the port was the switch configuration, whose every
+ * step ends in a jump back to one shared dispatch block (load the opcode,
+ * load the jump table entry, one shared indirect branch), measurably
+ * slower than 19.0.  Stable Rust has no computed goto, so this is the
+ * direct-threaded configuration built from functions: each EEO_CASE is a
+ * step function CASE_EEOP_*, op->opcode holds the step function's address
+ * (EEO_OPCODE, done at the end of ExecReadyInterpretedExpr, with
+ * EEO_FLAG_DIRECT_THREADED set as the C sets it), and EEO_DISPATCH() is a
+ * call of op->opcode in tail position, which LLVM turns into the C's
+ * "goto *op->opcode": an indirect branch, without a call or a new stack
+ * frame.  What ExecInterpExpr's locals are in the C lives in an
+ * ExprInterpContext in ExecInterpExpr's frame, and each step function gets
+ * the step and a pointer to it.  The steps run in the same order with the
+ * same code as before, so the results, the errors and the order of the
+ * errors are the C's.
+ *
+ * A step function must leave by EEO_NEXT() or EEO_JUMP() in tail position
+ * (or return the expression's value), and must not hold the address of a
+ * local of its own across that call, else LLVM cannot make it a jump and
+ * each step would take a stack frame; cassert builds check the stack
+ * pointer at every dispatch (EEO_CHECK_STACK).  Code that needs such a
+ * local goes into a function of its own, as the C's helpers already are.
+ */
+
+/*
+ * PERF: ExecInterpExpr's locals in the C, plus state->steps for EEO_JUMP,
+ * shared by the step functions of one evaluation.
+ */
+#[repr(C)]
+struct ExprInterpContext {
+    state: *mut ExprState,
+    econtext: *mut ExprContext,
+    isnull: *mut bool,
+    steps: *mut ExprEvalStep,
+    resultslot: *mut TupleTableSlot,
+    innerslot: *mut TupleTableSlot,
+    outerslot: *mut TupleTableSlot,
+    scanslot: *mut TupleTableSlot,
+    oldslot: *mut TupleTableSlot,
+    newslot: *mut TupleTableSlot,
+}
+
+/* PERF: the type of a step function, CASE_EEOP_* (EEO_CASE). */
+type ExprEvalStepFunc = unsafe fn(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum;
+
+/* struct for jump target -> opcode lookup table */
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ExprEvalOpLookup {
+    opcode: *const c_void,
+    op: ExprEvalOp,
+}
+
+/* to make dispatch_table accessible outside ExecInterpExpr() */
+/*
+ * PERF: in the C a pointer that ExecInitInterpreter sets from
+ * ExecInterpExpr(NULL, NULL, NULL); here the table itself, a constant,
+ * at the end of the step functions.  dispatch_table_ready stands for the
+ * C's "dispatch_table == NULL" test of whether the reverse table is built.
+ */
+static mut dispatch_table_ready: bool = false;
+
+/* jump target -> opcode lookup table */
+/* PERF: and one entry for each fused sequence, see EEO_FUSIONS */
+static mut reverse_dispatch_table: [ExprEvalOpLookup; EEO_NLOOKUP] = [ExprEvalOpLookup {
+    opcode: null_mut(),
+    op: EEOP_DONE_RETURN,
+}; EEO_NLOOKUP];
+
+const EEO_NLOOKUP: usize = EEOP_LAST as usize + EEO_NFUSIONS;
+
+/*
+ * PERF: reverse_dispatch_table hashed by address (open addressing, linear
+ * probing), built with it by ExecInitInterpreter: each entry is an index in
+ * reverse_dispatch_table plus one, or 0 for an empty slot.  ExecEvalStepOp
+ * runs for every step of every expression when it is first evaluated
+ * (CheckExprStillValid), where the C's bsearch() takes eight probes.
+ */
+const EEO_NHASH: usize = 1024;
+
+static mut reverse_dispatch_hash: [u16; EEO_NHASH] = [0; EEO_NHASH];
+
+/* PERF: at most half full, and every index fits in a u16 */
+const _: () = assert!(EEO_NLOOKUP < EEO_NHASH / 2);
+
+#[inline(always)]
+fn EEO_HASH(opcode: *const c_void) -> usize {
+    let addr: usize = opcode as usize;
+
+    ((addr >> 2) ^ (addr >> 12)) & (EEO_NHASH - 1)
+}
+
+/*
+ * EEO_DISPATCH(): goto *((void *) op->opcode).  A call of the step
+ * function in tail position, compiled as an indirect branch.
+ */
+#[inline(always)]
+unsafe fn EEO_DISPATCH(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let stepfunc: ExprEvalStepFunc;
+
+    EEO_CHECK_STACK(ctx);
+    stepfunc = transmute::<isize, ExprEvalStepFunc>((*op).opcode);
+    stepfunc(op, ctx)
+}
+
+/* EEO_NEXT(): op++; EEO_DISPATCH(); */
+#[inline(always)]
+unsafe fn EEO_NEXT(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    EEO_DISPATCH(op.add(1), ctx)
+}
+
+/* EEO_JUMP(stepno): op = &state->steps[stepno]; EEO_DISPATCH(); */
+#[inline(always)]
+unsafe fn EEO_JUMP(ctx: *const ExprInterpContext, stepno: c_int) -> Datum {
+    EEO_DISPATCH((*ctx).steps.offset(stepno as isize), ctx)
+}
+
+/*
+ * PERF: fused steps.
+ *
+ * In the C every step runs in ExecInterpExpr's one frame.  Here a step
+ * function that calls out (a function, a hash function, a transition
+ * function, a slot's getsomeattrs) sets up a frame of its own for the call,
+ * and every step ends in a dispatch.  For the step sequences that are
+ * common (a Var compared with a constant in a qual, nested operators, the
+ * grouping equality, an aggregate's transition steps, the last step before
+ * EEOP_DONE_*), ExecReadyInterpretedExpr gives the first step of the
+ * sequence a step function that runs the whole sequence in one frame and
+ * then dispatches to the step after it: EEO_FUSIONS lists them.  Each
+ * fused function is built from the steps' own code (the CASE_EEOP_*
+ * functions that take a continuation K), so it does exactly what the steps
+ * do one after the other; a step that jumps (EEO_JUMP) leaves the sequence
+ * there, as it would.  Every step keeps its own step function too (or one
+ * fused with its own successors), so a jump to a step in the middle of a
+ * sequence runs that step as before.  ExecEvalStepOp() maps a fused
+ * function to the opcode of its first step.
+ */
+
+/* PERF: what a step does after its own code: EEO_NEXT() */
+trait EEONext {
+    unsafe fn next(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum;
+}
+
+/* PERF: EEO_DISPATCH() to the step at op */
+struct EEODispatch;
+
+impl EEONext for EEODispatch {
+    #[inline(always)]
+    unsafe fn next(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+        EEO_DISPATCH(op, ctx)
+    }
+}
+
+/* PERF: run step S's code for the step at op, then continue with K */
+struct EEOThen<S, K>(PhantomData<(S, K)>);
+
+impl<S: EEOStep, K: EEONext> EEONext for EEOThen<S, K> {
+    #[inline(always)]
+    unsafe fn next(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+        S::run::<K>(op, ctx)
+    }
+}
+
+/* EEO_NEXT() of a step that can be fused: op++, then K */
+#[inline(always)]
+unsafe fn EEO_NEXT_THEN<K: EEONext>(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    K::next(op.add(1), ctx)
+}
+
+/* PERF: a step that can be fused: its opcode, and its code */
+trait EEOStep {
+    const OP: ExprEvalOp;
+    unsafe fn run<K: EEONext>(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum;
+}
+
+/* PERF: EEOStep for CASE_EEOP_<name>, as the type <name> */
+macro_rules! eeo_step {
+    ($($name:ident = $opcode:ident, $func:ident;)*) => {
+        $(
+            struct $name;
+
+            impl EEOStep for $name {
+                const OP: ExprEvalOp = $opcode;
+
+                #[inline(always)]
+                unsafe fn run<K: EEONext>(
+                    op: *mut ExprEvalStep,
+                    ctx: *const ExprInterpContext,
+                ) -> Datum {
+                    $func::<K>(op, ctx)
+                }
+            }
+        )*
+    };
+}
+
+eeo_step! {
+    S_INNER_FETCHSOME = EEOP_INNER_FETCHSOME, CASE_EEOP_INNER_FETCHSOME;
+    S_OUTER_FETCHSOME = EEOP_OUTER_FETCHSOME, CASE_EEOP_OUTER_FETCHSOME;
+    S_SCAN_FETCHSOME = EEOP_SCAN_FETCHSOME, CASE_EEOP_SCAN_FETCHSOME;
+    S_INNER_VAR = EEOP_INNER_VAR, CASE_EEOP_INNER_VAR;
+    S_OUTER_VAR = EEOP_OUTER_VAR, CASE_EEOP_OUTER_VAR;
+    S_SCAN_VAR = EEOP_SCAN_VAR, CASE_EEOP_SCAN_VAR;
+    S_ASSIGN_OUTER_VAR = EEOP_ASSIGN_OUTER_VAR, CASE_EEOP_ASSIGN_OUTER_VAR;
+    S_ASSIGN_SCAN_VAR = EEOP_ASSIGN_SCAN_VAR, CASE_EEOP_ASSIGN_SCAN_VAR;
+    S_ASSIGN_TMP = EEOP_ASSIGN_TMP, CASE_EEOP_ASSIGN_TMP;
+    S_ASSIGN_TMP_MAKE_RO = EEOP_ASSIGN_TMP_MAKE_RO, CASE_EEOP_ASSIGN_TMP_MAKE_RO;
+    S_FUNCEXPR_STRICT_1 = EEOP_FUNCEXPR_STRICT_1, CASE_EEOP_FUNCEXPR_STRICT_1;
+    S_FUNCEXPR_STRICT_2 = EEOP_FUNCEXPR_STRICT_2, CASE_EEOP_FUNCEXPR_STRICT_2;
+    S_QUAL = EEOP_QUAL, CASE_EEOP_QUAL;
+    S_JUMP = EEOP_JUMP, CASE_EEOP_JUMP;
+    S_JUMP_IF_NOT_TRUE = EEOP_JUMP_IF_NOT_TRUE, CASE_EEOP_JUMP_IF_NOT_TRUE;
+    S_JUMP_IF_NOT_NULL = EEOP_JUMP_IF_NOT_NULL, CASE_EEOP_JUMP_IF_NOT_NULL;
+    S_NOT_DISTINCT = EEOP_NOT_DISTINCT, CASE_EEOP_NOT_DISTINCT;
+    S_NULLIF = EEOP_NULLIF, CASE_EEOP_NULLIF;
+    S_DONE_RETURN = EEOP_DONE_RETURN, CASE_EEOP_DONE_RETURN;
+    S_DONE_NO_RETURN = EEOP_DONE_NO_RETURN, CASE_EEOP_DONE_NO_RETURN;
+    S_HASHDATUM_FIRST = EEOP_HASHDATUM_FIRST, CASE_EEOP_HASHDATUM_FIRST;
+    S_HASHDATUM_FIRST_STRICT = EEOP_HASHDATUM_FIRST_STRICT, CASE_EEOP_HASHDATUM_FIRST_STRICT;
+    S_HASHDATUM_NEXT32 = EEOP_HASHDATUM_NEXT32, CASE_EEOP_HASHDATUM_NEXT32;
+    S_AGG_STRICT_INPUT_CHECK_ARGS_1 =
+        EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1, CASE_EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1;
+    S_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL =
+        EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL, CASE_EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL;
+    S_AGG_PLAIN_TRANS_STRICT_BYVAL =
+        EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL, CASE_EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL;
+    S_AGG_PLAIN_TRANS_BYVAL = EEOP_AGG_PLAIN_TRANS_BYVAL, CASE_EEOP_AGG_PLAIN_TRANS_BYVAL;
+    S_AGG_PLAIN_TRANS_INIT_STRICT_BYREF =
+        EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF, CASE_EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF;
+    S_AGG_PLAIN_TRANS_STRICT_BYREF =
+        EEOP_AGG_PLAIN_TRANS_STRICT_BYREF, CASE_EEOP_AGG_PLAIN_TRANS_STRICT_BYREF;
+    S_PARAM_CALLBACK = EEOP_PARAM_CALLBACK, CASE_EEOP_PARAM_CALLBACK;
+    S_AGGREF = EEOP_AGGREF, CASE_EEOP_AGGREF;
+    S_CASE_TESTVAL_EXT = EEOP_CASE_TESTVAL_EXT, CASE_EEOP_CASE_TESTVAL_EXT;
+}
+
+/* PERF: the step function of a fused sequence of two to four steps */
+unsafe fn EEO_FUSED2<A: EEOStep, B: EEOStep>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    A::run::<EEOThen<B, EEODispatch>>(op, ctx)
+}
+
+unsafe fn EEO_FUSED3<A: EEOStep, B: EEOStep, C: EEOStep>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    A::run::<EEOThen<B, EEOThen<C, EEODispatch>>>(op, ctx)
+}
+
+unsafe fn EEO_FUSED4<A: EEOStep, B: EEOStep, C: EEOStep, D: EEOStep>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    A::run::<EEOThen<B, EEOThen<C, EEOThen<D, EEODispatch>>>>(op, ctx)
+}
+
+/* PERF: one fused sequence: its opcodes and its step function */
+struct EEOFusion {
+    ops: [ExprEvalOp; 4],
+    nops: usize,
+    func: ExprEvalStepFunc,
+}
+
+const fn fuse2<A: EEOStep, B: EEOStep>() -> EEOFusion {
+    EEOFusion {
+        ops: [A::OP, B::OP, EEOP_LAST, EEOP_LAST],
+        nops: 2,
+        func: EEO_FUSED2::<A, B>,
+    }
+}
+
+const fn fuse3<A: EEOStep, B: EEOStep, C: EEOStep>() -> EEOFusion {
+    EEOFusion {
+        ops: [A::OP, B::OP, C::OP, EEOP_LAST],
+        nops: 3,
+        func: EEO_FUSED3::<A, B, C>,
+    }
+}
+
+const fn fuse4<A: EEOStep, B: EEOStep, C: EEOStep, D: EEOStep>() -> EEOFusion {
+    EEOFusion {
+        ops: [A::OP, B::OP, C::OP, D::OP],
+        nops: 4,
+        func: EEO_FUSED4::<A, B, C, D>,
+    }
+}
+
+/*
+ * PERF: the fused sequences, sorted by the opcode of their first step and,
+ * for one first step, longest first (the build checks both).
+ * ExecReadyInterpretedExpr gives each step the longest sequence that starts
+ * with it, else its own step function.
+ */
+#[rustfmt::skip]
+static EEO_FUSIONS: [EEOFusion; EEO_NFUSIONS] = [
+    fuse3::<S_INNER_FETCHSOME, S_OUTER_FETCHSOME, S_INNER_VAR>(),
+    fuse3::<S_INNER_FETCHSOME, S_OUTER_FETCHSOME, S_OUTER_VAR>(),
+    fuse3::<S_INNER_FETCHSOME, S_INNER_VAR, S_HASHDATUM_FIRST>(),
+    fuse4::<S_OUTER_FETCHSOME, S_OUTER_VAR, S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2>(),
+    fuse3::<S_OUTER_FETCHSOME, S_OUTER_VAR, S_FUNCEXPR_STRICT_2>(),
+    fuse3::<S_OUTER_FETCHSOME, S_OUTER_VAR, S_AGG_PLAIN_TRANS_BYVAL>(),
+    fuse3::<S_OUTER_FETCHSOME, S_OUTER_VAR, S_AGG_PLAIN_TRANS_STRICT_BYVAL>(),
+    fuse2::<S_OUTER_FETCHSOME, S_OUTER_VAR>(),
+    fuse2::<S_OUTER_FETCHSOME, S_ASSIGN_OUTER_VAR>(),
+    fuse2::<S_OUTER_FETCHSOME, S_AGG_PLAIN_TRANS_STRICT_BYVAL>(),
+    fuse4::<S_SCAN_FETCHSOME, S_SCAN_VAR, S_FUNCEXPR_STRICT_2, S_QUAL>(),
+    fuse2::<S_SCAN_FETCHSOME, S_SCAN_VAR>(),
+    fuse2::<S_SCAN_FETCHSOME, S_ASSIGN_SCAN_VAR>(),
+    fuse4::<S_INNER_VAR, S_OUTER_VAR, S_NOT_DISTINCT, S_QUAL>(),
+    fuse2::<S_INNER_VAR, S_OUTER_VAR>(),
+    fuse2::<S_INNER_VAR, S_FUNCEXPR_STRICT_2>(),
+    fuse2::<S_INNER_VAR, S_HASHDATUM_NEXT32>(),
+    fuse2::<S_INNER_VAR, S_HASHDATUM_FIRST>(),
+    fuse4::<S_OUTER_VAR, S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2, S_JUMP_IF_NOT_TRUE>(),
+    fuse3::<S_OUTER_VAR, S_INNER_VAR, S_FUNCEXPR_STRICT_2>(),
+    fuse3::<S_OUTER_VAR, S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2>(),
+    fuse3::<S_OUTER_VAR, S_FUNCEXPR_STRICT_2, S_QUAL>(),
+    fuse3::<S_OUTER_VAR, S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_STRICT_BYVAL>(),
+    fuse3::<S_OUTER_VAR, S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_STRICT_BYREF>(),
+    fuse3::<S_OUTER_VAR, S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL>(),
+    fuse3::<S_OUTER_VAR, S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_INIT_STRICT_BYREF>(),
+    fuse3::<S_OUTER_VAR, S_FUNCEXPR_STRICT_1, S_JUMP>(),
+    fuse2::<S_OUTER_VAR, S_FUNCEXPR_STRICT_2>(),
+    fuse2::<S_OUTER_VAR, S_FUNCEXPR_STRICT_1>(),
+    fuse2::<S_OUTER_VAR, S_HASHDATUM_FIRST_STRICT>(),
+    fuse2::<S_OUTER_VAR, S_HASHDATUM_FIRST>(),
+    fuse2::<S_OUTER_VAR, S_AGG_PLAIN_TRANS_BYVAL>(),
+    fuse2::<S_OUTER_VAR, S_AGG_STRICT_INPUT_CHECK_ARGS_1>(),
+    fuse2::<S_OUTER_VAR, S_NULLIF>(),
+    fuse2::<S_OUTER_VAR, S_JUMP>(),
+    fuse4::<S_SCAN_VAR, S_FUNCEXPR_STRICT_2, S_QUAL, S_DONE_RETURN>(),
+    fuse3::<S_SCAN_VAR, S_FUNCEXPR_STRICT_2, S_QUAL>(),
+    fuse3::<S_SCAN_VAR, S_FUNCEXPR_STRICT_2, S_ASSIGN_TMP>(),
+    fuse2::<S_SCAN_VAR, S_FUNCEXPR_STRICT_2>(),
+    fuse2::<S_ASSIGN_OUTER_VAR, S_DONE_NO_RETURN>(),
+    fuse2::<S_ASSIGN_SCAN_VAR, S_DONE_NO_RETURN>(),
+    fuse2::<S_ASSIGN_SCAN_VAR, S_SCAN_VAR>(),
+    fuse2::<S_ASSIGN_SCAN_VAR, S_ASSIGN_SCAN_VAR>(),
+    fuse2::<S_ASSIGN_TMP, S_DONE_NO_RETURN>(),
+    fuse2::<S_ASSIGN_TMP_MAKE_RO, S_DONE_NO_RETURN>(),
+    fuse2::<S_FUNCEXPR_STRICT_1, S_DONE_RETURN>(),
+    fuse2::<S_FUNCEXPR_STRICT_1, S_AGG_PLAIN_TRANS_BYVAL>(),
+    fuse2::<S_FUNCEXPR_STRICT_1, S_JUMP>(),
+    fuse3::<S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2, S_JUMP_IF_NOT_TRUE>(),
+    fuse3::<S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2, S_QUAL>(),
+    fuse3::<S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2, S_AGG_PLAIN_TRANS_BYVAL>(),
+    fuse3::<S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2, S_DONE_RETURN>(),
+    fuse2::<S_FUNCEXPR_STRICT_2, S_DONE_RETURN>(),
+    fuse2::<S_FUNCEXPR_STRICT_2, S_FUNCEXPR_STRICT_2>(),
+    fuse2::<S_FUNCEXPR_STRICT_2, S_QUAL>(),
+    fuse2::<S_FUNCEXPR_STRICT_2, S_JUMP_IF_NOT_TRUE>(),
+    fuse2::<S_FUNCEXPR_STRICT_2, S_ASSIGN_TMP>(),
+    fuse2::<S_FUNCEXPR_STRICT_2, S_HASHDATUM_FIRST_STRICT>(),
+    fuse2::<S_QUAL, S_DONE_RETURN>(),
+    fuse2::<S_PARAM_CALLBACK, S_PARAM_CALLBACK>(),
+    fuse2::<S_PARAM_CALLBACK, S_FUNCEXPR_STRICT_2>(),
+    fuse2::<S_CASE_TESTVAL_EXT, S_FUNCEXPR_STRICT_1>(),
+    fuse2::<S_NOT_DISTINCT, S_QUAL>(),
+    fuse2::<S_NULLIF, S_JUMP_IF_NOT_NULL>(),
+    fuse2::<S_HASHDATUM_FIRST, S_INNER_VAR>(),
+    fuse2::<S_HASHDATUM_FIRST_STRICT, S_DONE_RETURN>(),
+    fuse2::<S_HASHDATUM_NEXT32, S_DONE_RETURN>(),
+    fuse2::<S_AGGREF, S_ASSIGN_TMP>(),
+    fuse2::<S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_STRICT_BYREF>(),
+    fuse2::<S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL>(),
+    fuse2::<S_AGG_STRICT_INPUT_CHECK_ARGS_1, S_AGG_PLAIN_TRANS_INIT_STRICT_BYREF>(),
+    fuse2::<S_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL, S_OUTER_VAR>(),
+    fuse2::<S_AGG_PLAIN_TRANS_STRICT_BYVAL, S_DONE_NO_RETURN>(),
+    fuse2::<S_AGG_PLAIN_TRANS_STRICT_BYVAL, S_OUTER_VAR>(),
+    fuse2::<S_AGG_PLAIN_TRANS_BYVAL, S_DONE_NO_RETURN>(),
+    fuse2::<S_AGG_PLAIN_TRANS_BYVAL, S_OUTER_VAR>(),
+    fuse2::<S_AGG_PLAIN_TRANS_INIT_STRICT_BYREF, S_DONE_NO_RETURN>(),
+    fuse2::<S_AGG_PLAIN_TRANS_STRICT_BYREF, S_OUTER_VAR>(),
+];
+
+const EEO_NFUSIONS: usize = 78;
+
+/*
+ * PERF: for each opcode, the index in EEO_FUSIONS of the first sequence
+ * that starts with it (EEO_NFUSIONS if none); the sequences that start
+ * with it follow it there.
+ */
+static EEO_FUSIONS_START: [usize; EEOP_LAST as usize + 1] = {
+    let mut start = [EEO_NFUSIONS; EEOP_LAST as usize + 1];
+    let mut i = EEO_NFUSIONS;
+
+    while i > 0 {
+        i -= 1;
+        assert!(
+            i + 1 == EEO_NFUSIONS
+                || EEO_FUSIONS_FIRST_OPS[i] < EEO_FUSIONS_FIRST_OPS[i + 1]
+                || (EEO_FUSIONS_FIRST_OPS[i] == EEO_FUSIONS_FIRST_OPS[i + 1]
+                    && EEO_FUSIONS[i].nops >= EEO_FUSIONS[i + 1].nops),
+            "EEO_FUSIONS is not sorted by first opcode, longest first"
+        );
+        start[EEO_FUSIONS_FIRST_OPS[i] as usize] = i;
+    }
+    start
+};
+
+/* PERF: the first opcode of each entry of EEO_FUSIONS, for the checks */
+const EEO_FUSIONS_FIRST_OPS: [ExprEvalOp; EEO_NFUSIONS] = {
+    let mut ops = [EEOP_LAST; EEO_NFUSIONS];
+    let mut i = 0;
+
+    while i < EEO_NFUSIONS {
+        ops[i] = EEO_FUSIONS[i].ops[0];
+        i += 1;
+    }
+    ops
+};
+
+/*
+ * PERF: the step function for the step at steps[off], whose opcode and
+ * those of the steps after it are still ExprEvalOp values: the longest
+ * fused sequence of EEO_FUSIONS that starts there, else the step's own
+ * (EEO_OPCODE).
+ */
+unsafe fn EEO_STEPFUNC(state: *mut ExprState, off: c_int) -> isize {
+    let steps: *mut ExprEvalStep = (*state).steps;
+    let opcode: ExprEvalOp = (*steps.offset(off as isize)).opcode as ExprEvalOp;
+    let left: usize = ((*state).steps_len - off) as usize;
+    let mut i: usize = EEO_FUSIONS_START[opcode as usize];
+
+    /* longest first, so the first that matches is the one */
+    while i < EEO_NFUSIONS && EEO_FUSIONS[i].ops[0] == opcode {
+        let fusion: *const EEOFusion = &raw const EEO_FUSIONS[i];
+
+        if (*fusion).nops <= left {
+            let mut k: usize = 1;
+
+            while k < (*fusion).nops
+                && (*steps.offset(off as isize + k as isize)).opcode as ExprEvalOp
+                    == (*fusion).ops[k]
+            {
+                k += 1;
+            }
+            if k == (*fusion).nops {
+                return (*fusion).func as usize as isize;
+            }
+        }
+        i += 1;
+    }
+    DISPATCH_TABLE[opcode as usize] as usize as isize
+}
+
+/*
+ * PERF: cassert builds only.  The C's computed gotos run every step in
+ * ExecInterpExpr's one frame; here that holds only if each step function
+ * leaves by a jump.  Check that the stack pointer, at each dispatch, is
+ * still within a few kilobytes of ExecInterpExpr's frame, so that a step
+ * function that LLVM could not end in a jump shows as a failed assertion
+ * in the regression tests rather than as stack growth.
+ */
+#[inline(always)]
+#[allow(unused_variables)]
+unsafe fn EEO_CHECK_STACK(ctx: *const ExprInterpContext) {
+    if ASSERT_CHECKING {
+        #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+        {
+            let sp: usize;
+
+            #[cfg(target_arch = "aarch64")]
+            core::arch::asm!("mov {}, sp", out(reg) sp, options(nomem, nostack, preserves_flags));
+            #[cfg(target_arch = "x86_64")]
+            core::arch::asm!("mov {}, rsp", out(reg) sp, options(nomem, nostack, preserves_flags));
+            Assert!((ctx as usize).wrapping_sub(sp) < 4096);
+        }
+    }
 }
 
 /*
@@ -560,1774 +1049,2513 @@ pub unsafe extern "C" fn ExecReadyInterpretedExpr(state: *mut ExprState) {
  * As a special case, return the dispatch table's address if state is NULL.
  * This is used by ExecInitInterpreter to set up the dispatch_table global.
  * (Only applies when EEO_USE_COMPUTED_GOTO is defined.)
+ *
+ * PERF: the dispatch table is the static DISPATCH_TABLE, so there is no
+ * such special case; state is never NULL.
  */
 unsafe extern "C" fn ExecInterpExpr(
     state: *mut ExprState,
     econtext: *mut ExprContext,
     isnull: *mut bool,
 ) -> Datum {
-    let mut op: *mut ExprEvalStep;
-    let resultslot: *mut TupleTableSlot;
-    let innerslot: *mut TupleTableSlot;
-    let outerslot: *mut TupleTableSlot;
-    let scanslot: *mut TupleTableSlot;
-    let oldslot: *mut TupleTableSlot;
-    let newslot: *mut TupleTableSlot;
+    let op: *mut ExprEvalStep;
+    let ctx: ExprInterpContext;
 
-    /*
-     * This array has to be in the same order as enum ExprEvalOp.
-     */
-    /*
-     * #if defined(EEO_USE_COMPUTED_GOTO)
-     * (the dispatch table, its StaticAssertDecl, and
-     *  "if (unlikely(state == NULL)) return PointerGetDatum(dispatch_table);")
-     * #else
-     */
     Assert!(!state.is_null());
-    /* #endif							(* EEO_USE_COMPUTED_GOTO *) */
+    Assert!(((*state).flags as c_int & EEO_FLAG_DIRECT_THREADED) != 0);
 
     /* setup state */
     op = (*state).steps;
-    resultslot = (*state).resultslot;
-    innerslot = (*econtext).ecxt_innertuple;
-    outerslot = (*econtext).ecxt_outertuple;
-    scanslot = (*econtext).ecxt_scantuple;
-    oldslot = (*econtext).ecxt_oldtuple;
-    newslot = (*econtext).ecxt_newtuple;
+    ctx = ExprInterpContext {
+        state,
+        econtext,
+        isnull,
+        steps: (*state).steps,
+        resultslot: (*state).resultslot,
+        innerslot: (*econtext).ecxt_innertuple,
+        outerslot: (*econtext).ecxt_outertuple,
+        scanslot: (*econtext).ecxt_scantuple,
+        oldslot: (*econtext).ecxt_oldtuple,
+        newslot: (*econtext).ecxt_newtuple,
+    };
+
+    /* EEO_DISPATCH() */
+    EEO_DISPATCH(op, &raw const ctx)
+}
+
+/* EEO_CASE(EEOP_DONE_RETURN) */
+#[allow(unused_variables)]
+#[inline(always)]
+unsafe fn CASE_EEOP_DONE_RETURN<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let isnull: *mut bool = (*ctx).isnull;
+
+    *isnull = (*state).resnull;
+    return (*state).resvalue;
+}
+
+/* EEO_CASE(EEOP_DONE_NO_RETURN) */
+#[allow(unused_variables)]
+#[inline(always)]
+unsafe fn CASE_EEOP_DONE_NO_RETURN<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let isnull: *mut bool = (*ctx).isnull;
+
+    Assert!(isnull.is_null());
+    return 0 as Datum;
+}
+
+/* EEO_CASE(EEOP_INNER_FETCHSOME) */
+#[inline(always)]
+unsafe fn CASE_EEOP_INNER_FETCHSOME<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let innerslot: *mut TupleTableSlot = (*ctx).innerslot;
+
+    CheckOpSlotCompatibility(op, innerslot);
+
+    slot_getsomeattrs(innerslot, (*op).d.fetch.last_var);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_OUTER_FETCHSOME) */
+#[inline(always)]
+unsafe fn CASE_EEOP_OUTER_FETCHSOME<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let outerslot: *mut TupleTableSlot = (*ctx).outerslot;
+
+    CheckOpSlotCompatibility(op, outerslot);
+
+    slot_getsomeattrs(outerslot, (*op).d.fetch.last_var);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SCAN_FETCHSOME) */
+#[inline(always)]
+unsafe fn CASE_EEOP_SCAN_FETCHSOME<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let scanslot: *mut TupleTableSlot = (*ctx).scanslot;
+
+    CheckOpSlotCompatibility(op, scanslot);
+
+    slot_getsomeattrs(scanslot, (*op).d.fetch.last_var);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_OLD_FETCHSOME) */
+unsafe fn CASE_EEOP_OLD_FETCHSOME(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let oldslot: *mut TupleTableSlot = (*ctx).oldslot;
+
+    CheckOpSlotCompatibility(op, oldslot);
+
+    slot_getsomeattrs(oldslot, (*op).d.fetch.last_var);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NEW_FETCHSOME) */
+unsafe fn CASE_EEOP_NEW_FETCHSOME(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let newslot: *mut TupleTableSlot = (*ctx).newslot;
+
+    CheckOpSlotCompatibility(op, newslot);
+
+    slot_getsomeattrs(newslot, (*op).d.fetch.last_var);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_INNER_VAR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_INNER_VAR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let innerslot: *mut TupleTableSlot = (*ctx).innerslot;
+
+    let attnum: c_int = (*op).d.var.attnum;
 
     /*
-     * #if defined(EEO_USE_COMPUTED_GOTO)
-     *	EEO_DISPATCH();
-     * #endif
+     * Since we already extracted all referenced columns from the
+     * tuple with a FETCHSOME step, we can just grab the value
+     * directly out of the slot's decomposed-data arrays.  But let's
+     * have an Assert to check that that did happen.
+     */
+    Assert!(attnum >= 0 && attnum < (*innerslot).tts_nvalid as c_int);
+    *(*op).resvalue = *(*innerslot).tts_values.offset(attnum as isize);
+    *(*op).resnull = *(*innerslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_OUTER_VAR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_OUTER_VAR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let outerslot: *mut TupleTableSlot = (*ctx).outerslot;
+
+    let attnum: c_int = (*op).d.var.attnum;
+
+    /* See EEOP_INNER_VAR comments */
+
+    Assert!(attnum >= 0 && attnum < (*outerslot).tts_nvalid as c_int);
+    *(*op).resvalue = *(*outerslot).tts_values.offset(attnum as isize);
+    *(*op).resnull = *(*outerslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SCAN_VAR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_SCAN_VAR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let scanslot: *mut TupleTableSlot = (*ctx).scanslot;
+
+    let attnum: c_int = (*op).d.var.attnum;
+
+    /* See EEOP_INNER_VAR comments */
+
+    Assert!(attnum >= 0 && attnum < (*scanslot).tts_nvalid as c_int);
+    *(*op).resvalue = *(*scanslot).tts_values.offset(attnum as isize);
+    *(*op).resnull = *(*scanslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_OLD_VAR) */
+unsafe fn CASE_EEOP_OLD_VAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let oldslot: *mut TupleTableSlot = (*ctx).oldslot;
+
+    let attnum: c_int = (*op).d.var.attnum;
+
+    /* See EEOP_INNER_VAR comments */
+
+    Assert!(attnum >= 0 && attnum < (*oldslot).tts_nvalid as c_int);
+    *(*op).resvalue = *(*oldslot).tts_values.offset(attnum as isize);
+    *(*op).resnull = *(*oldslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NEW_VAR) */
+unsafe fn CASE_EEOP_NEW_VAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let newslot: *mut TupleTableSlot = (*ctx).newslot;
+
+    let attnum: c_int = (*op).d.var.attnum;
+
+    /* See EEOP_INNER_VAR comments */
+
+    Assert!(attnum >= 0 && attnum < (*newslot).tts_nvalid as c_int);
+    *(*op).resvalue = *(*newslot).tts_values.offset(attnum as isize);
+    *(*op).resnull = *(*newslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_INNER_SYSVAR) */
+unsafe fn CASE_EEOP_INNER_SYSVAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+    let innerslot: *mut TupleTableSlot = (*ctx).innerslot;
+
+    ExecEvalSysVar(state, op, econtext, innerslot);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_OUTER_SYSVAR) */
+unsafe fn CASE_EEOP_OUTER_SYSVAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+    let outerslot: *mut TupleTableSlot = (*ctx).outerslot;
+
+    ExecEvalSysVar(state, op, econtext, outerslot);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SCAN_SYSVAR) */
+unsafe fn CASE_EEOP_SCAN_SYSVAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+    let scanslot: *mut TupleTableSlot = (*ctx).scanslot;
+
+    ExecEvalSysVar(state, op, econtext, scanslot);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_OLD_SYSVAR) */
+unsafe fn CASE_EEOP_OLD_SYSVAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+    let oldslot: *mut TupleTableSlot = (*ctx).oldslot;
+
+    ExecEvalSysVar(state, op, econtext, oldslot);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NEW_SYSVAR) */
+unsafe fn CASE_EEOP_NEW_SYSVAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+    let newslot: *mut TupleTableSlot = (*ctx).newslot;
+
+    ExecEvalSysVar(state, op, econtext, newslot);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_WHOLEROW) */
+unsafe fn CASE_EEOP_WHOLEROW(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalWholeRowVar(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_INNER_VAR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_ASSIGN_INNER_VAR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+    let innerslot: *mut TupleTableSlot = (*ctx).innerslot;
+
+    let resultnum: c_int = (*op).d.assign_var.resultnum;
+    let attnum: c_int = (*op).d.assign_var.attnum;
+
+    /*
+     * We do not need CheckVarSlotCompatibility here; that was taken
+     * care of at compilation time.  But see EEOP_INNER_VAR comments.
+     */
+    Assert!(attnum >= 0 && attnum < (*innerslot).tts_nvalid as c_int);
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_values.offset(resultnum as isize) =
+        *(*innerslot).tts_values.offset(attnum as isize);
+    *(*resultslot).tts_isnull.offset(resultnum as isize) =
+        *(*innerslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_OUTER_VAR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_ASSIGN_OUTER_VAR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+    let outerslot: *mut TupleTableSlot = (*ctx).outerslot;
+
+    let resultnum: c_int = (*op).d.assign_var.resultnum;
+    let attnum: c_int = (*op).d.assign_var.attnum;
+
+    /*
+     * We do not need CheckVarSlotCompatibility here; that was taken
+     * care of at compilation time.  But see EEOP_INNER_VAR comments.
+     */
+    Assert!(attnum >= 0 && attnum < (*outerslot).tts_nvalid as c_int);
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_values.offset(resultnum as isize) =
+        *(*outerslot).tts_values.offset(attnum as isize);
+    *(*resultslot).tts_isnull.offset(resultnum as isize) =
+        *(*outerslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_SCAN_VAR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_ASSIGN_SCAN_VAR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+    let scanslot: *mut TupleTableSlot = (*ctx).scanslot;
+
+    let resultnum: c_int = (*op).d.assign_var.resultnum;
+    let attnum: c_int = (*op).d.assign_var.attnum;
+
+    /*
+     * We do not need CheckVarSlotCompatibility here; that was taken
+     * care of at compilation time.  But see EEOP_INNER_VAR comments.
+     */
+    Assert!(attnum >= 0 && attnum < (*scanslot).tts_nvalid as c_int);
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_values.offset(resultnum as isize) =
+        *(*scanslot).tts_values.offset(attnum as isize);
+    *(*resultslot).tts_isnull.offset(resultnum as isize) =
+        *(*scanslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_OLD_VAR) */
+unsafe fn CASE_EEOP_ASSIGN_OLD_VAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+    let oldslot: *mut TupleTableSlot = (*ctx).oldslot;
+
+    let resultnum: c_int = (*op).d.assign_var.resultnum;
+    let attnum: c_int = (*op).d.assign_var.attnum;
+
+    /*
+     * We do not need CheckVarSlotCompatibility here; that was taken
+     * care of at compilation time.  But see EEOP_INNER_VAR comments.
+     */
+    Assert!(attnum >= 0 && attnum < (*oldslot).tts_nvalid as c_int);
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_values.offset(resultnum as isize) =
+        *(*oldslot).tts_values.offset(attnum as isize);
+    *(*resultslot).tts_isnull.offset(resultnum as isize) =
+        *(*oldslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_NEW_VAR) */
+unsafe fn CASE_EEOP_ASSIGN_NEW_VAR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+    let newslot: *mut TupleTableSlot = (*ctx).newslot;
+
+    let resultnum: c_int = (*op).d.assign_var.resultnum;
+    let attnum: c_int = (*op).d.assign_var.attnum;
+
+    /*
+     * We do not need CheckVarSlotCompatibility here; that was taken
+     * care of at compilation time.  But see EEOP_INNER_VAR comments.
+     */
+    Assert!(attnum >= 0 && attnum < (*newslot).tts_nvalid as c_int);
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_values.offset(resultnum as isize) =
+        *(*newslot).tts_values.offset(attnum as isize);
+    *(*resultslot).tts_isnull.offset(resultnum as isize) =
+        *(*newslot).tts_isnull.offset(attnum as isize);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_TMP) */
+#[inline(always)]
+unsafe fn CASE_EEOP_ASSIGN_TMP<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+
+    let resultnum: c_int = (*op).d.assign_tmp.resultnum;
+
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_values.offset(resultnum as isize) = (*state).resvalue;
+    *(*resultslot).tts_isnull.offset(resultnum as isize) = (*state).resnull;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ASSIGN_TMP_MAKE_RO) */
+#[inline(always)]
+unsafe fn CASE_EEOP_ASSIGN_TMP_MAKE_RO<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let resultslot: *mut TupleTableSlot = (*ctx).resultslot;
+
+    let resultnum: c_int = (*op).d.assign_tmp.resultnum;
+
+    Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
+    *(*resultslot).tts_isnull.offset(resultnum as isize) = (*state).resnull;
+    if !*(*resultslot).tts_isnull.offset(resultnum as isize) {
+        *(*resultslot).tts_values.offset(resultnum as isize) =
+            MakeExpandedObjectReadOnlyInternal((*state).resvalue);
+    } else {
+        *(*resultslot).tts_values.offset(resultnum as isize) = (*state).resvalue;
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_CONST) */
+#[inline(always)]
+unsafe fn CASE_EEOP_CONST<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    *(*op).resnull = (*op).d.constval.isnull;
+    *(*op).resvalue = (*op).d.constval.value;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/*
+ * Function-call implementations. Arguments have previously been
+ * evaluated directly into fcinfo->args.
+ *
+ * As both STRICT checks and function-usage are noticeable performance
+ * wise, and function calls are a very hot-path (they also back
+ * operators!), it's worth having so many separate opcodes.
+ *
+ * Note: the reason for using a temporary variable "d", here and in
+ * other places, is that some compilers think "*op->resvalue = f();"
+ * requires them to evaluate op->resvalue into a register before
+ * calling f(), just in case f() is able to modify op->resvalue
+ * somehow.  The extra line of code can save a useless register spill
+ * and reload across the function call.
+ */
+/* EEO_CASE(EEOP_FUNCEXPR) */
+#[inline(always)]
+unsafe fn CASE_EEOP_FUNCEXPR<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+    let d: Datum;
+
+    /*
+     * PERF: fcinfo is read again from op after the call, where the C uses
+     * its local: the same pointer, as nothing writes op->d.func, and one
+     * register fewer to keep across the call in this step function.
      */
 
-    /* EEO_SWITCH(): starteval: switch ((ExprEvalOp) op->opcode) */
-    'starteval: loop {
-        /*
-         * The two macros are defined inside the loop: a label in a
-         * macro_rules! body is resolved where the macro is defined.
-         */
-        /*
-         * EEO_NEXT(): op++; EEO_DISPATCH(), and EEO_DISPATCH() is
-         * "goto starteval".
-         */
-        macro_rules! EEO_NEXT {
-            () => {{
-                op = op.add(1);
-                continue 'starteval;
-            }};
+    (*fcinfo).isnull = false;
+    d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+    *(*op).resvalue = d;
+    *(*op).resnull = (*(*op).d.func.fcinfo_data).isnull;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* strict function call with more than two arguments */
+/* EEO_CASE(EEOP_FUNCEXPR_STRICT) */
+unsafe fn CASE_EEOP_FUNCEXPR_STRICT(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+    let args: *mut NullableDatum = fcinfo_args(fcinfo);
+    let nargs: c_int = (*op).d.func.nargs;
+    let d: Datum;
+
+    Assert!(nargs > 2);
+
+    /*
+     * The C's "goto strictfail" leaves the loop for the label
+     * just before its EEO_NEXT(), past the call: here a labelled
+     * block that the null test breaks out of.
+     */
+    'strictfail: {
+        /* strict function, so check for NULL args */
+        let mut argno: c_int = 0;
+        while argno < nargs {
+            if (*args.offset(argno as isize)).isnull {
+                *(*op).resnull = true;
+                break 'strictfail; /* goto strictfail */
+            }
+            argno += 1;
         }
+        (*fcinfo).isnull = false;
+        d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+        *(*op).resvalue = d;
+        *(*op).resnull = (*(*op).d.func.fcinfo_data).isnull; /* PERF: see EEOP_FUNCEXPR */
+    }
+
+    /* strictfail: */
+    return EEO_NEXT(op, ctx);
+}
+
+/* strict function call with one argument */
+/* EEO_CASE(EEOP_FUNCEXPR_STRICT_1) */
+#[inline(always)]
+unsafe fn CASE_EEOP_FUNCEXPR_STRICT_1<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+    let args: *mut NullableDatum = fcinfo_args(fcinfo);
+
+    Assert!((*op).d.func.nargs == 1);
+
+    /* strict function, so check for NULL args */
+    if (*args.add(0)).isnull {
+        *(*op).resnull = true;
+    } else {
+        let d: Datum;
+
+        (*fcinfo).isnull = false;
+        d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+        *(*op).resvalue = d;
+        *(*op).resnull = (*(*op).d.func.fcinfo_data).isnull; /* PERF: see EEOP_FUNCEXPR */
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* strict function call with two arguments */
+/* EEO_CASE(EEOP_FUNCEXPR_STRICT_2) */
+#[inline(always)]
+unsafe fn CASE_EEOP_FUNCEXPR_STRICT_2<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+    let args: *mut NullableDatum = fcinfo_args(fcinfo);
+
+    Assert!((*op).d.func.nargs == 2);
+
+    /* strict function, so check for NULL args */
+    if (*args.add(0)).isnull || (*args.add(1)).isnull {
+        *(*op).resnull = true;
+    } else {
+        let d: Datum;
+
+        (*fcinfo).isnull = false;
+        d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+        *(*op).resvalue = d;
+        *(*op).resnull = (*(*op).d.func.fcinfo_data).isnull; /* PERF: see EEOP_FUNCEXPR */
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_FUNCEXPR_FUSAGE) */
+unsafe fn CASE_EEOP_FUNCEXPR_FUSAGE(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* not common enough to inline */
+    ExecEvalFuncExprFusage(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_FUNCEXPR_STRICT_FUSAGE) */
+unsafe fn CASE_EEOP_FUNCEXPR_STRICT_FUSAGE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* not common enough to inline */
+    ExecEvalFuncExprStrictFusage(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/*
+ * If any of its clauses is FALSE, an AND's result is FALSE regardless
+ * of the states of the rest of the clauses, so we can stop evaluating
+ * and return FALSE immediately.  If none are FALSE and one or more is
+ * NULL, we return NULL; otherwise we return TRUE.  This makes sense
+ * when you interpret NULL as "don't know": perhaps one of the "don't
+ * knows" would have been FALSE if we'd known its value.  Only when
+ * all the inputs are known to be TRUE can we state confidently that
+ * the AND's result is TRUE.
+ */
+/*
+ * EEO_CASE(EEOP_BOOL_AND_STEP_FIRST), falling through into
+ * EEO_CASE(EEOP_BOOL_AND_STEP): one arm for both opcodes, whose
+ * first statement runs only for EEOP_BOOL_AND_STEP_FIRST.
+ */
+#[inline(always)]
+unsafe fn CASE_BOOL_AND_STEP_FIRST_OR_BOOL_AND_STEP(
+    opcode: ExprEvalOp,
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if opcode == EEOP_BOOL_AND_STEP_FIRST {
+        *(*op).d.boolexpr.anynull = false;
 
         /*
-         * EEO_JUMP(stepno): op = &state->steps[stepno]; EEO_DISPATCH(), and
-         * EEO_DISPATCH() is "goto starteval".
+         * EEOP_BOOL_AND_STEP_FIRST resets anynull, otherwise it's the
+         * same as EEOP_BOOL_AND_STEP - so fall through to that.
          */
-        macro_rules! EEO_JUMP {
-            ($stepno:expr) => {{
-                op = (*state).steps.offset(($stepno) as isize);
-                continue 'starteval;
-            }};
-        }
 
-        match (*op).opcode as ExprEvalOp {
-            /* EEO_CASE(EEOP_DONE_RETURN) */
-            EEOP_DONE_RETURN => {
-                *isnull = (*state).resnull;
-                return (*state).resvalue;
-            }
-
-            /* EEO_CASE(EEOP_DONE_NO_RETURN) */
-            EEOP_DONE_NO_RETURN => {
-                Assert!(isnull.is_null());
-                return 0 as Datum;
-            }
-
-            /* EEO_CASE(EEOP_INNER_FETCHSOME) */
-            EEOP_INNER_FETCHSOME => {
-                CheckOpSlotCompatibility(op, innerslot);
-
-                slot_getsomeattrs(innerslot, (*op).d.fetch.last_var);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_OUTER_FETCHSOME) */
-            EEOP_OUTER_FETCHSOME => {
-                CheckOpSlotCompatibility(op, outerslot);
-
-                slot_getsomeattrs(outerslot, (*op).d.fetch.last_var);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SCAN_FETCHSOME) */
-            EEOP_SCAN_FETCHSOME => {
-                CheckOpSlotCompatibility(op, scanslot);
-
-                slot_getsomeattrs(scanslot, (*op).d.fetch.last_var);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_OLD_FETCHSOME) */
-            EEOP_OLD_FETCHSOME => {
-                CheckOpSlotCompatibility(op, oldslot);
-
-                slot_getsomeattrs(oldslot, (*op).d.fetch.last_var);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NEW_FETCHSOME) */
-            EEOP_NEW_FETCHSOME => {
-                CheckOpSlotCompatibility(op, newslot);
-
-                slot_getsomeattrs(newslot, (*op).d.fetch.last_var);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_INNER_VAR) */
-            EEOP_INNER_VAR => {
-                let attnum: c_int = (*op).d.var.attnum;
-
-                /*
-                 * Since we already extracted all referenced columns from the
-                 * tuple with a FETCHSOME step, we can just grab the value
-                 * directly out of the slot's decomposed-data arrays.  But let's
-                 * have an Assert to check that that did happen.
-                 */
-                Assert!(attnum >= 0 && attnum < (*innerslot).tts_nvalid as c_int);
-                *(*op).resvalue = *(*innerslot).tts_values.offset(attnum as isize);
-                *(*op).resnull = *(*innerslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_OUTER_VAR) */
-            EEOP_OUTER_VAR => {
-                let attnum: c_int = (*op).d.var.attnum;
-
-                /* See EEOP_INNER_VAR comments */
-
-                Assert!(attnum >= 0 && attnum < (*outerslot).tts_nvalid as c_int);
-                *(*op).resvalue = *(*outerslot).tts_values.offset(attnum as isize);
-                *(*op).resnull = *(*outerslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SCAN_VAR) */
-            EEOP_SCAN_VAR => {
-                let attnum: c_int = (*op).d.var.attnum;
-
-                /* See EEOP_INNER_VAR comments */
-
-                Assert!(attnum >= 0 && attnum < (*scanslot).tts_nvalid as c_int);
-                *(*op).resvalue = *(*scanslot).tts_values.offset(attnum as isize);
-                *(*op).resnull = *(*scanslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_OLD_VAR) */
-            EEOP_OLD_VAR => {
-                let attnum: c_int = (*op).d.var.attnum;
-
-                /* See EEOP_INNER_VAR comments */
-
-                Assert!(attnum >= 0 && attnum < (*oldslot).tts_nvalid as c_int);
-                *(*op).resvalue = *(*oldslot).tts_values.offset(attnum as isize);
-                *(*op).resnull = *(*oldslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NEW_VAR) */
-            EEOP_NEW_VAR => {
-                let attnum: c_int = (*op).d.var.attnum;
-
-                /* See EEOP_INNER_VAR comments */
-
-                Assert!(attnum >= 0 && attnum < (*newslot).tts_nvalid as c_int);
-                *(*op).resvalue = *(*newslot).tts_values.offset(attnum as isize);
-                *(*op).resnull = *(*newslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_INNER_SYSVAR) */
-            EEOP_INNER_SYSVAR => {
-                ExecEvalSysVar(state, op, econtext, innerslot);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_OUTER_SYSVAR) */
-            EEOP_OUTER_SYSVAR => {
-                ExecEvalSysVar(state, op, econtext, outerslot);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SCAN_SYSVAR) */
-            EEOP_SCAN_SYSVAR => {
-                ExecEvalSysVar(state, op, econtext, scanslot);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_OLD_SYSVAR) */
-            EEOP_OLD_SYSVAR => {
-                ExecEvalSysVar(state, op, econtext, oldslot);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NEW_SYSVAR) */
-            EEOP_NEW_SYSVAR => {
-                ExecEvalSysVar(state, op, econtext, newslot);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_WHOLEROW) */
-            EEOP_WHOLEROW => {
-                /* too complex for an inline implementation */
-                ExecEvalWholeRowVar(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_INNER_VAR) */
-            EEOP_ASSIGN_INNER_VAR => {
-                let resultnum: c_int = (*op).d.assign_var.resultnum;
-                let attnum: c_int = (*op).d.assign_var.attnum;
-
-                /*
-                 * We do not need CheckVarSlotCompatibility here; that was taken
-                 * care of at compilation time.  But see EEOP_INNER_VAR comments.
-                 */
-                Assert!(attnum >= 0 && attnum < (*innerslot).tts_nvalid as c_int);
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_values.offset(resultnum as isize) =
-                    *(*innerslot).tts_values.offset(attnum as isize);
-                *(*resultslot).tts_isnull.offset(resultnum as isize) =
-                    *(*innerslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_OUTER_VAR) */
-            EEOP_ASSIGN_OUTER_VAR => {
-                let resultnum: c_int = (*op).d.assign_var.resultnum;
-                let attnum: c_int = (*op).d.assign_var.attnum;
-
-                /*
-                 * We do not need CheckVarSlotCompatibility here; that was taken
-                 * care of at compilation time.  But see EEOP_INNER_VAR comments.
-                 */
-                Assert!(attnum >= 0 && attnum < (*outerslot).tts_nvalid as c_int);
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_values.offset(resultnum as isize) =
-                    *(*outerslot).tts_values.offset(attnum as isize);
-                *(*resultslot).tts_isnull.offset(resultnum as isize) =
-                    *(*outerslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_SCAN_VAR) */
-            EEOP_ASSIGN_SCAN_VAR => {
-                let resultnum: c_int = (*op).d.assign_var.resultnum;
-                let attnum: c_int = (*op).d.assign_var.attnum;
-
-                /*
-                 * We do not need CheckVarSlotCompatibility here; that was taken
-                 * care of at compilation time.  But see EEOP_INNER_VAR comments.
-                 */
-                Assert!(attnum >= 0 && attnum < (*scanslot).tts_nvalid as c_int);
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_values.offset(resultnum as isize) =
-                    *(*scanslot).tts_values.offset(attnum as isize);
-                *(*resultslot).tts_isnull.offset(resultnum as isize) =
-                    *(*scanslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_OLD_VAR) */
-            EEOP_ASSIGN_OLD_VAR => {
-                let resultnum: c_int = (*op).d.assign_var.resultnum;
-                let attnum: c_int = (*op).d.assign_var.attnum;
-
-                /*
-                 * We do not need CheckVarSlotCompatibility here; that was taken
-                 * care of at compilation time.  But see EEOP_INNER_VAR comments.
-                 */
-                Assert!(attnum >= 0 && attnum < (*oldslot).tts_nvalid as c_int);
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_values.offset(resultnum as isize) =
-                    *(*oldslot).tts_values.offset(attnum as isize);
-                *(*resultslot).tts_isnull.offset(resultnum as isize) =
-                    *(*oldslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_NEW_VAR) */
-            EEOP_ASSIGN_NEW_VAR => {
-                let resultnum: c_int = (*op).d.assign_var.resultnum;
-                let attnum: c_int = (*op).d.assign_var.attnum;
-
-                /*
-                 * We do not need CheckVarSlotCompatibility here; that was taken
-                 * care of at compilation time.  But see EEOP_INNER_VAR comments.
-                 */
-                Assert!(attnum >= 0 && attnum < (*newslot).tts_nvalid as c_int);
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_values.offset(resultnum as isize) =
-                    *(*newslot).tts_values.offset(attnum as isize);
-                *(*resultslot).tts_isnull.offset(resultnum as isize) =
-                    *(*newslot).tts_isnull.offset(attnum as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_TMP) */
-            EEOP_ASSIGN_TMP => {
-                let resultnum: c_int = (*op).d.assign_tmp.resultnum;
-
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_values.offset(resultnum as isize) = (*state).resvalue;
-                *(*resultslot).tts_isnull.offset(resultnum as isize) = (*state).resnull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ASSIGN_TMP_MAKE_RO) */
-            EEOP_ASSIGN_TMP_MAKE_RO => {
-                let resultnum: c_int = (*op).d.assign_tmp.resultnum;
-
-                Assert!(resultnum >= 0 && resultnum < (*(*resultslot).tts_tupleDescriptor).natts);
-                *(*resultslot).tts_isnull.offset(resultnum as isize) = (*state).resnull;
-                if !*(*resultslot).tts_isnull.offset(resultnum as isize) {
-                    *(*resultslot).tts_values.offset(resultnum as isize) =
-                        MakeExpandedObjectReadOnlyInternal((*state).resvalue);
-                } else {
-                    *(*resultslot).tts_values.offset(resultnum as isize) = (*state).resvalue;
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_CONST) */
-            EEOP_CONST => {
-                *(*op).resnull = (*op).d.constval.isnull;
-                *(*op).resvalue = (*op).d.constval.value;
-
-                EEO_NEXT!();
-            }
-
-            /*
-             * Function-call implementations. Arguments have previously been
-             * evaluated directly into fcinfo->args.
-             *
-             * As both STRICT checks and function-usage are noticeable performance
-             * wise, and function calls are a very hot-path (they also back
-             * operators!), it's worth having so many separate opcodes.
-             *
-             * Note: the reason for using a temporary variable "d", here and in
-             * other places, is that some compilers think "*op->resvalue = f();"
-             * requires them to evaluate op->resvalue into a register before
-             * calling f(), just in case f() is able to modify op->resvalue
-             * somehow.  The extra line of code can save a useless register spill
-             * and reload across the function call.
-             */
-            /* EEO_CASE(EEOP_FUNCEXPR) */
-            EEOP_FUNCEXPR => {
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-                let d: Datum;
-
-                (*fcinfo).isnull = false;
-                d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-                *(*op).resvalue = d;
-                *(*op).resnull = (*fcinfo).isnull;
-
-                EEO_NEXT!();
-            }
-
-            /* strict function call with more than two arguments */
-            /* EEO_CASE(EEOP_FUNCEXPR_STRICT) */
-            EEOP_FUNCEXPR_STRICT => {
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-                let args: *mut NullableDatum = fcinfo_args(fcinfo);
-                let nargs: c_int = (*op).d.func.nargs;
-                let d: Datum;
-
-                Assert!(nargs > 2);
-
-                /*
-                 * The C's "goto strictfail" leaves the loop for the label
-                 * just before its EEO_NEXT(), past the call: here a labelled
-                 * block that the null test breaks out of.
-                 */
-                'strictfail: {
-                    /* strict function, so check for NULL args */
-                    let mut argno: c_int = 0;
-                    while argno < nargs {
-                        if (*args.offset(argno as isize)).isnull {
-                            *(*op).resnull = true;
-                            break 'strictfail; /* goto strictfail */
-                        }
-                        argno += 1;
-                    }
-                    (*fcinfo).isnull = false;
-                    d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-                    *(*op).resvalue = d;
-                    *(*op).resnull = (*fcinfo).isnull;
-                }
-
-                /* strictfail: */
-                EEO_NEXT!();
-            }
-
-            /* strict function call with one argument */
-            /* EEO_CASE(EEOP_FUNCEXPR_STRICT_1) */
-            EEOP_FUNCEXPR_STRICT_1 => {
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-                let args: *mut NullableDatum = fcinfo_args(fcinfo);
-
-                Assert!((*op).d.func.nargs == 1);
-
-                /* strict function, so check for NULL args */
-                if (*args.add(0)).isnull {
-                    *(*op).resnull = true;
-                } else {
-                    let d: Datum;
-
-                    (*fcinfo).isnull = false;
-                    d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-                    *(*op).resvalue = d;
-                    *(*op).resnull = (*fcinfo).isnull;
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* strict function call with two arguments */
-            /* EEO_CASE(EEOP_FUNCEXPR_STRICT_2) */
-            EEOP_FUNCEXPR_STRICT_2 => {
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-                let args: *mut NullableDatum = fcinfo_args(fcinfo);
-
-                Assert!((*op).d.func.nargs == 2);
-
-                /* strict function, so check for NULL args */
-                if (*args.add(0)).isnull || (*args.add(1)).isnull {
-                    *(*op).resnull = true;
-                } else {
-                    let d: Datum;
-
-                    (*fcinfo).isnull = false;
-                    d = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-                    *(*op).resvalue = d;
-                    *(*op).resnull = (*fcinfo).isnull;
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_FUNCEXPR_FUSAGE) */
-            EEOP_FUNCEXPR_FUSAGE => {
-                /* not common enough to inline */
-                ExecEvalFuncExprFusage(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_FUNCEXPR_STRICT_FUSAGE) */
-            EEOP_FUNCEXPR_STRICT_FUSAGE => {
-                /* not common enough to inline */
-                ExecEvalFuncExprStrictFusage(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /*
-             * If any of its clauses is FALSE, an AND's result is FALSE regardless
-             * of the states of the rest of the clauses, so we can stop evaluating
-             * and return FALSE immediately.  If none are FALSE and one or more is
-             * NULL, we return NULL; otherwise we return TRUE.  This makes sense
-             * when you interpret NULL as "don't know": perhaps one of the "don't
-             * knows" would have been FALSE if we'd known its value.  Only when
-             * all the inputs are known to be TRUE can we state confidently that
-             * the AND's result is TRUE.
-             */
-            /*
-             * EEO_CASE(EEOP_BOOL_AND_STEP_FIRST), falling through into
-             * EEO_CASE(EEOP_BOOL_AND_STEP): one arm for both opcodes, whose
-             * first statement runs only for EEOP_BOOL_AND_STEP_FIRST.
-             */
-            opcode @ (EEOP_BOOL_AND_STEP_FIRST | EEOP_BOOL_AND_STEP) => {
-                if opcode == EEOP_BOOL_AND_STEP_FIRST {
-                    *(*op).d.boolexpr.anynull = false;
-
-                    /*
-                     * EEOP_BOOL_AND_STEP_FIRST resets anynull, otherwise it's the
-                     * same as EEOP_BOOL_AND_STEP - so fall through to that.
-                     */
-
-                    /* FALL THROUGH */
-                }
-
-                /* EEO_CASE(EEOP_BOOL_AND_STEP) */
-                if *(*op).resnull {
-                    *(*op).d.boolexpr.anynull = true;
-                } else if !DatumGetBool(*(*op).resvalue) {
-                    /* result is already set to FALSE, need not change it */
-                    /* bail out early */
-                    EEO_JUMP!((*op).d.boolexpr.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_BOOL_AND_STEP_LAST) */
-            EEOP_BOOL_AND_STEP_LAST => {
-                if *(*op).resnull {
-                    /* result is already set to NULL, need not change it */
-                } else if !DatumGetBool(*(*op).resvalue) {
-                    /* result is already set to FALSE, need not change it */
-
-                    /*
-                     * No point jumping early to jumpdone - would be same target
-                     * (as this is the last argument to the AND expression),
-                     * except more expensive.
-                     */
-                } else if *(*op).d.boolexpr.anynull {
-                    *(*op).resvalue = 0 as Datum;
-                    *(*op).resnull = true;
-                } else {
-                    /* result is already set to TRUE, need not change it */
-                }
-
-                EEO_NEXT!();
-            }
-
-            /*
-             * If any of its clauses is TRUE, an OR's result is TRUE regardless of
-             * the states of the rest of the clauses, so we can stop evaluating
-             * and return TRUE immediately.  If none are TRUE and one or more is
-             * NULL, we return NULL; otherwise we return FALSE.  This makes sense
-             * when you interpret NULL as "don't know": perhaps one of the "don't
-             * knows" would have been TRUE if we'd known its value.  Only when all
-             * the inputs are known to be FALSE can we state confidently that the
-             * OR's result is FALSE.
-             */
-            /*
-             * EEO_CASE(EEOP_BOOL_OR_STEP_FIRST), falling through into
-             * EEO_CASE(EEOP_BOOL_OR_STEP): one arm for both opcodes, whose
-             * first statement runs only for EEOP_BOOL_OR_STEP_FIRST.
-             */
-            opcode @ (EEOP_BOOL_OR_STEP_FIRST | EEOP_BOOL_OR_STEP) => {
-                if opcode == EEOP_BOOL_OR_STEP_FIRST {
-                    *(*op).d.boolexpr.anynull = false;
-
-                    /*
-                     * EEOP_BOOL_OR_STEP_FIRST resets anynull, otherwise it's the same
-                     * as EEOP_BOOL_OR_STEP - so fall through to that.
-                     */
-
-                    /* FALL THROUGH */
-                }
-
-                /* EEO_CASE(EEOP_BOOL_OR_STEP) */
-                if *(*op).resnull {
-                    *(*op).d.boolexpr.anynull = true;
-                } else if DatumGetBool(*(*op).resvalue) {
-                    /* result is already set to TRUE, need not change it */
-                    /* bail out early */
-                    EEO_JUMP!((*op).d.boolexpr.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_BOOL_OR_STEP_LAST) */
-            EEOP_BOOL_OR_STEP_LAST => {
-                if *(*op).resnull {
-                    /* result is already set to NULL, need not change it */
-                } else if DatumGetBool(*(*op).resvalue) {
-                    /* result is already set to TRUE, need not change it */
-
-                    /*
-                     * No point jumping to jumpdone - would be same target (as
-                     * this is the last argument to the AND expression), except
-                     * more expensive.
-                     */
-                } else if *(*op).d.boolexpr.anynull {
-                    *(*op).resvalue = 0 as Datum;
-                    *(*op).resnull = true;
-                } else {
-                    /* result is already set to FALSE, need not change it */
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_BOOL_NOT_STEP) */
-            EEOP_BOOL_NOT_STEP => {
-                /*
-                 * Evaluation of 'not' is simple... if expr is false, then return
-                 * 'true' and vice versa.  It's safe to do this even on a
-                 * nominally null value, so we ignore resnull; that means that
-                 * NULL in produces NULL out, which is what we want.
-                 */
-                *(*op).resvalue = BoolGetDatum(!DatumGetBool(*(*op).resvalue));
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_QUAL) */
-            EEOP_QUAL => {
-                /* simplified version of BOOL_AND_STEP for use by ExecQual() */
-
-                /* If argument (also result) is false or null ... */
-                if *(*op).resnull || !DatumGetBool(*(*op).resvalue) {
-                    /* ... bail out early, returning FALSE */
-                    *(*op).resnull = false;
-                    *(*op).resvalue = BoolGetDatum(false);
-                    EEO_JUMP!((*op).d.qualexpr.jumpdone);
-                }
-
-                /*
-                 * Otherwise, leave the TRUE value in place, in case this is the
-                 * last qual.  Then, TRUE is the correct answer.
-                 */
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_JUMP) */
-            EEOP_JUMP => {
-                /* Unconditionally jump to target step */
-                EEO_JUMP!((*op).d.jump.jumpdone);
-            }
-
-            /* EEO_CASE(EEOP_JUMP_IF_NULL) */
-            EEOP_JUMP_IF_NULL => {
-                /* Transfer control if current result is null */
-                if *(*op).resnull {
-                    EEO_JUMP!((*op).d.jump.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_JUMP_IF_NOT_NULL) */
-            EEOP_JUMP_IF_NOT_NULL => {
-                /* Transfer control if current result is non-null */
-                if !*(*op).resnull {
-                    EEO_JUMP!((*op).d.jump.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_JUMP_IF_NOT_TRUE) */
-            EEOP_JUMP_IF_NOT_TRUE => {
-                /* Transfer control if current result is null or false */
-                if *(*op).resnull || !DatumGetBool(*(*op).resvalue) {
-                    EEO_JUMP!((*op).d.jump.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NULLTEST_ISNULL) */
-            EEOP_NULLTEST_ISNULL => {
-                *(*op).resvalue = BoolGetDatum(*(*op).resnull);
-                *(*op).resnull = false;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NULLTEST_ISNOTNULL) */
-            EEOP_NULLTEST_ISNOTNULL => {
-                *(*op).resvalue = BoolGetDatum(!*(*op).resnull);
-                *(*op).resnull = false;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NULLTEST_ROWISNULL) */
-            EEOP_NULLTEST_ROWISNULL => {
-                /* out of line implementation: too large */
-                ExecEvalRowNull(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NULLTEST_ROWISNOTNULL) */
-            EEOP_NULLTEST_ROWISNOTNULL => {
-                /* out of line implementation: too large */
-                ExecEvalRowNotNull(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* BooleanTest implementations for all booltesttypes */
-
-            /* EEO_CASE(EEOP_BOOLTEST_IS_TRUE) */
-            EEOP_BOOLTEST_IS_TRUE => {
-                if *(*op).resnull {
-                    *(*op).resvalue = BoolGetDatum(false);
-                    *(*op).resnull = false;
-                }
-                /* else, input value is the correct output as well */
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_BOOLTEST_IS_NOT_TRUE) */
-            EEOP_BOOLTEST_IS_NOT_TRUE => {
-                if *(*op).resnull {
-                    *(*op).resvalue = BoolGetDatum(true);
-                    *(*op).resnull = false;
-                } else {
-                    *(*op).resvalue = BoolGetDatum(!DatumGetBool(*(*op).resvalue));
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_BOOLTEST_IS_FALSE) */
-            EEOP_BOOLTEST_IS_FALSE => {
-                if *(*op).resnull {
-                    *(*op).resvalue = BoolGetDatum(false);
-                    *(*op).resnull = false;
-                } else {
-                    *(*op).resvalue = BoolGetDatum(!DatumGetBool(*(*op).resvalue));
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_BOOLTEST_IS_NOT_FALSE) */
-            EEOP_BOOLTEST_IS_NOT_FALSE => {
-                if *(*op).resnull {
-                    *(*op).resvalue = BoolGetDatum(true);
-                    *(*op).resnull = false;
-                }
-                /* else, input value is the correct output as well */
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_PARAM_EXEC) */
-            EEOP_PARAM_EXEC => {
-                /* out of line implementation: too large */
-                ExecEvalParamExec(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_PARAM_EXTERN) */
-            EEOP_PARAM_EXTERN => {
-                /* out of line implementation: too large */
-                ExecEvalParamExtern(state, op, econtext);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_PARAM_CALLBACK) */
-            EEOP_PARAM_CALLBACK => {
-                /* allow an extension module to supply a PARAM_EXTERN value */
-                (*op).d.cparam.paramfunc.unwrap_unchecked()(state, op, econtext);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_PARAM_SET) */
-            EEOP_PARAM_SET => {
-                /* out of line, unlikely to matter performance-wise */
-                ExecEvalParamSet(state, op, econtext);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_CASE_TESTVAL) */
-            EEOP_CASE_TESTVAL => {
-                *(*op).resvalue = *(*op).d.casetest.value;
-                *(*op).resnull = *(*op).d.casetest.isnull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_CASE_TESTVAL_EXT) */
-            EEOP_CASE_TESTVAL_EXT => {
-                *(*op).resvalue = (*econtext).caseValue_datum;
-                *(*op).resnull = (*econtext).caseValue_isNull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_MAKE_READONLY) */
-            EEOP_MAKE_READONLY => {
-                /*
-                 * Force a varlena value that might be read multiple times to R/O
-                 */
-                if !*(*op).d.make_readonly.isnull {
-                    *(*op).resvalue =
-                        MakeExpandedObjectReadOnlyInternal(*(*op).d.make_readonly.value);
-                }
-                *(*op).resnull = *(*op).d.make_readonly.isnull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_IOCOERCE) */
-            EEOP_IOCOERCE => {
-                /*
-                 * Evaluate a CoerceViaIO node.  This can be quite a hot path, so
-                 * inline as much work as possible.  The source value is in our
-                 * result variable.
-                 *
-                 * Also look at ExecEvalCoerceViaIOSafe() if you change anything
-                 * here.
-                 */
-                let str: *mut c_char;
-
-                /* call output function (similar to OutputFunctionCall) */
-                if *(*op).resnull {
-                    /* output functions are not called on nulls */
-                    str = null_mut();
-                } else {
-                    let fcinfo_out: FunctionCallInfo;
-
-                    fcinfo_out = (*op).d.iocoerce.fcinfo_data_out;
-                    (*fcinfo_args(fcinfo_out).add(0)).value = *(*op).resvalue;
-                    (*fcinfo_args(fcinfo_out).add(0)).isnull = false;
-
-                    (*fcinfo_out).isnull = false;
-                    str = DatumGetCString(FunctionCallInvoke(fcinfo_out));
-
-                    /* OutputFunctionCall assumes result isn't null */
-                    Assert!(!(*fcinfo_out).isnull);
-                }
-
-                /* call input function (similar to InputFunctionCall) */
-                if !(*(*op).d.iocoerce.finfo_in).fn_strict || !str.is_null() {
-                    let fcinfo_in: FunctionCallInfo;
-                    let d: Datum;
-
-                    fcinfo_in = (*op).d.iocoerce.fcinfo_data_in;
-                    (*fcinfo_args(fcinfo_in).add(0)).value = PointerGetDatum(str);
-                    (*fcinfo_args(fcinfo_in).add(0)).isnull = *(*op).resnull;
-                    /* second and third arguments are already set up */
-
-                    (*fcinfo_in).isnull = false;
-                    d = FunctionCallInvoke(fcinfo_in);
-                    *(*op).resvalue = d;
-
-                    /* Should get null result if and only if str is NULL */
-                    if str.is_null() {
-                        Assert!(*(*op).resnull);
-                        Assert!((*fcinfo_in).isnull);
-                    } else {
-                        Assert!(!*(*op).resnull);
-                        Assert!(!(*fcinfo_in).isnull);
-                    }
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_IOCOERCE_SAFE) */
-            EEOP_IOCOERCE_SAFE => {
-                ExecEvalCoerceViaIOSafe(state, op);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_DISTINCT) */
-            EEOP_DISTINCT => {
-                /*
-                 * IS DISTINCT FROM must evaluate arguments (already done into
-                 * fcinfo->args) to determine whether they are NULL; if either is
-                 * NULL then the result is determined.  If neither is NULL, then
-                 * proceed to evaluate the comparison function, which is just the
-                 * type's standard equality operator.  We need not care whether
-                 * that function is strict.  Because the handling of nulls is
-                 * different, we can't just reuse EEOP_FUNCEXPR.
-                 */
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-
-                /* check function arguments for NULLness */
-                if (*fcinfo_args(fcinfo).add(0)).isnull && (*fcinfo_args(fcinfo).add(1)).isnull {
-                    /* Both NULL? Then is not distinct... */
-                    *(*op).resvalue = BoolGetDatum(false);
-                    *(*op).resnull = false;
-                } else if (*fcinfo_args(fcinfo).add(0)).isnull
-                    || (*fcinfo_args(fcinfo).add(1)).isnull
-                {
-                    /* Only one is NULL? Then is distinct... */
-                    *(*op).resvalue = BoolGetDatum(true);
-                    *(*op).resnull = false;
-                } else {
-                    /* Neither null, so apply the equality function */
-                    let eqresult: Datum;
-
-                    (*fcinfo).isnull = false;
-                    eqresult = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-                    /* Must invert result of "="; safe to do even if null */
-                    *(*op).resvalue = BoolGetDatum(!DatumGetBool(eqresult));
-                    *(*op).resnull = (*fcinfo).isnull;
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* see EEOP_DISTINCT for comments, this is just inverted */
-            /* EEO_CASE(EEOP_NOT_DISTINCT) */
-            EEOP_NOT_DISTINCT => {
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-
-                if (*fcinfo_args(fcinfo).add(0)).isnull && (*fcinfo_args(fcinfo).add(1)).isnull {
-                    *(*op).resvalue = BoolGetDatum(true);
-                    *(*op).resnull = false;
-                } else if (*fcinfo_args(fcinfo).add(0)).isnull
-                    || (*fcinfo_args(fcinfo).add(1)).isnull
-                {
-                    *(*op).resvalue = BoolGetDatum(false);
-                    *(*op).resnull = false;
-                } else {
-                    let eqresult: Datum;
-
-                    (*fcinfo).isnull = false;
-                    eqresult = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-                    *(*op).resvalue = eqresult;
-                    *(*op).resnull = (*fcinfo).isnull;
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NULLIF) */
-            EEOP_NULLIF => {
-                /*
-                 * The arguments are already evaluated into fcinfo->args.
-                 */
-                let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
-                let save_arg0: Datum = (*fcinfo_args(fcinfo).add(0)).value;
-
-                /* if either argument is NULL they can't be equal */
-                if !(*fcinfo_args(fcinfo).add(0)).isnull && !(*fcinfo_args(fcinfo).add(1)).isnull {
-                    let result: Datum;
-
-                    /*
-                     * If first argument is of varlena type, it might be an
-                     * expanded datum.  We need to ensure that the value passed to
-                     * the comparison function is a read-only pointer.  However,
-                     * if we end by returning the first argument, that will be the
-                     * original read-write pointer if it was read-write.
-                     */
-                    if (*op).d.func.make_ro {
-                        (*fcinfo_args(fcinfo).add(0)).value =
-                            MakeExpandedObjectReadOnlyInternal(save_arg0);
-                    }
-
-                    (*fcinfo).isnull = false;
-                    result = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
-
-                    /* if the arguments are equal return null */
-                    if !(*fcinfo).isnull && DatumGetBool(result) {
-                        *(*op).resvalue = 0 as Datum;
-                        *(*op).resnull = true;
-
-                        EEO_NEXT!();
-                    }
-                }
-
-                /* Arguments aren't equal, so return the first one */
-                *(*op).resvalue = save_arg0;
-                *(*op).resnull = (*fcinfo_args(fcinfo).add(0)).isnull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SQLVALUEFUNCTION) */
-            EEOP_SQLVALUEFUNCTION => {
-                /*
-                 * Doesn't seem worthwhile to have an inline implementation
-                 * efficiency-wise.
-                 */
-                ExecEvalSQLValueFunction(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_CURRENTOFEXPR) */
-            EEOP_CURRENTOFEXPR => {
-                /* error invocation uses space, and shouldn't ever occur */
-                ExecEvalCurrentOfExpr(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_NEXTVALUEEXPR) */
-            EEOP_NEXTVALUEEXPR => {
-                /*
-                 * Doesn't seem worthwhile to have an inline implementation
-                 * efficiency-wise.
-                 */
-                ExecEvalNextValueExpr(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_RETURNINGEXPR) */
-            EEOP_RETURNINGEXPR => {
-                /*
-                 * The next op actually evaluates the expression.  If the OLD/NEW
-                 * row doesn't exist, skip that and return NULL.
-                 */
-                if ((*state).flags as c_int & (*op).d.returningexpr.nullflag as c_int) != 0 {
-                    *(*op).resvalue = 0 as Datum;
-                    *(*op).resnull = true;
-
-                    EEO_JUMP!((*op).d.returningexpr.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ARRAYEXPR) */
-            EEOP_ARRAYEXPR => {
-                /* too complex for an inline implementation */
-                ExecEvalArrayExpr(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ARRAYCOERCE) */
-            EEOP_ARRAYCOERCE => {
-                /* too complex for an inline implementation */
-                ExecEvalArrayCoerce(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ROW) */
-            EEOP_ROW => {
-                /* too complex for an inline implementation */
-                ExecEvalRow(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ROWCOMPARE_STEP) */
-            EEOP_ROWCOMPARE_STEP => {
-                let fcinfo: FunctionCallInfo = (*op).d.rowcompare_step.fcinfo_data;
-                let d: Datum;
-
-                /* force NULL result if strict fn and NULL input */
-                if (*(*op).d.rowcompare_step.finfo).fn_strict
-                    && ((*fcinfo_args(fcinfo).add(0)).isnull
-                        || (*fcinfo_args(fcinfo).add(1)).isnull)
-                {
-                    *(*op).resnull = true;
-                    EEO_JUMP!((*op).d.rowcompare_step.jumpnull);
-                }
-
-                /* Apply comparison function */
-                (*fcinfo).isnull = false;
-                d = (*op).d.rowcompare_step.fn_addr.unwrap_unchecked()(fcinfo);
-                *(*op).resvalue = d;
-
-                /* force NULL result if NULL function result */
-                if (*fcinfo).isnull {
-                    *(*op).resnull = true;
-                    EEO_JUMP!((*op).d.rowcompare_step.jumpnull);
-                }
-                *(*op).resnull = false;
-
-                /* If unequal, no need to compare remaining columns */
-                if DatumGetInt32(*(*op).resvalue) != 0 {
-                    EEO_JUMP!((*op).d.rowcompare_step.jumpdone);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_ROWCOMPARE_FINAL) */
-            EEOP_ROWCOMPARE_FINAL => {
-                let cmpresult: int32 = DatumGetInt32(*(*op).resvalue);
-                let cmptype: CompareType = (*op).d.rowcompare_final.cmptype;
-
-                *(*op).resnull = false;
-                match cmptype {
-                    /* EQ and NE cases aren't allowed here */
-                    COMPARE_LT => {
-                        *(*op).resvalue = BoolGetDatum(cmpresult < 0);
-                    }
-                    COMPARE_LE => {
-                        *(*op).resvalue = BoolGetDatum(cmpresult <= 0);
-                    }
-                    COMPARE_GE => {
-                        *(*op).resvalue = BoolGetDatum(cmpresult >= 0);
-                    }
-                    COMPARE_GT => {
-                        *(*op).resvalue = BoolGetDatum(cmpresult > 0);
-                    }
-                    _ => {
-                        Assert!(false);
-                    }
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_MINMAX) */
-            EEOP_MINMAX => {
-                /* too complex for an inline implementation */
-                ExecEvalMinMax(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_FIELDSELECT) */
-            EEOP_FIELDSELECT => {
-                /* too complex for an inline implementation */
-                ExecEvalFieldSelect(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_FIELDSTORE_DEFORM) */
-            EEOP_FIELDSTORE_DEFORM => {
-                /* too complex for an inline implementation */
-                ExecEvalFieldStoreDeForm(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_FIELDSTORE_FORM) */
-            EEOP_FIELDSTORE_FORM => {
-                /* too complex for an inline implementation */
-                ExecEvalFieldStoreForm(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SBSREF_SUBSCRIPTS) */
-            EEOP_SBSREF_SUBSCRIPTS => {
-                /* Precheck SubscriptingRef subscript(s) */
-                if (*op).d.sbsref_subscript.subscriptfunc.unwrap_unchecked()(state, op, econtext) {
-                    EEO_NEXT!();
-                } else {
-                    /* Subscript is null, short-circuit SubscriptingRef to NULL */
-                    EEO_JUMP!((*op).d.sbsref_subscript.jumpdone);
-                }
-            }
-
-            /*
-             * EEO_CASE(EEOP_SBSREF_OLD)
-             * EEO_CASE(EEOP_SBSREF_ASSIGN)
-             * EEO_CASE(EEOP_SBSREF_FETCH)
-             */
-            EEOP_SBSREF_OLD | EEOP_SBSREF_ASSIGN | EEOP_SBSREF_FETCH => {
-                /* Perform a SubscriptingRef fetch or assignment */
-                (*op).d.sbsref.subscriptfunc.unwrap_unchecked()(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_CONVERT_ROWTYPE) */
-            EEOP_CONVERT_ROWTYPE => {
-                /* too complex for an inline implementation */
-                ExecEvalConvertRowtype(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SCALARARRAYOP) */
-            EEOP_SCALARARRAYOP => {
-                /* too complex for an inline implementation */
-                ExecEvalScalarArrayOp(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_HASHED_SCALARARRAYOP) */
-            EEOP_HASHED_SCALARARRAYOP => {
-                /* too complex for an inline implementation */
-                ExecEvalHashedScalarArrayOp(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_DOMAIN_TESTVAL) */
-            EEOP_DOMAIN_TESTVAL => {
-                *(*op).resvalue = *(*op).d.casetest.value;
-                *(*op).resnull = *(*op).d.casetest.isnull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_DOMAIN_TESTVAL_EXT) */
-            EEOP_DOMAIN_TESTVAL_EXT => {
-                *(*op).resvalue = (*econtext).domainValue_datum;
-                *(*op).resnull = (*econtext).domainValue_isNull;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_DOMAIN_NOTNULL) */
-            EEOP_DOMAIN_NOTNULL => {
-                /* too complex for an inline implementation */
-                ExecEvalConstraintNotNull(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_DOMAIN_CHECK) */
-            EEOP_DOMAIN_CHECK => {
-                /* too complex for an inline implementation */
-                ExecEvalConstraintCheck(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_HASHDATUM_SET_INITVAL) */
-            EEOP_HASHDATUM_SET_INITVAL => {
-                *(*op).resvalue = (*op).d.hashdatum_initvalue.init_value;
-                *(*op).resnull = false;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_HASHDATUM_FIRST) */
-            EEOP_HASHDATUM_FIRST => {
-                let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
-
-                /*
-                 * Save the Datum on non-null inputs, otherwise store 0 so that
-                 * subsequent NEXT32 operations combine with an initialized value.
-                 */
-                if !(*fcinfo_args(fcinfo).add(0)).isnull {
-                    *(*op).resvalue = (*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo);
-                } else {
-                    *(*op).resvalue = 0 as Datum;
-                }
-
-                *(*op).resnull = false;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_HASHDATUM_FIRST_STRICT) */
-            EEOP_HASHDATUM_FIRST_STRICT => {
-                let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
-
-                if (*fcinfo_args(fcinfo).add(0)).isnull {
-                    /*
-                     * With strict we have the expression return NULL instead of
-                     * ignoring NULL input values.  We've nothing more to do after
-                     * finding a NULL.
-                     */
-                    (*state).resnull = true;
-                    (*state).resvalue = 0 as Datum;
-                    EEO_JUMP!((*op).d.hashdatum.jumpdone);
-                }
-
-                /* execute the hash function and save the resulting value */
-                *(*op).resvalue = (*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo);
-                *(*op).resnull = false;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_HASHDATUM_NEXT32) */
-            EEOP_HASHDATUM_NEXT32 => {
-                let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
-                let mut existinghash: uint32;
-
-                existinghash = DatumGetUInt32((*(*op).d.hashdatum.iresult).value);
-                /* combine successive hash values by rotating */
-                existinghash = pg_rotate_left32(existinghash, 1);
-
-                /* leave the hash value alone on NULL inputs */
-                if !(*fcinfo_args(fcinfo).add(0)).isnull {
-                    let hashvalue: uint32;
-
-                    /* execute hash func and combine with previous hash value */
-                    hashvalue =
-                        DatumGetUInt32((*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo));
-                    existinghash ^= hashvalue;
-                }
-
-                *(*op).resvalue = UInt32GetDatum(existinghash);
-                *(*op).resnull = false;
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_HASHDATUM_NEXT32_STRICT) */
-            EEOP_HASHDATUM_NEXT32_STRICT => {
-                let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
-
-                if (*fcinfo_args(fcinfo).add(0)).isnull {
-                    /*
-                     * With strict we have the expression return NULL instead of
-                     * ignoring NULL input values.  We've nothing more to do after
-                     * finding a NULL.
-                     */
-                    (*state).resnull = true;
-                    (*state).resvalue = 0 as Datum;
-                    EEO_JUMP!((*op).d.hashdatum.jumpdone);
-                } else {
-                    let mut existinghash: uint32;
-                    let hashvalue: uint32;
-
-                    existinghash = DatumGetUInt32((*(*op).d.hashdatum.iresult).value);
-                    /* combine successive hash values by rotating */
-                    existinghash = pg_rotate_left32(existinghash, 1);
-
-                    /* execute hash func and combine with previous hash value */
-                    hashvalue =
-                        DatumGetUInt32((*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo));
-                    *(*op).resvalue = UInt32GetDatum(existinghash ^ hashvalue);
-                    *(*op).resnull = false;
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_XMLEXPR) */
-            EEOP_XMLEXPR => {
-                /* too complex for an inline implementation */
-                ExecEvalXmlExpr(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_JSON_CONSTRUCTOR) */
-            EEOP_JSON_CONSTRUCTOR => {
-                /* too complex for an inline implementation */
-                ExecEvalJsonConstructor(state, op, econtext);
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_IS_JSON) */
-            EEOP_IS_JSON => {
-                /* too complex for an inline implementation */
-                ExecEvalJsonIsPredicate(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_JSONEXPR_PATH) */
-            EEOP_JSONEXPR_PATH => {
-                /* too complex for an inline implementation */
-                EEO_JUMP!(ExecEvalJsonExprPath(state, op, econtext));
-            }
-
-            /* EEO_CASE(EEOP_JSONEXPR_COERCION) */
-            EEOP_JSONEXPR_COERCION => {
-                /* too complex for an inline implementation */
-                ExecEvalJsonCoercion(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_JSONEXPR_COERCION_FINISH) */
-            EEOP_JSONEXPR_COERCION_FINISH => {
-                /* too complex for an inline implementation */
-                ExecEvalJsonCoercionFinish(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_AGGREF) */
-            EEOP_AGGREF => {
-                /*
-                 * Returns a Datum whose value is the precomputed aggregate value
-                 * found in the given expression context.
-                 */
-                let aggno: c_int = (*op).d.aggref.aggno;
-
-                Assert!(!(*econtext).ecxt_aggvalues.is_null());
-
-                *(*op).resvalue = *(*econtext).ecxt_aggvalues.offset(aggno as isize);
-                *(*op).resnull = *(*econtext).ecxt_aggnulls.offset(aggno as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_GROUPING_FUNC) */
-            EEOP_GROUPING_FUNC => {
-                /* too complex/uncommon for an inline implementation */
-                ExecEvalGroupingFunc(state, op);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_WINDOW_FUNC) */
-            EEOP_WINDOW_FUNC => {
-                /*
-                 * Like Aggref, just return a precomputed value from the econtext.
-                 */
-                let wfunc: *mut WindowFuncExprState = (*op).d.window_func.wfstate;
-
-                Assert!(!(*econtext).ecxt_aggvalues.is_null());
-
-                *(*op).resvalue = *(*econtext).ecxt_aggvalues.offset((*wfunc).wfuncno as isize);
-                *(*op).resnull = *(*econtext).ecxt_aggnulls.offset((*wfunc).wfuncno as isize);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_MERGE_SUPPORT_FUNC) */
-            EEOP_MERGE_SUPPORT_FUNC => {
-                /* too complex/uncommon for an inline implementation */
-                ExecEvalMergeSupportFunc(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_SUBPLAN) */
-            EEOP_SUBPLAN => {
-                /* too complex for an inline implementation */
-                ExecEvalSubPlan(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* evaluate a strict aggregate deserialization function */
-            /*
-             * EEO_CASE(EEOP_AGG_STRICT_DESERIALIZE), falling through into
-             * EEO_CASE(EEOP_AGG_DESERIALIZE): one arm for both opcodes, whose
-             * null test runs only for EEOP_AGG_STRICT_DESERIALIZE.
-             */
-            opcode @ (EEOP_AGG_STRICT_DESERIALIZE | EEOP_AGG_DESERIALIZE) => {
-                if opcode == EEOP_AGG_STRICT_DESERIALIZE {
-                    /* Don't call a strict deserialization function with NULL input */
-                    if (*fcinfo_args((*op).d.agg_deserialize.fcinfo_data).add(0)).isnull {
-                        EEO_JUMP!((*op).d.agg_deserialize.jumpnull);
-                    }
-
-                    /* fallthrough */
-                }
-
-                /* evaluate aggregate deserialization function (non-strict portion) */
-                /* EEO_CASE(EEOP_AGG_DESERIALIZE) */
-                let fcinfo: FunctionCallInfo = (*op).d.agg_deserialize.fcinfo_data;
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let oldContext: MemoryContext;
-
-                /*
-                 * We run the deserialization functions in per-input-tuple memory
-                 * context.
-                 */
-                oldContext = MemoryContextSwitchTo((*(*aggstate).tmpcontext).ecxt_per_tuple_memory);
-                (*fcinfo).isnull = false;
-                *(*op).resvalue = FunctionCallInvoke(fcinfo);
-                *(*op).resnull = (*fcinfo).isnull;
-                MemoryContextSwitchTo(oldContext);
-
-                EEO_NEXT!();
-            }
-
-            /*
-             * Check that a strict aggregate transition / combination function's
-             * input is not NULL.
-             */
-
-            /* when checking more than one argument */
-            /* EEO_CASE(EEOP_AGG_STRICT_INPUT_CHECK_ARGS) */
-            EEOP_AGG_STRICT_INPUT_CHECK_ARGS => {
-                let args: *mut NullableDatum = (*op).d.agg_strict_input_check.args;
-                let nargs: c_int = (*op).d.agg_strict_input_check.nargs;
-
-                Assert!(nargs > 1);
-
-                let mut argno: c_int = 0;
-                while argno < nargs {
-                    if (*args.offset(argno as isize)).isnull {
-                        EEO_JUMP!((*op).d.agg_strict_input_check.jumpnull);
-                    }
-                    argno += 1;
-                }
-                EEO_NEXT!();
-            }
-
-            /* special case for just one argument */
-            /* EEO_CASE(EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1) */
-            EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1 => {
-                let args: *mut NullableDatum = (*op).d.agg_strict_input_check.args;
-                /* PG_USED_FOR_ASSERTS_ONLY */
-                let nargs: c_int = (*op).d.agg_strict_input_check.nargs;
-
-                Assert!(nargs == 1);
-
-                if (*args.add(0)).isnull {
-                    EEO_JUMP!((*op).d.agg_strict_input_check.jumpnull);
-                }
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_AGG_STRICT_INPUT_CHECK_NULLS) */
-            EEOP_AGG_STRICT_INPUT_CHECK_NULLS => {
-                let nulls: *mut bool = (*op).d.agg_strict_input_check.nulls;
-                let nargs: c_int = (*op).d.agg_strict_input_check.nargs;
-
-                let mut argno: c_int = 0;
-                while argno < nargs {
-                    if *nulls.offset(argno as isize) {
-                        EEO_JUMP!((*op).d.agg_strict_input_check.jumpnull);
-                    }
-                    argno += 1;
-                }
-                EEO_NEXT!();
-            }
-
-            /*
-             * Check for a NULL pointer to the per-group states.
-             */
-
-            /* EEO_CASE(EEOP_AGG_PLAIN_PERGROUP_NULLCHECK) */
-            EEOP_AGG_PLAIN_PERGROUP_NULLCHECK => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pergroup_allaggs: AggStatePerGroup = *(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_plain_pergroup_nullcheck.setoff as isize);
-
-                if pergroup_allaggs.is_null() {
-                    EEO_JUMP!((*op).d.agg_plain_pergroup_nullcheck.jumpnull);
-                }
-
-                EEO_NEXT!();
-            }
-
-            /*
-             * Different types of aggregate transition functions are implemented
-             * as different types of steps, to avoid incurring unnecessary
-             * overhead.  There's a step type for each valid combination of having
-             * a by value / by reference transition type, [not] needing to the
-             * initialize the transition value for the first row in a group from
-             * input, and [not] strict transition function.
-             *
-             * Could optimize further by splitting off by-reference for
-             * fixed-length types, but currently that doesn't seem worth it.
-             */
-
-            /* EEO_CASE(EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL) */
-            EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
-                let pergroup: AggStatePerGroup = (*(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_trans.setoff as isize))
-                .offset((*op).d.agg_trans.transno as isize);
-
-                Assert!((*pertrans).transtypeByVal);
-
-                if (*pergroup).noTransValue {
-                    /* If transValue has not yet been initialized, do so now. */
-                    ExecAggInitGroup(aggstate, pertrans, pergroup, (*op).d.agg_trans.aggcontext);
-                    /* copied trans value from input, done this round */
-                } else if likely(!(*pergroup).transValueIsNull) {
-                    /* invoke transition function, unless prevented by strictness */
-                    ExecAggPlainTransByVal(
-                        aggstate,
-                        pertrans,
-                        pergroup,
-                        (*op).d.agg_trans.aggcontext,
-                        (*op).d.agg_trans.setno,
-                    );
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
-            /* EEO_CASE(EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL) */
-            EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
-                let pergroup: AggStatePerGroup = (*(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_trans.setoff as isize))
-                .offset((*op).d.agg_trans.transno as isize);
-
-                Assert!((*pertrans).transtypeByVal);
-
-                if likely(!(*pergroup).transValueIsNull) {
-                    ExecAggPlainTransByVal(
-                        aggstate,
-                        pertrans,
-                        pergroup,
-                        (*op).d.agg_trans.aggcontext,
-                        (*op).d.agg_trans.setno,
-                    );
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
-            /* EEO_CASE(EEOP_AGG_PLAIN_TRANS_BYVAL) */
-            EEOP_AGG_PLAIN_TRANS_BYVAL => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
-                let pergroup: AggStatePerGroup = (*(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_trans.setoff as isize))
-                .offset((*op).d.agg_trans.transno as isize);
-
-                Assert!((*pertrans).transtypeByVal);
-
-                ExecAggPlainTransByVal(
-                    aggstate,
-                    pertrans,
-                    pergroup,
-                    (*op).d.agg_trans.aggcontext,
-                    (*op).d.agg_trans.setno,
-                );
-
-                EEO_NEXT!();
-            }
-
-            /* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
-            /* EEO_CASE(EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF) */
-            EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
-                let pergroup: AggStatePerGroup = (*(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_trans.setoff as isize))
-                .offset((*op).d.agg_trans.transno as isize);
-
-                Assert!(!(*pertrans).transtypeByVal);
-
-                if (*pergroup).noTransValue {
-                    ExecAggInitGroup(aggstate, pertrans, pergroup, (*op).d.agg_trans.aggcontext);
-                } else if likely(!(*pergroup).transValueIsNull) {
-                    ExecAggPlainTransByRef(
-                        aggstate,
-                        pertrans,
-                        pergroup,
-                        (*op).d.agg_trans.aggcontext,
-                        (*op).d.agg_trans.setno,
-                    );
-                }
-
-                EEO_NEXT!();
-            }
-
-            /* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
-            /* EEO_CASE(EEOP_AGG_PLAIN_TRANS_STRICT_BYREF) */
-            EEOP_AGG_PLAIN_TRANS_STRICT_BYREF => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
-                let pergroup: AggStatePerGroup = (*(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_trans.setoff as isize))
-                .offset((*op).d.agg_trans.transno as isize);
-
-                Assert!(!(*pertrans).transtypeByVal);
-
-                if likely(!(*pergroup).transValueIsNull) {
-                    ExecAggPlainTransByRef(
-                        aggstate,
-                        pertrans,
-                        pergroup,
-                        (*op).d.agg_trans.aggcontext,
-                        (*op).d.agg_trans.setno,
-                    );
-                }
-                EEO_NEXT!();
-            }
-
-            /* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
-            /* EEO_CASE(EEOP_AGG_PLAIN_TRANS_BYREF) */
-            EEOP_AGG_PLAIN_TRANS_BYREF => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
-                let pergroup: AggStatePerGroup = (*(*aggstate)
-                    .all_pergroups
-                    .offset((*op).d.agg_trans.setoff as isize))
-                .offset((*op).d.agg_trans.transno as isize);
-
-                Assert!(!(*pertrans).transtypeByVal);
-
-                ExecAggPlainTransByRef(
-                    aggstate,
-                    pertrans,
-                    pergroup,
-                    (*op).d.agg_trans.aggcontext,
-                    (*op).d.agg_trans.setno,
-                );
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_AGG_PRESORTED_DISTINCT_SINGLE) */
-            EEOP_AGG_PRESORTED_DISTINCT_SINGLE => {
-                let pertrans: AggStatePerTrans = (*op).d.agg_presorted_distinctcheck.pertrans;
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-
-                if ExecEvalPreOrderedDistinctSingle(aggstate, pertrans) {
-                    EEO_NEXT!();
-                } else {
-                    EEO_JUMP!((*op).d.agg_presorted_distinctcheck.jumpdistinct);
-                }
-            }
-
-            /* EEO_CASE(EEOP_AGG_PRESORTED_DISTINCT_MULTI) */
-            EEOP_AGG_PRESORTED_DISTINCT_MULTI => {
-                let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
-                let pertrans: AggStatePerTrans = (*op).d.agg_presorted_distinctcheck.pertrans;
-
-                if ExecEvalPreOrderedDistinctMulti(aggstate, pertrans) {
-                    EEO_NEXT!();
-                } else {
-                    EEO_JUMP!((*op).d.agg_presorted_distinctcheck.jumpdistinct);
-                }
-            }
-
-            /* process single-column ordered aggregate datum */
-            /* EEO_CASE(EEOP_AGG_ORDERED_TRANS_DATUM) */
-            EEOP_AGG_ORDERED_TRANS_DATUM => {
-                /* too complex for an inline implementation */
-                ExecEvalAggOrderedTransDatum(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* process multi-column ordered aggregate tuple */
-            /* EEO_CASE(EEOP_AGG_ORDERED_TRANS_TUPLE) */
-            EEOP_AGG_ORDERED_TRANS_TUPLE => {
-                /* too complex for an inline implementation */
-                ExecEvalAggOrderedTransTuple(state, op, econtext);
-
-                EEO_NEXT!();
-            }
-
-            /* EEO_CASE(EEOP_LAST) */
-            EEOP_LAST => {
-                /* unreachable */
-                Assert!(false);
-                break 'starteval; /* goto out_error */
-            }
-
-            /*
-             * The C's switch has no default: an opcode no case names leaves
-             * the switch, which is followed by out_error.
-             */
-            _ => {
-                break 'starteval;
-            }
+        /* FALL THROUGH */
+    }
+
+    /* EEO_CASE(EEOP_BOOL_AND_STEP) */
+    if *(*op).resnull {
+        *(*op).d.boolexpr.anynull = true;
+    } else if !DatumGetBool(*(*op).resvalue) {
+        /* result is already set to FALSE, need not change it */
+        /* bail out early */
+        return EEO_JUMP(ctx, (*op).d.boolexpr.jumpdone);
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_BOOL_AND_STEP_FIRST) */
+unsafe fn CASE_EEOP_BOOL_AND_STEP_FIRST(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    CASE_BOOL_AND_STEP_FIRST_OR_BOOL_AND_STEP(EEOP_BOOL_AND_STEP_FIRST, op, ctx)
+}
+
+/* EEO_CASE(EEOP_BOOL_AND_STEP) */
+unsafe fn CASE_EEOP_BOOL_AND_STEP(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    CASE_BOOL_AND_STEP_FIRST_OR_BOOL_AND_STEP(EEOP_BOOL_AND_STEP, op, ctx)
+}
+
+/* EEO_CASE(EEOP_BOOL_AND_STEP_LAST) */
+unsafe fn CASE_EEOP_BOOL_AND_STEP_LAST(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if *(*op).resnull {
+        /* result is already set to NULL, need not change it */
+    } else if !DatumGetBool(*(*op).resvalue) {
+        /* result is already set to FALSE, need not change it */
+
+        /*
+         * No point jumping early to jumpdone - would be same target
+         * (as this is the last argument to the AND expression),
+         * except more expensive.
+         */
+    } else if *(*op).d.boolexpr.anynull {
+        *(*op).resvalue = 0 as Datum;
+        *(*op).resnull = true;
+    } else {
+        /* result is already set to TRUE, need not change it */
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/*
+ * If any of its clauses is TRUE, an OR's result is TRUE regardless of
+ * the states of the rest of the clauses, so we can stop evaluating
+ * and return TRUE immediately.  If none are TRUE and one or more is
+ * NULL, we return NULL; otherwise we return FALSE.  This makes sense
+ * when you interpret NULL as "don't know": perhaps one of the "don't
+ * knows" would have been TRUE if we'd known its value.  Only when all
+ * the inputs are known to be FALSE can we state confidently that the
+ * OR's result is FALSE.
+ */
+/*
+ * EEO_CASE(EEOP_BOOL_OR_STEP_FIRST), falling through into
+ * EEO_CASE(EEOP_BOOL_OR_STEP): one arm for both opcodes, whose
+ * first statement runs only for EEOP_BOOL_OR_STEP_FIRST.
+ */
+#[inline(always)]
+unsafe fn CASE_BOOL_OR_STEP_FIRST_OR_BOOL_OR_STEP(
+    opcode: ExprEvalOp,
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if opcode == EEOP_BOOL_OR_STEP_FIRST {
+        *(*op).d.boolexpr.anynull = false;
+
+        /*
+         * EEOP_BOOL_OR_STEP_FIRST resets anynull, otherwise it's the same
+         * as EEOP_BOOL_OR_STEP - so fall through to that.
+         */
+
+        /* FALL THROUGH */
+    }
+
+    /* EEO_CASE(EEOP_BOOL_OR_STEP) */
+    if *(*op).resnull {
+        *(*op).d.boolexpr.anynull = true;
+    } else if DatumGetBool(*(*op).resvalue) {
+        /* result is already set to TRUE, need not change it */
+        /* bail out early */
+        return EEO_JUMP(ctx, (*op).d.boolexpr.jumpdone);
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_BOOL_OR_STEP_FIRST) */
+unsafe fn CASE_EEOP_BOOL_OR_STEP_FIRST(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    CASE_BOOL_OR_STEP_FIRST_OR_BOOL_OR_STEP(EEOP_BOOL_OR_STEP_FIRST, op, ctx)
+}
+
+/* EEO_CASE(EEOP_BOOL_OR_STEP) */
+unsafe fn CASE_EEOP_BOOL_OR_STEP(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    CASE_BOOL_OR_STEP_FIRST_OR_BOOL_OR_STEP(EEOP_BOOL_OR_STEP, op, ctx)
+}
+
+/* EEO_CASE(EEOP_BOOL_OR_STEP_LAST) */
+unsafe fn CASE_EEOP_BOOL_OR_STEP_LAST(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if *(*op).resnull {
+        /* result is already set to NULL, need not change it */
+    } else if DatumGetBool(*(*op).resvalue) {
+        /* result is already set to TRUE, need not change it */
+
+        /*
+         * No point jumping to jumpdone - would be same target (as
+         * this is the last argument to the AND expression), except
+         * more expensive.
+         */
+    } else if *(*op).d.boolexpr.anynull {
+        *(*op).resvalue = 0 as Datum;
+        *(*op).resnull = true;
+    } else {
+        /* result is already set to FALSE, need not change it */
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_BOOL_NOT_STEP) */
+unsafe fn CASE_EEOP_BOOL_NOT_STEP(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    /*
+     * Evaluation of 'not' is simple... if expr is false, then return
+     * 'true' and vice versa.  It's safe to do this even on a
+     * nominally null value, so we ignore resnull; that means that
+     * NULL in produces NULL out, which is what we want.
+     */
+    *(*op).resvalue = BoolGetDatum(!DatumGetBool(*(*op).resvalue));
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_QUAL) */
+#[inline(always)]
+unsafe fn CASE_EEOP_QUAL<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    /* simplified version of BOOL_AND_STEP for use by ExecQual() */
+
+    /* If argument (also result) is false or null ... */
+    if *(*op).resnull || !DatumGetBool(*(*op).resvalue) {
+        /* ... bail out early, returning FALSE */
+        *(*op).resnull = false;
+        *(*op).resvalue = BoolGetDatum(false);
+        return EEO_JUMP(ctx, (*op).d.qualexpr.jumpdone);
+    }
+
+    /*
+     * Otherwise, leave the TRUE value in place, in case this is the
+     * last qual.  Then, TRUE is the correct answer.
+     */
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_JUMP) */
+#[inline(always)]
+unsafe fn CASE_EEOP_JUMP<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    /* Unconditionally jump to target step */
+    return EEO_JUMP(ctx, (*op).d.jump.jumpdone);
+}
+
+/* EEO_CASE(EEOP_JUMP_IF_NULL) */
+#[inline(always)]
+unsafe fn CASE_EEOP_JUMP_IF_NULL<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    /* Transfer control if current result is null */
+    if *(*op).resnull {
+        return EEO_JUMP(ctx, (*op).d.jump.jumpdone);
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_JUMP_IF_NOT_NULL) */
+#[inline(always)]
+unsafe fn CASE_EEOP_JUMP_IF_NOT_NULL<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    /* Transfer control if current result is non-null */
+    if !*(*op).resnull {
+        return EEO_JUMP(ctx, (*op).d.jump.jumpdone);
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_JUMP_IF_NOT_TRUE) */
+#[inline(always)]
+unsafe fn CASE_EEOP_JUMP_IF_NOT_TRUE<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    /* Transfer control if current result is null or false */
+    if *(*op).resnull || !DatumGetBool(*(*op).resvalue) {
+        return EEO_JUMP(ctx, (*op).d.jump.jumpdone);
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NULLTEST_ISNULL) */
+unsafe fn CASE_EEOP_NULLTEST_ISNULL(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    *(*op).resvalue = BoolGetDatum(*(*op).resnull);
+    *(*op).resnull = false;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NULLTEST_ISNOTNULL) */
+unsafe fn CASE_EEOP_NULLTEST_ISNOTNULL(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    *(*op).resvalue = BoolGetDatum(!*(*op).resnull);
+    *(*op).resnull = false;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NULLTEST_ROWISNULL) */
+unsafe fn CASE_EEOP_NULLTEST_ROWISNULL(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* out of line implementation: too large */
+    ExecEvalRowNull(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NULLTEST_ROWISNOTNULL) */
+unsafe fn CASE_EEOP_NULLTEST_ROWISNOTNULL(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* out of line implementation: too large */
+    ExecEvalRowNotNull(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* BooleanTest implementations for all booltesttypes */
+
+/* EEO_CASE(EEOP_BOOLTEST_IS_TRUE) */
+unsafe fn CASE_EEOP_BOOLTEST_IS_TRUE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if *(*op).resnull {
+        *(*op).resvalue = BoolGetDatum(false);
+        *(*op).resnull = false;
+    }
+    /* else, input value is the correct output as well */
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_BOOLTEST_IS_NOT_TRUE) */
+unsafe fn CASE_EEOP_BOOLTEST_IS_NOT_TRUE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if *(*op).resnull {
+        *(*op).resvalue = BoolGetDatum(true);
+        *(*op).resnull = false;
+    } else {
+        *(*op).resvalue = BoolGetDatum(!DatumGetBool(*(*op).resvalue));
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_BOOLTEST_IS_FALSE) */
+unsafe fn CASE_EEOP_BOOLTEST_IS_FALSE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if *(*op).resnull {
+        *(*op).resvalue = BoolGetDatum(false);
+        *(*op).resnull = false;
+    } else {
+        *(*op).resvalue = BoolGetDatum(!DatumGetBool(*(*op).resvalue));
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_BOOLTEST_IS_NOT_FALSE) */
+unsafe fn CASE_EEOP_BOOLTEST_IS_NOT_FALSE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    if *(*op).resnull {
+        *(*op).resvalue = BoolGetDatum(true);
+        *(*op).resnull = false;
+    }
+    /* else, input value is the correct output as well */
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_PARAM_EXEC) */
+unsafe fn CASE_EEOP_PARAM_EXEC(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* out of line implementation: too large */
+    ExecEvalParamExec(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_PARAM_EXTERN) */
+unsafe fn CASE_EEOP_PARAM_EXTERN(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* out of line implementation: too large */
+    ExecEvalParamExtern(state, op, econtext);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_PARAM_CALLBACK) */
+/*
+ * PERF: #[inline(always)] (the step can be fused, see EEO_FUSIONS) also
+ * gives this function an attribute that CASE_EEOP_SBSREF_*, whose code is
+ * the same at the machine level, lacks, so that LLVM's function merging
+ * does not give the two one address: the C's labels have different
+ * addresses, and ExecEvalStepOp() tells the opcodes apart by address.
+ */
+#[inline(always)]
+unsafe fn CASE_EEOP_PARAM_CALLBACK<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* allow an extension module to supply a PARAM_EXTERN value */
+    (*op).d.cparam.paramfunc.unwrap_unchecked()(state, op, econtext);
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_PARAM_SET) */
+unsafe fn CASE_EEOP_PARAM_SET(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* out of line, unlikely to matter performance-wise */
+    ExecEvalParamSet(state, op, econtext);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_CASE_TESTVAL) */
+unsafe fn CASE_EEOP_CASE_TESTVAL(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    *(*op).resvalue = *(*op).d.casetest.value;
+    *(*op).resnull = *(*op).d.casetest.isnull;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_CASE_TESTVAL_EXT) */
+#[inline(always)]
+unsafe fn CASE_EEOP_CASE_TESTVAL_EXT<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    *(*op).resvalue = (*econtext).caseValue_datum;
+    *(*op).resnull = (*econtext).caseValue_isNull;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_MAKE_READONLY) */
+unsafe fn CASE_EEOP_MAKE_READONLY(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    /*
+     * Force a varlena value that might be read multiple times to R/O
+     */
+    if !*(*op).d.make_readonly.isnull {
+        *(*op).resvalue = MakeExpandedObjectReadOnlyInternal(*(*op).d.make_readonly.value);
+    }
+    *(*op).resnull = *(*op).d.make_readonly.isnull;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_IOCOERCE) */
+unsafe fn CASE_EEOP_IOCOERCE(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    /*
+     * Evaluate a CoerceViaIO node.  This can be quite a hot path, so
+     * inline as much work as possible.  The source value is in our
+     * result variable.
+     *
+     * Also look at ExecEvalCoerceViaIOSafe() if you change anything
+     * here.
+     */
+    let str: *mut c_char;
+
+    /* call output function (similar to OutputFunctionCall) */
+    if *(*op).resnull {
+        /* output functions are not called on nulls */
+        str = null_mut();
+    } else {
+        let fcinfo_out: FunctionCallInfo;
+
+        fcinfo_out = (*op).d.iocoerce.fcinfo_data_out;
+        (*fcinfo_args(fcinfo_out).add(0)).value = *(*op).resvalue;
+        (*fcinfo_args(fcinfo_out).add(0)).isnull = false;
+
+        (*fcinfo_out).isnull = false;
+        str = DatumGetCString(FunctionCallInvoke(fcinfo_out));
+
+        /* OutputFunctionCall assumes result isn't null */
+        Assert!(!(*fcinfo_out).isnull);
+    }
+
+    /* call input function (similar to InputFunctionCall) */
+    if !(*(*op).d.iocoerce.finfo_in).fn_strict || !str.is_null() {
+        let fcinfo_in: FunctionCallInfo;
+        let d: Datum;
+
+        fcinfo_in = (*op).d.iocoerce.fcinfo_data_in;
+        (*fcinfo_args(fcinfo_in).add(0)).value = PointerGetDatum(str);
+        (*fcinfo_args(fcinfo_in).add(0)).isnull = *(*op).resnull;
+        /* second and third arguments are already set up */
+
+        (*fcinfo_in).isnull = false;
+        d = FunctionCallInvoke(fcinfo_in);
+        *(*op).resvalue = d;
+
+        /* Should get null result if and only if str is NULL */
+        if str.is_null() {
+            Assert!(*(*op).resnull);
+            Assert!((*fcinfo_in).isnull);
+        } else {
+            Assert!(!*(*op).resnull);
+            Assert!(!(*fcinfo_in).isnull);
         }
     }
 
-    /* out_error: */
-    pg_unreachable();
-    /* return (Datum) 0; (not reached; pg_unreachable() does not return) */
+    return EEO_NEXT(op, ctx);
 }
+
+/* EEO_CASE(EEOP_IOCOERCE_SAFE) */
+unsafe fn CASE_EEOP_IOCOERCE_SAFE(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    ExecEvalCoerceViaIOSafe(state, op);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_DISTINCT) */
+unsafe fn CASE_EEOP_DISTINCT(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    /*
+     * IS DISTINCT FROM must evaluate arguments (already done into
+     * fcinfo->args) to determine whether they are NULL; if either is
+     * NULL then the result is determined.  If neither is NULL, then
+     * proceed to evaluate the comparison function, which is just the
+     * type's standard equality operator.  We need not care whether
+     * that function is strict.  Because the handling of nulls is
+     * different, we can't just reuse EEOP_FUNCEXPR.
+     */
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+
+    /* check function arguments for NULLness */
+    if (*fcinfo_args(fcinfo).add(0)).isnull && (*fcinfo_args(fcinfo).add(1)).isnull {
+        /* Both NULL? Then is not distinct... */
+        *(*op).resvalue = BoolGetDatum(false);
+        *(*op).resnull = false;
+    } else if (*fcinfo_args(fcinfo).add(0)).isnull || (*fcinfo_args(fcinfo).add(1)).isnull {
+        /* Only one is NULL? Then is distinct... */
+        *(*op).resvalue = BoolGetDatum(true);
+        *(*op).resnull = false;
+    } else {
+        /* Neither null, so apply the equality function */
+        let eqresult: Datum;
+
+        (*fcinfo).isnull = false;
+        eqresult = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+        /* Must invert result of "="; safe to do even if null */
+        *(*op).resvalue = BoolGetDatum(!DatumGetBool(eqresult));
+        *(*op).resnull = (*(*op).d.func.fcinfo_data).isnull; /* PERF: see EEOP_FUNCEXPR */
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* see EEOP_DISTINCT for comments, this is just inverted */
+/* EEO_CASE(EEOP_NOT_DISTINCT) */
+#[inline(always)]
+unsafe fn CASE_EEOP_NOT_DISTINCT<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+
+    if (*fcinfo_args(fcinfo).add(0)).isnull && (*fcinfo_args(fcinfo).add(1)).isnull {
+        *(*op).resvalue = BoolGetDatum(true);
+        *(*op).resnull = false;
+    } else if (*fcinfo_args(fcinfo).add(0)).isnull || (*fcinfo_args(fcinfo).add(1)).isnull {
+        *(*op).resvalue = BoolGetDatum(false);
+        *(*op).resnull = false;
+    } else {
+        let eqresult: Datum;
+
+        (*fcinfo).isnull = false;
+        eqresult = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+        *(*op).resvalue = eqresult;
+        *(*op).resnull = (*(*op).d.func.fcinfo_data).isnull; /* PERF: see EEOP_FUNCEXPR */
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NULLIF) */
+#[inline(always)]
+unsafe fn CASE_EEOP_NULLIF<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    /*
+     * The arguments are already evaluated into fcinfo->args.
+     */
+    let fcinfo: FunctionCallInfo = (*op).d.func.fcinfo_data;
+    let save_arg0: Datum = (*fcinfo_args(fcinfo).add(0)).value;
+
+    /* if either argument is NULL they can't be equal */
+    if !(*fcinfo_args(fcinfo).add(0)).isnull && !(*fcinfo_args(fcinfo).add(1)).isnull {
+        let result: Datum;
+
+        /*
+         * If first argument is of varlena type, it might be an
+         * expanded datum.  We need to ensure that the value passed to
+         * the comparison function is a read-only pointer.  However,
+         * if we end by returning the first argument, that will be the
+         * original read-write pointer if it was read-write.
+         */
+        if (*op).d.func.make_ro {
+            (*fcinfo_args(fcinfo).add(0)).value = MakeExpandedObjectReadOnlyInternal(save_arg0);
+        }
+
+        (*fcinfo).isnull = false;
+        result = (*op).d.func.fn_addr.unwrap_unchecked()(fcinfo);
+
+        /* if the arguments are equal return null */
+        if !(*fcinfo).isnull && DatumGetBool(result) {
+            *(*op).resvalue = 0 as Datum;
+            *(*op).resnull = true;
+
+            return EEO_NEXT_THEN::<K>(op, ctx);
+        }
+    }
+
+    /* Arguments aren't equal, so return the first one */
+    *(*op).resvalue = save_arg0;
+    *(*op).resnull = (*fcinfo_args(fcinfo).add(0)).isnull;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SQLVALUEFUNCTION) */
+unsafe fn CASE_EEOP_SQLVALUEFUNCTION(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /*
+     * Doesn't seem worthwhile to have an inline implementation
+     * efficiency-wise.
+     */
+    ExecEvalSQLValueFunction(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_CURRENTOFEXPR) */
+unsafe fn CASE_EEOP_CURRENTOFEXPR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* error invocation uses space, and shouldn't ever occur */
+    ExecEvalCurrentOfExpr(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_NEXTVALUEEXPR) */
+unsafe fn CASE_EEOP_NEXTVALUEEXPR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /*
+     * Doesn't seem worthwhile to have an inline implementation
+     * efficiency-wise.
+     */
+    ExecEvalNextValueExpr(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_RETURNINGEXPR) */
+unsafe fn CASE_EEOP_RETURNINGEXPR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /*
+     * The next op actually evaluates the expression.  If the OLD/NEW
+     * row doesn't exist, skip that and return NULL.
+     */
+    if ((*state).flags as c_int & (*op).d.returningexpr.nullflag as c_int) != 0 {
+        *(*op).resvalue = 0 as Datum;
+        *(*op).resnull = true;
+
+        return EEO_JUMP(ctx, (*op).d.returningexpr.jumpdone);
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ARRAYEXPR) */
+unsafe fn CASE_EEOP_ARRAYEXPR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalArrayExpr(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ARRAYCOERCE) */
+unsafe fn CASE_EEOP_ARRAYCOERCE(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalArrayCoerce(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ROW) */
+unsafe fn CASE_EEOP_ROW(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalRow(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ROWCOMPARE_STEP) */
+unsafe fn CASE_EEOP_ROWCOMPARE_STEP(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.rowcompare_step.fcinfo_data;
+    let d: Datum;
+
+    /* force NULL result if strict fn and NULL input */
+    if (*(*op).d.rowcompare_step.finfo).fn_strict
+        && ((*fcinfo_args(fcinfo).add(0)).isnull || (*fcinfo_args(fcinfo).add(1)).isnull)
+    {
+        *(*op).resnull = true;
+        return EEO_JUMP(ctx, (*op).d.rowcompare_step.jumpnull);
+    }
+
+    /* Apply comparison function */
+    (*fcinfo).isnull = false;
+    d = (*op).d.rowcompare_step.fn_addr.unwrap_unchecked()(fcinfo);
+    *(*op).resvalue = d;
+
+    /* force NULL result if NULL function result */
+    if (*fcinfo).isnull {
+        *(*op).resnull = true;
+        return EEO_JUMP(ctx, (*op).d.rowcompare_step.jumpnull);
+    }
+    *(*op).resnull = false;
+
+    /* If unequal, no need to compare remaining columns */
+    if DatumGetInt32(*(*op).resvalue) != 0 {
+        return EEO_JUMP(ctx, (*op).d.rowcompare_step.jumpdone);
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_ROWCOMPARE_FINAL) */
+unsafe fn CASE_EEOP_ROWCOMPARE_FINAL(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let cmpresult: int32 = DatumGetInt32(*(*op).resvalue);
+    let cmptype: CompareType = (*op).d.rowcompare_final.cmptype;
+
+    *(*op).resnull = false;
+    match cmptype {
+        /* EQ and NE cases aren't allowed here */
+        COMPARE_LT => {
+            *(*op).resvalue = BoolGetDatum(cmpresult < 0);
+        }
+        COMPARE_LE => {
+            *(*op).resvalue = BoolGetDatum(cmpresult <= 0);
+        }
+        COMPARE_GE => {
+            *(*op).resvalue = BoolGetDatum(cmpresult >= 0);
+        }
+        COMPARE_GT => {
+            *(*op).resvalue = BoolGetDatum(cmpresult > 0);
+        }
+        _ => {
+            Assert!(false);
+        }
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_MINMAX) */
+unsafe fn CASE_EEOP_MINMAX(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalMinMax(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_FIELDSELECT) */
+unsafe fn CASE_EEOP_FIELDSELECT(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalFieldSelect(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_FIELDSTORE_DEFORM) */
+unsafe fn CASE_EEOP_FIELDSTORE_DEFORM(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalFieldStoreDeForm(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_FIELDSTORE_FORM) */
+unsafe fn CASE_EEOP_FIELDSTORE_FORM(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalFieldStoreForm(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SBSREF_SUBSCRIPTS) */
+unsafe fn CASE_EEOP_SBSREF_SUBSCRIPTS(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* Precheck SubscriptingRef subscript(s) */
+    if (*op).d.sbsref_subscript.subscriptfunc.unwrap_unchecked()(state, op, econtext) {
+        return EEO_NEXT(op, ctx);
+    } else {
+        /* Subscript is null, short-circuit SubscriptingRef to NULL */
+        return EEO_JUMP(ctx, (*op).d.sbsref_subscript.jumpdone);
+    }
+}
+
+/*
+ * EEO_CASE(EEOP_SBSREF_OLD)
+ * EEO_CASE(EEOP_SBSREF_ASSIGN)
+ * EEO_CASE(EEOP_SBSREF_FETCH)
+ */
+#[inline(always)]
+unsafe fn CASE_SBSREF_OLD_OR_SBSREF_ASSIGN_OR_SBSREF_FETCH(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* Perform a SubscriptingRef fetch or assignment */
+    (*op).d.sbsref.subscriptfunc.unwrap_unchecked()(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SBSREF_OLD) */
+unsafe fn CASE_EEOP_SBSREF_OLD(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    CASE_SBSREF_OLD_OR_SBSREF_ASSIGN_OR_SBSREF_FETCH(op, ctx)
+}
+
+/* EEO_CASE(EEOP_SBSREF_ASSIGN) */
+unsafe fn CASE_EEOP_SBSREF_ASSIGN(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    CASE_SBSREF_OLD_OR_SBSREF_ASSIGN_OR_SBSREF_FETCH(op, ctx)
+}
+
+/* EEO_CASE(EEOP_SBSREF_FETCH) */
+unsafe fn CASE_EEOP_SBSREF_FETCH(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    CASE_SBSREF_OLD_OR_SBSREF_ASSIGN_OR_SBSREF_FETCH(op, ctx)
+}
+
+/* EEO_CASE(EEOP_CONVERT_ROWTYPE) */
+unsafe fn CASE_EEOP_CONVERT_ROWTYPE(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalConvertRowtype(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SCALARARRAYOP) */
+unsafe fn CASE_EEOP_SCALARARRAYOP(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalScalarArrayOp(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_HASHED_SCALARARRAYOP) */
+unsafe fn CASE_EEOP_HASHED_SCALARARRAYOP(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalHashedScalarArrayOp(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_DOMAIN_TESTVAL) */
+/*
+ * PERF: #[inline(never)] gives this function an attribute that
+ * CASE_EEOP_CASE_TESTVAL, whose code is the same at the machine level, lacks, so that
+ * LLVM's function merging does not give the two one address: the C's
+ * labels have different addresses, and ExecEvalStepOp() tells the opcodes
+ * apart by address.
+ */
+#[inline(never)]
+unsafe fn CASE_EEOP_DOMAIN_TESTVAL(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    *(*op).resvalue = *(*op).d.casetest.value;
+    *(*op).resnull = *(*op).d.casetest.isnull;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_DOMAIN_TESTVAL_EXT) */
+unsafe fn CASE_EEOP_DOMAIN_TESTVAL_EXT(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    *(*op).resvalue = (*econtext).domainValue_datum;
+    *(*op).resnull = (*econtext).domainValue_isNull;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_DOMAIN_NOTNULL) */
+unsafe fn CASE_EEOP_DOMAIN_NOTNULL(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalConstraintNotNull(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_DOMAIN_CHECK) */
+unsafe fn CASE_EEOP_DOMAIN_CHECK(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalConstraintCheck(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_HASHDATUM_SET_INITVAL) */
+unsafe fn CASE_EEOP_HASHDATUM_SET_INITVAL(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    *(*op).resvalue = (*op).d.hashdatum_initvalue.init_value;
+    *(*op).resnull = false;
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_HASHDATUM_FIRST) */
+#[inline(always)]
+unsafe fn CASE_EEOP_HASHDATUM_FIRST<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
+
+    /*
+     * Save the Datum on non-null inputs, otherwise store 0 so that
+     * subsequent NEXT32 operations combine with an initialized value.
+     */
+    if !(*fcinfo_args(fcinfo).add(0)).isnull {
+        *(*op).resvalue = (*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo);
+    } else {
+        *(*op).resvalue = 0 as Datum;
+    }
+
+    *(*op).resnull = false;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_HASHDATUM_FIRST_STRICT) */
+#[inline(always)]
+unsafe fn CASE_EEOP_HASHDATUM_FIRST_STRICT<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
+
+    if (*fcinfo_args(fcinfo).add(0)).isnull {
+        /*
+         * With strict we have the expression return NULL instead of
+         * ignoring NULL input values.  We've nothing more to do after
+         * finding a NULL.
+         */
+        (*state).resnull = true;
+        (*state).resvalue = 0 as Datum;
+        return EEO_JUMP(ctx, (*op).d.hashdatum.jumpdone);
+    }
+
+    /* execute the hash function and save the resulting value */
+    *(*op).resvalue = (*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo);
+    *(*op).resnull = false;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_HASHDATUM_NEXT32) */
+#[inline(always)]
+unsafe fn CASE_EEOP_HASHDATUM_NEXT32<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
+    let mut existinghash: uint32;
+
+    existinghash = DatumGetUInt32((*(*op).d.hashdatum.iresult).value);
+    /* combine successive hash values by rotating */
+    existinghash = pg_rotate_left32(existinghash, 1);
+
+    /* leave the hash value alone on NULL inputs */
+    if !(*fcinfo_args(fcinfo).add(0)).isnull {
+        let hashvalue: uint32;
+
+        /* execute hash func and combine with previous hash value */
+        hashvalue = DatumGetUInt32((*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo));
+        existinghash ^= hashvalue;
+    }
+
+    *(*op).resvalue = UInt32GetDatum(existinghash);
+    *(*op).resnull = false;
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_HASHDATUM_NEXT32_STRICT) */
+unsafe fn CASE_EEOP_HASHDATUM_NEXT32_STRICT(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let fcinfo: FunctionCallInfo = (*op).d.hashdatum.fcinfo_data;
+
+    if (*fcinfo_args(fcinfo).add(0)).isnull {
+        /*
+         * With strict we have the expression return NULL instead of
+         * ignoring NULL input values.  We've nothing more to do after
+         * finding a NULL.
+         */
+        (*state).resnull = true;
+        (*state).resvalue = 0 as Datum;
+        return EEO_JUMP(ctx, (*op).d.hashdatum.jumpdone);
+    } else {
+        let mut existinghash: uint32;
+        let hashvalue: uint32;
+
+        existinghash = DatumGetUInt32((*(*op).d.hashdatum.iresult).value);
+        /* combine successive hash values by rotating */
+        existinghash = pg_rotate_left32(existinghash, 1);
+
+        /* execute hash func and combine with previous hash value */
+        hashvalue = DatumGetUInt32((*op).d.hashdatum.fn_addr.unwrap_unchecked()(fcinfo));
+        *(*op).resvalue = UInt32GetDatum(existinghash ^ hashvalue);
+        *(*op).resnull = false;
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_XMLEXPR) */
+unsafe fn CASE_EEOP_XMLEXPR(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalXmlExpr(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_JSON_CONSTRUCTOR) */
+unsafe fn CASE_EEOP_JSON_CONSTRUCTOR(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalJsonConstructor(state, op, econtext);
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_IS_JSON) */
+unsafe fn CASE_EEOP_IS_JSON(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalJsonIsPredicate(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_JSONEXPR_PATH) */
+unsafe fn CASE_EEOP_JSONEXPR_PATH(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    return EEO_JUMP(ctx, ExecEvalJsonExprPath(state, op, econtext));
+}
+
+/* EEO_CASE(EEOP_JSONEXPR_COERCION) */
+unsafe fn CASE_EEOP_JSONEXPR_COERCION(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalJsonCoercion(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_JSONEXPR_COERCION_FINISH) */
+unsafe fn CASE_EEOP_JSONEXPR_COERCION_FINISH(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex for an inline implementation */
+    ExecEvalJsonCoercionFinish(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_AGGREF) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGGREF<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /*
+     * Returns a Datum whose value is the precomputed aggregate value
+     * found in the given expression context.
+     */
+    let aggno: c_int = (*op).d.aggref.aggno;
+
+    Assert!(!(*econtext).ecxt_aggvalues.is_null());
+
+    *(*op).resvalue = *(*econtext).ecxt_aggvalues.offset(aggno as isize);
+    *(*op).resnull = *(*econtext).ecxt_aggnulls.offset(aggno as isize);
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_GROUPING_FUNC) */
+unsafe fn CASE_EEOP_GROUPING_FUNC(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    /* too complex/uncommon for an inline implementation */
+    ExecEvalGroupingFunc(state, op);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_WINDOW_FUNC) */
+unsafe fn CASE_EEOP_WINDOW_FUNC(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /*
+     * Like Aggref, just return a precomputed value from the econtext.
+     */
+    let wfunc: *mut WindowFuncExprState = (*op).d.window_func.wfstate;
+
+    Assert!(!(*econtext).ecxt_aggvalues.is_null());
+
+    *(*op).resvalue = *(*econtext).ecxt_aggvalues.offset((*wfunc).wfuncno as isize);
+    *(*op).resnull = *(*econtext).ecxt_aggnulls.offset((*wfunc).wfuncno as isize);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_MERGE_SUPPORT_FUNC) */
+unsafe fn CASE_EEOP_MERGE_SUPPORT_FUNC(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex/uncommon for an inline implementation */
+    ExecEvalMergeSupportFunc(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_SUBPLAN) */
+unsafe fn CASE_EEOP_SUBPLAN(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalSubPlan(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* evaluate a strict aggregate deserialization function */
+/*
+ * EEO_CASE(EEOP_AGG_STRICT_DESERIALIZE), falling through into
+ * EEO_CASE(EEOP_AGG_DESERIALIZE): one arm for both opcodes, whose
+ * null test runs only for EEOP_AGG_STRICT_DESERIALIZE.
+ */
+#[inline(always)]
+unsafe fn CASE_AGG_STRICT_DESERIALIZE_OR_AGG_DESERIALIZE(
+    opcode: ExprEvalOp,
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    if opcode == EEOP_AGG_STRICT_DESERIALIZE {
+        /* Don't call a strict deserialization function with NULL input */
+        if (*fcinfo_args((*op).d.agg_deserialize.fcinfo_data).add(0)).isnull {
+            return EEO_JUMP(ctx, (*op).d.agg_deserialize.jumpnull);
+        }
+
+        /* fallthrough */
+    }
+
+    /* evaluate aggregate deserialization function (non-strict portion) */
+    /* EEO_CASE(EEOP_AGG_DESERIALIZE) */
+    let fcinfo: FunctionCallInfo = (*op).d.agg_deserialize.fcinfo_data;
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let oldContext: MemoryContext;
+
+    /*
+     * We run the deserialization functions in per-input-tuple memory
+     * context.
+     */
+    oldContext = MemoryContextSwitchTo((*(*aggstate).tmpcontext).ecxt_per_tuple_memory);
+    (*fcinfo).isnull = false;
+    *(*op).resvalue = FunctionCallInvoke(fcinfo);
+    *(*op).resnull = (*fcinfo).isnull;
+    MemoryContextSwitchTo(oldContext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_AGG_STRICT_DESERIALIZE) */
+unsafe fn CASE_EEOP_AGG_STRICT_DESERIALIZE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    CASE_AGG_STRICT_DESERIALIZE_OR_AGG_DESERIALIZE(EEOP_AGG_STRICT_DESERIALIZE, op, ctx)
+}
+
+/* EEO_CASE(EEOP_AGG_DESERIALIZE) */
+unsafe fn CASE_EEOP_AGG_DESERIALIZE(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    CASE_AGG_STRICT_DESERIALIZE_OR_AGG_DESERIALIZE(EEOP_AGG_DESERIALIZE, op, ctx)
+}
+
+/*
+ * Check that a strict aggregate transition / combination function's
+ * input is not NULL.
+ */
+
+/* when checking more than one argument */
+/* EEO_CASE(EEOP_AGG_STRICT_INPUT_CHECK_ARGS) */
+unsafe fn CASE_EEOP_AGG_STRICT_INPUT_CHECK_ARGS(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let args: *mut NullableDatum = (*op).d.agg_strict_input_check.args;
+    let nargs: c_int = (*op).d.agg_strict_input_check.nargs;
+
+    Assert!(nargs > 1);
+
+    let mut argno: c_int = 0;
+    while argno < nargs {
+        if (*args.offset(argno as isize)).isnull {
+            return EEO_JUMP(ctx, (*op).d.agg_strict_input_check.jumpnull);
+        }
+        argno += 1;
+    }
+    return EEO_NEXT(op, ctx);
+}
+
+/* special case for just one argument */
+/* EEO_CASE(EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let args: *mut NullableDatum = (*op).d.agg_strict_input_check.args;
+    /* PG_USED_FOR_ASSERTS_ONLY */
+    let nargs: c_int = (*op).d.agg_strict_input_check.nargs;
+
+    Assert!(nargs == 1);
+
+    if (*args.add(0)).isnull {
+        return EEO_JUMP(ctx, (*op).d.agg_strict_input_check.jumpnull);
+    }
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_AGG_STRICT_INPUT_CHECK_NULLS) */
+unsafe fn CASE_EEOP_AGG_STRICT_INPUT_CHECK_NULLS(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let nulls: *mut bool = (*op).d.agg_strict_input_check.nulls;
+    let nargs: c_int = (*op).d.agg_strict_input_check.nargs;
+
+    let mut argno: c_int = 0;
+    while argno < nargs {
+        if *nulls.offset(argno as isize) {
+            return EEO_JUMP(ctx, (*op).d.agg_strict_input_check.jumpnull);
+        }
+        argno += 1;
+    }
+    return EEO_NEXT(op, ctx);
+}
+
+/*
+ * Check for a NULL pointer to the per-group states.
+ */
+
+/* EEO_CASE(EEOP_AGG_PLAIN_PERGROUP_NULLCHECK) */
+unsafe fn CASE_EEOP_AGG_PLAIN_PERGROUP_NULLCHECK(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pergroup_allaggs: AggStatePerGroup = *(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_plain_pergroup_nullcheck.setoff as isize);
+
+    if pergroup_allaggs.is_null() {
+        return EEO_JUMP(ctx, (*op).d.agg_plain_pergroup_nullcheck.jumpnull);
+    }
+
+    return EEO_NEXT(op, ctx);
+}
+
+/*
+ * Different types of aggregate transition functions are implemented
+ * as different types of steps, to avoid incurring unnecessary
+ * overhead.  There's a step type for each valid combination of having
+ * a by value / by reference transition type, [not] needing to the
+ * initialize the transition value for the first row in a group from
+ * input, and [not] strict transition function.
+ *
+ * Could optimize further by splitting off by-reference for
+ * fixed-length types, but currently that doesn't seem worth it.
+ */
+
+/* EEO_CASE(EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
+    let pergroup: AggStatePerGroup = (*(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_trans.setoff as isize))
+    .offset((*op).d.agg_trans.transno as isize);
+
+    Assert!((*pertrans).transtypeByVal);
+
+    if (*pergroup).noTransValue {
+        /* If transValue has not yet been initialized, do so now. */
+        ExecAggInitGroup(aggstate, pertrans, pergroup, (*op).d.agg_trans.aggcontext);
+        /* copied trans value from input, done this round */
+    } else if likely(!(*pergroup).transValueIsNull) {
+        /* invoke transition function, unless prevented by strictness */
+        ExecAggPlainTransByVal(
+            aggstate,
+            pertrans,
+            pergroup,
+            (*op).d.agg_trans.aggcontext,
+            (*op).d.agg_trans.setno,
+        );
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
+/* EEO_CASE(EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
+    let pergroup: AggStatePerGroup = (*(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_trans.setoff as isize))
+    .offset((*op).d.agg_trans.transno as isize);
+
+    Assert!((*pertrans).transtypeByVal);
+
+    if likely(!(*pergroup).transValueIsNull) {
+        ExecAggPlainTransByVal(
+            aggstate,
+            pertrans,
+            pergroup,
+            (*op).d.agg_trans.aggcontext,
+            (*op).d.agg_trans.setno,
+        );
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
+/* EEO_CASE(EEOP_AGG_PLAIN_TRANS_BYVAL) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_PLAIN_TRANS_BYVAL<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
+    let pergroup: AggStatePerGroup = (*(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_trans.setoff as isize))
+    .offset((*op).d.agg_trans.transno as isize);
+
+    Assert!((*pertrans).transtypeByVal);
+
+    ExecAggPlainTransByVal(
+        aggstate,
+        pertrans,
+        pergroup,
+        (*op).d.agg_trans.aggcontext,
+        (*op).d.agg_trans.setno,
+    );
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
+/* EEO_CASE(EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
+    let pergroup: AggStatePerGroup = (*(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_trans.setoff as isize))
+    .offset((*op).d.agg_trans.transno as isize);
+
+    Assert!(!(*pertrans).transtypeByVal);
+
+    if (*pergroup).noTransValue {
+        ExecAggInitGroup(aggstate, pertrans, pergroup, (*op).d.agg_trans.aggcontext);
+    } else if likely(!(*pergroup).transValueIsNull) {
+        ExecAggPlainTransByRef(
+            aggstate,
+            pertrans,
+            pergroup,
+            (*op).d.agg_trans.aggcontext,
+            (*op).d.agg_trans.setno,
+        );
+    }
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
+/* EEO_CASE(EEOP_AGG_PLAIN_TRANS_STRICT_BYREF) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_PLAIN_TRANS_STRICT_BYREF<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
+    let pergroup: AggStatePerGroup = (*(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_trans.setoff as isize))
+    .offset((*op).d.agg_trans.transno as isize);
+
+    Assert!(!(*pertrans).transtypeByVal);
+
+    if likely(!(*pergroup).transValueIsNull) {
+        ExecAggPlainTransByRef(
+            aggstate,
+            pertrans,
+            pergroup,
+            (*op).d.agg_trans.aggcontext,
+            (*op).d.agg_trans.setno,
+        );
+    }
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
+/* EEO_CASE(EEOP_AGG_PLAIN_TRANS_BYREF) */
+#[inline(always)]
+unsafe fn CASE_EEOP_AGG_PLAIN_TRANS_BYREF<K: EEONext>(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_trans.pertrans;
+    let pergroup: AggStatePerGroup = (*(*aggstate)
+        .all_pergroups
+        .offset((*op).d.agg_trans.setoff as isize))
+    .offset((*op).d.agg_trans.transno as isize);
+
+    Assert!(!(*pertrans).transtypeByVal);
+
+    ExecAggPlainTransByRef(
+        aggstate,
+        pertrans,
+        pergroup,
+        (*op).d.agg_trans.aggcontext,
+        (*op).d.agg_trans.setno,
+    );
+
+    return EEO_NEXT_THEN::<K>(op, ctx);
+}
+
+/* EEO_CASE(EEOP_AGG_PRESORTED_DISTINCT_SINGLE) */
+unsafe fn CASE_EEOP_AGG_PRESORTED_DISTINCT_SINGLE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let pertrans: AggStatePerTrans = (*op).d.agg_presorted_distinctcheck.pertrans;
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+
+    if ExecEvalPreOrderedDistinctSingle(aggstate, pertrans) {
+        return EEO_NEXT(op, ctx);
+    } else {
+        return EEO_JUMP(ctx, (*op).d.agg_presorted_distinctcheck.jumpdistinct);
+    }
+}
+
+/* EEO_CASE(EEOP_AGG_PRESORTED_DISTINCT_MULTI) */
+unsafe fn CASE_EEOP_AGG_PRESORTED_DISTINCT_MULTI(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+
+    let aggstate: *mut AggState = castNode::<AggState, _>(T_AggState, (*state).parent);
+    let pertrans: AggStatePerTrans = (*op).d.agg_presorted_distinctcheck.pertrans;
+
+    if ExecEvalPreOrderedDistinctMulti(aggstate, pertrans) {
+        return EEO_NEXT(op, ctx);
+    } else {
+        return EEO_JUMP(ctx, (*op).d.agg_presorted_distinctcheck.jumpdistinct);
+    }
+}
+
+/* process single-column ordered aggregate datum */
+/* EEO_CASE(EEOP_AGG_ORDERED_TRANS_DATUM) */
+unsafe fn CASE_EEOP_AGG_ORDERED_TRANS_DATUM(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalAggOrderedTransDatum(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* process multi-column ordered aggregate tuple */
+/* EEO_CASE(EEOP_AGG_ORDERED_TRANS_TUPLE) */
+unsafe fn CASE_EEOP_AGG_ORDERED_TRANS_TUPLE(
+    op: *mut ExprEvalStep,
+    ctx: *const ExprInterpContext,
+) -> Datum {
+    let state: *mut ExprState = (*ctx).state;
+    let econtext: *mut ExprContext = (*ctx).econtext;
+
+    /* too complex for an inline implementation */
+    ExecEvalAggOrderedTransTuple(state, op, econtext);
+
+    return EEO_NEXT(op, ctx);
+}
+
+/* EEO_CASE(EEOP_LAST) */
+#[allow(unused_variables)]
+unsafe fn CASE_EEOP_LAST(op: *mut ExprEvalStep, ctx: *const ExprInterpContext) -> Datum {
+    /* unreachable */
+    Assert!(false);
+    pg_unreachable() /* goto out_error */
+}
+
+/*
+ * This array has to be in the same order as enum ExprEvalOp.
+ */
+/*
+ * PERF: the C's dispatch_table inside ExecInterpExpr, of the addresses of
+ * its labels; here of the step functions.  DISPATCH_TABLE_OPCODES fails the
+ * build if an entry is not at its opcode's index.
+ */
+static DISPATCH_TABLE: [ExprEvalStepFunc; EEOP_LAST as usize + 1] = [
+    CASE_EEOP_DONE_RETURN::<EEODispatch>,
+    CASE_EEOP_DONE_NO_RETURN::<EEODispatch>,
+    CASE_EEOP_INNER_FETCHSOME::<EEODispatch>,
+    CASE_EEOP_OUTER_FETCHSOME::<EEODispatch>,
+    CASE_EEOP_SCAN_FETCHSOME::<EEODispatch>,
+    CASE_EEOP_OLD_FETCHSOME,
+    CASE_EEOP_NEW_FETCHSOME,
+    CASE_EEOP_INNER_VAR::<EEODispatch>,
+    CASE_EEOP_OUTER_VAR::<EEODispatch>,
+    CASE_EEOP_SCAN_VAR::<EEODispatch>,
+    CASE_EEOP_OLD_VAR,
+    CASE_EEOP_NEW_VAR,
+    CASE_EEOP_INNER_SYSVAR,
+    CASE_EEOP_OUTER_SYSVAR,
+    CASE_EEOP_SCAN_SYSVAR,
+    CASE_EEOP_OLD_SYSVAR,
+    CASE_EEOP_NEW_SYSVAR,
+    CASE_EEOP_WHOLEROW,
+    CASE_EEOP_ASSIGN_INNER_VAR::<EEODispatch>,
+    CASE_EEOP_ASSIGN_OUTER_VAR::<EEODispatch>,
+    CASE_EEOP_ASSIGN_SCAN_VAR::<EEODispatch>,
+    CASE_EEOP_ASSIGN_OLD_VAR,
+    CASE_EEOP_ASSIGN_NEW_VAR,
+    CASE_EEOP_ASSIGN_TMP::<EEODispatch>,
+    CASE_EEOP_ASSIGN_TMP_MAKE_RO::<EEODispatch>,
+    CASE_EEOP_CONST::<EEODispatch>,
+    CASE_EEOP_FUNCEXPR::<EEODispatch>,
+    CASE_EEOP_FUNCEXPR_STRICT,
+    CASE_EEOP_FUNCEXPR_STRICT_1::<EEODispatch>,
+    CASE_EEOP_FUNCEXPR_STRICT_2::<EEODispatch>,
+    CASE_EEOP_FUNCEXPR_FUSAGE,
+    CASE_EEOP_FUNCEXPR_STRICT_FUSAGE,
+    CASE_EEOP_BOOL_AND_STEP_FIRST,
+    CASE_EEOP_BOOL_AND_STEP,
+    CASE_EEOP_BOOL_AND_STEP_LAST,
+    CASE_EEOP_BOOL_OR_STEP_FIRST,
+    CASE_EEOP_BOOL_OR_STEP,
+    CASE_EEOP_BOOL_OR_STEP_LAST,
+    CASE_EEOP_BOOL_NOT_STEP,
+    CASE_EEOP_QUAL::<EEODispatch>,
+    CASE_EEOP_JUMP::<EEODispatch>,
+    CASE_EEOP_JUMP_IF_NULL::<EEODispatch>,
+    CASE_EEOP_JUMP_IF_NOT_NULL::<EEODispatch>,
+    CASE_EEOP_JUMP_IF_NOT_TRUE::<EEODispatch>,
+    CASE_EEOP_NULLTEST_ISNULL,
+    CASE_EEOP_NULLTEST_ISNOTNULL,
+    CASE_EEOP_NULLTEST_ROWISNULL,
+    CASE_EEOP_NULLTEST_ROWISNOTNULL,
+    CASE_EEOP_BOOLTEST_IS_TRUE,
+    CASE_EEOP_BOOLTEST_IS_NOT_TRUE,
+    CASE_EEOP_BOOLTEST_IS_FALSE,
+    CASE_EEOP_BOOLTEST_IS_NOT_FALSE,
+    CASE_EEOP_PARAM_EXEC,
+    CASE_EEOP_PARAM_EXTERN,
+    CASE_EEOP_PARAM_CALLBACK::<EEODispatch>,
+    CASE_EEOP_PARAM_SET,
+    CASE_EEOP_CASE_TESTVAL,
+    CASE_EEOP_CASE_TESTVAL_EXT::<EEODispatch>,
+    CASE_EEOP_MAKE_READONLY,
+    CASE_EEOP_IOCOERCE,
+    CASE_EEOP_IOCOERCE_SAFE,
+    CASE_EEOP_DISTINCT,
+    CASE_EEOP_NOT_DISTINCT::<EEODispatch>,
+    CASE_EEOP_NULLIF::<EEODispatch>,
+    CASE_EEOP_SQLVALUEFUNCTION,
+    CASE_EEOP_CURRENTOFEXPR,
+    CASE_EEOP_NEXTVALUEEXPR,
+    CASE_EEOP_RETURNINGEXPR,
+    CASE_EEOP_ARRAYEXPR,
+    CASE_EEOP_ARRAYCOERCE,
+    CASE_EEOP_ROW,
+    CASE_EEOP_ROWCOMPARE_STEP,
+    CASE_EEOP_ROWCOMPARE_FINAL,
+    CASE_EEOP_MINMAX,
+    CASE_EEOP_FIELDSELECT,
+    CASE_EEOP_FIELDSTORE_DEFORM,
+    CASE_EEOP_FIELDSTORE_FORM,
+    CASE_EEOP_SBSREF_SUBSCRIPTS,
+    CASE_EEOP_SBSREF_OLD,
+    CASE_EEOP_SBSREF_ASSIGN,
+    CASE_EEOP_SBSREF_FETCH,
+    CASE_EEOP_DOMAIN_TESTVAL,
+    CASE_EEOP_DOMAIN_TESTVAL_EXT,
+    CASE_EEOP_DOMAIN_NOTNULL,
+    CASE_EEOP_DOMAIN_CHECK,
+    CASE_EEOP_HASHDATUM_SET_INITVAL,
+    CASE_EEOP_HASHDATUM_FIRST::<EEODispatch>,
+    CASE_EEOP_HASHDATUM_FIRST_STRICT::<EEODispatch>,
+    CASE_EEOP_HASHDATUM_NEXT32::<EEODispatch>,
+    CASE_EEOP_HASHDATUM_NEXT32_STRICT,
+    CASE_EEOP_CONVERT_ROWTYPE,
+    CASE_EEOP_SCALARARRAYOP,
+    CASE_EEOP_HASHED_SCALARARRAYOP,
+    CASE_EEOP_XMLEXPR,
+    CASE_EEOP_JSON_CONSTRUCTOR,
+    CASE_EEOP_IS_JSON,
+    CASE_EEOP_JSONEXPR_PATH,
+    CASE_EEOP_JSONEXPR_COERCION,
+    CASE_EEOP_JSONEXPR_COERCION_FINISH,
+    CASE_EEOP_AGGREF::<EEODispatch>,
+    CASE_EEOP_GROUPING_FUNC,
+    CASE_EEOP_WINDOW_FUNC,
+    CASE_EEOP_MERGE_SUPPORT_FUNC,
+    CASE_EEOP_SUBPLAN,
+    CASE_EEOP_AGG_STRICT_DESERIALIZE,
+    CASE_EEOP_AGG_DESERIALIZE,
+    CASE_EEOP_AGG_STRICT_INPUT_CHECK_ARGS,
+    CASE_EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1::<EEODispatch>,
+    CASE_EEOP_AGG_STRICT_INPUT_CHECK_NULLS,
+    CASE_EEOP_AGG_PLAIN_PERGROUP_NULLCHECK,
+    CASE_EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL::<EEODispatch>,
+    CASE_EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL::<EEODispatch>,
+    CASE_EEOP_AGG_PLAIN_TRANS_BYVAL::<EEODispatch>,
+    CASE_EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF::<EEODispatch>,
+    CASE_EEOP_AGG_PLAIN_TRANS_STRICT_BYREF::<EEODispatch>,
+    CASE_EEOP_AGG_PLAIN_TRANS_BYREF::<EEODispatch>,
+    CASE_EEOP_AGG_PRESORTED_DISTINCT_SINGLE,
+    CASE_EEOP_AGG_PRESORTED_DISTINCT_MULTI,
+    CASE_EEOP_AGG_ORDERED_TRANS_DATUM,
+    CASE_EEOP_AGG_ORDERED_TRANS_TUPLE,
+    CASE_EEOP_LAST,
+];
+
+/* StaticAssertDecl(lengthof(dispatch_table) == EEOP_LAST + 1, ...): the array type. */
+const DISPATCH_TABLE_OPCODES: [ExprEvalOp; EEOP_LAST as usize + 1] = [
+    EEOP_DONE_RETURN,
+    EEOP_DONE_NO_RETURN,
+    EEOP_INNER_FETCHSOME,
+    EEOP_OUTER_FETCHSOME,
+    EEOP_SCAN_FETCHSOME,
+    EEOP_OLD_FETCHSOME,
+    EEOP_NEW_FETCHSOME,
+    EEOP_INNER_VAR,
+    EEOP_OUTER_VAR,
+    EEOP_SCAN_VAR,
+    EEOP_OLD_VAR,
+    EEOP_NEW_VAR,
+    EEOP_INNER_SYSVAR,
+    EEOP_OUTER_SYSVAR,
+    EEOP_SCAN_SYSVAR,
+    EEOP_OLD_SYSVAR,
+    EEOP_NEW_SYSVAR,
+    EEOP_WHOLEROW,
+    EEOP_ASSIGN_INNER_VAR,
+    EEOP_ASSIGN_OUTER_VAR,
+    EEOP_ASSIGN_SCAN_VAR,
+    EEOP_ASSIGN_OLD_VAR,
+    EEOP_ASSIGN_NEW_VAR,
+    EEOP_ASSIGN_TMP,
+    EEOP_ASSIGN_TMP_MAKE_RO,
+    EEOP_CONST,
+    EEOP_FUNCEXPR,
+    EEOP_FUNCEXPR_STRICT,
+    EEOP_FUNCEXPR_STRICT_1,
+    EEOP_FUNCEXPR_STRICT_2,
+    EEOP_FUNCEXPR_FUSAGE,
+    EEOP_FUNCEXPR_STRICT_FUSAGE,
+    EEOP_BOOL_AND_STEP_FIRST,
+    EEOP_BOOL_AND_STEP,
+    EEOP_BOOL_AND_STEP_LAST,
+    EEOP_BOOL_OR_STEP_FIRST,
+    EEOP_BOOL_OR_STEP,
+    EEOP_BOOL_OR_STEP_LAST,
+    EEOP_BOOL_NOT_STEP,
+    EEOP_QUAL,
+    EEOP_JUMP,
+    EEOP_JUMP_IF_NULL,
+    EEOP_JUMP_IF_NOT_NULL,
+    EEOP_JUMP_IF_NOT_TRUE,
+    EEOP_NULLTEST_ISNULL,
+    EEOP_NULLTEST_ISNOTNULL,
+    EEOP_NULLTEST_ROWISNULL,
+    EEOP_NULLTEST_ROWISNOTNULL,
+    EEOP_BOOLTEST_IS_TRUE,
+    EEOP_BOOLTEST_IS_NOT_TRUE,
+    EEOP_BOOLTEST_IS_FALSE,
+    EEOP_BOOLTEST_IS_NOT_FALSE,
+    EEOP_PARAM_EXEC,
+    EEOP_PARAM_EXTERN,
+    EEOP_PARAM_CALLBACK,
+    EEOP_PARAM_SET,
+    EEOP_CASE_TESTVAL,
+    EEOP_CASE_TESTVAL_EXT,
+    EEOP_MAKE_READONLY,
+    EEOP_IOCOERCE,
+    EEOP_IOCOERCE_SAFE,
+    EEOP_DISTINCT,
+    EEOP_NOT_DISTINCT,
+    EEOP_NULLIF,
+    EEOP_SQLVALUEFUNCTION,
+    EEOP_CURRENTOFEXPR,
+    EEOP_NEXTVALUEEXPR,
+    EEOP_RETURNINGEXPR,
+    EEOP_ARRAYEXPR,
+    EEOP_ARRAYCOERCE,
+    EEOP_ROW,
+    EEOP_ROWCOMPARE_STEP,
+    EEOP_ROWCOMPARE_FINAL,
+    EEOP_MINMAX,
+    EEOP_FIELDSELECT,
+    EEOP_FIELDSTORE_DEFORM,
+    EEOP_FIELDSTORE_FORM,
+    EEOP_SBSREF_SUBSCRIPTS,
+    EEOP_SBSREF_OLD,
+    EEOP_SBSREF_ASSIGN,
+    EEOP_SBSREF_FETCH,
+    EEOP_DOMAIN_TESTVAL,
+    EEOP_DOMAIN_TESTVAL_EXT,
+    EEOP_DOMAIN_NOTNULL,
+    EEOP_DOMAIN_CHECK,
+    EEOP_HASHDATUM_SET_INITVAL,
+    EEOP_HASHDATUM_FIRST,
+    EEOP_HASHDATUM_FIRST_STRICT,
+    EEOP_HASHDATUM_NEXT32,
+    EEOP_HASHDATUM_NEXT32_STRICT,
+    EEOP_CONVERT_ROWTYPE,
+    EEOP_SCALARARRAYOP,
+    EEOP_HASHED_SCALARARRAYOP,
+    EEOP_XMLEXPR,
+    EEOP_JSON_CONSTRUCTOR,
+    EEOP_IS_JSON,
+    EEOP_JSONEXPR_PATH,
+    EEOP_JSONEXPR_COERCION,
+    EEOP_JSONEXPR_COERCION_FINISH,
+    EEOP_AGGREF,
+    EEOP_GROUPING_FUNC,
+    EEOP_WINDOW_FUNC,
+    EEOP_MERGE_SUPPORT_FUNC,
+    EEOP_SUBPLAN,
+    EEOP_AGG_STRICT_DESERIALIZE,
+    EEOP_AGG_DESERIALIZE,
+    EEOP_AGG_STRICT_INPUT_CHECK_ARGS,
+    EEOP_AGG_STRICT_INPUT_CHECK_ARGS_1,
+    EEOP_AGG_STRICT_INPUT_CHECK_NULLS,
+    EEOP_AGG_PLAIN_PERGROUP_NULLCHECK,
+    EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL,
+    EEOP_AGG_PLAIN_TRANS_STRICT_BYVAL,
+    EEOP_AGG_PLAIN_TRANS_BYVAL,
+    EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYREF,
+    EEOP_AGG_PLAIN_TRANS_STRICT_BYREF,
+    EEOP_AGG_PLAIN_TRANS_BYREF,
+    EEOP_AGG_PRESORTED_DISTINCT_SINGLE,
+    EEOP_AGG_PRESORTED_DISTINCT_MULTI,
+    EEOP_AGG_ORDERED_TRANS_DATUM,
+    EEOP_AGG_ORDERED_TRANS_TUPLE,
+    EEOP_LAST,
+];
+const _: () = {
+    let mut i = 0;
+    while i < DISPATCH_TABLE_OPCODES.len() {
+        assert!(
+            DISPATCH_TABLE_OPCODES[i] as usize == i,
+            "dispatch table out of order"
+        );
+        i += 1;
+    }
+};
 
 /*
  * Expression evaluation callback that performs extra checks before executing
@@ -3044,33 +4272,88 @@ unsafe extern "C" fn ExecJustHashOuterVarStrict(
     }
 }
 
+/* #if defined(EEO_USE_COMPUTED_GOTO) */
+
 /*
- * #if defined(EEO_USE_COMPUTED_GOTO)
- *
  * Comparator used when building address->opcode lookup table for
  * ExecEvalStepOp() in the threaded dispatch case.
- *
- * static int
- * dispatch_compare_ptr(const void *a, const void *b)
- *
- * #endif
- *
- * Not ported: the port is the configuration without EEO_USE_COMPUTED_GOTO.
  */
+unsafe extern "C" fn dispatch_compare_ptr(a: *const c_void, b: *const c_void) -> c_int {
+    let la: *const ExprEvalOpLookup = a as *const ExprEvalOpLookup;
+    let lb: *const ExprEvalOpLookup = b as *const ExprEvalOpLookup;
+
+    if (*la).opcode < (*lb).opcode {
+        return -1;
+    } else if (*la).opcode > (*lb).opcode {
+        return 1;
+    }
+    0
+}
+
+/* #endif */
 
 /*
  * Do one-time initialization of interpretation machinery.
  */
 unsafe fn ExecInitInterpreter() {
-    /*
-     * #if defined(EEO_USE_COMPUTED_GOTO)
-     *	(Set up externally-visible pointer to dispatch table, and build the
-     *	 sorted reverse lookup table)
-     * #endif
-     *
-     * Not ported: the port is the configuration without
-     * EEO_USE_COMPUTED_GOTO, where the body is empty.
-     */
+    /* #if defined(EEO_USE_COMPUTED_GOTO) */
+    /* Set up externally-visible pointer to dispatch table */
+    /* PERF: if (dispatch_table == NULL); see dispatch_table_ready */
+    if !dispatch_table_ready {
+        let table: *mut ExprEvalOpLookup = (&raw mut reverse_dispatch_table).cast();
+
+        dispatch_table_ready = true;
+
+        /* build reverse lookup table */
+        let mut i: c_int = 0;
+        while i < EEOP_LAST as c_int {
+            (*table.offset(i as isize)).opcode = DISPATCH_TABLE[i as usize] as *const c_void;
+            (*table.offset(i as isize)).op = i as ExprEvalOp;
+            i += 1;
+        }
+        /* PERF: a fused sequence stands for the opcode of its first step */
+        let mut f: usize = 0;
+        while f < EEO_NFUSIONS {
+            (*table.add(EEOP_LAST as usize + f)).opcode = EEO_FUSIONS[f].func as *const c_void;
+            (*table.add(EEOP_LAST as usize + f)).op = EEO_FUSIONS[f].ops[0];
+            f += 1;
+        }
+
+        /* make it bsearch()able */
+        qsort(
+            table,
+            EEO_NLOOKUP, /* nmembers; PERF: with the fused sequences */
+            size_of::<ExprEvalOpLookup>(),
+            dispatch_compare_ptr,
+        );
+
+        /*
+         * PERF: and hash it (see reverse_dispatch_hash).  Where addresses
+         * are equal, the first entry of the sorted table is the one found,
+         * as bsearch() may return any of them.
+         */
+        let hash: *mut u16 = (&raw mut reverse_dispatch_hash).cast();
+        let mut e: usize = 0;
+        while e < EEO_NLOOKUP {
+            let opcode: *const c_void = (*table.add(e)).opcode;
+            let mut h: usize = EEO_HASH(opcode);
+
+            loop {
+                let slot: u16 = *hash.add(h);
+
+                if slot == 0 {
+                    *hash.add(h) = (e + 1) as u16;
+                    break;
+                }
+                if (*table.add(slot as usize - 1)).opcode == opcode {
+                    break;
+                }
+                h = (h + 1) & (EEO_NHASH - 1);
+            }
+            e += 1;
+        }
+    }
+    /* #endif */
 }
 
 /*
@@ -3080,20 +4363,54 @@ unsafe fn ExecInitInterpreter() {
  * decipherable. This function returns the appropriate enum member.
  */
 #[unsafe(no_mangle)]
-#[allow(unused_variables)] /* state is used only with EEO_USE_COMPUTED_GOTO */
 pub unsafe extern "C" fn ExecEvalStepOp(
     state: *mut ExprState,
     op: *mut ExprEvalStep,
 ) -> ExprEvalOp {
-    /*
-     * #if defined(EEO_USE_COMPUTED_GOTO)
-     *	if (state->flags & EEO_FLAG_DIRECT_THREADED)
-     *	(the bsearch of reverse_dispatch_table)
-     * #endif
-     *
-     * Not ported: the port is the configuration without
-     * EEO_USE_COMPUTED_GOTO.
-     */
+    /* #if defined(EEO_USE_COMPUTED_GOTO) */
+    if ((*state).flags as c_int & EEO_FLAG_DIRECT_THREADED) != 0 {
+        let mut key: ExprEvalOpLookup = ExprEvalOpLookup {
+            opcode: null_mut(),
+            op: EEOP_DONE_RETURN,
+        };
+        let res: *mut ExprEvalOpLookup;
+
+        key.opcode = (*op).opcode as *const c_void;
+
+        /*
+         * res = bsearch(&key, reverse_dispatch_table, EEOP_LAST, sizeof(...),
+         *				 dispatch_compare_ptr);
+         *
+         * PERF: a lookup of the same table through reverse_dispatch_hash,
+         * which finds the entry bsearch() finds.  Where entries are equal
+         * (the three EEOP_SBSREF_* opcodes share a step function, as they
+         * share a label in the C), bsearch() may return any of them, and
+         * this returns the first.
+         */
+        res = {
+            let table: *const ExprEvalOpLookup = (&raw const reverse_dispatch_table).cast();
+            let hash: *const u16 = (&raw const reverse_dispatch_hash).cast();
+            let mut h: usize = EEO_HASH(key.opcode);
+            let mut found: *mut ExprEvalOpLookup = null_mut();
+
+            loop {
+                let slot: u16 = *hash.add(h);
+
+                if slot == 0 {
+                    break;
+                }
+                if (*table.add(slot as usize - 1)).opcode == key.opcode {
+                    found = table.add(slot as usize - 1) as *mut ExprEvalOpLookup;
+                    break;
+                }
+                h = (h + 1) & (EEO_NHASH - 1);
+            }
+            found
+        };
+        Assert!(!res.is_null()); /* unknown ops shouldn't get looked up */
+        return (*res).op;
+    }
+    /* #endif */
     (*op).opcode as ExprEvalOp
 }
 
@@ -3120,7 +4437,10 @@ pub unsafe extern "C" fn ExecEvalStepOp(
  * 24 is 80 bytes of locals, the C's 80 (6 slots plus the 32-byte
  * PgStat_FunctionCallUsage), and with rustc inlining it the frame was 192
  * bytes.  See also ExecEvalConstraintNotNull.  clang inlines this function
- * into ExecInterpExpr; nothing else differs.
+ * into ExecInterpExpr; nothing else differs.  (PERF: written when
+ * ExecInterpExpr was the switch; now that each step is a function of its
+ * own, keeping this one out of line also keeps its 32-byte local out of
+ * CASE_EEOP_FUNCEXPR_FUSAGE, which must end in a jump.)
  */
 #[unsafe(no_mangle)]
 #[inline(never)] /* see the port note above */
@@ -3148,6 +4468,12 @@ pub unsafe extern "C" fn ExecEvalFuncExprFusage(
  * Evaluate EEOP_FUNCEXPR_STRICT_FUSAGE
  */
 #[unsafe(no_mangle)]
+/*
+ * PERF: kept out of its step function, CASE_EEOP_FUNCEXPR_STRICT_FUSAGE: inlined there, its
+ * locals whose address is taken would keep LLVM from ending the step
+ * function in a jump (see the notes above ExprInterpContext).
+ */
+#[inline(never)]
 #[allow(unused_variables)] /* state and econtext are unused, as in the C */
 pub unsafe extern "C" fn ExecEvalFuncExprStrictFusage(
     state: *mut ExprState,
@@ -4149,6 +5475,12 @@ pub unsafe extern "C" fn ExecEvalFieldSelect(
  * Source record is in step's result variable.
  */
 #[unsafe(no_mangle)]
+/*
+ * PERF: kept out of its step function, CASE_EEOP_FIELDSTORE_DEFORM: inlined there, its
+ * locals whose address is taken would keep LLVM from ending the step
+ * function in a jump (see the notes above ExprInterpContext).
+ */
+#[inline(never)]
 #[allow(unused_variables)] /* state and econtext are unused, as in the C */
 pub unsafe extern "C" fn ExecEvalFieldStoreDeForm(
     state: *mut ExprState,

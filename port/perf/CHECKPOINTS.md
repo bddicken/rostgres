@@ -45,6 +45,7 @@ How to read the numbers:
 | 6 | `perf-cp6` | 9a48eefd70 | 0.733 | -2.5% | 0.728 | 1.05 / 1.03 |
 | 7 | `perf-cp7` | e042ec5d95 | 0.692 | -5.8% | 0.686 | 1.06 / 1.03 |
 | 8 | `perf-cp8` | bb79f615c8 | 0.690 | -0.2% | 0.677 | 1.06 / 1.04 |
+| 9 | `perf-cp9` | ae988d9595 | 0.666 | -3.7% | 0.652 | 1.05 / 1.04 |
 
 ## Checkpoint 0: before the performance work
 
@@ -330,6 +331,7 @@ line. All figures are relative to C PostgreSQL 19.0, below 1 is better;
 |---|---|---|---|---|
 | checkpoint 0 (before the performance work) | 1.016 (0.98x) | 1.000 (1.00x) | | 1.035 |
 | checkpoint 8 | 0.901 (1.11x) | 0.881 (1.14x) | 0.871 (1.15x) | 0.851 |
+| checkpoint 9 | 0.846 (1.18x) | 0.800 (1.25x) | 0.804 (1.24x) | 0.767 |
 
 - Both servers returned the same rows for all 22 queries in every run.
 - Sum of the 22 medians at checkpoint 8: C 14.94 s, Rostgres 13.16 s; with
@@ -354,14 +356,95 @@ line. All figures are relative to C PostgreSQL 19.0, below 1 is better;
   (checkpoint 8), `tpch-b9-serial.tsv` (no workers), `tpch-icount-b9.tsv`
   (instructions, C, checkpoint 0 and checkpoint 8).
 
+## Checkpoint 9: the TPC-H batch (2026-12-14 08:05)
+
+Five agents, each on one thing the TPC-H profile of checkpoint 8 showed.
+
+| Commit | Change |
+|---|---|
+| 4638086dad | `char(n)` comparison: true length eight bytes at a time, short strings compared inline |
+| 03fb438bc6 | `scalar = ANY (array)`: the comparison without fmgr for strings and integers |
+| 4a8a3fa04d | numeric `+`, `-`, `*` and comparisons: short operands in 64-bit integers, in place |
+| 287159aa49 | `sum(numeric)`, `avg(numeric)`: the transition in place, the final step without the subtraction |
+| 0e03d6b65f | page checksum on arm64: NEON by hand (was 1.43 of C's time per page, now 0.77) |
+| 8acc31bcd0 | hash join probe: the bucket walk inline, a call only at a hash match |
+| 65cf56fae3 | hash aggregate spill: tuple formed from the input slot, one tape write, one tape read |
+| bd2154076c | tuple deform: a loop for short varlenas after the cached offsets |
+| 00b3d47735 | `ExecStoreBufferHeapTuple`: the common case inline and without a frame |
+| ae988d9595 | `heap_getnextslot`: the next tuple on the same page with a small frame |
+
+- **TPC-H**, scale factor 2, relative to C, checkpoint 8 to 9: time,
+  geometric mean of the 22 queries with 2 workers, 0.901 to 0.846 (-6.1%;
+  1.11x to 1.18x); sum of the 22, 0.881 to 0.800 (13.16 s to 11.93 s; C
+  14.90 s); without parallel workers 0.871 to 0.804 (-7.7%; 1.15x to
+  1.24x), sum 24.36 s to 21.78 s (C 28.77 s); instructions 0.851 to 0.767
+  (-9.9%). Same rows on both servers for all 22 queries in both runs.
+- Per query, time without parallel workers, relative to C, 8 to 9: q01
+  0.94 to 0.54 (4.24 s for C, 2.29 s now), q03 0.83 to 0.71, q18 0.83 to
+  0.75, q12 0.86 to 0.75, q06 0.84 to 0.76, q10 0.85 to 0.78, q14 0.85 to
+  0.78, q15 0.85 to 0.79, q22 0.74 to 0.68, q19 0.94 to 0.85. Least moved:
+  q11 0.96 to 0.92, q20 0.95 to 0.93, q13 0.81 to 0.81, q09 0.84 to 0.83.
+  With 2 workers q01 is 0.53 and q04 0.98; no query is slower than C.
+- `sqlbench.py`: instructions 0.690 to 0.666 (-3.7%) on the 68 workloads,
+  0.634 to 0.612 on all 79; time 0.677 to 0.652 (-3.6%) on the 66, 0.626
+  to 0.606 on all 79. Largest in time, relative to C, before to after:
+  `numeric add/sub` 0.84 to 0.52, `numeric mixed int` 0.92 to 0.60 (it was
+  the slowest workload at checkpoint 8), `numeric mul` 0.80 to 0.64,
+  `numeric div` 0.80 to 0.65, `numeric arithmetic` 0.82 to 0.66, `numeric
+  sum/avg` 0.81 to 0.70, `hash aggregate int key` 0.73 to 0.66.
+  (`create index int` 0.71 to 0.87 is the disk again: instructions are
+  unchanged.)
+- One workload costs more: `recursive cte`, +2.6% in instructions (0.574
+  to 0.578 of C in time). With thin LTO the executor crate's split into
+  code units shifted and `ExecScan` is no longer inlined into
+  `ExecWorkTableScan`; 19.0's C does not inline it there either.
+- Short statements: unchanged (select-only prepared 0.777 to 0.778 of C
+  in instructions, TPC-B 0.843 to 0.834); pgbench 1.05 / 1.04.
+- What the agents found and did not change: LIKE is already at 0.65 of C
+  on q13 (the skip to the next candidate byte exists); the `kill` calls in
+  the profiles are the wake-ups of I/O workers, fewer per page than C
+  sends; `_bt_binsrch`, the private reference counts and the read path
+  are at or below C's cost; prefetching the next tuple of a page gave
+  nothing (the hardware prefetcher keeps up).
+- What the agents saw and left: a fused interpreter step for `char(n) =
+  constant` (3% of q10); the constant array of an IN list is still decoded
+  per row (5 to 8% of q12); spilled tuples written back without being
+  re-formed (2% of q18); the first transition of a group still allocates
+  (q18, q03, many groups); a batched or prefetching hash table lookup for
+  the aggregate (q13, q18: the insert is cache misses); `ExecScan` as an
+  inline twin for every scan node (2% for work-table, function and values
+  scans, and it would undo the recursive CTE cost); an AVX2 checksum with
+  the same reassociation, which needs x86 hardware.
+- Measuring note: `tpch.py icount` is only valid on a quiet machine. Each
+  install's copy of the template has its own pages in the kernel's cache,
+  and when other jobs push them out the kernel's work for the reads is
+  counted too: agents saw the same binary differ by a factor of 2 on q09.
+  The figures above are from an idle machine and repeat to three digits.
+- Checks: gate passed on ae988d9595. On the LTO build: replay identical
+  (586 recordings), behavior suite 159 of 159, upstream tests 355 passed,
+  0 failed. Linux check passed on efc486e992 (the same server code; the
+  three commits between are benchmark tools).
+
 ## Where it stands, and what is open
 
-Against C PostgreSQL 19.0 on this machine, checkpoint 8 takes 0.68 of the
-time on the original 66 workloads (0.63 on all 79), a backend serving
-pgbench's prepared select retires 0.77 of the instructions, and pgbench at
-4 clients runs at 1.06 (select-only) and 1.04 (TPC-B) of the throughput.
+Against C PostgreSQL 19.0 on this machine, checkpoint 9 takes 0.65 of the
+time on the original 66 workloads (0.61 on all 79); TPC-H at scale factor 2
+takes 0.85 of the time per query (geometric mean; 0.80 of the summed time,
+and 0.80 and 0.76 without parallel workers); a backend serving pgbench's
+prepared select retires 0.78 of the instructions, and pgbench at 4 clients
+runs at 1.05 (select-only) and 1.04 (TPC-B) of the throughput.
 
 Open, in the order they matter:
+
+- **TPC-H has only been run where the database fits in the machine's
+  memory.** At scale factor 2 the buffer pool turns over, but every read
+  is served from the kernel's page cache. `suite.sh --tpch-large` (scale
+  factor 30, about 49 GB against 16 GB of memory) is written and tested at
+  scale factor 0.1, and has not been run.
+- **The parallel paths are untouched.** With 2 workers the TPC-H gain is
+  smaller than without (0.846 against 0.804): parallel hash join, parallel
+  aggregation and the tuple queues between workers and leader run 19.0's
+  code as translated.
 
 - **x86-64 has been compiled and partly emulated, never run.** The byte
   scans were run as x86-64 under qemu and the interpreter's jumps checked in
@@ -396,11 +479,11 @@ Not done, from the agents' notes, largest first by their estimates:
 - Lookahead regexes: memoise the plain-arc part of `miss()` (20 to 30%).
 - `CoerceViaIO` in the interpreter calling input and output functions
   directly (8% of "int to text and back").
-- A prefetch of the next tuple in the sequential scan (the seqscan's
-  deform is bound by memory, not instructions).
-- Numeric: a result encoder that writes the short-header value directly,
-  and a decoder that reads the argument in place.
-- Parallel hash join and the top-N sort still use the generic paths.
+- From the TPC-H batch (checkpoint 9 has the list): the IN list's
+  constant array decoded once, a fused step for `char(n) = constant`, a
+  prefetching lookup in the aggregate's hash table, `ExecScan` inline in
+  every scan node, the first transition of a numeric group.
+- The top-N sort still uses the generic path.
 - A three-step key for fused sequences; a memo for `pg_class_aclmask`;
   the 14 kB `BTScanOpaqueData` allocated per index scan;
   `read_stream_begin` for one-block scans; `pgstat_count_io_op` per

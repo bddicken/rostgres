@@ -26,6 +26,8 @@ use core::ptr::null_mut;
 use pg_sys::libc::memcpy;
 use pg_sys::*;
 
+use crate::tuplesort::apply_sort_comparator_fast;
+
 pg_check_decl!(tuplesort_begin_heap(_, _, _, _, _, _, _, _, _));
 pg_check_decl!(tuplesort_begin_cluster(_, _, _, _, _));
 pg_check_decl!(tuplesort_begin_index_btree(_, _, _, _, _, _, _));
@@ -1371,7 +1373,25 @@ unsafe extern "C" fn removeabbrev_heap(
     }
 }
 
-unsafe extern "C" fn comparetup_heap(
+pub(crate) unsafe extern "C" fn comparetup_heap(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+) -> c_int {
+    comparetup_heap_inline(a, b, state)
+}
+
+/*
+ * PERF: the body of comparetup_heap(), always inlined: into the extern
+ * function above, whose address the sort keeps in base.comparetup, and into
+ * tuplesort.rs's qsort_tuple_heap, the instance of the sort template that
+ * tuplesort.rs uses where 19.0's qsort_tuple would call comparetup_heap
+ * through the pointer.  Same comparisons, same results; only the calls go.
+ * apply_sort_comparator_fast is ApplySortComparator with the datum
+ * comparators called directly (see there).
+ */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_heap_inline(
     a: *const SortTuple,
     b: *const SortTuple,
     state: *mut Tuplesortstate,
@@ -1381,7 +1401,7 @@ unsafe extern "C" fn comparetup_heap(
     let compare: int32;
 
     /* Compare the leading sort key */
-    compare = ApplySortComparator(
+    compare = apply_sort_comparator_fast(
         (*a).datum1,
         (*a).isnull1,
         (*b).datum1,
@@ -1393,10 +1413,20 @@ unsafe extern "C" fn comparetup_heap(
     }
 
     /* Compare additional sort keys */
-    comparetup_heap_tiebreak(a, b, state)
+    comparetup_heap_tiebreak_inline(a, b, state)
 }
 
-unsafe extern "C" fn comparetup_heap_tiebreak(
+pub(crate) unsafe extern "C" fn comparetup_heap_tiebreak(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+) -> c_int {
+    comparetup_heap_tiebreak_inline(a, b, state)
+}
+
+/* PERF: the body of comparetup_heap_tiebreak(); see comparetup_heap_inline. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_heap_tiebreak_inline(
     a: *const SortTuple,
     b: *const SortTuple,
     state: *mut Tuplesortstate,
@@ -1452,7 +1482,7 @@ unsafe extern "C" fn comparetup_heap_tiebreak(
         datum1 = heap_getattr(&raw mut ltup, attno as c_int, tupDesc, &raw mut isnull1);
         datum2 = heap_getattr(&raw mut rtup, attno as c_int, tupDesc, &raw mut isnull2);
 
-        compare = ApplySortComparator(datum1, isnull1, datum2, isnull2, sortKey);
+        compare = apply_sort_comparator_fast(datum1, isnull1, datum2, isnull2, sortKey);
         if compare != 0 {
             return compare;
         }
@@ -1841,7 +1871,17 @@ unsafe extern "C" fn removeabbrev_index(
     }
 }
 
-unsafe extern "C" fn comparetup_index_btree(
+pub(crate) unsafe extern "C" fn comparetup_index_btree(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+) -> c_int {
+    comparetup_index_btree_inline(a, b, state)
+}
+
+/* PERF: the body of comparetup_index_btree(); see comparetup_heap_inline. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_index_btree_inline(
     a: *const SortTuple,
     b: *const SortTuple,
     state: *mut Tuplesortstate,
@@ -1856,7 +1896,7 @@ unsafe extern "C" fn comparetup_index_btree(
     let compare: int32;
 
     /* Compare the leading sort key */
-    compare = ApplySortComparator(
+    compare = apply_sort_comparator_fast(
         (*a).datum1,
         (*a).isnull1,
         (*b).datum1,
@@ -1918,7 +1958,7 @@ unsafe extern "C" fn comparetup_index_btree_tiebreak(
         datum1 = index_getattr(tuple1, nkey, tupDes, &raw mut isnull1);
         datum2 = index_getattr(tuple2, nkey, tupDes, &raw mut isnull2);
 
-        compare = ApplySortComparator(datum1, isnull1, datum2, isnull2, sortKey);
+        compare = apply_sort_comparator_fast(datum1, isnull1, datum2, isnull2, sortKey);
         if compare != 0 {
             return compare; /* done when we find unequal attributes */
         }
@@ -2379,7 +2419,17 @@ unsafe extern "C" fn removeabbrev_datum(
     }
 }
 
-unsafe extern "C" fn comparetup_datum(
+pub(crate) unsafe extern "C" fn comparetup_datum(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+) -> c_int {
+    comparetup_datum_inline(a, b, state)
+}
+
+/* PERF: the body of comparetup_datum(); see comparetup_heap_inline. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_datum_inline(
     a: *const SortTuple,
     b: *const SortTuple,
     state: *mut Tuplesortstate,
@@ -2387,7 +2437,7 @@ unsafe extern "C" fn comparetup_datum(
     let base: *mut TuplesortPublic = TuplesortstateGetPublic(state);
     let compare: c_int;
 
-    compare = ApplySortComparator(
+    compare = apply_sort_comparator_fast(
         (*a).datum1,
         (*a).isnull1,
         (*b).datum1,

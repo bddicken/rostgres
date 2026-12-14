@@ -106,6 +106,12 @@ use core::ptr::null_mut;
 use pg_sys::libc::INT_MAX;
 use pg_sys::*;
 
+use crate::tuplesortvariants::{
+    comparetup_datum, comparetup_datum_inline, comparetup_heap, comparetup_heap_inline,
+    comparetup_heap_tiebreak, comparetup_heap_tiebreak_inline, comparetup_index_btree,
+    comparetup_index_btree_inline,
+};
+
 pg_check_decl!(tuplesort_begin_common(_, _, _));
 pg_check_decl!(tuplesort_set_bound(_, _));
 pg_check_decl!(tuplesort_used_bound(_));
@@ -611,6 +617,113 @@ st_sort! {
     ST_CHECK_FOR_INTERRUPTS;
     ST_SCOPE = static;
     ST_DEFINE;
+}
+
+/*
+ * PERF: instances of the same template with the comparetup function of the
+ * common sorts inlined, and qsort_tuple_fast() to choose one.
+ *
+ * Where 19.0 calls qsort_tuple(data, n, comparetup, state), which calls
+ * comparetup through the pointer for every comparison, qsort_tuple_fast()
+ * compares the pointer with the addresses of comparetup_heap,
+ * comparetup_heap_tiebreak, comparetup_datum and comparetup_index_btree
+ * (each one extern function with one address, the one the begin functions
+ * store) and runs the instance whose ST_COMPARE is that function's body.
+ * The template's code is the same in every instance, so the same elements
+ * are compared and swapped in the same order; each comparison returns what
+ * the function behind the pointer would return.  Anything else takes
+ * qsort_tuple itself.
+ */
+st_sort! {
+    ST_SORT = qsort_tuple_heap;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, state) = comparetup_heap_inline(a, b, state);
+    ST_COMPARE_ARG_TYPE = pg_sys::Tuplesortstate;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_heap_tiebreak;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, state) = comparetup_heap_tiebreak_inline(a, b, state);
+    ST_COMPARE_ARG_TYPE = pg_sys::Tuplesortstate;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_datum;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, state) = comparetup_datum_inline(a, b, state);
+    ST_COMPARE_ARG_TYPE = pg_sys::Tuplesortstate;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_index_btree;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, state) = comparetup_index_btree_inline(a, b, state);
+    ST_COMPARE_ARG_TYPE = pg_sys::Tuplesortstate;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+#[inline]
+#[allow(unpredictable_function_pointer_comparisons)]
+unsafe fn qsort_tuple_fast(
+    data: *mut SortTuple,
+    n: usize,
+    compare: SortTupleComparator,
+    arg: *mut pg_sys::Tuplesortstate,
+) {
+    if compare == Some(comparetup_heap) {
+        qsort_tuple_heap(data, n, arg);
+    } else if compare == Some(comparetup_heap_tiebreak) {
+        qsort_tuple_heap_tiebreak(data, n, arg);
+    } else if compare == Some(comparetup_datum) {
+        qsort_tuple_datum(data, n, arg);
+    } else if compare == Some(comparetup_index_btree) {
+        qsort_tuple_index_btree(data, n, arg);
+    } else {
+        qsort_tuple(data, n, compare, arg);
+    }
+}
+
+/*
+ * PERF: ask the CPU to start loading the tuples of a partition that is about
+ * to be sorted by a comparator that reads them.
+ *
+ * 19.0 has no such step.  A prefetch hint reads nothing the program sees,
+ * cannot fault and changes no memory, so the sort that follows compares and
+ * moves exactly what it would have; it only finds the tuples in cache more
+ * often.  Where the target has no prefetch instruction this does nothing.
+ */
+#[inline(always)]
+unsafe fn prefetch_sort_tuples(data: *const SortTuple, n: usize) {
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+    {
+        let mut i: usize = 0;
+        while i < n {
+            let p: *const c_void = (*data.add(i)).tuple;
+
+            #[cfg(target_arch = "aarch64")]
+            core::arch::asm!("prfm pldl1keep, [{0}]", in(reg) p,
+                             options(nostack, preserves_flags, readonly));
+            #[cfg(target_arch = "x86_64")]
+            core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(p as *const i8);
+            i += 1;
+        }
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    {
+        let _ = (data, n);
+    }
 }
 
 /* state for radix sort */
@@ -3083,7 +3196,7 @@ unsafe fn radix_sort_recursive(
             /* int next_level is converted to size_t */
             if (next_level as usize) < size_of::<Datum>() {
                 if num_elements < QSORT_THRESHOLD as usize {
-                    qsort_tuple(
+                    qsort_tuple_fast(
                         partition_begin,
                         num_elements,
                         (*state).base.comparetup,
@@ -3098,7 +3211,8 @@ unsafe fn radix_sort_recursive(
                  * datum (possibly abbreviated), now sort using the tiebreak
                  * comparator.
                  */
-                qsort_tuple(
+                prefetch_sort_tuples(partition_begin, num_elements);
+                qsort_tuple_fast(
                     partition_begin,
                     num_elements,
                     (*state).base.comparetup_tiebreak,
@@ -3204,7 +3318,7 @@ unsafe fn radix_sort_tuple(data: *mut SortTuple, n: usize, state: *mut Tuplesort
      * Sort the NULL partition using tiebreak comparator, if necessary.
      */
     if (*state).base.onlyKey.is_null() && null_count > 1 {
-        qsort_tuple(
+        qsort_tuple_fast(
             null_start,
             null_count,
             (*state).base.comparetup_tiebreak,
@@ -3217,7 +3331,7 @@ unsafe fn radix_sort_tuple(data: *mut SortTuple, n: usize, state: *mut Tuplesort
      * otherwise fall back to quicksort.
      */
     if not_null_count < QSORT_THRESHOLD as usize {
-        qsort_tuple(
+        qsort_tuple_fast(
             not_null_start,
             not_null_count,
             (*state).base.comparetup,
@@ -3293,7 +3407,7 @@ unsafe fn tuplesort_sort_memtuples(state: *mut Tuplesortstate) {
                 (*state).base.onlyKey,
             );
         } else {
-            qsort_tuple(
+            qsort_tuple_fast(
                 (*state).memtuples,
                 (*state).memtupcount as usize,
                 (*state).base.comparetup,
@@ -3767,4 +3881,62 @@ pub unsafe extern "C" fn ssup_datum_int32_cmp(x: Datum, y: Datum, ssup: SortSupp
     } else {
         0
     }
+}
+
+/*
+ * PERF: ApplySortComparator() with the three datum comparators above called
+ * directly rather than through ssup->comparator.
+ *
+ * 19.0 calls ssup->comparator through the pointer for every comparison.
+ * Where the pointer is the address of ssup_datum_unsigned_cmp,
+ * ssup_datum_signed_cmp or ssup_datum_int32_cmp (compared by address, as
+ * tuplesort_sort_memtuples() and normalize_datum() do), this calls that
+ * same function directly, so the compiler can inline its body; any other
+ * comparator is still called through the pointer.  The NULL ordering and
+ * the inversion for ssup_reverse are ApplySortComparator()'s own, so every
+ * comparison returns what 19.0's returns.
+ */
+#[inline(always)]
+#[allow(unpredictable_function_pointer_comparisons)]
+pub(crate) unsafe fn apply_sort_comparator_fast(
+    datum1: Datum,
+    isNull1: bool,
+    datum2: Datum,
+    isNull2: bool,
+    ssup: SortSupport,
+) -> c_int {
+    let mut compare: c_int;
+
+    if isNull1 {
+        if isNull2 {
+            compare = 0; /* NULL "=" NULL */
+        } else if (*ssup).ssup_nulls_first {
+            compare = -1; /* NULL "<" NOT_NULL */
+        } else {
+            compare = 1; /* NULL ">" NOT_NULL */
+        }
+    } else if isNull2 {
+        if (*ssup).ssup_nulls_first {
+            compare = 1; /* NOT_NULL ">" NULL */
+        } else {
+            compare = -1; /* NOT_NULL "<" NULL */
+        }
+    } else {
+        let comparator = (*ssup).comparator;
+
+        compare = if comparator == Some(ssup_datum_signed_cmp) {
+            ssup_datum_signed_cmp(datum1, datum2, ssup)
+        } else if comparator == Some(ssup_datum_int32_cmp) {
+            ssup_datum_int32_cmp(datum1, datum2, ssup)
+        } else if comparator == Some(ssup_datum_unsigned_cmp) {
+            ssup_datum_unsigned_cmp(datum1, datum2, ssup)
+        } else {
+            comparator.unwrap_unchecked()(datum1, datum2, ssup)
+        };
+        if (*ssup).ssup_reverse {
+            INVERT_COMPARE_RESULT(&raw mut compare);
+        }
+    }
+
+    compare
 }

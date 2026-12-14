@@ -2696,6 +2696,42 @@ pub unsafe extern "C" fn heap_form_minimal_tuple(
 
     Assert!(extra == MAXALIGN(extra));
 
+    /*
+     * PERF: one pass-by-value column that is not NULL, the tuple of a
+     * set-returning function's tuplestore and of a recursive query's work
+     * table.  19.0's steps below come to: no bitmap, so the header is
+     * MAXALIGN(SizeofMinimalTupleHeader) bytes; the datum's alignment
+     * padding is none, the data area starting MAXALIGNed (compute_data_size
+     * aligns offset 0, fill_val an address palloc MAXALIGNed); the data is
+     * the attlen bytes store_att_byval writes; no infomask bit is set.
+     * This writes those bytes: 'extra' and the header zeroed, t_len,
+     * t_infomask2 (natts), t_hoff, then the datum.
+     */
+    if numberOfAttributes == 1 {
+        let att: *const CompactAttribute = TupleDescCompactAttr(tupleDescriptor, 0);
+
+        if (*att).attbyval && !*isnull {
+            let hoff: Size = MAXALIGN(SizeofMinimalTupleHeader);
+            let len: Size = hoff.wrapping_add((*att).attlen as Size);
+
+            mem = palloc(len.wrapping_add(extra)) as *mut c_char;
+            if unlikely(extra != 0) {
+                memset(mem as *mut c_void, 0, extra);
+            }
+            tuple = mem.wrapping_add(extra) as MinimalTuple;
+            zero_header(tuple as *mut c_char, hoff, hoff);
+            (*tuple).t_len = len as uint32;
+            (*tuple).t_infomask2 = 1;
+            (*tuple).t_hoff = hoff.wrapping_add(MINIMAL_TUPLE_OFFSET) as uint8;
+            store_att_byval(
+                (tuple as *mut c_char).wrapping_add(hoff),
+                *values,
+                (*att).attlen as c_int,
+            );
+            return tuple;
+        }
+    }
+
     if numberOfAttributes > MaxTupleAttributeNumber {
         ereport!(
             ERROR,

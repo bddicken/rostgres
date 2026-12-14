@@ -918,6 +918,43 @@ pub unsafe extern "C" fn InitLockManagerAccess() {
     );
 }
 
+unsafe extern "C" {
+    /* utils/hash/dynahash.rs */
+    fn pg_rs_hash_search_blob(
+        hashp: *mut HTAB,
+        keyPtr: *const c_void,
+        hashvalue: uint32,
+        action: HASHACTION,
+        foundPtr: *mut bool,
+    ) -> *mut c_void;
+    fn pg_rs_hash_entry_hashvalue(entry: *mut c_void) -> uint32;
+}
+
+/*
+ * PERF: hash_search(LockMethodLocalHash, key, action, foundPtr).  The table
+ * is created above with HASH_BLOBS and a key that is not 4 bytes long, so
+ * its hash function is tag_hash(), which is hash_bytes(key, keysize), and
+ * its keys are compared with memcmp().  This computes the same hash value
+ * with hash_bytes() directly, and searches with pg_rs_hash_search_blob()
+ * (dynahash.rs), which does what hash_search_with_hash_value() does but
+ * compares the key bytes without calling memcmp().
+ */
+#[inline(always)]
+unsafe fn local_lock_hash_search(
+    key: *const LOCALLOCKTAG,
+    action: HASHACTION,
+    foundPtr: *mut bool,
+) -> *mut c_void {
+    const _: () = assert!(size_of::<LOCALLOCKTAG>() != size_of::<uint32>());
+    pg_rs_hash_search_blob(
+        LockMethodLocalHash,
+        key as *const c_void,
+        hash_bytes(key as *const c_uchar, size_of::<LOCALLOCKTAG>() as c_int),
+        action,
+        foundPtr,
+    )
+}
+
 /*
  * Fetch the lock method table associated with a given lock
  */
@@ -952,7 +989,15 @@ pub unsafe extern "C" fn GetLockTagsMethodTable(locktag: *const LOCKTAG) -> Lock
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn LockTagHashCode(locktag: *const LOCKTAG) -> uint32 {
-    get_hash_value(LockMethodLockHash, locktag as *const c_void)
+    /*
+     * PERF: 19.0 calls get_hash_value(LockMethodLockHash, locktag), which
+     * calls the table's hash function through a pointer.  The table is
+     * created with HASH_BLOBS and a key that is not 4 bytes long, for which
+     * hash_create() picks tag_hash(), which is hash_bytes(key, keysize):
+     * called here directly, it gives the same value.
+     */
+    const _: () = assert!(size_of::<LOCKTAG>() != size_of::<uint32>());
+    hash_bytes(locktag as *const c_uchar, size_of::<LOCKTAG>() as c_int)
 }
 
 /*
@@ -1051,12 +1096,8 @@ pub unsafe extern "C" fn LockHeldByMe(
     localtag.lock = *locktag;
     localtag.mode = lockmode;
 
-    locallock = hash_search(
-        LockMethodLocalHash,
-        &raw const localtag as *const c_void,
-        HASH_FIND,
-        null_mut(),
-    ) as *mut LOCALLOCK;
+    locallock =
+        local_lock_hash_search(&raw const localtag, HASH_FIND, null_mut()) as *mut LOCALLOCK;
 
     if !locallock.is_null() && (*locallock).nLocks > 0 {
         return true;
@@ -1168,12 +1209,8 @@ pub unsafe extern "C" fn LockHasWaiters(
     localtag.lock = *locktag;
     localtag.mode = lockmode;
 
-    locallock = hash_search(
-        LockMethodLocalHash,
-        &raw const localtag as *const c_void,
-        HASH_FIND,
-        null_mut(),
-    ) as *mut LOCALLOCK;
+    locallock =
+        local_lock_hash_search(&raw const localtag, HASH_FIND, null_mut()) as *mut LOCALLOCK;
 
     /*
      * let the caller print its own error message, too. Do not ereport(ERROR).
@@ -1370,12 +1407,8 @@ pub unsafe extern "C" fn LockAcquireExtended(
     localtag.lock = *locktag;
     localtag.mode = lockmode;
 
-    locallock = hash_search(
-        LockMethodLocalHash,
-        &raw const localtag as *const c_void,
-        HASH_ENTER,
-        &raw mut found,
-    ) as *mut LOCALLOCK;
+    locallock =
+        local_lock_hash_search(&raw const localtag, HASH_ENTER, &raw mut found) as *mut LOCALLOCK;
 
     /*
      * if it's a new locallock object, initialize it
@@ -2062,9 +2095,15 @@ unsafe fn RemoveLocalLock(locallock: *mut LOCALLOCK) {
         SpinLockRelease(&raw mut (*FastPathStrongRelationLocks).mutex);
     }
 
-    if hash_search(
+    /*
+     * PERF: hash_search(LockMethodLocalHash, &locallock->tag, HASH_REMOVE),
+     * with the hash value dynahash stored in the entry when locallock was
+     * entered rather than computed again from the same key.
+     */
+    if pg_rs_hash_search_blob(
         LockMethodLocalHash,
         &raw const (*locallock).tag as *const c_void,
+        pg_rs_hash_entry_hashvalue(locallock as *mut c_void),
         HASH_REMOVE,
         null_mut(),
     )
@@ -2745,12 +2784,8 @@ pub unsafe extern "C" fn LockRelease(
     localtag.lock = *locktag;
     localtag.mode = lockmode;
 
-    locallock = hash_search(
-        LockMethodLocalHash,
-        &raw const localtag as *const c_void,
-        HASH_FIND,
-        null_mut(),
-    ) as *mut LOCALLOCK;
+    locallock =
+        local_lock_hash_search(&raw const localtag, HASH_FIND, null_mut()) as *mut LOCALLOCK;
 
     /*
      * let the caller print its own error message, too. Do not ereport(ERROR).
@@ -3465,7 +3500,6 @@ unsafe fn LockReassignOwner(locallock: *mut LOCALLOCK, parent: ResourceOwner) {
  */
 unsafe fn FastPathGrantRelationLock(relid: Oid, lockmode: LOCKMODE) -> bool {
     pg_func!(FastPathGrantRelationLock);
-    let mut i: uint32;
     /* the int FastPathLockSlotsPerBackend() is converted to uint32 */
     let mut unused_slot: uint32 = FastPathLockSlotsPerBackend() as uint32;
 
@@ -3473,26 +3507,53 @@ unsafe fn FastPathGrantRelationLock(relid: Oid, lockmode: LOCKMODE) -> bool {
     /* the uint64 is converted to uint32 */
     let group: uint32 = FAST_PATH_REL_GROUP(relid) as uint32;
 
-    /* Scan for existing entry for this relid, remembering empty slot. */
-    i = 0;
-    while i < FP_LOCK_SLOTS_PER_GROUP as uint32 {
-        /* index into the whole per-backend array */
+    /*
+     * PERF: 19.0 scans the group's slots in order: a slot whose lock bits
+     * are all zero is remembered as unused_slot (so the last such slot
+     * stays remembered), and the first slot in use that holds relid gets
+     * the lock mode's bit, ending the scan.  Here the group's relation OIDs
+     * are compared with relid all at once (fp_relid_matches()); the first
+     * matching slot in use, if any, gets the bit, and only otherwise is the
+     * last slot with no bits set looked for.  Same slot, same result.  The
+     * group's word of lock bits is read once: nothing else changes it
+     * meanwhile, as the caller holds MyProc->fpInfoLock, which every other
+     * writer takes.
+     */
+    let proc: *mut PGPROC = MyProc;
+    let bits: uint64 = *FAST_PATH_BITS(proc, FAST_PATH_SLOT(group, 0));
+    let mut matches: uint64 = fp_relid_matches(
+        (*proc).fpRelId.add(FAST_PATH_SLOT(group, 0) as usize),
+        relid,
+    );
+
+    /* Scan for existing entry for this relid */
+    while matches != 0 {
+        let i: uint32 = matches.trailing_zeros() / FP_MATCH_STRIDE;
         let f: uint32 = FAST_PATH_SLOT(group, i);
 
-        if FAST_PATH_GET_BITS(MyProc, f) == 0 {
-            unused_slot = f;
-        } else if *(*MyProc).fpRelId.add(f as usize) == relid {
-            Assert!(FAST_PATH_CHECK_LOCKMODE(MyProc, f, lockmode) == 0);
-            FAST_PATH_SET_LOCKMODE(MyProc, f, lockmode);
+        /* FAST_PATH_GET_BITS(MyProc, f) != 0: the slot is in use */
+        if (bits >> (FAST_PATH_BITS_PER_SLOT as uint32 * i)) & FAST_PATH_MASK as uint64 != 0 {
+            Assert!(FAST_PATH_CHECK_LOCKMODE(proc, f, lockmode) == 0);
+            FAST_PATH_SET_LOCKMODE(proc, f, lockmode);
             return true;
         }
-        i += 1;
+        matches &= matches - 1;
+    }
+
+    /* the last slot with no lock bits set */
+    let mut i: uint32 = FP_LOCK_SLOTS_PER_GROUP as uint32;
+    while i > 0 {
+        i -= 1;
+        if (bits >> (FAST_PATH_BITS_PER_SLOT as uint32 * i)) & FAST_PATH_MASK as uint64 == 0 {
+            unused_slot = FAST_PATH_SLOT(group, i);
+            break;
+        }
     }
 
     /* If no existing entry, use any empty slot. */
     if unused_slot < FastPathLockSlotsPerBackend() as uint32 {
-        *(*MyProc).fpRelId.add(unused_slot as usize) = relid;
-        FAST_PATH_SET_LOCKMODE(MyProc, unused_slot, lockmode);
+        *(*proc).fpRelId.add(unused_slot as usize) = relid;
+        FAST_PATH_SET_LOCKMODE(proc, unused_slot, lockmode);
         *fp_local_use_count(group as usize) = (*fp_local_use_count(group as usize)).wrapping_add(1);
         return true;
     }
@@ -3502,39 +3563,118 @@ unsafe fn FastPathGrantRelationLock(relid: Oid, lockmode: LOCKMODE) -> bool {
 }
 
 /*
+ * The slots of a fast-path group (FP_LOCK_SLOTS_PER_GROUP relation OIDs from
+ * relids on) that hold relid: one bit per slot, slot i's at bit
+ * i * FP_MATCH_STRIDE, the others zero.  With vector compares on arm64 and
+ * x86-64, else one slot at a time.
+ */
+#[cfg(target_arch = "aarch64")]
+const FP_MATCH_STRIDE: uint32 = 4;
+#[cfg(not(target_arch = "aarch64"))]
+const FP_MATCH_STRIDE: uint32 = 1;
+
+#[inline(always)]
+unsafe fn fp_relid_matches(relids: *const Oid, relid: Oid) -> uint64 {
+    const _: () = assert!(FP_LOCK_SLOTS_PER_GROUP == 16);
+
+    #[cfg(target_arch = "aarch64")]
+    {
+        use core::arch::aarch64::*;
+
+        let k = vdupq_n_u32(relid);
+        let m0 = vceqq_u32(vld1q_u32(relids), k);
+        let m1 = vceqq_u32(vld1q_u32(relids.add(4)), k);
+        let m2 = vceqq_u32(vld1q_u32(relids.add(8)), k);
+        let m3 = vceqq_u32(vld1q_u32(relids.add(12)), k);
+        /* one byte per slot, 0xff where equal */
+        let b = vcombine_u8(
+            vmovn_u16(vcombine_u16(vmovn_u32(m0), vmovn_u32(m1))),
+            vmovn_u16(vcombine_u16(vmovn_u32(m2), vmovn_u32(m3))),
+        );
+        /* one nibble per slot */
+        let n = vshrn_n_u16::<4>(vreinterpretq_u16_u8(b));
+
+        vget_lane_u64::<0>(vreinterpret_u64_u8(n)) & 0x1111_1111_1111_1111
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::*;
+
+        let k = _mm_set1_epi32(relid as i32);
+        let p = relids.cast::<__m128i>();
+        let m0 = _mm_cmpeq_epi32(_mm_loadu_si128(p), k);
+        let m1 = _mm_cmpeq_epi32(_mm_loadu_si128(p.add(1)), k);
+        let m2 = _mm_cmpeq_epi32(_mm_loadu_si128(p.add(2)), k);
+        let m3 = _mm_cmpeq_epi32(_mm_loadu_si128(p.add(3)), k);
+        let b = _mm_packs_epi16(_mm_packs_epi32(m0, m1), _mm_packs_epi32(m2, m3));
+
+        _mm_movemask_epi8(b) as uint16 as uint64
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    {
+        let mut m: uint64 = 0;
+        let mut i: usize = 0;
+
+        while i < FP_LOCK_SLOTS_PER_GROUP as usize {
+            m |= ((*relids.add(i) == relid) as uint64) << i;
+            i += 1;
+        }
+        m
+    }
+}
+
+/*
  * FastPathUnGrantRelationLock
  *		Release fast-path lock, if present.  Update backend-private local
  *		use count, while we're at it.
  */
 unsafe fn FastPathUnGrantRelationLock(relid: Oid, lockmode: LOCKMODE) -> bool {
     pg_func!(FastPathUnGrantRelationLock);
-    let mut i: uint32;
     let mut result: bool = false;
 
     /* fast-path group the lock belongs to */
     /* the uint64 is converted to uint32 */
     let group: uint32 = FAST_PATH_REL_GROUP(relid) as uint32;
 
-    *fp_local_use_count(group as usize) = 0;
-    i = 0;
-    while i < FP_LOCK_SLOTS_PER_GROUP as uint32 {
-        /* index into the whole per-backend array */
-        let f: uint32 = FAST_PATH_SLOT(group, i);
+    /*
+     * PERF: 19.0 scans every slot of the group, clears the lock mode's bit
+     * in each slot that holds relid and has it, and counts the slots with
+     * any lock bit set, each after its own bit was cleared.  Here the slots
+     * that hold relid are found all at once (fp_relid_matches()), their bits
+     * are cleared in a copy of the group's word, which is stored back once,
+     * and the slots in use are counted from that word; as clearing a bit of
+     * one slot changes no other slot, the count is the same.  Nothing else
+     * reads or changes the word meanwhile, as the caller holds
+     * MyProc->fpInfoLock, which every other reader and writer takes.
+     */
+    const _: () = assert!(FP_LOCK_SLOTS_PER_GROUP == 16 && FAST_PATH_BITS_PER_SLOT == 3);
+    let proc: *mut PGPROC = MyProc;
+    let word: *mut uint64 = FAST_PATH_BITS(proc, FAST_PATH_SLOT(group, 0));
+    let mut bits: uint64 = *word;
+    let mut matches: uint64 = fp_relid_matches(
+        (*proc).fpRelId.add(FAST_PATH_SLOT(group, 0) as usize),
+        relid,
+    );
 
-        if *(*MyProc).fpRelId.add(f as usize) == relid
-            && FAST_PATH_CHECK_LOCKMODE(MyProc, f, lockmode) != 0
-        {
+    while matches != 0 {
+        let i: uint32 = matches.trailing_zeros() / FP_MATCH_STRIDE;
+        let f: uint32 = FAST_PATH_SLOT(group, i);
+        /* FAST_PATH_CHECK_LOCKMODE() and FAST_PATH_CLEAR_LOCKMODE() */
+        let bit: uint64 = (1 as uint64) << FAST_PATH_BIT_POSITION(f, lockmode);
+
+        if bits & bit != 0 {
             Assert!(!result);
-            FAST_PATH_CLEAR_LOCKMODE(MyProc, f, lockmode);
+            bits &= !bit;
             result = true;
             /* we continue iterating so as to update FastPathLocalUseCount */
         }
-        if FAST_PATH_GET_BITS(MyProc, f) != 0 {
-            *fp_local_use_count(group as usize) =
-                (*fp_local_use_count(group as usize)).wrapping_add(1);
-        }
-        i += 1;
+        matches &= matches - 1;
     }
+    *word = bits;
+
+    /* one bit per slot whose three bits are not all zero; 16 slots, 48 bits */
+    let any: uint64 = (bits | (bits >> 1) | (bits >> 2)) & 0o1111_1111_1111_1111;
+    *fp_local_use_count(group as usize) = any.count_ones() as c_int;
     result
 }
 

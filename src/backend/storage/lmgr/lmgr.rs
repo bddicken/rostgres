@@ -140,7 +140,17 @@ pub unsafe extern "C" fn RelationInitLockInfo(relation: Relation) {
 unsafe fn SetLocktagRelationOid(tag: *mut LOCKTAG, relid: Oid) {
     let dbid: Oid;
 
-    if IsSharedRelation(relid) {
+    /*
+     * PERF: IsSharedRelation() compares relid with each of the OIDs of the
+     * shared catalogs, their indexes and their toast tables, and is true for
+     * those only.  Every one of them is below FirstGenbkiObjectId
+     * (SHARED_RELATION_OIDS, checked at compile time), so a relid at or
+     * above it, which is every user table and index, is not shared, and the
+     * call is skipped.
+     */
+    if relid >= FirstGenbkiObjectId as Oid {
+        dbid = MyDatabaseId;
+    } else if IsSharedRelation(relid) {
         dbid = InvalidOid;
     } else {
         dbid = MyDatabaseId;
@@ -148,6 +158,65 @@ unsafe fn SetLocktagRelationOid(tag: *mut LOCKTAG, relid: Oid) {
 
     SET_LOCKTAG_RELATION(tag, dbid, relid);
 }
+
+/*
+ * The OIDs for which catalog.c's IsSharedRelation() is true, in its order.
+ */
+const SHARED_RELATION_OIDS: [Oid; 46] = [
+    AuthIdRelationId as Oid,
+    AuthMemRelationId as Oid,
+    DatabaseRelationId as Oid,
+    DbRoleSettingRelationId as Oid,
+    ParameterAclRelationId as Oid,
+    ReplicationOriginRelationId as Oid,
+    SharedDependRelationId as Oid,
+    SharedDescriptionRelationId as Oid,
+    SharedSecLabelRelationId as Oid,
+    SubscriptionRelationId as Oid,
+    TableSpaceRelationId as Oid,
+    AuthIdOidIndexId as Oid,
+    AuthIdRolnameIndexId as Oid,
+    AuthMemMemRoleIndexId as Oid,
+    AuthMemRoleMemIndexId as Oid,
+    AuthMemOidIndexId as Oid,
+    AuthMemGrantorIndexId as Oid,
+    DatabaseNameIndexId as Oid,
+    DatabaseOidIndexId as Oid,
+    DbRoleSettingDatidRolidIndexId as Oid,
+    ParameterAclOidIndexId as Oid,
+    ParameterAclParnameIndexId as Oid,
+    ReplicationOriginIdentIndex as Oid,
+    ReplicationOriginNameIndex as Oid,
+    SharedDependDependerIndexId as Oid,
+    SharedDependReferenceIndexId as Oid,
+    SharedDescriptionObjIndexId as Oid,
+    SharedSecLabelObjectIndexId as Oid,
+    SubscriptionNameIndexId as Oid,
+    SubscriptionObjectIndexId as Oid,
+    TablespaceNameIndexId as Oid,
+    TablespaceOidIndexId as Oid,
+    PgDatabaseToastTable as Oid,
+    PgDatabaseToastIndex as Oid,
+    PgDbRoleSettingToastTable as Oid,
+    PgDbRoleSettingToastIndex as Oid,
+    PgParameterAclToastTable as Oid,
+    PgParameterAclToastIndex as Oid,
+    PgShdescriptionToastTable as Oid,
+    PgShdescriptionToastIndex as Oid,
+    PgShseclabelToastTable as Oid,
+    PgShseclabelToastIndex as Oid,
+    PgSubscriptionToastTable as Oid,
+    PgSubscriptionToastIndex as Oid,
+    PgTablespaceToastTable as Oid,
+    PgTablespaceToastIndex as Oid,
+];
+const _: () = {
+    let mut i = 0;
+    while i < SHARED_RELATION_OIDS.len() {
+        assert!(SHARED_RELATION_OIDS[i] < FirstGenbkiObjectId as Oid);
+        i += 1;
+    }
+};
 
 /*
  *		LockRelationOid

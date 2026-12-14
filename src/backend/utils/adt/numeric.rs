@@ -974,7 +974,7 @@ unsafe fn numeric_arg_local(
         let dst: *mut u8 = buf as *mut u8;
 
         SET_VARSIZE(dst, data_size.wrapping_add(VARHDRSZ as Size));
-        core::ptr::copy_nonoverlapping(
+        numeric_arg_copy(
             (datum as *const u8).add(VARHDRSZ_SHORT),
             dst.add(VARHDRSZ as usize),
             data_size,
@@ -982,6 +982,43 @@ unsafe fn numeric_arg_local(
         return dst as Numeric;
     }
     pg_detoast_datum(datum) as Numeric
+}
+
+/*
+ * PERF: the copy of numeric_arg_local(): the bytes copy_nonoverlapping()
+ * (19.0's memcpy) copies, without the call to the C library.  A short-header
+ * numeric has at most 126 bytes after its header and nearly always fewer
+ * than 16 (a 12-digit numeric has 10), for which the call costs more than the
+ * copy.  Up to 16 bytes are copied as two loads and two stores that overlap
+ * when the length is not a power of two; every byte from 0 to n - 1 is
+ * written with the source's value and no byte outside [0, n) is read or
+ * written.  Longer data takes copy_nonoverlapping() as before.
+ */
+#[inline(always)]
+unsafe fn numeric_arg_copy(src: *const u8, dst: *mut u8, n: usize) {
+    if n >= 8 {
+        if n <= 16 {
+            let a: u64 = (src as *const u64).read_unaligned();
+            let b: u64 = (src.add(n - 8) as *const u64).read_unaligned();
+            (dst as *mut u64).write_unaligned(a);
+            (dst.add(n - 8) as *mut u64).write_unaligned(b);
+        } else {
+            core::ptr::copy_nonoverlapping(src, dst, n);
+        }
+    } else if n >= 4 {
+        let a: u32 = (src as *const u32).read_unaligned();
+        let b: u32 = (src.add(n - 4) as *const u32).read_unaligned();
+        (dst as *mut u32).write_unaligned(a);
+        (dst.add(n - 4) as *mut u32).write_unaligned(b);
+    } else if n > 0 {
+        /* n is 1, 2 or 3: the first, the middle and the last byte */
+        let a: u8 = *src;
+        let m: u8 = *src.add(n >> 1);
+        let b: u8 = *src.add(n - 1);
+        *dst = a;
+        *dst.add(n >> 1) = m;
+        *dst.add(n - 1) = b;
+    }
 }
 
 /*

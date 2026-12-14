@@ -706,7 +706,16 @@ pub unsafe extern "C" fn XLogInsert(rmid: RmgrId, info: uint8) -> XLogRecPtr {
             &raw mut topxid_included,
         );
 
-        EndPos = XLogInsertRecord(
+        /*
+         * PERF: 19.0 calls XLogInsertRecord() here, with the CRC of the
+         * record's data already computed by XLogRecordAssemble().  The
+         * assembled record leaves its CRC to XLogInsertRecordDeferredCrc()
+         * (xlog.rs), which computes it over the very same bytes in the same
+         * order, either from the WAL buffer once they are copied there, or
+         * from the rdata chain before the copy, and so arrives at the same
+         * value.
+         */
+        EndPos = crate::xlog::XLogInsertRecordDeferredCrc(
             rdt,
             fpw_lsn,
             curinsert_flags,
@@ -822,7 +831,7 @@ unsafe fn XLogRecordAssemble(
 ) -> *mut XLogRecData {
     pg_func!(XLogRecordAssemble);
 
-    let mut rdt: *mut XLogRecData;
+    /* XLogRecData *rdt; (PERF: unused, see the CRC below) */
     let mut total_len: uint64 = 0;
     let mut block_id: c_int;
     /* uninitialized in the C; INIT_CRC32C() sets it */
@@ -1245,18 +1254,19 @@ unsafe fn XLogRecordAssemble(
      * the whole record in the order: rdata, then backup blocks, then record
      * header.
      */
+    /*
+     * PERF: 19.0 computes the CRC here, as the following comment-out shows.
+     * Its only caller, XLogInsert(), passes the record on to
+     * XLogInsertRecordDeferredCrc(), which computes the same CRC over the
+     * same bytes, in the same order (xlog.rs, crc_of_rdata_chain() and the
+     * copy-then-CRC path); xl_crc is left at 0 until then.
+     *
+     * INIT_CRC32C(rdata_crc);
+     * COMP_CRC32C(rdata_crc, hdr_scratch + SizeOfXLogRecord, hdr_rdt.len - SizeOfXLogRecord);
+     * for (rdt = hdr_rdt.next; rdt != NULL; rdt = rdt->next)
+     *     COMP_CRC32C(rdata_crc, rdt->data, rdt->len);
+     */
     INIT_CRC32C(&raw mut rdata_crc);
-    /* (uint32 - size_t is computed in size_t) */
-    COMP_CRC32C(
-        &raw mut rdata_crc,
-        hdr_scratch.add(SizeOfXLogRecord),
-        (hdr_rdt.len as Size).wrapping_sub(SizeOfXLogRecord),
-    );
-    rdt = hdr_rdt.next;
-    while !rdt.is_null() {
-        COMP_CRC32C(&raw mut rdata_crc, (*rdt).data, (*rdt).len as Size);
-        rdt = (*rdt).next;
-    }
 
     /*
      * Ensure that the XLogRecord is not too large.
@@ -1302,6 +1312,13 @@ unsafe fn XLogRecordAssemble(
  * bigger than original). Otherwise, returns true and sets 'dlen' to
  * the length of compressed block image.
  */
+/*
+ * PERF: never inlined, so that XLogInsert()'s frame does not carry this
+ * function's page-sized buffer, whose stack probe touches a cold line 8 kB
+ * below the frame at every WAL record (19.0 built by clang inlines it and
+ * pays the same).  Called only when wal_compression is on.
+ */
+#[inline(never)]
 unsafe fn XLogCompressBackupBlock(
     page: *const PageData,
     hole_offset: uint16,

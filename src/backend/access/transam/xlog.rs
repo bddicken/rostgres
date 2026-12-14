@@ -1204,6 +1204,173 @@ pub unsafe extern "C" fn XLogInsertRecord(
     fpi_bytes: uint64,
     topxid_included: bool,
 ) -> XLogRecPtr {
+    XLogInsertRecordImpl(
+        rdata,
+        fpw_lsn,
+        flags,
+        num_fpi,
+        fpi_bytes,
+        topxid_included,
+        false,
+    )
+}
+
+/*
+ * PERF: XLogInsertRecord() for a record assembled by XLogInsert(), whose
+ * xl_crc does not yet hold the CRC of the record's data: 19.0's
+ * XLogRecordAssemble() computes that before the record is reserved, in one
+ * COMP_CRC32C() call per chunk of the rdata chain.  Here, when the record
+ * fits on the WAL page it starts on (the common case), the chunks are
+ * copied into the WAL buffer first and the CRC is then computed in one pass
+ * over the copy, which holds the same bytes in the same order: the part of
+ * the first chunk after the fixed-size header, then every further chunk,
+ * then the header up to xl_crc.  CRC-32C is a function of the byte string
+ * alone, so the value is 19.0's.  Nobody can read the record before the
+ * insertion lock is released (insertingAt is only advanced when a record
+ * crosses onto another page, which this path excludes), so the header
+ * being completed last is not observable.  A record that crosses a page,
+ * and an XLOG_SWITCH record, get their CRC from the chain before the copy,
+ * as in 19.0.
+ */
+pub(crate) unsafe fn XLogInsertRecordDeferredCrc(
+    rdata: *mut XLogRecData,
+    fpw_lsn: XLogRecPtr,
+    flags: uint8,
+    num_fpi: c_int,
+    fpi_bytes: uint64,
+    topxid_included: bool,
+) -> XLogRecPtr {
+    XLogInsertRecordImpl(
+        rdata,
+        fpw_lsn,
+        flags,
+        num_fpi,
+        fpi_bytes,
+        topxid_included,
+        true,
+    )
+}
+
+/*
+ * PERF: the CRC of a record's data as 19.0's XLogRecordAssemble() computes
+ * it: the first chunk (the record header, then the block headers) after the
+ * fixed-size header, then every further chunk in order.
+ */
+#[inline(always)]
+unsafe fn crc_of_rdata_chain(rdata: *const XLogRecData) -> pg_crc32c {
+    let mut rdata_crc: pg_crc32c = 0;
+    let mut rdt: *const XLogRecData;
+
+    INIT_CRC32C(&raw mut rdata_crc);
+    COMP_CRC32C(
+        &raw mut rdata_crc,
+        ((*rdata).data as *const c_char).add(SizeOfXLogRecord),
+        ((*rdata).len as Size).wrapping_sub(SizeOfXLogRecord),
+    );
+    rdt = (*rdata).next;
+    while !rdt.is_null() {
+        COMP_CRC32C(&raw mut rdata_crc, (*rdt).data, (*rdt).len as Size);
+        rdt = (*rdt).next;
+    }
+    rdata_crc
+}
+
+/*
+ * PERF: COMP_CRC32C() over bytes that start at an 8-byte boundary.  Where
+ * the C build calls pg_comp_crc32c_armv8() without a run-time check
+ * (USE_ARMV8_CRC32C) and Rust may use the CRC instructions, this is that
+ * function's loop inlined (its alignment prologue does nothing for an
+ * aligned start); elsewhere it is COMP_CRC32C() itself.  Either way the
+ * result is the CRC-32C of the bytes.
+ */
+#[inline(always)]
+unsafe fn crc32c_aligned(crc: pg_crc32c, data: *const c_char, len: usize) -> pg_crc32c {
+    #[cfg(all(target_arch = "aarch64", target_feature = "crc", USE_ARMV8_CRC32C))]
+    {
+        use core::arch::aarch64::{__crc32cb, __crc32cd, __crc32ch, __crc32cw};
+
+        let mut crc = crc;
+        let mut p: *const u8 = data as *const u8;
+        let mut n: usize = len;
+
+        Assert!((p as usize).is_multiple_of(8));
+        while n >= 8 {
+            crc = __crc32cd(crc, (p as *const u64).read());
+            p = p.add(8);
+            n -= 8;
+        }
+        if n >= 4 {
+            crc = __crc32cw(crc, (p as *const u32).read());
+            p = p.add(4);
+            n -= 4;
+        }
+        if n >= 2 {
+            crc = __crc32ch(crc, (p as *const u16).read());
+            p = p.add(2);
+            n -= 2;
+        }
+        if n > 0 {
+            crc = __crc32cb(crc, *p);
+        }
+        crc
+    }
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "crc", USE_ARMV8_CRC32C)))]
+    {
+        let mut crc = crc;
+
+        COMP_CRC32C(&raw mut crc, data, len);
+        crc
+    }
+}
+
+/*
+ * PERF: memcpy() of one chunk of a WAL record.  Chunks are mostly a few
+ * bytes long (a block header, a 3-byte xl_heap_insert, a 5-byte
+ * xl_heap_header), where a call of the C library's memcpy() costs more
+ * than the copy; up to 16 bytes are copied with two loads and two stores
+ * that may overlap, which writes the same bytes.
+ */
+#[inline(always)]
+unsafe fn copy_record_chunk(dst: *mut c_char, src: *const c_char, len: usize) {
+    let d: *mut u8 = dst as *mut u8;
+    let s: *const u8 = src as *const u8;
+
+    if len > 16 {
+        memcpy(dst as *mut c_void, src as *const c_void, len);
+    } else if len >= 8 {
+        let a: u64 = (s as *const u64).read_unaligned();
+        let b: u64 = (s.add(len - 8) as *const u64).read_unaligned();
+
+        (d as *mut u64).write_unaligned(a);
+        (d.add(len - 8) as *mut u64).write_unaligned(b);
+    } else if len >= 4 {
+        let a: u32 = (s as *const u32).read_unaligned();
+        let b: u32 = (s.add(len - 4) as *const u32).read_unaligned();
+
+        (d as *mut u32).write_unaligned(a);
+        (d.add(len - 4) as *mut u32).write_unaligned(b);
+    } else if len > 0 {
+        let a: u8 = *s;
+        let b: u8 = *s.add(len / 2);
+        let c: u8 = *s.add(len - 1);
+
+        *d = a;
+        *d.add(len / 2) = b;
+        *d.add(len - 1) = c;
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+unsafe fn XLogInsertRecordImpl(
+    rdata: *mut XLogRecData,
+    fpw_lsn: XLogRecPtr,
+    flags: uint8,
+    num_fpi: c_int,
+    fpi_bytes: uint64,
+    topxid_included: bool,
+    deferred_crc: bool,
+) -> XLogRecPtr {
     pg_func!(XLogInsertRecord);
     let Insert: *mut XLogCtlInsert = &raw mut (*XLogCtl).Insert;
     let mut rdata_crc: pg_crc32c;
@@ -1367,27 +1534,62 @@ pub unsafe extern "C" fn XLogInsertRecord(
     }
 
     if inserted {
-        /*
-         * Now that xl_prev has been filled in, calculate CRC of the record
-         * header.
-         */
-        rdata_crc = (*rechdr).xl_crc;
-        COMP_CRC32C(&raw mut rdata_crc, rechdr, offset_of!(XLogRecord, xl_crc));
-        FIN_CRC32C(&raw mut rdata_crc);
-        (*rechdr).xl_crc = rdata_crc;
+        if deferred_crc
+            && class != WALINSERT_SPECIAL_SWITCH
+            && StartPos % (XLOG_BLCKSZ as uint64) + (*rechdr).xl_tot_len as uint64
+                <= XLOG_BLCKSZ as uint64
+        {
+            /*
+             * PERF: the record fits on its page: copy it, then compute its
+             * CRC over the copy (see XLogInsertRecordDeferredCrc()).  The
+             * record starts MAXALIGNed, so both ranges start 8-aligned.
+             */
+            let rec: *mut c_char = CopyXLogRecordToWALOnePage(
+                (*rechdr).xl_tot_len as c_int,
+                rdata,
+                StartPos,
+                EndPos,
+                insertTLI,
+            );
 
-        /*
-         * All the record data, including the header, is now ready to be
-         * inserted. Copy the record in the space reserved.
-         */
-        CopyXLogRecordToWAL(
-            (*rechdr).xl_tot_len as c_int,
-            class == WALINSERT_SPECIAL_SWITCH,
-            rdata,
-            StartPos,
-            EndPos,
-            insertTLI,
-        );
+            rdata_crc = 0;
+            INIT_CRC32C(&raw mut rdata_crc);
+            rdata_crc = crc32c_aligned(
+                rdata_crc,
+                rec.add(SizeOfXLogRecord),
+                ((*rechdr).xl_tot_len as Size).wrapping_sub(SizeOfXLogRecord),
+            );
+            rdata_crc = crc32c_aligned(rdata_crc, rec, offset_of!(XLogRecord, xl_crc));
+            FIN_CRC32C(&raw mut rdata_crc);
+            (*rechdr).xl_crc = rdata_crc;
+            (*(rec as *mut XLogRecord)).xl_crc = rdata_crc;
+        } else {
+            if deferred_crc {
+                (*rechdr).xl_crc = crc_of_rdata_chain(rdata);
+            }
+
+            /*
+             * Now that xl_prev has been filled in, calculate CRC of the record
+             * header.
+             */
+            rdata_crc = (*rechdr).xl_crc;
+            COMP_CRC32C(&raw mut rdata_crc, rechdr, offset_of!(XLogRecord, xl_crc));
+            FIN_CRC32C(&raw mut rdata_crc);
+            (*rechdr).xl_crc = rdata_crc;
+
+            /*
+             * All the record data, including the header, is now ready to be
+             * inserted. Copy the record in the space reserved.
+             */
+            CopyXLogRecordToWAL(
+                (*rechdr).xl_tot_len as c_int,
+                class == WALINSERT_SPECIAL_SWITCH,
+                rdata,
+                StartPos,
+                EndPos,
+                insertTLI,
+            );
+        }
 
         /*
          * Unless record is flagged as not important, update LSN of last
@@ -1622,9 +1824,16 @@ unsafe fn ReserveXLogInsertLocation(
 
     SpinLockRelease(&raw mut (*Insert).insertpos_lck);
 
-    *StartPos = XLogBytePosToRecPtr(startbytepos);
-    *EndPos = XLogBytePosToEndRecPtr(endbytepos);
-    *PrevPtr = XLogBytePosToRecPtr(prevbytepos);
+    /*
+     * PERF: 19.0 converts the three positions with XLogBytePosToRecPtr()
+     * and XLogBytePosToEndRecPtr(), each a division by UsableBytesInSegment
+     * and mostly another by UsableBytesInPage.  Consecutive records mostly
+     * lie on one WAL page, where the conversion is an addition; see
+     * XLogBytePosToRecPtrCached().
+     */
+    *StartPos = XLogBytePosToRecPtrCached(startbytepos);
+    *EndPos = XLogBytePosToEndRecPtrCached(endbytepos);
+    *PrevPtr = XLogBytePosToRecPtrCached(prevbytepos);
 
     /*
      * Check that the conversions between "usable byte positions" and
@@ -1860,6 +2069,56 @@ unsafe fn CopyXLogRecordToWAL(
             errmsg_internal!("space reserved for WAL record does not match what was written")
         );
     }
+}
+
+/*
+ * PERF: CopyXLogRecordToWAL() for a record that is not an XLOG_SWITCH and
+ * fits on the page it starts on, so that its loop never moves to another
+ * page: each chunk is copied after the one before, and the end position is
+ * checked as in 19.0.  Returns where the record starts in the WAL buffer.
+ */
+#[inline(always)]
+unsafe fn CopyXLogRecordToWALOnePage(
+    write_len: c_int,
+    mut rdata: *mut XLogRecData,
+    StartPos: XLogRecPtr,
+    EndPos: XLogRecPtr,
+    tli: TimeLineID,
+) -> *mut c_char {
+    pg_func!(CopyXLogRecordToWAL);
+    let start: *mut c_char;
+    let mut currpos: *mut c_char;
+    let mut written: c_int;
+    let CurrPos: XLogRecPtr;
+
+    start = GetXLogBuffer(StartPos, tli);
+    currpos = start;
+    Assert!(INSERT_FREESPACE(StartPos) >= write_len as uint64);
+
+    written = 0;
+    while !rdata.is_null() {
+        let rdata_len: c_int = (*rdata).len as c_int;
+
+        copy_record_chunk(currpos, (*rdata).data as *const c_char, rdata_len as usize);
+        currpos = currpos.offset(rdata_len as isize);
+        written = written.wrapping_add(rdata_len);
+
+        rdata = (*rdata).next;
+    }
+    Assert!(written == write_len);
+
+    /* Align the end position, so that the next record starts aligned */
+    CurrPos = MAXALIGN64(StartPos.wrapping_add(written as uint64));
+
+    if CurrPos != EndPos {
+        ereport!(
+            PANIC,
+            errcode(ERRCODE_DATA_CORRUPTED),
+            errmsg_internal!("space reserved for WAL record does not match what was written")
+        );
+    }
+
+    start
 }
 
 /*
@@ -2456,6 +2715,69 @@ unsafe fn XLogBytePosToRecPtr(bytepos: uint64) -> XLogRecPtr {
     );
 
     result
+}
+
+/*
+ * PERF: the usable byte positions [XLogPageCacheFirst, XLogPageCacheLast)
+ * are those of one WAL page, whose first usable byte, after its page
+ * header, is at XLogPageCacheBase.  On one page, XLogBytePosToRecPtr() maps
+ * consecutive byte positions to consecutive pointers: the position p is
+ * at XLogPageCacheBase + (p - XLogPageCacheFirst).  XLogBytePosToEndRecPtr()
+ * gives the same for every position of the page but the first, which it
+ * maps to the start of the page, before its header; and for the position
+ * just after the page's last usable byte, which is the first of the next
+ * page, it gives the start of that next page, which is again
+ * XLogPageCacheBase + (p - XLogPageCacheFirst).  The range starts empty;
+ * the positions do not depend on anything that changes while the server
+ * runs (wal_segment_size is fixed at start-up).
+ */
+static mut XLogPageCacheFirst: uint64 = 1;
+static mut XLogPageCacheLast: uint64 = 0;
+static mut XLogPageCacheBase: XLogRecPtr = 0;
+
+/*
+ * PERF: remember the page of a position and its XLogBytePosToRecPtr(),
+ * which is never at a page's start, so that its page is
+ * ptr - ptr % XLOG_BLCKSZ, with a long header if that is a segment's start.
+ */
+#[inline(always)]
+unsafe fn XLogPageCacheRemember(bytepos: uint64, ptr: XLogRecPtr) {
+    let page: XLogRecPtr = ptr - ptr % (XLOG_BLCKSZ as uint64);
+    let hdr: uint64 = if XLogSegmentOffset(page, wal_segment_size) == 0 {
+        SizeOfXLogLongPHD as uint64
+    } else {
+        SizeOfXLogShortPHD as uint64
+    };
+
+    XLogPageCacheBase = page + hdr;
+    XLogPageCacheFirst = bytepos - (ptr - XLogPageCacheBase);
+    XLogPageCacheLast = XLogPageCacheFirst + (XLOG_BLCKSZ as uint64 - hdr);
+}
+
+/* PERF: XLogBytePosToRecPtr(), see XLogPageCacheFirst. */
+#[inline(always)]
+unsafe fn XLogBytePosToRecPtrCached(bytepos: uint64) -> XLogRecPtr {
+    let result: XLogRecPtr;
+
+    if bytepos >= XLogPageCacheFirst && bytepos < XLogPageCacheLast {
+        Assert!(XLogPageCacheBase + (bytepos - XLogPageCacheFirst) == XLogBytePosToRecPtr(bytepos));
+        return XLogPageCacheBase + (bytepos - XLogPageCacheFirst);
+    }
+    result = XLogBytePosToRecPtr(bytepos);
+    XLogPageCacheRemember(bytepos, result);
+    result
+}
+
+/* PERF: XLogBytePosToEndRecPtr(), see XLogPageCacheFirst. */
+#[inline(always)]
+unsafe fn XLogBytePosToEndRecPtrCached(bytepos: uint64) -> XLogRecPtr {
+    if bytepos > XLogPageCacheFirst && bytepos <= XLogPageCacheLast {
+        Assert!(
+            XLogPageCacheBase + (bytepos - XLogPageCacheFirst) == XLogBytePosToEndRecPtr(bytepos)
+        );
+        return XLogPageCacheBase + (bytepos - XLogPageCacheFirst);
+    }
+    XLogBytePosToEndRecPtr(bytepos)
 }
 
 /*

@@ -82,6 +82,8 @@ WORKLOADS = [
     ("index only scan range", "SELECT count(*) FROM t WHERE id BETWEEN 1000 AND 1500000"),
     ("sort ints", "SELECT b FROM t ORDER BY a, b DESC OFFSET 1999999"),
     ("sort text", "SELECT c FROM t ORDER BY c OFFSET 1999999"),
+    ("sort top-N", "SELECT id, c FROM t ORDER BY a DESC, f LIMIT 1000"),
+    ("sort wide rows", "SELECT * FROM w ORDER BY c, id OFFSET 299999"),
     ("window row_number", "SELECT sum(r) FROM (SELECT row_number() OVER (PARTITION BY a ORDER BY b) r FROM t) s"),
     ("numeric arithmetic", "SELECT sum(d * 1.07 + d / 3) FROM t"),
     ("timestamp/date functions", "SELECT count(*) FROM t WHERE extract(dow FROM e) = 3 AND date_trunc('hour', e) < now()"),

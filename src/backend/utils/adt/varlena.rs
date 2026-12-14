@@ -2440,6 +2440,162 @@ unsafe fn varstrfastcmp_locale(
 }
 
 /*
+ * PERF: the cardinality bookkeeping of varstr_abbrev_convert() without
+ * calls.  Each of the three functions below gives exactly what the function
+ * 19.0 calls there gives (hash_bytes(), hash_bytes_uint32() and
+ * addHyperLogLog()); they are the same arithmetic, inlined, so the
+ * estimates varstr_abbrev_abort() reads, and with them the decision to
+ * abort abbreviation, are unchanged.
+ *
+ * abbrev_hash_bytes(): hash_bytes() on a little-endian machine.  Its two
+ * paths, for aligned and unaligned keys, agree on every key: each 12-byte
+ * block adds the three little-endian 32-bit words of the block to a, b and
+ * c, and the last 0 to 11 bytes are added the same way with the missing
+ * bytes taken as zero, except that the third word is shifted left by 8 (its
+ * lowest byte is reserved for the length).  Here the words are loaded with
+ * unaligned loads, and the tail is copied into a zeroed 12-byte buffer.
+ * Big-endian machines call hash_bytes() itself.
+ */
+#[inline(always)]
+fn abbrev_hash_mix(a: &mut uint32, b: &mut uint32, c: &mut uint32) {
+    *a = a.wrapping_sub(*c);
+    *a ^= c.rotate_left(4);
+    *c = c.wrapping_add(*b);
+    *b = b.wrapping_sub(*a);
+    *b ^= a.rotate_left(6);
+    *a = a.wrapping_add(*c);
+    *c = c.wrapping_sub(*b);
+    *c ^= b.rotate_left(8);
+    *b = b.wrapping_add(*a);
+    *a = a.wrapping_sub(*c);
+    *a ^= c.rotate_left(16);
+    *c = c.wrapping_add(*b);
+    *b = b.wrapping_sub(*a);
+    *b ^= a.rotate_left(19);
+    *a = a.wrapping_add(*c);
+    *c = c.wrapping_sub(*b);
+    *c ^= b.rotate_left(4);
+    *b = b.wrapping_add(*a);
+}
+
+#[inline(always)]
+fn abbrev_hash_final(a: &mut uint32, b: &mut uint32, c: &mut uint32) {
+    *c ^= *b;
+    *c = c.wrapping_sub(b.rotate_left(14));
+    *a ^= *c;
+    *a = a.wrapping_sub(c.rotate_left(11));
+    *b ^= *a;
+    *b = b.wrapping_sub(a.rotate_left(25));
+    *c ^= *b;
+    *c = c.wrapping_sub(b.rotate_left(16));
+    *a ^= *c;
+    *a = a.wrapping_sub(c.rotate_left(4));
+    *b ^= *a;
+    *b = b.wrapping_sub(a.rotate_left(14));
+    *c ^= *b;
+    *c = c.wrapping_sub(b.rotate_left(24));
+}
+
+/*
+ * The n bytes at k (0 <= n <= 8) as a little-endian integer, the missing
+ * high bytes zero.  Two loads that may overlap: an overlapping byte lands at
+ * the same place in both.
+ */
+#[cfg(target_endian = "little")]
+#[inline(always)]
+unsafe fn abbrev_hash_partial(k: *const c_uchar, n: uint32) -> u64 {
+    let n: usize = n as usize;
+
+    if n >= 4 {
+        let first: u64 = u32::from_le(k.cast::<uint32>().read_unaligned()) as u64;
+        let last: u64 = u32::from_le(k.add(n - 4).cast::<uint32>().read_unaligned()) as u64;
+
+        first | (last << (8 * (n - 4)))
+    } else if n > 0 {
+        (*k as u64)
+            | ((*k.add(n / 2) as u64) << (8 * (n / 2)))
+            | ((*k.add(n - 1) as u64) << (8 * (n - 1)))
+    } else {
+        0
+    }
+}
+
+#[cfg(target_endian = "little")]
+#[inline(always)]
+unsafe fn abbrev_hash_bytes(k: *const c_uchar, keylen: c_int) -> uint32 {
+    let mut k: *const c_uchar = k;
+    let mut len: uint32 = keylen as uint32;
+    let mut c: uint32 = 0x9e3779b9_u32.wrapping_add(len).wrapping_add(3923095);
+    let mut b: uint32 = c;
+    let mut a: uint32 = c;
+
+    while len >= 12 {
+        a = a.wrapping_add(u32::from_le(k.cast::<uint32>().read_unaligned()));
+        b = b.wrapping_add(u32::from_le(k.add(4).cast::<uint32>().read_unaligned()));
+        c = c.wrapping_add(u32::from_le(k.add(8).cast::<uint32>().read_unaligned()));
+        abbrev_hash_mix(&mut a, &mut b, &mut c);
+        k = k.add(12);
+        len -= 12;
+    }
+    if len > 0 {
+        let lo: u64;
+        let hi: u32;
+
+        if len >= 8 {
+            lo = u64::from_le(k.cast::<u64>().read_unaligned());
+            hi = abbrev_hash_partial(k.add(8), len - 8) as u32;
+        } else {
+            lo = abbrev_hash_partial(k, len);
+            hi = 0;
+        }
+        a = a.wrapping_add(lo as u32);
+        b = b.wrapping_add((lo >> 32) as u32);
+        c = c.wrapping_add(hi << 8);
+    }
+    abbrev_hash_final(&mut a, &mut b, &mut c);
+    c
+}
+
+#[cfg(not(target_endian = "little"))]
+#[inline(always)]
+unsafe fn abbrev_hash_bytes(k: *const c_uchar, keylen: c_int) -> uint32 {
+    hash_bytes(k, keylen)
+}
+
+/* PERF: hash_bytes_uint32(), inlined; see abbrev_hash_bytes. */
+#[inline(always)]
+fn abbrev_hash_uint32(k: uint32) -> uint32 {
+    let mut c: uint32 = 0x9e3779b9_u32
+        .wrapping_add(size_of::<uint32>() as uint32)
+        .wrapping_add(3923095);
+    let mut b: uint32 = c;
+    let mut a: uint32 = c.wrapping_add(k);
+
+    abbrev_hash_final(&mut a, &mut b, &mut c);
+    c
+}
+
+/* PERF: addHyperLogLog(), inlined; see abbrev_hash_bytes. */
+#[inline(always)]
+unsafe fn abbrev_add_hll(cState: *mut hyperLogLogState, hash: uint32) {
+    let width: u32 = (*cState).registerWidth as u32;
+    /* the first registerWidth bits are the register's index */
+    let index: uint32 = hash >> (32 - width);
+    /* rho() of the remaining 32 - registerWidth bits */
+    let x: uint32 = hash << width;
+    let b: u32 = 32 - width;
+    let count: u32 = if x == 0 {
+        b + 1
+    } else {
+        let j: u32 = x.leading_zeros() + 1;
+        if j > b { b + 1 } else { j }
+    };
+    let slot: *mut uint8 = (*cState).hashesArr.add(index as usize);
+
+    *slot = Max(count as c_int, *slot as c_int) as uint8;
+}
+
+/*
  * Conversion routine for sortsupport.  Converts original to abbreviated key
  * representation.  Our encoding strategy is simple -- pack the first 8 bytes
  * of a strxfrm() blob into a Datum (on little-endian machines, the 8 bytes are
@@ -2598,26 +2754,27 @@ unsafe extern "C" fn varstr_abbrev_convert(original: Datum, ssup: SortSupport) -
          * in order to compensate for cases where differences are past
          * PG_CACHE_LINE_SIZE bytes, so as to limit the overhead of hashing.
          */
-        hash = DatumGetUInt32(hash_any(
+        /* PERF: hash_any(), hash_uint32() and addHyperLogLog() inlined */
+        hash = abbrev_hash_bytes(
             authoritative_data as *const c_uchar,
             Min(len, PG_CACHE_LINE_SIZE),
-        ));
+        );
 
         if len > PG_CACHE_LINE_SIZE {
-            hash ^= DatumGetUInt32(hash_uint32(len as uint32));
+            hash ^= abbrev_hash_uint32(len as uint32);
         }
 
-        addHyperLogLog(&raw mut (*sss).full_card, hash);
+        abbrev_add_hll(&raw mut (*sss).full_card, hash);
 
         /* Hash abbreviated key */
         {
             let tmp: uint32;
 
             tmp = DatumGetUInt32(res) ^ (DatumGetUInt64(res) >> 32) as uint32;
-            hash = DatumGetUInt32(hash_uint32(tmp));
+            hash = abbrev_hash_uint32(tmp);
         }
 
-        addHyperLogLog(&raw mut (*sss).abbr_card, hash);
+        abbrev_add_hll(&raw mut (*sss).abbr_card, hash);
 
         /* Cache result, perhaps saving an expensive strxfrm() call next time */
         (*sss).cache_blob = true;

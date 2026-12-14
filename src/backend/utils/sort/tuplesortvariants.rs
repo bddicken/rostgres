@@ -26,7 +26,10 @@ use core::ptr::null_mut;
 use pg_sys::libc::memcpy;
 use pg_sys::*;
 
-use crate::tuplesort::apply_sort_comparator_fast;
+use crate::tuplesort::{
+    apply_sort_comparator_fast, ssup_datum_int32_cmp, ssup_datum_signed_cmp,
+    ssup_datum_unsigned_cmp, tuplesort_gettuple_fast, tuplesort_puttuple_fast,
+};
 
 pg_check_decl!(tuplesort_begin_heap(_, _, _, _, _, _, _, _, _));
 pg_check_decl!(tuplesort_begin_cluster(_, _, _, _, _));
@@ -831,7 +834,7 @@ pub unsafe extern "C" fn tuplesort_puttupleslot(
         tuplen = GetMemoryChunkSpace(tuple.cast::<c_void>());
     }
 
-    tuplesort_puttuple_common(
+    tuplesort_puttuple_fast(
         state,
         &raw mut stup,
         (*(*base).sortKeys).abbrev_converter.is_some() && !stup.isnull1,
@@ -889,7 +892,7 @@ pub unsafe extern "C" fn tuplesort_putheaptuple(state: *mut Tuplesortstate, mut 
         tuplen = GetMemoryChunkSpace(tup.cast::<c_void>());
     }
 
-    tuplesort_puttuple_common(
+    tuplesort_puttuple_fast(
         state,
         &raw mut stup,
         (*base).haveDatum1 && (*(*base).sortKeys).abbrev_converter.is_some() && !stup.isnull1,
@@ -938,7 +941,7 @@ pub unsafe extern "C" fn tuplesort_putindextuplevalues(
         tuplen = GetMemoryChunkSpace(tuple.cast::<c_void>());
     }
 
-    tuplesort_puttuple_common(
+    tuplesort_puttuple_fast(
         state,
         &raw mut stup,
         !(*base).sortKeys.is_null()
@@ -985,7 +988,7 @@ pub unsafe extern "C" fn tuplesort_putbrintuple(
         tuplen = GetMemoryChunkSpace(bstup.cast::<c_void>());
     }
 
-    tuplesort_puttuple_common(
+    tuplesort_puttuple_fast(
         state,
         &raw mut stup,
         !(*base).sortKeys.is_null()
@@ -1025,7 +1028,7 @@ pub unsafe extern "C" fn tuplesort_putgintuple(
         tuplen = GetMemoryChunkSpace(ctup.cast::<c_void>());
     }
 
-    tuplesort_puttuple_common(
+    tuplesort_puttuple_fast(
         state,
         &raw mut stup,
         !(*base).sortKeys.is_null()
@@ -1089,7 +1092,7 @@ pub unsafe extern "C" fn tuplesort_putdatum(state: *mut Tuplesortstate, val: Dat
         }
     }
 
-    tuplesort_puttuple_common(
+    tuplesort_puttuple_fast(
         state,
         &raw mut stup,
         (*base).tuples && (*(*base).sortKeys).abbrev_converter.is_some() && !isNull,
@@ -1132,7 +1135,7 @@ pub unsafe extern "C" fn tuplesort_gettupleslot(
     /* uninitialized in the C */
     let mut stup: SortTuple = zeroed();
 
-    if !tuplesort_gettuple_common(state, forward, &raw mut stup) {
+    if !tuplesort_gettuple_fast(state, forward, &raw mut stup) {
         stup.tuple = null_mut();
     }
 
@@ -1172,7 +1175,7 @@ pub unsafe extern "C" fn tuplesort_getheaptuple(
     /* uninitialized in the C */
     let mut stup: SortTuple = zeroed();
 
-    if !tuplesort_gettuple_common(state, forward, &raw mut stup) {
+    if !tuplesort_gettuple_fast(state, forward, &raw mut stup) {
         stup.tuple = null_mut();
     }
 
@@ -1197,7 +1200,7 @@ pub unsafe extern "C" fn tuplesort_getindextuple(
     /* uninitialized in the C */
     let mut stup: SortTuple = zeroed();
 
-    if !tuplesort_gettuple_common(state, forward, &raw mut stup) {
+    if !tuplesort_gettuple_fast(state, forward, &raw mut stup) {
         stup.tuple = null_mut();
     }
 
@@ -1224,7 +1227,7 @@ pub unsafe extern "C" fn tuplesort_getbrintuple(
     let mut stup: SortTuple = zeroed();
     let btup: *mut BrinSortTuple;
 
-    if !tuplesort_gettuple_common(state, forward, &raw mut stup) {
+    if !tuplesort_gettuple_fast(state, forward, &raw mut stup) {
         stup.tuple = null_mut();
     }
 
@@ -1253,7 +1256,7 @@ pub unsafe extern "C" fn tuplesort_getgintuple(
     let mut stup: SortTuple = zeroed();
     let tup: *mut GinTuple;
 
-    if !tuplesort_gettuple_common(state, forward, &raw mut stup) {
+    if !tuplesort_gettuple_fast(state, forward, &raw mut stup) {
         stup.tuple = null_mut();
     }
 
@@ -1309,7 +1312,7 @@ pub unsafe extern "C" fn tuplesort_getdatum(
     /* uninitialized in the C */
     let mut stup: SortTuple = zeroed();
 
-    if !tuplesort_gettuple_common(state, forward, &raw mut stup) {
+    if !tuplesort_gettuple_fast(state, forward, &raw mut stup) {
         MemoryContextSwitchTo(oldcontext);
         return false;
     }
@@ -1485,6 +1488,229 @@ pub(crate) unsafe fn comparetup_heap_tiebreak_inline(
         datum2 = heap_getattr(&raw mut rtup, attno as c_int, tupDesc, &raw mut isnull2);
 
         compare = apply_sort_comparator_fast(datum1, isnull1, datum2, isnull2, sortKey);
+        if compare != 0 {
+            return compare;
+        }
+        nkey += 1;
+        sortKey = sortKey.offset(1);
+    }
+
+    0
+}
+
+/*
+ * PERF: comparisons for heap sorts of two or more keys whose second key is
+ * at a fixed offset in the tuple, chosen once per qsort call.
+ *
+ * 19.0's comparetup_heap_tiebreak() builds a HeapTupleData for each of the
+ * two tuples and calls heap_getattr() on them for every key after the
+ * first.  heap_getattr() of a user attribute in a tuple whose header does
+ * not mark it as a versioned datum, that has no NULLs and at least that
+ * many attributes, and whose descriptor has an attcacheoff >= 0 for the
+ * attribute, is fastgetattr()'s first branch: fetchatt() at t_data + t_hoff
+ * + attcacheoff.  HeapSortPlan records the second key's attribute once;
+ * heap_sort_fetch() tests those conditions on the tuple header and does
+ * that fetch.  A tuple that fails the test (NULLs, a datum header, fewer
+ * attributes) is compared by comparetup_heap_tiebreak() itself.  The plan
+ * is only made where the leading key is not abbreviated, so
+ * comparetup_heap_tiebreak() would start at the second key too.  Keys
+ * after the second go through heap_getattr() as before
+ * (comparetup_heap_keys_from).  Every comparison therefore returns what
+ * 19.0's returns, and the sort template, unchanged, compares and swaps the
+ * same elements in the same order.
+ */
+#[repr(C)]
+pub(crate) struct HeapSortPlan {
+    pub(crate) state: *mut Tuplesortstate,
+    sortKeys: SortSupport,
+    key2: SortSupport,
+    att2: *const CompactAttribute,
+    off2: isize,
+    attno2: c_int,
+    nKeys: c_int,
+    /* HEAP_PLAN_INT8, HEAP_PLAN_INT4 or HEAP_PLAN_ANY */
+    pub(crate) kind: c_int,
+}
+
+/*
+ * PERF: kinds of HeapSortPlan.  HEAP_PLAN_INT8: the second key is a by-value
+ * attribute of length 8 compared by ssup_datum_signed_cmp, so fetchatt()
+ * returns Int64GetDatum() of the 8 bytes and the comparator compares them as
+ * int64; HEAP_PLAN_INT4: length 4 and ssup_datum_int32_cmp, which compares
+ * DatumGetInt32() of Int32GetDatum() of the 4 bytes, that is the int32 at
+ * that address.  Those two do the same fetch and comparison inline.
+ */
+pub(crate) const HEAP_PLAN_ANY: c_int = 0;
+pub(crate) const HEAP_PLAN_INT8: c_int = 1;
+pub(crate) const HEAP_PLAN_INT4: c_int = 2;
+
+/* PERF: fill in a HeapSortPlan; false where the plan does not apply. */
+#[allow(unpredictable_function_pointer_comparisons)]
+pub(crate) unsafe fn heap_sort_plan(state: *mut Tuplesortstate, plan: *mut HeapSortPlan) -> bool {
+    let base: *mut TuplesortPublic = TuplesortstateGetPublic(state);
+    let sortKey: SortSupport = (*base).sortKeys;
+    let tupDesc: TupleDesc = (*base).arg as TupleDesc;
+
+    if (*base).nKeys < 2 || (*sortKey).abbrev_converter.is_some() {
+        return false;
+    }
+    let key2: SortSupport = sortKey.add(1);
+    let attno: c_int = (*key2).ssup_attno as c_int;
+    if attno <= 0 || attno > (*tupDesc).natts {
+        return false;
+    }
+    let att: *mut CompactAttribute = TupleDescCompactAttr(tupDesc, attno - 1);
+    if (*att).attcacheoff < 0 {
+        return false;
+    }
+
+    (*plan).state = state;
+    (*plan).sortKeys = sortKey;
+    (*plan).key2 = key2;
+    (*plan).att2 = att;
+    (*plan).off2 = (*att).attcacheoff as isize;
+    (*plan).attno2 = attno;
+    (*plan).nKeys = (*base).nKeys;
+    (*plan).kind = HEAP_PLAN_ANY;
+    if (*att).attbyval {
+        let comparator = (*key2).comparator;
+
+        if (*att).attlen == 8 && comparator == Some(ssup_datum_signed_cmp) {
+            (*plan).kind = HEAP_PLAN_INT8;
+        } else if (*att).attlen == 4 && comparator == Some(ssup_datum_int32_cmp) {
+            (*plan).kind = HEAP_PLAN_INT4;
+        }
+    }
+    true
+}
+
+/*
+ * PERF: heap_getattr() of the plan's attribute where that is fastgetattr()'s
+ * cached-offset branch (see HeapSortPlan); false, with nothing fetched,
+ * where heap_getattr() would do anything else.
+ */
+#[inline(always)]
+unsafe fn heap_sort_fetch<const KIND: c_int>(
+    tuple: *mut c_void,
+    plan: *const HeapSortPlan,
+    out: &mut Datum,
+) -> bool {
+    let mt: MinimalTuple = tuple as MinimalTuple;
+    let infomask: c_int = (*mt).t_infomask as c_int;
+
+    if (infomask & HEAP_HASNULL as c_int) != 0
+        || (infomask & HEAP_IS_DATUM) == HEAP_IS_DATUM
+        || ((*mt).t_infomask2 as c_int & HEAP_NATTS_MASK) < (*plan).attno2
+    {
+        return false;
+    }
+    /* t_data is MINIMAL_TUPLE_OFFSET before the MinimalTuple */
+    let p: *const c_char = tuple
+        .cast::<c_char>()
+        .wrapping_sub(MINIMAL_TUPLE_OFFSET)
+        .offset((*mt).t_hoff as c_int as isize)
+        .offset((*plan).off2);
+    *out = match KIND {
+        HEAP_PLAN_INT8 => Int64GetDatum(*p.cast::<int64>()),
+        HEAP_PLAN_INT4 => Int32GetDatum(*p.cast::<int32>()),
+        _ => fetchatt((*plan).att2, p),
+    };
+    true
+}
+
+/* PERF: comparetup_heap_tiebreak() with a HeapSortPlan; see there. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_heap_tiebreak_plan<const KIND: c_int>(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    plan: *const HeapSortPlan,
+) -> c_int {
+    let mut datum1: Datum = 0;
+    let mut datum2: Datum = 0;
+
+    if heap_sort_fetch::<KIND>((*a).tuple, plan, &mut datum1)
+        && heap_sort_fetch::<KIND>((*b).tuple, plan, &mut datum2)
+    {
+        let ssup: SortSupport = (*plan).key2;
+        let mut compare: c_int = match KIND {
+            HEAP_PLAN_INT8 => ssup_datum_signed_cmp(datum1, datum2, ssup),
+            HEAP_PLAN_INT4 => ssup_datum_int32_cmp(datum1, datum2, ssup),
+            _ => apply_sort_comparator_fast(datum1, false, datum2, false, ssup),
+        };
+        if KIND != HEAP_PLAN_ANY && (*ssup).ssup_reverse {
+            INVERT_COMPARE_RESULT(&raw mut compare);
+        }
+
+        if compare != 0 || (*plan).nKeys == 2 {
+            return compare;
+        }
+        return comparetup_heap_keys_from(a, b, (*plan).state, 2);
+    }
+    comparetup_heap_tiebreak(a, b, (*plan).state)
+}
+
+/* PERF: comparetup_heap() with a HeapSortPlan; see there. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_heap_plan<const KIND: c_int>(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    plan: *const HeapSortPlan,
+) -> c_int {
+    let compare: c_int = apply_sort_comparator_fast(
+        (*a).datum1,
+        (*a).isnull1,
+        (*b).datum1,
+        (*b).isnull1,
+        (*plan).sortKeys,
+    );
+    if compare != 0 {
+        return compare;
+    }
+    comparetup_heap_tiebreak_plan::<KIND>(a, b, plan)
+}
+
+/*
+ * PERF: the key loop of comparetup_heap_tiebreak() from key number "first"
+ * on, out of line: the third and later keys of a HeapSortPlan comparison.
+ */
+#[inline(never)]
+unsafe fn comparetup_heap_keys_from(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+    first: c_int,
+) -> c_int {
+    let base: *mut TuplesortPublic = TuplesortstateGetPublic(state);
+    let mut sortKey: SortSupport = (*base).sortKeys.offset(first as isize);
+    let mut ltup: HeapTupleData = zeroed();
+    let mut rtup: HeapTupleData = zeroed();
+    let tupDesc: TupleDesc = (*base).arg as TupleDesc;
+    let mut nkey: c_int;
+    let mut isnull1: bool = false;
+    let mut isnull2: bool = false;
+
+    ltup.t_len = ((*((*a).tuple as MinimalTuple)).t_len as Size).wrapping_add(MINIMAL_TUPLE_OFFSET)
+        as uint32;
+    ltup.t_data = (*a)
+        .tuple
+        .cast::<c_char>()
+        .wrapping_sub(MINIMAL_TUPLE_OFFSET)
+        .cast::<HeapTupleHeaderData>();
+    rtup.t_len = ((*((*b).tuple as MinimalTuple)).t_len as Size).wrapping_add(MINIMAL_TUPLE_OFFSET)
+        as uint32;
+    rtup.t_data = (*b)
+        .tuple
+        .cast::<c_char>()
+        .wrapping_sub(MINIMAL_TUPLE_OFFSET)
+        .cast::<HeapTupleHeaderData>();
+
+    nkey = first;
+    while nkey < (*base).nKeys {
+        let attno: AttrNumber = (*sortKey).ssup_attno;
+        let datum1: Datum = heap_getattr(&raw mut ltup, attno as c_int, tupDesc, &raw mut isnull1);
+        let datum2: Datum = heap_getattr(&raw mut rtup, attno as c_int, tupDesc, &raw mut isnull2);
+        let compare: c_int = apply_sort_comparator_fast(datum1, isnull1, datum2, isnull2, sortKey);
+
         if compare != 0 {
             return compare;
         }
@@ -2453,6 +2679,77 @@ pub(crate) unsafe fn comparetup_datum_inline(
     }
 
     comparetup_datum_tiebreak(a, b, state)
+}
+
+/*
+ * PERF: apply_sort_comparator_fast() for a leading key whose comparator is
+ * ssup_datum_unsigned_cmp (always so for abbreviated keys): that branch
+ * taken without testing for the other two comparators first, the same
+ * value.  tuplesort.rs's qsort_tuple_fast() tests the comparator once per
+ * qsort call and then runs the instances that use the two functions below.
+ */
+#[inline(always)]
+unsafe fn apply_sort_comparator_unsigned(
+    datum1: Datum,
+    isNull1: bool,
+    datum2: Datum,
+    isNull2: bool,
+    ssup: SortSupport,
+) -> c_int {
+    let mut compare: c_int;
+
+    if isNull1 || isNull2 {
+        return apply_sort_comparator_fast(datum1, isNull1, datum2, isNull2, ssup);
+    }
+    compare = ssup_datum_unsigned_cmp(datum1, datum2, ssup);
+    if (*ssup).ssup_reverse {
+        INVERT_COMPARE_RESULT(&raw mut compare);
+    }
+    compare
+}
+
+/* PERF: comparetup_datum() with an unsigned leading comparator; see above. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_datum_unsigned_inline(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+) -> c_int {
+    let base: *mut TuplesortPublic = TuplesortstateGetPublic(state);
+    let compare: c_int = apply_sort_comparator_unsigned(
+        (*a).datum1,
+        (*a).isnull1,
+        (*b).datum1,
+        (*b).isnull1,
+        (*base).sortKeys,
+    );
+
+    if compare != 0 {
+        return compare;
+    }
+    comparetup_datum_tiebreak(a, b, state)
+}
+
+/* PERF: comparetup_index_btree() with an unsigned leading comparator. */
+#[inline(always)]
+pub(crate) unsafe fn comparetup_index_btree_unsigned_inline(
+    a: *const SortTuple,
+    b: *const SortTuple,
+    state: *mut Tuplesortstate,
+) -> c_int {
+    let base: *mut TuplesortPublic = TuplesortstateGetPublic(state);
+    let compare: c_int = apply_sort_comparator_unsigned(
+        (*a).datum1,
+        (*a).isnull1,
+        (*b).datum1,
+        (*b).isnull1,
+        (*base).sortKeys,
+    );
+
+    if compare != 0 {
+        return compare;
+    }
+    comparetup_index_btree_tiebreak(a, b, state)
 }
 
 unsafe extern "C" fn comparetup_datum_tiebreak(

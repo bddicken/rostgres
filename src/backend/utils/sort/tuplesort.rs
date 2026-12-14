@@ -100,16 +100,18 @@
  */
 
 use core::ffi::{c_char, c_int, c_uint, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::{MaybeUninit, size_of, zeroed};
 use core::ptr::null_mut;
 
 use pg_sys::libc::INT_MAX;
 use pg_sys::*;
 
 use crate::tuplesortvariants::{
-    comparetup_datum, comparetup_datum_inline, comparetup_heap, comparetup_heap_inline,
-    comparetup_heap_tiebreak, comparetup_heap_tiebreak_inline, comparetup_index_btree,
-    comparetup_index_btree_inline,
+    HEAP_PLAN_ANY, HEAP_PLAN_INT4, HEAP_PLAN_INT8, HeapSortPlan, comparetup_datum,
+    comparetup_datum_inline, comparetup_datum_unsigned_inline, comparetup_heap,
+    comparetup_heap_inline, comparetup_heap_plan, comparetup_heap_tiebreak,
+    comparetup_heap_tiebreak_inline, comparetup_heap_tiebreak_plan, comparetup_index_btree,
+    comparetup_index_btree_inline, comparetup_index_btree_unsigned_inline, heap_sort_plan,
 };
 
 pg_check_decl!(tuplesort_begin_common(_, _, _));
@@ -665,6 +667,26 @@ st_sort! {
 }
 
 st_sort! {
+    ST_SORT = qsort_tuple_datum_unsigned;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, state) = comparetup_datum_unsigned_inline(a, b, state);
+    ST_COMPARE_ARG_TYPE = pg_sys::Tuplesortstate;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_index_btree_unsigned;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, state) = comparetup_index_btree_unsigned_inline(a, b, state);
+    ST_COMPARE_ARG_TYPE = pg_sys::Tuplesortstate;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
     ST_SORT = qsort_tuple_index_btree;
     ST_ELEMENT_TYPE = SortTuple;
     ST_COMPARE(a, b, state) = comparetup_index_btree_inline(a, b, state);
@@ -674,6 +696,82 @@ st_sort! {
     ST_DEFINE;
 }
 
+/*
+ * PERF: instances for heap sorts whose second key can be fetched at a fixed
+ * offset (HeapSortPlan in tuplesortvariants.rs): the same template, with
+ * comparetup_heap() and comparetup_heap_tiebreak() as they run with such a
+ * plan, for each kind of plan.  The plan is the comparison argument.
+ */
+st_sort! {
+    ST_SORT = qsort_tuple_heap_plan_any;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, plan) = comparetup_heap_plan::<{ HEAP_PLAN_ANY }>(a, b, plan);
+    ST_COMPARE_ARG_TYPE = HeapSortPlan;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_heap_tiebreak_plan_any;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, plan) = comparetup_heap_tiebreak_plan::<{ HEAP_PLAN_ANY }>(a, b, plan);
+    ST_COMPARE_ARG_TYPE = HeapSortPlan;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_heap_plan_int8;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, plan) = comparetup_heap_plan::<{ HEAP_PLAN_INT8 }>(a, b, plan);
+    ST_COMPARE_ARG_TYPE = HeapSortPlan;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_heap_tiebreak_plan_int8;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, plan) = comparetup_heap_tiebreak_plan::<{ HEAP_PLAN_INT8 }>(a, b, plan);
+    ST_COMPARE_ARG_TYPE = HeapSortPlan;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_heap_plan_int4;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, plan) = comparetup_heap_plan::<{ HEAP_PLAN_INT4 }>(a, b, plan);
+    ST_COMPARE_ARG_TYPE = HeapSortPlan;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+st_sort! {
+    ST_SORT = qsort_tuple_heap_tiebreak_plan_int4;
+    ST_ELEMENT_TYPE = SortTuple;
+    ST_COMPARE(a, b, plan) = comparetup_heap_tiebreak_plan::<{ HEAP_PLAN_INT4 }>(a, b, plan);
+    ST_COMPARE_ARG_TYPE = HeapSortPlan;
+    ST_CHECK_FOR_INTERRUPTS;
+    ST_SCOPE = static;
+    ST_DEFINE;
+}
+
+/*
+ * PERF: within the four comparetup functions above, qsort_tuple_fast() makes
+ * one more choice per call.  For comparetup_heap and comparetup_heap_tiebreak
+ * it runs a _plan instance where heap_sort_plan() finds the second key at a
+ * fixed offset, by the kind of plan; for comparetup_datum and
+ * comparetup_index_btree it runs an _unsigned instance where the leading
+ * comparator is ssup_datum_unsigned_cmp (compared by address, as
+ * tuplesort_sort_memtuples() does).  Each instance compares as the function
+ * behind the pointer does, so the template sorts identically.
+ */
 #[inline]
 #[allow(unpredictable_function_pointer_comparisons)]
 unsafe fn qsort_tuple_fast(
@@ -683,13 +781,45 @@ unsafe fn qsort_tuple_fast(
     arg: *mut pg_sys::Tuplesortstate,
 ) {
     if compare == Some(comparetup_heap) {
-        qsort_tuple_heap(data, n, arg);
+        let mut plan: HeapSortPlan = zeroed();
+
+        if n > 1 && heap_sort_plan(arg.cast(), &raw mut plan) {
+            match plan.kind {
+                HEAP_PLAN_INT8 => qsort_tuple_heap_plan_int8(data, n, &raw mut plan),
+                HEAP_PLAN_INT4 => qsort_tuple_heap_plan_int4(data, n, &raw mut plan),
+                _ => qsort_tuple_heap_plan_any(data, n, &raw mut plan),
+            }
+        } else {
+            qsort_tuple_heap(data, n, arg);
+        }
     } else if compare == Some(comparetup_heap_tiebreak) {
-        qsort_tuple_heap_tiebreak(data, n, arg);
+        let mut plan: HeapSortPlan = zeroed();
+
+        if n > 1 && heap_sort_plan(arg.cast(), &raw mut plan) {
+            match plan.kind {
+                HEAP_PLAN_INT8 => qsort_tuple_heap_tiebreak_plan_int8(data, n, &raw mut plan),
+                HEAP_PLAN_INT4 => qsort_tuple_heap_tiebreak_plan_int4(data, n, &raw mut plan),
+                _ => qsort_tuple_heap_tiebreak_plan_any(data, n, &raw mut plan),
+            }
+        } else {
+            qsort_tuple_heap_tiebreak(data, n, arg);
+        }
     } else if compare == Some(comparetup_datum) {
-        qsort_tuple_datum(data, n, arg);
+        let base: *mut TuplesortPublic = arg.cast();
+
+        if (*(*base).sortKeys).comparator == Some(ssup_datum_unsigned_cmp) {
+            qsort_tuple_datum_unsigned(data, n, arg);
+        } else {
+            qsort_tuple_datum(data, n, arg);
+        }
     } else if compare == Some(comparetup_index_btree) {
-        qsort_tuple_index_btree(data, n, arg);
+        let base: *mut TuplesortPublic = arg.cast();
+
+        if (*(*base).sortKeys).comparator == Some(ssup_datum_unsigned_cmp) {
+            qsort_tuple_index_btree_unsigned(data, n, arg);
+        } else {
+            qsort_tuple_index_btree(data, n, arg);
+        }
     } else {
         qsort_tuple(data, n, compare, arg);
     }
@@ -1352,6 +1482,82 @@ unsafe fn grow_memtuples(state: *mut Tuplesortstate) -> bool {
 }
 
 /*
+ * PERF: tuplesort_puttuple_common() for a tuple that goes into the unsorted
+ * array of an unbounded sort with room left in the array, inlined into the
+ * put functions of tuplesortvariants.rs.  The steps are that function's in
+ * the same order (memory accounting, abbreviation, store, the test for
+ * memory left), and the abbreviation runs in the sort context as there.
+ * Without abbreviation nothing here allocates or reads
+ * CurrentMemoryContext, so the context switch is left out.  A tuple after
+ * which the sort no longer fits switches to tape-based operation in
+ * tuplesort_puttuple_spill(), as the original would; every other case is
+ * tuplesort_puttuple_common() itself.
+ */
+#[inline(always)]
+pub(crate) unsafe fn tuplesort_puttuple_fast(
+    state: *mut pg_sys::Tuplesortstate,
+    tuple: *mut SortTuple,
+    useAbbrev: bool,
+    tuplen: Size,
+) {
+    let st: *mut Tuplesortstate = state as *mut Tuplesortstate;
+
+    if (*st).status != TSS_INITIAL || (*st).bounded || (*st).memtupcount >= (*st).memtupsize - 1 {
+        tuplesort_puttuple_common(state, tuple, useAbbrev, tuplen);
+        return;
+    }
+
+    /* account for the memory used for this tuple */
+    USEMEM(st, tuplen as int64);
+    (*st).tupleMem = (*st).tupleMem.wrapping_add(tuplen as int64);
+
+    if useAbbrev {
+        let oldcontext: MemoryContext = MemoryContextSwitchTo((*st).base.sortcontext);
+
+        if !consider_abort_common(st) {
+            /* Store abbreviated key representation */
+            (*tuple).datum1 = (*(*st).base.sortKeys).abbrev_converter.unwrap_unchecked()(
+                (*tuple).datum1,
+                (*st).base.sortKeys,
+            );
+        } else {
+            REMOVEABBREV(st, (*st).memtuples, (*st).memtupcount);
+        }
+        MemoryContextSwitchTo(oldcontext);
+    }
+
+    *(*st).memtuples.add((*st).memtupcount as usize) = *tuple;
+    (*st).memtupcount += 1;
+
+    /* Done if we still fit in available memory and have array slots. */
+    if (*st).memtupcount < (*st).memtupsize && !LACKMEM(st) {
+        return;
+    }
+    tuplesort_puttuple_spill(st);
+}
+
+/*
+ * The end of tuplesort_puttuple_common()'s TSS_INITIAL case for the tuple
+ * after which the sort no longer fits in memory, in the sort context.
+ */
+#[inline(never)]
+#[cold]
+unsafe fn tuplesort_puttuple_spill(state: *mut Tuplesortstate) {
+    let oldcontext: MemoryContext = MemoryContextSwitchTo((*state).base.sortcontext);
+
+    /*
+     * Nope; time to switch to tape-based operation.
+     */
+    inittapes(state, true);
+
+    /*
+     * Dump all tuples.
+     */
+    dumptuples(state, false);
+    MemoryContextSwitchTo(oldcontext);
+}
+
+/*
  * Shared code for tuple and datum cases.
  */
 #[unsafe(no_mangle)]
@@ -1655,6 +1861,27 @@ pub unsafe extern "C" fn tuplesort_performsort(state: *mut pg_sys::Tuplesortstat
     }
 
     MemoryContextSwitchTo(oldcontext);
+}
+
+/*
+ * PERF: tuplesort_gettuple_common()'s forward fetch from a sort done in
+ * memory, inlined into the fetch functions of tuplesortvariants.rs: the same
+ * test and the same copy.  Anything else is tuplesort_gettuple_common().
+ */
+#[inline(always)]
+pub(crate) unsafe fn tuplesort_gettuple_fast(
+    state: *mut pg_sys::Tuplesortstate,
+    forward: bool,
+    stup: *mut SortTuple,
+) -> bool {
+    let st: *mut Tuplesortstate = state as *mut Tuplesortstate;
+
+    if forward && (*st).status == TSS_SORTEDINMEM && (*st).current < (*st).memtupcount {
+        *stup = *(*st).memtuples.add((*st).current as usize);
+        (*st).current += 1;
+        return true;
+    }
+    tuplesort_gettuple_common(state, forward, stup)
 }
 
 /*
@@ -3008,6 +3235,68 @@ unsafe fn normalize_datum(orig: Datum, ssup: SortSupport) -> Datum {
 }
 
 /*
+ * PERF: the counting loop of radix_sort_recursive(), for one of
+ * normalize_datum()'s three comparators, chosen by the caller as
+ * normalize_datum() chooses it.  normalize_datum() tests the comparator and
+ * ssup_reverse for every tuple; here the comparator is the KIND parameter
+ * and the reversal is an exclusive-or with all ones (~x) or with zero (x),
+ * taken once.  Each tuple gets the same normalized datum, the same curbyte
+ * and the same count, and common_upper_bits the same bits, in the same
+ * order, with CHECK_FOR_INTERRUPTS() at the same place.
+ */
+const RADIX_UNSIGNED: c_int = 0;
+const RADIX_SIGNED: c_int = 1;
+const RADIX_INT32: c_int = 2;
+
+#[inline(always)]
+unsafe fn radix_count<const KIND: c_int>(
+    begin: *mut SortTuple,
+    n_elems: usize,
+    level: c_int,
+    ssup: SortSupport,
+    ref_datum: Datum,
+    partitions: &mut [RadixSortInfo; 256],
+    common_upper_bits: &mut Datum,
+) {
+    let flip: Datum = if (*ssup).ssup_reverse { !0 } else { 0 };
+    let mut common: Datum = *common_upper_bits;
+    let end: *mut SortTuple = begin.add(n_elems);
+    let mut st: *mut SortTuple = begin;
+
+    while st < end {
+        let orig: Datum = (*st).datum1;
+        let norm: Datum = match KIND {
+            RADIX_SIGNED => orig
+                .wrapping_add(Int64GetDatum(PG_INT64_MAX))
+                .wrapping_add(1),
+            RADIX_INT32 => UInt32GetDatum(
+                DatumGetUInt32(orig)
+                    .wrapping_add(PG_INT32_MAX as uint32)
+                    .wrapping_add(1),
+            ),
+            _ => orig,
+        };
+        let this_datum: Datum = norm ^ flip;
+        let this_partition: uint8;
+
+        /* accumulate bits different from the reference datum */
+        common |= ref_datum ^ this_datum;
+
+        /* extract the byte for this level from the normalized datum */
+        this_partition = current_byte(this_datum, level);
+
+        /* save it for the permutation step */
+        (*st).curbyte = this_partition;
+
+        partitions[this_partition as usize].u.count += 1;
+
+        CHECK_FOR_INTERRUPTS();
+        st = st.add(1);
+    }
+    *common_upper_bits = common;
+}
+
+/*
  * radix_sort_recursive
  *
  * Radix sort by (pass-by-value) datum1, diverting to qsort_tuple()
@@ -3066,25 +3355,41 @@ unsafe fn radix_sort_recursive(
 
     /* count number of occurrences of each byte */
     ref_datum = normalize_datum((*begin.add(0)).datum1, ssup);
-    let mut st: *mut SortTuple = begin;
-    while st < begin.add(n_elems) {
-        let this_datum: Datum;
-        let this_partition: uint8;
-
-        this_datum = normalize_datum((*st).datum1, ssup);
-        /* accumulate bits different from the reference datum */
-        common_upper_bits |= ref_datum ^ this_datum;
-
-        /* extract the byte for this level from the normalized datum */
-        this_partition = current_byte(this_datum, level);
-
-        /* save it for the permutation step */
-        (*st).curbyte = this_partition;
-
-        partitions[this_partition as usize].u.count += 1;
-
-        CHECK_FOR_INTERRUPTS();
-        st = st.add(1);
+    /*
+     * PERF: the loop below, with normalize_datum()'s choice of comparator and
+     * its ssup_reverse test made once: radix_count() (see there).
+     */
+    #[allow(unpredictable_function_pointer_comparisons)]
+    if (*ssup).comparator == Some(ssup_datum_signed_cmp) {
+        radix_count::<RADIX_SIGNED>(
+            begin,
+            n_elems,
+            level,
+            ssup,
+            ref_datum,
+            &mut partitions,
+            &mut common_upper_bits,
+        );
+    } else if (*ssup).comparator == Some(ssup_datum_int32_cmp) {
+        radix_count::<RADIX_INT32>(
+            begin,
+            n_elems,
+            level,
+            ssup,
+            ref_datum,
+            &mut partitions,
+            &mut common_upper_bits,
+        );
+    } else {
+        radix_count::<RADIX_UNSIGNED>(
+            begin,
+            n_elems,
+            level,
+            ssup,
+            ref_datum,
+            &mut partitions,
+            &mut common_upper_bits,
+        );
     }
 
     /* compute partition offsets */

@@ -865,7 +865,7 @@ pub unsafe extern "C" fn tuplestore_puttupleslot(
     tuple = ExecCopySlotMinimalTuple(slot);
     USEMEM(state, GetMemoryChunkSpace(tuple.cast()));
 
-    tuplestore_puttuple_common(state, tuple.cast());
+    tuplestore_puttuple_fast(state, tuple.cast());
 
     MemoryContextSwitchTo(oldcxt);
 }
@@ -889,7 +889,7 @@ pub unsafe extern "C" fn tuplestore_puttuple(
      */
     tuple = COPYTUP(state, tuple.cast()) as HeapTuple;
 
-    tuplestore_puttuple_common(state, tuple.cast());
+    tuplestore_puttuple_fast(state, tuple.cast());
 
     MemoryContextSwitchTo(oldcxt);
 }
@@ -912,17 +912,109 @@ pub unsafe extern "C" fn tuplestore_putvalues(
     tuple = heap_form_minimal_tuple(tdesc, values, isnull, 0);
     USEMEM(state, GetMemoryChunkSpace(tuple.cast()));
 
-    tuplestore_puttuple_common(state, tuple.cast());
+    tuplestore_puttuple_fast(state, tuple.cast());
 
     MemoryContextSwitchTo(oldcxt);
+}
+
+/*
+ * The rest of tuplestore_puttuple_common()'s TSS_INMEM case, for the tuple
+ * that no longer fits: switch to tape-based operation.  Out of line, as it
+ * runs at most once per tuplestore fill.
+ */
+#[inline(never)]
+#[cold]
+unsafe fn tuplestore_puttuple_spill(state: *mut Tuplestorestate) {
+    let oldowner: ResourceOwner;
+    let oldcxt: MemoryContext;
+
+    /*
+     * Nope; time to switch to tape-based operation.  Make sure that
+     * the temp file(s) are created in suitable temp tablespaces.
+     */
+    PrepareTempTablespaces();
+
+    /* associate the file with the store's resource owner */
+    oldowner = CurrentResourceOwner;
+    CurrentResourceOwner = (*state).resowner;
+
+    /*
+     * We switch out of the state->context as this is a generation
+     * context, which isn't ideal for allocations relating to the
+     * BufFile.
+     */
+    oldcxt = MemoryContextSwitchTo((*(*state).context).parent);
+
+    (*state).myfile = BufFileCreateTemp((*state).interXact);
+
+    MemoryContextSwitchTo(oldcxt);
+
+    CurrentResourceOwner = oldowner;
+
+    /*
+     * Freeze the decision about whether trailing length words will be
+     * used.  We can't change this choice once data is on tape, even
+     * though callers might drop the requirement.
+     */
+    (*state).backward = ((*state).eflags & EXEC_FLAG_BACKWARD) != 0;
+
+    /*
+     * Update the maximum space used before dumping the tuples.  It's
+     * possible that more space will be used by the tuples in memory
+     * than the space that will be used on disk.
+     */
+    tuplestore_updatemax(state);
+
+    (*state).status = TSS_WRITEFILE;
+    dumptuples(state);
+}
+
+/*
+ * PERF: the TSS_INMEM case of tuplestore_puttuple_common() where the array
+ * need not grow, inlined into the three put functions.  It is that case's
+ * code in the same order: count the tuple, update the read pointers, stash
+ * the tuple, and return while the array has slots and memory is left.  Where
+ * any of those conditions fails before anything is changed, or the tuple
+ * turns out to be the one that needs a switch to tape, the rest is done out
+ * of line by tuplestore_puttuple_common() or tuplestore_puttuple_spill(),
+ * which continue exactly where this stops.
+ */
+#[inline(always)]
+unsafe fn tuplestore_puttuple_fast(state: *mut Tuplestorestate, tuple: *mut c_void) {
+    if (*state).status != TSS_INMEM || (*state).memtupcount >= (*state).memtupsize - 1 {
+        tuplestore_puttuple_common(state, tuple);
+        return;
+    }
+
+    (*state).tuples = (*state).tuples.wrapping_add(1);
+
+    /* Update read pointers as needed; see API spec above. */
+    let mut readptr: *mut TSReadPointer = (*state).readptrs;
+    let mut i: c_int = 0;
+    while i < (*state).readptrcount {
+        if (*readptr).eof_reached && i != (*state).activeptr {
+            (*readptr).eof_reached = false;
+            (*readptr).current = (*state).memtupcount;
+        }
+        readptr = readptr.add(1);
+        i += 1;
+    }
+
+    /* Stash the tuple in the in-memory array */
+    *(*state).memtuples.offset((*state).memtupcount as isize) = tuple;
+    (*state).memtupcount += 1;
+
+    /* Done if we still fit in available memory and have array slots. */
+    if (*state).memtupcount < (*state).memtupsize && !LACKMEM(state) {
+        return;
+    }
+    tuplestore_puttuple_spill(state);
 }
 
 unsafe fn tuplestore_puttuple_common(state: *mut Tuplestorestate, tuple: *mut c_void) {
     pg_func!(tuplestore_puttuple_common);
     let mut readptr: *mut TSReadPointer;
     let mut i: c_int;
-    let oldowner: ResourceOwner;
-    let oldcxt: MemoryContext;
 
     (*state).tuples = (*state).tuples.wrapping_add(1);
 
@@ -964,45 +1056,7 @@ unsafe fn tuplestore_puttuple_common(state: *mut Tuplestorestate, tuple: *mut c_
                 return;
             }
 
-            /*
-             * Nope; time to switch to tape-based operation.  Make sure that
-             * the temp file(s) are created in suitable temp tablespaces.
-             */
-            PrepareTempTablespaces();
-
-            /* associate the file with the store's resource owner */
-            oldowner = CurrentResourceOwner;
-            CurrentResourceOwner = (*state).resowner;
-
-            /*
-             * We switch out of the state->context as this is a generation
-             * context, which isn't ideal for allocations relating to the
-             * BufFile.
-             */
-            oldcxt = MemoryContextSwitchTo((*(*state).context).parent);
-
-            (*state).myfile = BufFileCreateTemp((*state).interXact);
-
-            MemoryContextSwitchTo(oldcxt);
-
-            CurrentResourceOwner = oldowner;
-
-            /*
-             * Freeze the decision about whether trailing length words will be
-             * used.  We can't change this choice once data is on tape, even
-             * though callers might drop the requirement.
-             */
-            (*state).backward = ((*state).eflags & EXEC_FLAG_BACKWARD) != 0;
-
-            /*
-             * Update the maximum space used before dumping the tuples.  It's
-             * possible that more space will be used by the tuples in memory
-             * than the space that will be used on disk.
-             */
-            tuplestore_updatemax(state);
-
-            (*state).status = TSS_WRITEFILE;
-            dumptuples(state);
+            tuplestore_puttuple_spill(state);
         }
         TSS_WRITEFILE => {
             /*
@@ -1074,6 +1128,33 @@ unsafe fn tuplestore_puttuple_common(state: *mut Tuplestorestate, tuple: *mut c_
             elog!(ERROR, "invalid tuplestore state");
         }
     }
+}
+
+/*
+ * PERF: tuplestore_gettuple()'s TSS_INMEM forward fetch of a tuple that is
+ * there, inlined into tuplestore_gettupleslot(): the same tests and the same
+ * result.  Everything else is tuplestore_gettuple() itself.
+ */
+#[inline(always)]
+unsafe fn tuplestore_gettuple_fast(
+    state: *mut Tuplestorestate,
+    forward: bool,
+    should_free: *mut bool,
+) -> *mut c_void {
+    let readptr: *mut TSReadPointer = (*state).readptrs.offset((*state).activeptr as isize);
+
+    if forward
+        && (*state).status == TSS_INMEM
+        && !(*readptr).eof_reached
+        && (*readptr).current < (*state).memtupcount
+    {
+        let current: c_int = (*readptr).current;
+
+        *should_free = false;
+        (*readptr).current = current + 1;
+        return *(*state).memtuples.offset(current as isize);
+    }
+    tuplestore_gettuple(state, forward, should_free)
 }
 
 /*
@@ -1300,7 +1381,7 @@ pub unsafe extern "C" fn tuplestore_gettupleslot(
     let mut tuple: MinimalTuple;
     let mut should_free: bool = false;
 
-    tuple = tuplestore_gettuple(state, forward, &raw mut should_free) as MinimalTuple;
+    tuple = tuplestore_gettuple_fast(state, forward, &raw mut should_free) as MinimalTuple;
 
     if !tuple.is_null() {
         if copy && !should_free {

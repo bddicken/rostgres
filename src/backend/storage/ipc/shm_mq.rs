@@ -1478,6 +1478,7 @@ unsafe fn shm_mq_inc_bytes_written(mq: *mut shm_mq, n: Size) {
 
 /* Shim for on_dsm_detach callback. */
 #[allow(unused_variables)] /* seg, as in the C */
+#[unsafe(link_section = pg_sys::fn_address_section!("shmqdetcb"))]
 unsafe extern "C" fn shm_mq_detach_callback(seg: *mut dsm_segment, arg: Datum) {
     let mq: *mut shm_mq = DatumGetPointer(arg) as *mut shm_mq;
 

@@ -78,3 +78,24 @@ that depend on the CPU, for x86-64 as well as arm64:
   Debian amd64 sysroot (libc6, libc6-dev, linux-libc-dev, libgcc-14-dev),
   `--ld-path` pointing at the toolchain's `gcc-ld/ld.lld`, and
   `BINDGEN_EXTRA_CLANG_ARGS=--sysroot=...` for cargo.
+
+## Link-time optimisation
+
+The Rust of a build without cassert is built with thin LTO (`Cargo.toml`,
+Meson option `rostgres_lto`, `auto` by default: on without cassert, off with
+it; `-Drostgres_lto=enabled` turns it on for a cassert build too). Measured
+on arm64 macOS against the same tree without LTO, with `single.sh` on 16
+sqlbench workloads: 0.98 of the instructions and 0.96 of the cycles
+(geometric means; 0.99 and 0.98 leaving out the two sorts, which gain most
+because LTO inlines the comparators that a section of their own keeps out of
+line otherwise); pgbench select-only 1.02, TPC-B-like within its noise. A
+clean build of the Rust takes 98 s instead of 76 s, an incremental build
+after touching one backend file 51 to 58 s instead of 24 s (at `-j 3`, the
+post-link check included in both), which is why a cassert build goes
+without by default. LTO lets LLVM merge functions with identical bodies
+across crates, which breaks code that compares function addresses;
+`port/tools/fn-address-check.py`, run by every build, reads postgres's
+machine code and fails the build unless each compared function the Rust
+defines is in a section of its own, and unless the expression interpreter's
+step functions keep distinct addresses and end in jumps (`port/RULES.md`,
+section 3). It adds about 15 s to each link of postgres.

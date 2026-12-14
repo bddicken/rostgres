@@ -1430,7 +1430,9 @@ pub unsafe extern "C" fn hash_bytes_uint32_extended(k: uint32, seed: uint64) -> 
  *
  * NOTE: this is the default hash function if none is specified.
  */
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
 #[unsafe(no_mangle)]
+#[unsafe(link_section = pg_sys::fn_address_section!("strhash"))]
 pub unsafe extern "C" fn string_hash(key: *const c_void, keysize: Size) -> uint32 {
     /*
      * If the string exceeds keysize-1 bytes, we want to hash only that many,

@@ -305,8 +305,10 @@ pub unsafe extern "C" fn PerformPortalClose(name: *const c_char) {
  * during error abort, and must be careful to avoid doing anything that
  * is likely to fail again.
  */
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
 #[allow(unpredictable_function_pointer_comparisons)]
 #[unsafe(no_mangle)]
+#[unsafe(link_section = pg_sys::fn_address_section!("portcln"))]
 pub unsafe extern "C" fn PortalCleanup(portal: Portal) {
     let queryDesc: *mut QueryDesc;
 

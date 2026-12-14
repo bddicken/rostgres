@@ -1373,6 +1373,7 @@ unsafe extern "C" fn removeabbrev_heap(
     }
 }
 
+#[unsafe(link_section = pg_sys::fn_address_section!("ct_heap"))]
 pub(crate) unsafe extern "C" fn comparetup_heap(
     a: *const SortTuple,
     b: *const SortTuple,
@@ -1416,6 +1417,7 @@ pub(crate) unsafe fn comparetup_heap_inline(
     comparetup_heap_tiebreak_inline(a, b, state)
 }
 
+#[unsafe(link_section = pg_sys::fn_address_section!("ct_heaptb"))]
 pub(crate) unsafe extern "C" fn comparetup_heap_tiebreak(
     a: *const SortTuple,
     b: *const SortTuple,
@@ -1871,6 +1873,7 @@ unsafe extern "C" fn removeabbrev_index(
     }
 }
 
+#[unsafe(link_section = pg_sys::fn_address_section!("ct_btree"))]
 pub(crate) unsafe extern "C" fn comparetup_index_btree(
     a: *const SortTuple,
     b: *const SortTuple,
@@ -2419,6 +2422,7 @@ unsafe extern "C" fn removeabbrev_datum(
     }
 }
 
+#[unsafe(link_section = pg_sys::fn_address_section!("ct_datum"))]
 pub(crate) unsafe extern "C" fn comparetup_datum(
     a: *const SortTuple,
     b: *const SortTuple,

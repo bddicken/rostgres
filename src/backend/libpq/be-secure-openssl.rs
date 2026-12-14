@@ -2991,6 +2991,8 @@ unsafe fn host_cache_pointer(key: *const c_char) -> uint32 {
     hash
 }
 
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
+#[unsafe(link_section = pg_sys::fn_address_section!("tlsinit"))]
 unsafe extern "C" fn default_openssl_tls_init(context: *mut SSL_CTX, isServerStart: bool) {
     if isServerStart {
         if *ssl_passphrase_command.offset(0) != 0 {

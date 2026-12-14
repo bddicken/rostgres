@@ -91,7 +91,12 @@ def defined_globals(nm, lib):
             name = line[:-1]
             if name.endswith(")") and "(" in name:
                 name = name[name.index("(") + 1 : -1]
-            current = name
+            # With thin LTO (Cargo.toml) rustc names each member after the
+            # library's own crate first: rostgres_backend-<hash>.<crate>-
+            # <hash>.<crate>...; drop that, so the name begins with the
+            # member's crate as without LTO.
+            m = re.match(r"[a-z0-9_]+-[0-9a-f]+\.([a-z0-9_]+-[0-9a-f]+\..*)$", name)
+            current = m.group(1) if m else name
             members.setdefault(current, set())
             continue
         fields = line.split()
@@ -183,6 +188,14 @@ def main(argv):
     # server's C build of those files does not define on this platform: no
     # extra export, and no Rust of a file that Meson does not compile here
     # (a replacement function of src/port that the C library provides).
+    # A crate whose members cannot be found would pass this unseen: fat LTO
+    # makes one member of the whole library (port/RULES.md, section 3).
+    for crate in SHARED_CRATES:
+        if not any(m.startswith(crate) for m in rust_members):
+            errors.append(
+                f"{os.path.basename(rust)} has no member of the crate {crate[:-1]}, "
+                f"so check 4 cannot be made"
+            )
     for member, syms in sorted(rust_members.items()):
         if not member.startswith(SHARED_CRATES):
             continue

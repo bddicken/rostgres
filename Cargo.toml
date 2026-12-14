@@ -283,10 +283,36 @@ needless_return = "allow"
 [profile.dev]
 panic = "abort"
 
-# Used when Postgres is configured without cassert.
+# Which profile Meson builds with: release (without cassert) or cassert,
+# each with thin LTO or without; the option rostgres_lto picks (meson_options.txt;
+# by default LTO without cassert only).  src/backend/meson.build names the
+# profile.
+#
+# PERF: thin LTO. Each static library (the backend's, and each module's) is
+# optimized as a whole, so that a function of one crate can be inlined into
+# another, as the C compiler inlines a header's static inline function or a
+# function of the same file.  Measured on arm64 macOS (port/perf/README.md,
+# "Link-time optimisation"): about 2% fewer instructions and fewer cycles
+# over the sqlbench workloads.  It makes an incremental build after a change
+# to one backend file more than twice as slow, which is why the cassert
+# build, the one a porter rebuilds all day, goes without it unless asked.
+# Fat LTO gave no more (fewer instructions, not fewer cycles) at six times
+# the time of an incremental build and 5 GB of memory; codegen-units = 1 gave
+# less, and nothing on top of thin LTO.  LTO is among the Rust crates only:
+# the C and the Rust are never optimized together (no linker-plugin LTO),
+# which port/RULES.md section 7 relies on for pg_rust_try.  What LTO means
+# for functions whose address is compared, and for the interpreter's step
+# functions: port/RULES.md, section 3 (port/tools/fn-address-check.py checks
+# every build).
 [profile.release]
 panic = "abort"
 debug = true
+lto = "thin"
+
+# Without cassert, -Drostgres_lto=disabled.
+[profile.release-nolto]
+inherits = "release"
+lto = false
 
 # Used when Postgres is configured with cassert.  Overflow checks turn any
 # arithmetic whose wrapping behaviour was not written out explicitly into a
@@ -295,6 +321,13 @@ debug = true
 inherits = "release"
 debug-assertions = true
 overflow-checks = true
+lto = false
+
+# With cassert, -Drostgres_lto=enabled: the tests run on a build optimized as the
+# one that ships.
+[profile.cassert-lto]
+inherits = "cassert"
+lto = "thin"
 
 # No package of a loadable module has a section of its own here: Rust's
 # checks stay on in module crates too (port/RULES.md, section 12, "The Rust

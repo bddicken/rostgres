@@ -338,6 +338,8 @@ fn MOD<T: BitAnd<Output = T> + Sub<Output = T> + From<u8>>(x: T, y: T) -> T {
 /*
  * memory allocation support
  */
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
+#[unsafe(link_section = pg_sys::fn_address_section!("dhalloc"))]
 unsafe extern "C" fn DynaHashAlloc(size: Size, alloc_arg: *mut c_void) -> *mut c_void {
     let hcxt: MemoryContext = alloc_arg as MemoryContext;
 

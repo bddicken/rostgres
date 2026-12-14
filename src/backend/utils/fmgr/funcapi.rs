@@ -252,6 +252,7 @@ pub unsafe extern "C" fn end_MultiFuncCall(
  * addresses, which is right as long as no other function in this crate has
  * an identical body (RULES.md, section 3).
  */
+#[unsafe(link_section = pg_sys::fn_address_section!("mfcshut"))]
 unsafe extern "C" fn shutdown_MultiFuncCall(arg: Datum) {
     let flinfo: *mut FmgrInfo = DatumGetPointer(arg) as *mut FmgrInfo;
     let funcctx: *mut FuncCallContext = (*flinfo).fn_extra as *mut FuncCallContext;

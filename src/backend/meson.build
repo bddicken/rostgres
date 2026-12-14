@@ -140,6 +140,16 @@ rostgres_rust_depends += common_kwlist
 # src/common/config_info.rs includes config_info_vals.rs (src/common/meson.build)
 rostgres_rust_depends += config_info_vals_rs
 
+# The Cargo profile (Cargo.toml): release or cassert, with thin LTO or
+# without.  LTO makes an incremental build more than twice as slow, so by
+# default only the build without cassert has it.
+rust_lto = get_option('rostgres_lto').enabled() or (get_option('rostgres_lto').auto() and not get_option('cassert'))
+if get_option('cassert')
+  cargo_profile = rust_lto ? 'cassert-lto' : 'cassert'
+else
+  cargo_profile = rust_lto ? 'release' : 'release-nolto'
+endif
+
 rostgres_backend = custom_target('rostgres_backend',
   output: 'librostgres_backend.a',
   depfile: 'librostgres_backend.d',
@@ -148,7 +158,7 @@ rostgres_backend = custom_target('rostgres_backend',
     cargo,
     meson.project_source_root(),
     meson.project_build_root(),
-    get_option('cassert') ? 'cassert' : 'release',
+    cargo_profile,
     '@DEPFILE@',
     'rostgres_backend', '@OUTPUT@',
   ],
@@ -316,6 +326,33 @@ postgres = executable('postgres',
 
 backend_targets += postgres
 
+# A function whose address the code compares (ssup->comparator ==
+# ssup_datum_signed_cmp) must not share it with another function, which
+# LLVM's function merging would do to two functions with identical bodies;
+# and the expression interpreter's step functions must keep distinct
+# addresses and end in jumps.  This check reads the linked postgres's
+# machine code and fails the build unless each compared function the Rust
+# defines has a section of its own and an address no other symbol has, and
+# the step functions are as they must be: see port/tools/fn-address-check.py
+# and port/RULES.md, section 3.
+if host_system != 'windows'
+  objdump = find_program('objdump', 'llvm-objdump', native: true)
+  fn_address_check = custom_target('fn_address_check',
+    input: [postgres, rostgres_backend],
+    output: 'fn-address-check.stamp',
+    command: [
+      python, files('../../port/tools/fn-address-check.py'),
+      '--nm', nm,
+      '--objdump', objdump,
+      '--source-root', meson.project_source_root(),
+      '--rust-lib', '@INPUT1@',
+      '--stamp', '@OUTPUT@',
+      '@INPUT0@',
+    ],
+    build_by_default: true,
+  )
+endif
+
 pg_mod_c_args = cflags_mod
 pg_mod_cxx_args = cxxflags_mod
 pg_mod_link_args = ldflags_sl + ldflags_mod
@@ -418,7 +455,7 @@ rust_module_cargo_command = [
   cargo,
   meson.project_source_root(),
   meson.project_build_root(),
-  get_option('cassert') ? 'cassert' : 'release',
+  cargo_profile,
   '@DEPFILE@',
 ]
 rust_module_command = rust_module_cargo_command

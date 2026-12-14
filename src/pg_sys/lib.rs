@@ -776,3 +776,28 @@ pub use include::zstd::*;
  * with it.
  */
 include!(concat!(env!("OUT_DIR"), "/build_dir.rs"));
+
+/*
+ * fn_address_section!("tag"): the section of a function whose address the
+ * code compares (`ssup->comparator == ssup_datum_signed_cmp`), written
+ * `#[unsafe(link_section = pg_sys::fn_address_section!("tag"))]` on it,
+ * with a tag of at most 9 characters that no other such function has.
+ * LLVM merges two functions only when they are in the same section, so no
+ * other function can be given this one's address (port/RULES.md, section
+ * 3; port/tools/fn-address-check.py checks that every such function has
+ * its own).  Mach-O limits a section's name to 16 characters.
+ */
+#[cfg(target_vendor = "apple")]
+#[macro_export]
+macro_rules! fn_address_section {
+    ($tag:literal) => {
+        ::core::concat!("__TEXT,__pgfa_", $tag, ",regular,pure_instructions")
+    };
+}
+#[cfg(not(target_vendor = "apple"))]
+#[macro_export]
+macro_rules! fn_address_section {
+    ($tag:literal) => {
+        ::core::concat!(".text.pgfa.", $tag)
+    };
+}

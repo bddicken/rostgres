@@ -3841,8 +3841,10 @@ unsafe fn free_sort_tuple(state: *mut Tuplesortstate, stup: *mut SortTuple) {
     }
 }
 
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
 #[unsafe(no_mangle)]
 #[allow(unused_variables)]
+#[unsafe(link_section = pg_sys::fn_address_section!("ssup_u"))]
 pub unsafe extern "C" fn ssup_datum_unsigned_cmp(x: Datum, y: Datum, ssup: SortSupport) -> c_int {
     if x < y {
         -1
@@ -3853,8 +3855,10 @@ pub unsafe extern "C" fn ssup_datum_unsigned_cmp(x: Datum, y: Datum, ssup: SortS
     }
 }
 
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
 #[unsafe(no_mangle)]
 #[allow(unused_variables)]
+#[unsafe(link_section = pg_sys::fn_address_section!("ssup_s"))]
 pub unsafe extern "C" fn ssup_datum_signed_cmp(x: Datum, y: Datum, ssup: SortSupport) -> c_int {
     let xx: int64 = DatumGetInt64(x);
     let yy: int64 = DatumGetInt64(y);
@@ -3868,8 +3872,10 @@ pub unsafe extern "C" fn ssup_datum_signed_cmp(x: Datum, y: Datum, ssup: SortSup
     }
 }
 
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
 #[unsafe(no_mangle)]
 #[allow(unused_variables)]
+#[unsafe(link_section = pg_sys::fn_address_section!("ssup_i32"))]
 pub unsafe extern "C" fn ssup_datum_int32_cmp(x: Datum, y: Datum, ssup: SortSupport) -> c_int {
     let xx: int32 = DatumGetInt32(x);
     let yy: int32 = DatumGetInt32(y);

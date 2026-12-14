@@ -398,3 +398,40 @@ reject until they carry the attribute, and after the interpreter change,
 whose step functions must keep distinct addresses and tail calls under
 LTO: both need a look and a gate run of their own, and the session's time
 was up. `port/RULES.md` section 3 still says "no LTO", and still holds.
+
+## 17. Thin LTO for builds without assertions (second performance session)
+
+Decided by the main session on 2026-12-13; the owner had said "continue"
+to a list that named this merge.
+
+**Thin link-time optimisation is on by default where assertions are
+off, and off where they are on.** This replaces the last paragraph of
+entry 16 and the "no LTO in any profile" rule of `port/RULES.md`
+section 3, which is rewritten in the same commit. The Meson option
+`rostgres_lto` (`auto`, `enabled`, `disabled`) chooses; `auto` is thin
+LTO without cassert and none with it.
+
+Why it is safe now: the reason for the old rule was that LLVM merges
+identical functions across crates and Postgres compares function
+addresses. `port/tools/fn-address-check.py` runs after every link of
+`postgres` and fails the build unless each compared Rust function sits
+in a linker section of its own and shares its address with nothing; it
+finds the comparisons both in the source and in the machine code. It
+also checks that the expression interpreter's 197 step functions have
+distinct addresses and leave by a jump.
+
+Why not for cassert builds: an incremental build after touching one
+file takes 51 to 58 s with LTO against 24 s without, and the cassert
+build is the one porters and the gate rebuild all day.
+
+What that costs: **the gate tests a build without LTO, and the build
+people run has it.** Until the gate gets a second, LTO build, a
+performance session runs the regression replay, the behavior suite and
+the upstream tests against its non-cassert install before it reports.
+The check adds about 15 s to every link, cassert included.
+
+Measured: 1 to 2% fewer instructions and 2 to 4% fewer cycles on long
+statements, 3% fewer instructions on the short-statement script.
+
+**To change:** `-Drostgres_lto=disabled` per build directory, or set
+the option's default in `meson_options.txt`.

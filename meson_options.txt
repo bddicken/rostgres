@@ -40,6 +40,9 @@ option('pgport', type: 'integer', value: 5432,
 option('cassert', type: 'boolean', value: false,
   description: 'Enable assertion checks (for debugging)')
 
+option('rostgres_lto', type: 'feature', value: 'auto',
+  description: 'Thin link-time optimisation of the Rust (auto: only without cassert)')
+
 option('tap_tests', type: 'feature', value: 'auto',
   description: 'Enable TAP tests')
 

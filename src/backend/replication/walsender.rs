@@ -4222,6 +4222,8 @@ unsafe extern "C" fn XLogSendPhysical() {
 /*
  * Stream out logically decoded data.
  */
+/* its address is compared: a section of its own (port/RULES.md, section 3) */
+#[unsafe(link_section = pg_sys::fn_address_section!("xlsendlg"))]
 unsafe extern "C" fn XLogSendLogical() {
     pg_func!(XLogSendLogical);
     let record: *mut XLogRecord;

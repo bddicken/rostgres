@@ -81,12 +81,63 @@ behaviour is defined, including the ones that look like accidents.
   exported symbol's address too, under
   `#[allow(unpredictable_function_pointer_comparisons)]`. This is only right
   while that function has one address and shares it with no other: rustc marks
-  every function `unnamed_addr`, so its function-merging pass may give two
-  functions with identical bodies in ONE crate the same address, and with LTO
-  across crates. So: no LTO in any profile; and a function whose address the C
-  compares must not get a twin with the same body in its own crate (the port of
-  `btoid8fastcmp`, the same code as `ssup_datum_unsigned_cmp`, belongs to
-  another crate and must stay there).
+  every function `unnamed_addr`, so LLVM's function-merging pass may give two
+  functions with identical bodies the same address: in one module always, and
+  under LTO across crates once inlining has made two bodies the same (tried
+  with fat LTO: `btoid8fastcmp` became `ssup_datum_unsigned_cmp`, and
+  `btoid8sortsupport` then handed tuplesort the latter's address). Where the
+  twin is local, its symbol disappears and every use of it becomes a use of the
+  survivor. LLVM never merges two functions in different sections, so a Rust
+  function whose address is compared gets a section of its own, one line
+  directly above its `fn`:
+  `#[unsafe(link_section = pg_sys::fn_address_section!("tag"))]`, with a tag
+  of at most 9 characters that no other function has. That is all a porter
+  does. The C's own functions need nothing (clang neither marks them
+  `unnamed_addr` nor merges them).
+- `port/tools/fn-address-check.py` runs in the build once postgres is linked
+  and fails it until that holds. It finds the compared functions twice: in the
+  Rust source (`== Some(f)`, `!= Some(f as <fn type>)`,
+  `fn_addr_eq(p, f as <fn type>)`, `f as usize ==`, either way round), and in
+  postgres's machine code, whatever the source: a function's address put in a
+  register and carried, along any path of the function, to a comparison
+  (scalar or vector), in the Rust or in the C. So a comparison of two pointers
+  that inlining has made a comparison with a constant counts too
+  (`UnregisterExprContextCallback` inlined into `fmgr_sql` compares with
+  `ShutdownSQLFunction`): every such function the Rust defines must be in its
+  section in the Rust library, alone, and no other symbol in postgres may have
+  its address. Where two functions are compared with each other, one of them
+  in its section is enough. Its error message names the function and where it
+  is compared; add the attribute it asks for. A comparison the check cannot see
+  is a lookup keyed by an address (the interpreter's, below); do not add one
+  without a check of its own.
+- The expression interpreter keeps a step function's address in each step and
+  maps it back to the opcode through a table keyed by address
+  (`ExecEvalStepOp`), and each step ends by jumping to the next one. The same
+  check reads `DISPATCH_TABLE` and `EEO_FUSIONS` from the source and fails the
+  build unless every entry has its own function and address in postgres (only
+  opcodes that share a label in the C, written as one `CASE_A_OR_B_OR_C`
+  helper, may share one), none is a thunk to another, and no step function
+  has a path from a call to a return through nothing but its epilogue (a
+  dispatch that did not become a jump). Cassert builds also check the stack
+  depth at every dispatch (`EEO_CHECK_STACK`). A step function that would
+  share its body with another needs an attribute to tell them apart (see the
+  `PERF:` notes in `execExprInterp.rs`), not a section: Mach-O allows 255
+  sections in all.
+- The Rust of a build without cassert is built with thin LTO (`Cargo.toml`;
+  Meson's option `rostgres_lto`, `auto` by default, which means without
+  cassert only; `-Drostgres_lto=enabled` gives a cassert build LTO too, and
+  the check above holds there as well): each static library is optimized as a
+  whole, across its crates, so a function's body may end up inlined into a
+  caller in another crate. A cassert build goes without by default because LTO
+  makes an incremental build after a change to one file more than twice as
+  slow. LTO is among the Rust crates
+  only; the C and the Rust are never optimized together (no linker-plugin
+  LTO). Where a frame size matters (section 7, `PG_TRY`; `#[inline(never)]` and
+  `#[inline(always)]` put where the stack depth at which a check fires had to
+  be the C's), the attribute holds across crates as it does within one. Not
+  fat LTO: it makes the backend's library one object, and
+  `port/tools/shared-c-check.py` needs to see each crate's objects (its check
+  4 fails the build when it cannot).
 - fmgr entry points are found by OID or by name, never by address, so SQL
   functions with identical bodies (`int8inc_any` and `int8inc_float8_float8`;
   `pg_copy_logical_replication_slot_a`, `_b` and `_c`) may share an address

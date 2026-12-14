@@ -2060,6 +2060,7 @@ unsafe extern "C" fn sql_exec_error_callback(arg: *mut c_void) {
  * error abort, but we don't need it because transaction abort will take care
  * of releasing executor resources.
  */
+#[unsafe(link_section = pg_sys::fn_address_section!("sqlfshut"))]
 unsafe extern "C" fn ShutdownSQLFunction(arg: Datum) {
     let fcache: SQLFunctionCachePtr = DatumGetPointer(arg) as SQLFunctionCachePtr;
     let mut es: *mut execution_state;

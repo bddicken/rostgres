@@ -3164,6 +3164,12 @@ unsafe fn hashagg_spill_init(
     }
 }
 
+/* PERF: the largest hash value and tuple hashagg_spill_tuple writes in one call */
+const HASHAGG_SPILL_COMBINED_MAX: usize = 256;
+
+/* PERF: the most columns hashagg_spill_tuple forms a tuple of without a slot */
+const HASHAGG_SPILL_NATTS_MAX: usize = 64;
+
 /*
  * hashagg_spill_tuple
  *
@@ -3187,7 +3193,51 @@ unsafe fn hashagg_spill_tuple(
     Assert!(!(*spill).partitions.is_null());
 
     /* spill only attributes that we actually need */
-    if !(*aggstate).all_cols_needed {
+    if !(*aggstate).all_cols_needed
+        && (*(*(*aggstate).hash_spill_wslot).tts_tupleDescriptor).natts as usize
+            <= HASHAGG_SPILL_NATTS_MAX
+    {
+        /*
+         * PERF: 19.0 copies the needed columns' values and NULL flags into
+         * hash_spill_wslot, a virtual slot, marks the other columns NULL and
+         * forms the tuple with ExecFetchSlotMinimalTuple, which for a
+         * virtual slot is heap_form_minimal_tuple(descriptor, tts_values,
+         * tts_isnull, 0) in the current memory context, to be freed.  Here
+         * the same call is made with the input slot's values and a NULL
+         * array built the same way on the stack: heap_form_minimal_tuple
+         * reads no value whose flag is NULL, so the tuple is the same.  The
+         * write slot is only ever used by this function, which clears it
+         * before use, so leaving it untouched changes nothing.
+         */
+        let desc: TupleDesc = (*(*aggstate).hash_spill_wslot).tts_tupleDescriptor;
+        let natts: usize = (*desc).natts as usize;
+        let colnos: *const Bitmapset = (*aggstate).colnos_needed;
+        let mut nulls: core::mem::MaybeUninit<[bool; HASHAGG_SPILL_NATTS_MAX]> =
+            core::mem::MaybeUninit::uninit();
+        let isnull: *mut bool = nulls.as_mut_ptr() as *mut bool;
+
+        slot_getsomeattrs(inputslot, (*aggstate).max_colno_needed);
+        let mut i: usize = 0;
+        while i < natts {
+            /* bms_is_member(i + 1, colnos), i + 1 being positive */
+            let x: usize = i + 1;
+            let wordnum: usize = x / BITS_PER_BITMAPWORD as usize;
+            let needed: bool = !colnos.is_null()
+                && wordnum < (*colnos).nwords as usize
+                && (*((&raw const (*colnos).words) as *const bitmapword).add(wordnum)
+                    & ((1 as bitmapword) << (x % BITS_PER_BITMAPWORD as usize)))
+                    != 0;
+
+            *isnull.add(i) = if needed {
+                *(*inputslot).tts_isnull.add(i)
+            } else {
+                true
+            };
+            i += 1;
+        }
+        tuple = heap_form_minimal_tuple(desc, (*inputslot).tts_values, isnull, 0);
+        shouldFree = true;
+    } else if !(*aggstate).all_cols_needed {
         spillslot = (*aggstate).hash_spill_wslot;
         slot_getsomeattrs(inputslot, (*aggstate).max_colno_needed);
         ExecClearTuple(spillslot);
@@ -3204,11 +3254,11 @@ unsafe fn hashagg_spill_tuple(
             i += 1;
         }
         ExecStoreVirtualTuple(spillslot);
+        tuple = ExecFetchSlotMinimalTuple(spillslot, &raw mut shouldFree);
     } else {
         spillslot = inputslot;
+        tuple = ExecFetchSlotMinimalTuple(spillslot, &raw mut shouldFree);
     }
-
-    tuple = ExecFetchSlotMinimalTuple(spillslot, &raw mut shouldFree);
 
     if (*spill).shift < 32 {
         /* computed in uint32, converted to int */
@@ -3232,11 +3282,32 @@ unsafe fn hashagg_spill_tuple(
 
     tape = *(*spill).partitions.offset(partition as isize);
 
-    LogicalTapeWrite(tape, &raw const hash as *const c_void, size_of::<uint32>());
+    /*
+     * PERF: 19.0 writes the hash value and the tuple with two
+     * LogicalTapeWrite calls.  The tape is a byte stream, so a small tuple is
+     * copied after the hash value into a buffer on the stack and the two are
+     * written with one call: the same bytes in the same order.
+     */
+    if ((*tuple).t_len as usize) <= HASHAGG_SPILL_COMBINED_MAX - size_of::<uint32>() {
+        /* only the bytes written here are read */
+        let mut buf: core::mem::MaybeUninit<[u64; HASHAGG_SPILL_COMBINED_MAX / 8]> =
+            core::mem::MaybeUninit::uninit();
+        let p: *mut c_char = buf.as_mut_ptr() as *mut c_char;
+        let len: usize = (*tuple).t_len as usize;
+
+        (p as *mut uint32).write_unaligned(hash);
+        memcpy(
+            p.add(size_of::<uint32>()) as *mut c_void,
+            tuple as *const c_void,
+            len,
+        );
+        LogicalTapeWrite(tape, p as *const c_void, size_of::<uint32>() + len);
+    } else {
+        LogicalTapeWrite(tape, &raw const hash as *const c_void, size_of::<uint32>());
+        LogicalTapeWrite(tape, tuple as *const c_void, (*tuple).t_len as usize);
+    }
     /* computed in size_t, converted to int */
     total_written = (total_written as usize).wrapping_add(size_of::<uint32>()) as c_int;
-
-    LogicalTapeWrite(tape, tuple as *const c_void, (*tuple).t_len as usize);
     /* computed in uint32, converted to int */
     total_written = (total_written as uint32).wrapping_add((*tuple).t_len) as c_int;
 
@@ -3280,17 +3351,27 @@ unsafe fn hashagg_batch_read(batch: *mut HashAggBatch, hashp: *mut uint32) -> Mi
     pg_func!(hashagg_batch_read);
     let tape: *mut LogicalTape = (*batch).input_tape;
     let tuple: MinimalTuple;
-    /* uninitialized in the C; filled in by LogicalTapeRead */
-    let mut t_len: uint32 = 0;
+    let t_len: uint32;
     let mut nread: usize;
-    /* uninitialized in the C; filled in by LogicalTapeRead */
-    let mut hash: uint32 = 0;
+    let hash: uint32;
 
-    nread = LogicalTapeRead(tape, &raw mut hash as *mut c_void, size_of::<uint32>());
+    /*
+     * PERF: 19.0 reads the hash value and t_len with two LogicalTapeRead
+     * calls of four bytes.  The tape is a byte stream, so one read of eight
+     * bytes returns the same bytes; a short read gives the error 19.0's
+     * first or second read would give (the second read starts where the
+     * first ended, so it reads what this read got beyond four bytes).
+     */
+    let mut head: [uint32; 2] = [0; 2];
+    nread = LogicalTapeRead(
+        tape,
+        head.as_mut_ptr() as *mut c_void,
+        2 * size_of::<uint32>(),
+    );
     if nread == 0 {
         return null_mut();
     }
-    if nread != size_of::<uint32>() {
+    if nread < size_of::<uint32>() {
         ereport!(
             ERROR,
             errcode_for_file_access(),
@@ -3302,11 +3383,13 @@ unsafe fn hashagg_batch_read(batch: *mut HashAggBatch, hashp: *mut uint32) -> Mi
             )
         );
     }
+    hash = head[0];
     if !hashp.is_null() {
         *hashp = hash;
     }
 
-    nread = LogicalTapeRead(tape, &raw mut t_len as *mut c_void, size_of::<uint32>());
+    t_len = head[1];
+    nread -= size_of::<uint32>();
     if nread != size_of::<uint32>() {
         ereport!(
             ERROR,

@@ -213,6 +213,26 @@ pub unsafe extern "C" fn hash_bytes(mut k: *const c_uchar, keylen: c_int) -> uin
         /* Code path for aligned source data */
         let mut ka: *const uint32 = k as *const uint32;
 
+        /*
+         * PERF: aligned keys of 20 and 16 bytes (buffer tags, local lock
+         * tags, lock tags) go straight through: the one round of the loop
+         * below, then its arm for the 8 or 4 bytes left, which add whole
+         * words on either byte order.  The same operations in the same
+         * order, without the loop test and the jump on len.
+         */
+        if len == 20 || len == 16 {
+            a = a.wrapping_add(*ka.add(0));
+            b = b.wrapping_add(*ka.add(1));
+            c = c.wrapping_add(*ka.add(2));
+            mix(&mut a, &mut b, &mut c);
+            if len == 20 {
+                b = b.wrapping_add(*ka.add(4));
+            }
+            a = a.wrapping_add(*ka.add(3));
+            final_(&mut a, &mut b, &mut c);
+            return c;
+        }
+
         /* handle most of the key */
         while len >= 12 {
             a = a.wrapping_add(*ka.add(0));

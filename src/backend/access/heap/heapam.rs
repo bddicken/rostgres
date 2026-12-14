@@ -1740,10 +1740,37 @@ pub unsafe extern "C" fn heap_getnextslot(
 
     /* Note: no locking manipulations needed */
 
+    /*
+     * PERF: the next visible tuple of the current page, with nothing else
+     * to do than below: that path sets a non-NULL t_data, so the test for
+     * the end of the scan would pass.  The rest, 19.0's code, is out of line
+     * in heap_getnextslot_other(), so that this path saves only the
+     * registers its one call needs.
+     */
+    if ((*sscan).rs_flags & SO_ALLOW_PAGEMODE as uint32) != 0
+        && heapgettup_pagemode_next_on_page(scan, direction, (*sscan).rs_key)
+    {
+        Assert!(!(*scan).rs_ctup.t_data.is_null());
+
+        pgstat_count_heap_getnext((*scan).rs_base.rs_rd);
+
+        ExecStoreBufferHeapTuple(&raw mut (*scan).rs_ctup, slot, (*scan).rs_cbuf);
+        return true;
+    }
+    heap_getnextslot_other(sscan, direction, slot)
+}
+
+/* PERF: the cases of heap_getnextslot other than its first; see there */
+#[inline(never)]
+unsafe extern "C" fn heap_getnextslot_other(
+    sscan: TableScanDesc,
+    direction: ScanDirection,
+    slot: *mut TupleTableSlot,
+) -> bool {
+    let scan: HeapScanDesc = sscan as HeapScanDesc;
+
     if ((*sscan).rs_flags & SO_ALLOW_PAGEMODE as uint32) != 0 {
-        if !heapgettup_pagemode_next_on_page(scan, direction, (*sscan).rs_key) {
-            heapgettup_pagemode(scan, direction, (*sscan).rs_nkeys, (*sscan).rs_key);
-        }
+        heapgettup_pagemode(scan, direction, (*sscan).rs_nkeys, (*sscan).rs_key);
     } else {
         heapgettup(scan, direction, (*sscan).rs_nkeys, (*sscan).rs_key);
     }

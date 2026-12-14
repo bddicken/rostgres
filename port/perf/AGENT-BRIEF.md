@@ -35,9 +35,13 @@ faster than pristine 19.0** (`$A` below), not merely equal to it.
 6. Do not edit `.oracle/`. Do not commit, do not push, do not touch other
    worktrees or the main checkout. Do not run `port/tools/gate.sh` or the
    whole `meson test`: the orchestrator does that after merging.
-7. Stay on your target. If you find a promising optimisation elsewhere,
+7. Do not add code that compares function addresses (`fn_addr == some_fn
+   as ...`) without saying so in the report under RISKS: link-time
+   optimisation may merge identical functions, and each compared function
+   then needs a section of its own.
+8. Stay on your target. If you find a promising optimisation elsewhere,
    report it instead of doing it: another agent may be in that file.
-8. Be honest in the report. A change that does not measure faster is
+9. Be honest in the report. A change that does not measure faster is
    reverted and reported as "tried, no gain".
 
 ## Set-up (about 3 minutes)
@@ -45,12 +49,17 @@ faster than pristine 19.0** (`$A` below), not merely equal to it.
 ```sh
 W=$PWD            # your worktree
 A=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oracle-install     # pristine 19.0, no cassert: the reference
-B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oxigres-install   # Rostgres before your change, no cassert
+B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b2-install        # Rostgres before your change (59465e9041), no cassert
 port/tools/pg-configure.sh . build-perf "$W/build-perf/install" -Dcassert=false -Dinjection_points=false
-ninja -C build-perf install        # rebuild with the same command after each change
+ninja -j 3 -C build-perf install   # rebuild with the same command after each change
 ```
 
+The machine has 8 cores and is shared with three other agents and at times
+a Linux container: keep to `-j 3`, and do not leave servers running.
+
 `A` and `B0` are shared and read-only: never rebuild or reconfigure them.
+`RESULTS.md` says what earlier sessions already changed and measured, and
+what their agents saw and left undone; read it before choosing what to do.
 `build-perf/` is in `.gitignore`; still check that nothing of it is
 in the tree you hand back (`git status` before `git write-tree`).
 

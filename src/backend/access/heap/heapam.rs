@@ -9834,6 +9834,62 @@ unsafe fn index_delete_sort(delstate: *mut TM_IndexDeleteOp) {
     let ndeltids: c_int = (*delstate).ndeltids;
 
     /*
+     * PERF: 19.0 sorts with the shellsort below, comparing by block number
+     * and then by offset number (index_delete_sort_cmp(), which asserts
+     * that no two TIDs are equal).  Here each 8-byte entry is rewritten in
+     * place as one integer whose order is that one: block number, then
+     * offset number (and then the id, which never decides since the TIDs
+     * differ), the integers are sorted with core's unstable sort, and the
+     * entries are written back.  With distinct keys there is exactly one
+     * sorted order, so the array ends up as 19.0 leaves it.  The array is
+     * palloc'd, so 8-aligned; were it not, the shellsort runs.
+     */
+    if ndeltids > 1 && (deltids as usize).is_multiple_of(align_of::<u64>()) {
+        let keys: *mut u64 = deltids as *mut u64;
+        let n: usize = ndeltids as usize;
+        let mut i: usize;
+
+        i = 0;
+        while i < n {
+            let d: TM_IndexDelete = *deltids.add(i);
+
+            *keys.add(i) = ((ItemPointerGetBlockNumber(&raw const d.tid) as u64) << 32)
+                | ((ItemPointerGetOffsetNumber(&raw const d.tid) as u64) << 16)
+                | (d.id as u16 as u64);
+            i += 1;
+        }
+        core::slice::from_raw_parts_mut(keys, n).sort_unstable();
+        i = 0;
+        while i < n {
+            let k: u64 = *keys.add(i);
+            let mut d: TM_IndexDelete = zeroed();
+
+            ItemPointerSet(
+                &raw mut d.tid,
+                (k >> 32) as BlockNumber,
+                (k >> 16) as OffsetNumber,
+            );
+            d.id = k as u16 as int16;
+            *deltids.add(i) = d;
+            i += 1;
+        }
+        Assert!({
+            let mut sorted = true;
+            let mut j: c_int = 1;
+            while j < ndeltids {
+                if index_delete_sort_cmp(deltids.add((j - 1) as usize), deltids.add(j as usize))
+                    >= 0
+                {
+                    sorted = false;
+                }
+                j += 1;
+            }
+            sorted
+        });
+        return;
+    }
+
+    /*
      * Shellsort gap sequence (taken from Sedgewick-Incerpi paper).
      *
      * This implementation is fast with array sizes up to ~4500.  This covers
@@ -10604,6 +10660,12 @@ unsafe fn log_heap_new_cid(relation: Relation, tup: HeapTuple) -> XLogRecPtr {
  * *copy is set to true if the returned tuple is a modified copy rather than
  * the same tuple that was passed in.
  */
+/*
+ * PERF: never inlined, so that heap_delete()'s frame does not carry this
+ * function's arrays of MaxHeapAttributeNumber entries (14 kB) on the path
+ * that does not call it.
+ */
+#[inline(never)]
 unsafe fn ExtractReplicaIdentity(
     relation: Relation,
     mut tp: HeapTuple,

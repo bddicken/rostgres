@@ -44,6 +44,13 @@ pg_check_decl!(heap_fetch_toast_slice(_, _, _, _, _, _));
  *	Cascaded delete toast-entries on DELETE
  * ----------
  */
+/*
+ * PERF: not inlined into heap_delete(), whose frame would otherwise carry this
+ * function's two arrays of MaxHeapAttributeNumber entries (14 kB) and touch
+ * them at every call to probe the stack; the C compiles the two in separate
+ * files.
+ */
+#[inline(never)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn heap_toast_delete(rel: Relation, oldtup: HeapTuple, is_speculative: bool) {
     let tupleDesc: TupleDesc;

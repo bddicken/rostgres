@@ -356,3 +356,45 @@ the image does not have. The porter ran it (142 subtests) in an image of
 its own, on its tree, before the bindings change of decision 10 was
 merged; the merged tree's GSSAPI files were compiled and linked by the
 Linux check, not run.
+
+## 16. Performance work: where it lives, and what it may change
+
+On 2026-12-13 the owner asked for a session of performance work: sub-agents
+on Claude Opus 5.5 at high effort, the main session orchestrating, the
+benchmarks rerun between batches (`port/perf/README.md`, `RESULTS.md`).
+Decided along the way:
+
+**A branch of its own.** The work is on `perf`, cut from `phase-a` at
+`7130ff8494`; `phase-a` and `main` were not moved. The optimised code is
+no longer the C statement for statement, which is the property every
+earlier commit has, so the owner should look before it becomes `main`.
+**To change:** `git checkout phase-a && git merge --ff-only perf`, then
+push as `port/INSTRUCTIONS.md` section 2 says.
+
+**What an optimisation may change.** Nothing a client, a data directory
+or a replica can see (`port/perf/AGENT-BRIEF.md`, "Hard rules"). It may
+change how much memory a statement allocates on the way (several
+changes allocate less), and how much stack a level of recursion costs.
+
+**The context of `select infinite_recurse()` is no longer compared.** The
+threaded expression interpreter uses less stack per level than 19.0, the
+recursion gets deeper before `stack depth limit exceeded`, and the error
+carries more context lines. `compat/EXEMPTIONS.md` already exempts that
+depth and says to mask the message rather than tune frames;
+`pg_regress_infinite_recurse.1.be:26` is now in `compat/regress.volatile`.
+The file can only name a whole message, so the replay no longer compares
+that error at all; the upstream regression test still checks that it is
+raised. **To change:** remove the line, and pad the frames of the step
+functions until the depth is 19.0's again.
+
+**Thin LTO was measured and not merged.** The sub-agent's tree is the
+branch `perf-lto-candidate` (on `a76e1baf8c`): `lto = "thin"` for both
+Cargo profiles, each function whose address is compared in a linker
+section of its own, and a build-time check
+(`port/tools/fn-address-check.py`). It measured 2% fewer instructions and
+2 to 4% fewer cycles. Not merged, because it arrived after the sort
+change, which adds function-address comparisons the new check would
+reject until they carry the attribute, and after the interpreter change,
+whose step functions must keep distinct addresses and tail calls under
+LTO: both need a look and a gate run of their own, and the session's time
+was up. `port/RULES.md` section 3 still says "no LTO", and still holds.

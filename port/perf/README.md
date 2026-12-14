@@ -30,7 +30,7 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 
 | Tool | What it measures |
 |---|---|
-| `sqlbench.py` | 64 single statements and 2 scripts of short statements on both servers, in turn, alternating; medians of server-side time and B relative to A. About 3 minutes. `--only REGEX` selects workloads. |
+| `sqlbench.py` | 77 single statements and 2 scripts of short statements on both servers, in turn, alternating; medians of server-side time and B relative to A. About 3 minutes. `--only REGEX` selects workloads. |
 | `pgbench.sh` | pgbench select-only and TPC-B-like, scale 20, 4 clients, on both servers in turn. |
 | `profile.py` | samples the backend while it runs one sqlbench workload in a loop (macOS `sample`); prints the functions with the most self time. |
 | `single.sh` | runs SQL in a single-user backend under `/usr/bin/time -l`: instructions retired, cycles, peak memory. Use it while the machine is busy, when wall-clock times are noise. |

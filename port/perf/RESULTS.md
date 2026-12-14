@@ -1,5 +1,9 @@
 # Performance work, session of 2026-12-13
 
+This is the write-up of the first session only. The work went on the same
+night; `CHECKPOINTS.md` has every later state, what each gained, and what
+is open now.
+
 What was changed, what it measured, and what is left. The tools are described
 in `README.md`; the raw result files are in `results/`.
 

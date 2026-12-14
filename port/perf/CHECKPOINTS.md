@@ -22,7 +22,11 @@ How to read the numbers:
   checkpoint 4 on the sweep has 68 workloads (two sort workloads were
   added), which puts checkpoint 3 at 0.775 on that scale.
 - The time column is always over the 66 workloads that existed at
-  checkpoint 1, so that it can be compared down the column.
+  checkpoint 1, so that it can be compared down the column. Checkpoint 7
+  added 11 regex workloads; over all 79 the time is 0.759 at checkpoint
+  6, 0.648 at 7 and 0.626 at 8, and instructions 0.764, 0.651 and 0.633.
+  For 7 and 8 the instructions column is over the 68 workloads of
+  checkpoint 6, which is at 0.735 on that scale.
 - **Checks**: the gate (`port/tools/gate.sh`: regression replay against C
   19.0 at wire level, behavior suite, all upstream tests, on a build with
   assertions), the Linux check (`port/docker/test.sh`, arm64; "passes"
@@ -39,6 +43,8 @@ How to read the numbers:
 | 4 | `perf-cp4` | 490b809032 | 0.758 | -2.2% | 0.739 | 1.03 / 1.01 |
 | 5 | `perf-cp5` | 121a25c0cd | 0.755 | -0.4% | 0.736 | 1.03 / 1.03 |
 | 6 | `perf-cp6` | 9a48eefd70 | 0.733 | -2.5% | 0.728 | 1.05 / 1.03 |
+| 7 | `perf-cp7` | e042ec5d95 | 0.692 | -5.8% | 0.686 | 1.06 / 1.03 |
+| 8 | `perf-cp8` | bb79f615c8 | 0.690 | -0.2% | 0.677 | 1.06 / 1.04 |
 
 ## Checkpoint 0: before the performance work
 
@@ -231,3 +237,134 @@ recursive CTE 0.74 to 0.69 (-7%), index-only scan 0.87 to 0.82 (-6%).
 - Checks: gate passed on 9a48eefd70. On the LTO build: replay identical,
   behavior suite 159 of 159, upstream tests 355 passed, 0 failed. Linux
   check passed on 9a48eefd70.
+
+## Checkpoint 7: index probes, regex, tuple deform again, numeric and arrays, statement overhead (05:13)
+
+| Commit | Change |
+|---|---|
+| 6e29d88725 | B-tree: an inline check for a scan whose only key is `IS NOT NULL` |
+| bea732a378 | eleven regex workloads, and `regex-diff.py` |
+| 7c881cf330 | `pg_utf2wchar_with_len`: a run of ASCII bytes at once |
+| 1e9975a8f5 | regex: the DFAs of a compiled regex kept between executions |
+| 740872fa42 | DECISIONS entry 18: what the kept DFAs cost in memory |
+| 99bbc556f2 | `GetMemoryChunkSpace` from the chunk header |
+| 0987e1d6ea | numeric: a short argument copied with two loads and stores |
+| 6dccee5feb | tuple deform: the no-NULL path for every attribute |
+| e996a6b3b9 | `heap_form_minimal_tuple`: a path for one by-value column |
+| 919fb48cb6 | numeric: inline small copies, digits to text by pairs |
+| 60ff0b5c7f | `string_to_array` builds the result array directly |
+| ffd95bda45 | tuple hash table: one text key hashed and compared directly |
+| 1ca7563b08 | `socket_putmessage`: one copy when the message fits |
+| 85f4a9e02f | portals: the unnamed portal remembered; no commit scan of an empty table |
+| e042ec5d95 | `check_log_duration`, `AtEOXact_GUC`: early return without a frame |
+
+- Instructions 0.735 to 0.692 (-5.8%) on the 68 workloads of checkpoint 6;
+  time 0.726 to 0.686 (-5.5%) on the 66 of checkpoint 1, in one run on an
+  idle machine. The largest step since the first session.
+- Largest in time, relative to C, before to after: text regex 0.99 to 0.33
+  (-66%; the last workload that was level with C), the new regex workloads
+  0.92..1.03 to 0.27..0.83, array ops 0.81 to 0.44 (-46%), numeric to text
+  0.85 to 0.73 (-14%), recursive CTE 0.65 to 0.57 (-12%), numeric compare
+  filter 0.77 to 0.69 (-10%); in instructions also hash aggregate text key
+  0.87 to 0.69 (-20%), generate_series 0.70 to 0.62 (-11%), numeric
+  add/sub, arithmetic, sum/avg, max -8 to -10%.
+- Short statements, instructions of one backend relative to C (`oltp.sh`):
+  12k short selects 0.846 to 0.723 (-15%: the planner's endpoint probe,
+  83.7k instructions in C, now 32.3k), pgbench select-only prepared 0.816
+  to 0.781 (-4.4%), TPC-B prepared 0.861 to 0.844 (-2.0%), select-only
+  simple 0.857 to 0.848, catalog script 0.880 to 0.871.
+- pgbench throughput 1.05 / 1.04 to 1.06 / 1.03 in the same run: level.
+- `numeric mixed int` takes 8% fewer instructions and 2% more time than
+  at checkpoint 6 (0.92 to 0.94 of C); its agent saw the same and did not
+  find the cause. `merge join`, `sort ints`, `index only scan` read 2 to
+  3% slower in this run on code that did not change: noise.
+- A compiled regex now keeps its DFAs: up to 128 kB more memory per
+  cached pattern in a backend that runs regexes (DECISIONS entry 18).
+- Checks: gate passed on e042ec5d95. On the LTO build: replay identical,
+  behavior suite 159 of 159, upstream tests 355 passed, 0 failed. The
+  Linux check ran on 8e6e97be1a, three commits later, and passed.
+
+## Checkpoint 8: text copies, the remaining regex DFAs, expression set-up (05:48)
+
+| Commit | Change |
+|---|---|
+| 87d57ef24c | text conversion: small strings copied inline, the detoast test inline |
+| 17865ab9fa | `pg_strtoint32_safe`, `pg_strtoint64_safe`: a frameless path for plain decimal input |
+| 8e6e97be1a | regex: the sub-match, back-reference and lookaround DFAs kept too |
+| bb79f615c8 | expression set-up: a fused sequence chosen without walking the big table |
+
+- Instructions 0.692 to 0.690 (-0.2%) on the 68 workloads, 0.651 to 0.633
+  (-2.8%) on all 79; time 0.686 to 0.677 (-1.3%) on the 66, 0.648 to 0.626
+  (-3.4%) on all 79.
+- Largest in time, relative to C, before to after: regexp_replace with a
+  group 0.62 to 0.32 (-49%), regexp_match with groups 0.66 to 0.35 (-47%),
+  back-reference 0.72 to 0.48 (-33%), lookahead 0.83 to 0.69 (-17%), int
+  to text and back 0.78 to 0.71 (-9%), text upper/concat/length 0.37 to
+  0.34 (-7%). (`create index int` 0.96 to 0.71 and `update 10%` 0.82 to
+  0.77 are the disk, not these commits.)
+- Short statements: unchanged in instructions (select-only prepared 0.779
+  to 0.772 of C). The expression set-up change removes cache misses, not
+  instructions; pgbench TPC-B 1.03 to 1.04, select-only level at 1.06.
+- A fourth agent built an integer path for add, subtract and multiply of
+  small numerics, proved it exact on 8.8 million operand pairs, measured
+  no gain, and handed back nothing: for short numerics the cost is in
+  argument handling, `make_result` and allocation, not in the digit loops.
+- At this checkpoint no workload takes more than 0.94 of C's time
+  (`numeric mixed int` 0.92 in this run; the catalog and DDL script 0.90,
+  `create index text` 0.89, `text to numeric` 0.86); 20 of the 79 take
+  less than half.
+- Checks: gate passed on bb79f615c8. On the LTO build: replay identical,
+  behavior suite 159 of 159, upstream tests 355 passed, 0 failed. Linux
+  check passed on bb79f615c8.
+
+## Where it stands, and what is open
+
+Against C PostgreSQL 19.0 on this machine, checkpoint 8 takes 0.68 of the
+time on the original 66 workloads (0.63 on all 79), a backend serving
+pgbench's prepared select retires 0.77 of the instructions, and pgbench at
+4 clients runs at 1.06 (select-only) and 1.04 (TPC-B) of the throughput.
+
+Open, in the order they matter:
+
+- **x86-64 has been compiled and partly emulated, never run.** The byte
+  scans were run as x86-64 under qemu and the interpreter's jumps checked in
+  the compiled code (checkpoint 3), for the first session's changes only.
+  The later vector code (private refcount search, fast-path lock groups)
+  was checked by its agent on a small extract; the B-tree prefetch and the
+  rest have x86-64 branches that have only been type-checked or not built at
+  all. Run `port/docker/test.sh` on an x86-64 host, and `port/perf/x86-check.sh`.
+- **The gate tests a build without LTO; the build people run has LTO.** Each
+  checkpoint ran the replay, the behavior suite and the upstream tests on
+  the LTO build by hand (`DECISIONS.md` entry 17). The gate should do it.
+  On Linux, LTO has been built and tested once, by its agent.
+- **Catalog-cache memos** (73cc599424, 534c346517): the riskiest kind of
+  change made here. Two behavior tests fail if an invalidation is missed;
+  they cover the catalogs the memos copy, not every way those catalogs can
+  change.
+- **The profile-guided build** is an option, off by default, never built on
+  Linux; it measured 0.935 of the LTO build's time at checkpoint 4 and has
+  not been measured since.
+- `port/perf/x86-check/tailcalls.py` cannot read an `.rlib` built with
+  thin LTO; `fn-address-check.py` checks the same property on the linked
+  binary.
+- Clippy has never been run on Linux; two warnings are known there
+  (`src/pg_sys/libc.rs:1159`, `src/backend/port/sysv_shmem.rs:661`).
+- pgbench throughput moved 5% while the backend's own instructions for
+  the same statements fell 23%. To learn whether more backend work can
+  show, measure with more clients than cores and over TCP, and profile
+  the whole system rather than one backend.
+
+Not done, from the agents' notes, largest first by their estimates:
+
+- Lookahead regexes: memoise the plain-arc part of `miss()` (20 to 30%).
+- `CoerceViaIO` in the interpreter calling input and output functions
+  directly (8% of "int to text and back").
+- A prefetch of the next tuple in the sequential scan (the seqscan's
+  deform is bound by memory, not instructions).
+- Numeric: a result encoder that writes the short-header value directly,
+  and a decoder that reads the argument in place.
+- Parallel hash join and the top-N sort still use the generic paths.
+- A three-step key for fused sequences; a memo for `pg_class_aclmask`;
+  the 14 kB `BTScanOpaqueData` allocated per index scan;
+  `read_stream_begin` for one-block scans; `pgstat_count_io_op` per
+  buffer hit; `PgAioResult` bit-fields read as one word.

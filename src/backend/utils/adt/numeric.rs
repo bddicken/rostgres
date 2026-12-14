@@ -1105,6 +1105,326 @@ fn scratch_buf_owner(res_buf: *mut NumericDigit, sbuf: *mut NumericDigit) -> *mu
 }
 
 /*
+ * PERF: small-operand fast path for numeric_add(), numeric_sub() and
+ * numeric_mul().
+ *
+ * 19.0 detoasts both arguments (a palloc'd copy of each short-header
+ * datum), unpacks them into NumericVars, computes the result digits in a
+ * palloc'd buffer (add_abs/sub_abs/mul_var_short), strips leading and
+ * trailing zeroes and copies the digits into a palloc'd result
+ * (make_result_safe), then frees the scratch allocations.  The result
+ * datum depends only on the exact value of the sum, difference or product
+ * and on its dscale:
+ *
+ *  - add_var()/sub_var() compute the exact sum or difference (no
+ *    rounding), with dscale = Max(dscale1, dscale2);
+ *  - numeric_mul_safe() hands every pair whose shorter operand has 1 to 6
+ *    digits to mul_var_short(), which computes the exact product with
+ *    dscale = dscale1 + dscale2; a zero operand gives zero_var() with the
+ *    same dscale; round_var() runs only if that dscale exceeds
+ *    NUMERIC_DSCALE_MAX, which this path leaves to the slow path;
+ *  - strip_var()/make_result_safe() remove leading and trailing zero
+ *    digits, and a zero result gets weight 0 and the positive sign;
+ *  - make_result_safe() chooses the short header exactly when
+ *    NUMERIC_CAN_BE_SHORT(dscale, weight), and allocates
+ *    header + 2 * ndigits bytes in CurrentMemoryContext.
+ *
+ * So for finite operands of at most four base-NBASE digits and small
+ * weights, the value is computed here exactly in 64-bit integers (any
+ * overflow falls back to the general code), and the result datum is built
+ * byte for byte as make_result_safe() builds it, in one allocation of the
+ * same size in the same context.  The arguments are read in place from
+ * their short- or 4-byte-header form; compressed, external and special
+ * (NaN, +/-Inf) values, and digits outside 0..NBASE-1, take the general
+ * path, which still produces every error and every other result.
+ */
+struct SmallNumeric {
+    neg: bool,
+    dscale: c_int,
+    /* value = mag * NBASE^exp */
+    mag: u64,
+    exp: c_int,
+}
+
+const SMALL_POW_NBASE: [u64; 5] = [1, 10000, 100000000, 1000000000000, 10000000000000000];
+
+/*
+ * PERF: the fields of a finite numeric argument, read in place from its
+ * short- or 4-byte-header form, as NUMERIC_SIGN(), NUMERIC_WEIGHT(),
+ * NUMERIC_DSCALE(), NUMERIC_DIGITS() and NUMERIC_NDIGITS() give them after
+ * PG_GETARG_NUMERIC().  The digits may be unaligned.  False for a
+ * compressed or external datum and for NaN and the infinities.
+ */
+struct NumericView {
+    digits: *const u8,
+    ndigits: usize,
+    weight: c_int,
+    dscale: c_int,
+    neg: bool,
+}
+
+#[inline(always)]
+unsafe fn numeric_view(d: Datum, out: &mut NumericView) -> bool {
+    use core::ptr::read_unaligned as rd;
+    let p: *const u8 = DatumGetPointer(d) as *const u8;
+    let data: *const u8;
+    let size: usize;
+
+    if VARATT_IS_4B_U(p) {
+        data = p.add(VARHDRSZ as usize);
+        size = (VARSIZE_4B(p) as usize).wrapping_sub(VARHDRSZ as usize);
+    } else if VARATT_IS_1B(p) && !VARATT_IS_1B_E(p) {
+        data = p.add(VARHDRSZ_SHORT);
+        size = (VARSIZE_1B(p) as usize).wrapping_sub(VARHDRSZ_SHORT);
+    } else {
+        return false;
+    }
+    if size < 2 || size > 0x3FFF_FFFF {
+        return false;
+    }
+    let h: c_int = rd(data as *const uint16) as c_int;
+    if (h & NUMERIC_SIGN_MASK) == NUMERIC_SHORT {
+        out.digits = data.add(2);
+        out.ndigits = (size - 2) / 2;
+        out.dscale = (h & NUMERIC_SHORT_DSCALE_MASK) >> NUMERIC_SHORT_DSCALE_SHIFT;
+        out.weight = (if (h & NUMERIC_SHORT_WEIGHT_SIGN_MASK) != 0 {
+            !NUMERIC_SHORT_WEIGHT_MASK
+        } else {
+            0
+        }) | (h & NUMERIC_SHORT_WEIGHT_MASK);
+        out.neg = (h & NUMERIC_SHORT_SIGN_MASK) != 0;
+    } else if (h & NUMERIC_SHORT) == 0 {
+        if size < 4 {
+            return false;
+        }
+        out.digits = data.add(4);
+        out.ndigits = (size - 4) / 2;
+        out.dscale = h & NUMERIC_DSCALE_MASK;
+        out.weight = rd(data.add(2) as *const int16) as c_int;
+        out.neg = (h & NUMERIC_SIGN_MASK) == NUMERIC_NEG;
+    } else {
+        /* NaN or an infinity */
+        return false;
+    }
+    true
+}
+
+/* PERF: see SmallNumeric; false means "take the general path" */
+#[inline(always)]
+unsafe fn small_numeric_read(d: Datum, out: &mut SmallNumeric) -> bool {
+    use core::ptr::read_unaligned as rd;
+    let mut v = NumericView {
+        digits: null(),
+        ndigits: 0,
+        weight: 0,
+        dscale: 0,
+        neg: false,
+    };
+    if !numeric_view(d, &mut v) {
+        return false;
+    }
+    let n: usize = v.ndigits;
+    if n > 4 || !(-16..=16).contains(&v.weight) {
+        return false;
+    }
+    let mut mag: u64 = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let dig: u16 = rd(v.digits.add(2 * i) as *const u16);
+        if dig >= NBASE as u16 {
+            return false;
+        }
+        mag = mag * NBASE as u64 + dig as u64;
+        i += 1;
+    }
+    /* a zero with digits (never built by make_result) compares by its sign */
+    if mag == 0 && n > 0 {
+        return false;
+    }
+    out.neg = v.neg;
+    out.dscale = v.dscale;
+    out.mag = mag;
+    out.exp = v.weight - (n as c_int - 1);
+    true
+}
+
+/* PERF: make_result_safe() for value = (neg ? -1 : 1) * mag * NBASE^exp */
+#[inline(always)]
+unsafe fn small_numeric_make(neg: bool, mut mag: u64, mut exp: c_int, dscale: c_int) -> Datum {
+    let mut digs: [NumericDigit; 5] = [0; 5];
+    let mut n: usize = 0;
+    let mut weight: c_int = 0;
+    let mut sign: c_int = if neg { NUMERIC_NEG } else { NUMERIC_POS };
+
+    if mag == 0 {
+        /* make_result_safe(): zero gets weight 0 and the positive sign */
+        sign = NUMERIC_POS;
+    } else {
+        /* strip trailing zero digits, as strip_var() does */
+        while mag.is_multiple_of(NBASE as u64) {
+            mag /= NBASE as u64;
+            exp += 1;
+        }
+        /* digits from the least significant; 5 suffice for a u64 */
+        while mag != 0 {
+            n += 1;
+            digs[5 - n] = (mag % NBASE as u64) as NumericDigit;
+            mag /= NBASE as u64;
+        }
+        weight = exp + n as c_int - 1;
+    }
+
+    let result: Numeric;
+    let len: Size;
+    if NUMERIC_CAN_BE_SHORT(dscale, weight) {
+        len = NUMERIC_HDRSZ_SHORT + n * size_of::<NumericDigit>();
+        result = palloc(len) as Numeric;
+        SET_VARSIZE(result, len);
+        (*result).choice.n_short.n_header = ((if sign == NUMERIC_NEG {
+            NUMERIC_SHORT | NUMERIC_SHORT_SIGN_MASK
+        } else {
+            NUMERIC_SHORT
+        }) | (dscale << NUMERIC_SHORT_DSCALE_SHIFT)
+            | (if weight < 0 {
+                NUMERIC_SHORT_WEIGHT_SIGN_MASK
+            } else {
+                0
+            })
+            | (weight & NUMERIC_SHORT_WEIGHT_MASK))
+            as uint16;
+    } else {
+        len = NUMERIC_HDRSZ + n * size_of::<NumericDigit>();
+        result = palloc(len) as Numeric;
+        SET_VARSIZE(result, len);
+        (*result).choice.n_long.n_sign_dscale = (sign | (dscale & NUMERIC_DSCALE_MASK)) as uint16;
+        (*result).choice.n_long.n_weight = weight as int16;
+    }
+    if n > 0 {
+        copy_small(
+            NUMERIC_DIGITS(result) as *mut u8,
+            digs.as_ptr().add(5 - n) as *const u8,
+            n * size_of::<NumericDigit>(),
+        );
+    }
+    NumericGetDatum(result as pg_sys::Numeric)
+}
+
+/* PERF: the sum (or with negate2 the difference) of two small numerics */
+#[inline(always)]
+unsafe fn small_numeric_addsub(d1: Datum, d2: Datum, negate2: bool) -> Option<Datum> {
+    let mut x = SmallNumeric {
+        neg: false,
+        dscale: 0,
+        mag: 0,
+        exp: 0,
+    };
+    let mut y = SmallNumeric {
+        neg: false,
+        dscale: 0,
+        mag: 0,
+        exp: 0,
+    };
+    if !small_numeric_read(d1, &mut x) || !small_numeric_read(d2, &mut y) {
+        return None;
+    }
+    let exp: c_int = Min(x.exp, y.exp);
+    let s1: usize = (x.exp - exp) as usize;
+    let s2: usize = (y.exp - exp) as usize;
+    if s1 > 4 || s2 > 4 {
+        return None;
+    }
+    let a: u64 = x.mag.checked_mul(SMALL_POW_NBASE[s1])?;
+    let b: u64 = y.mag.checked_mul(SMALL_POW_NBASE[s2])?;
+    if a > i64::MAX as u64 || b > i64::MAX as u64 {
+        return None;
+    }
+    let a: i64 = if x.neg { -(a as i64) } else { a as i64 };
+    let b: i64 = if y.neg != negate2 {
+        -(b as i64)
+    } else {
+        b as i64
+    };
+    let r: i64 = a.checked_add(b)?;
+    Some(small_numeric_make(
+        r < 0,
+        r.unsigned_abs(),
+        exp,
+        Max(x.dscale, y.dscale),
+    ))
+}
+
+/* PERF: the product of two small numerics */
+#[inline(always)]
+unsafe fn small_numeric_mul(d1: Datum, d2: Datum) -> Option<Datum> {
+    let mut x = SmallNumeric {
+        neg: false,
+        dscale: 0,
+        mag: 0,
+        exp: 0,
+    };
+    let mut y = SmallNumeric {
+        neg: false,
+        dscale: 0,
+        mag: 0,
+        exp: 0,
+    };
+    if !small_numeric_read(d1, &mut x) || !small_numeric_read(d2, &mut y) {
+        return None;
+    }
+    let dscale: c_int = x.dscale + y.dscale;
+    if dscale > NUMERIC_DSCALE_MAX {
+        return None;
+    }
+    let r: u64 = x.mag.checked_mul(y.mag)?;
+    Some(small_numeric_make(x.neg != y.neg, r, x.exp + y.exp, dscale))
+}
+
+/*
+ * PERF: cmp_numerics() for two small finite numerics: the sign of
+ * x - y, computed exactly.  cmp_numerics() -> cmp_var_common() compares
+ * finite values by their exact value (a zero, which make_result_safe()
+ * always gives no digits and the positive sign, equals every other zero;
+ * small_numeric_read() leaves a zero with digits to the general path).
+ */
+#[inline(always)]
+unsafe fn small_numeric_cmp(d1: Datum, d2: Datum) -> Option<c_int> {
+    let mut x = SmallNumeric {
+        neg: false,
+        dscale: 0,
+        mag: 0,
+        exp: 0,
+    };
+    let mut y = SmallNumeric {
+        neg: false,
+        dscale: 0,
+        mag: 0,
+        exp: 0,
+    };
+    if !small_numeric_read(d1, &mut x) || !small_numeric_read(d2, &mut y) {
+        return None;
+    }
+    let exp: c_int = Min(x.exp, y.exp);
+    let s1: usize = (x.exp - exp) as usize;
+    let s2: usize = (y.exp - exp) as usize;
+    if s1 > 4 || s2 > 4 {
+        return None;
+    }
+    let a: u64 = x.mag.checked_mul(SMALL_POW_NBASE[s1])?;
+    let b: u64 = y.mag.checked_mul(SMALL_POW_NBASE[s2])?;
+    if a > i64::MAX as u64 || b > i64::MAX as u64 {
+        return None;
+    }
+    let a: i64 = if x.neg { -(a as i64) } else { a as i64 };
+    let b: i64 = if y.neg { -(b as i64) } else { b as i64 };
+    Some(if a > b {
+        1
+    } else if a < b {
+        -1
+    } else {
+        0
+    })
+}
+/*
  * The C declares the file's static functions here, before their
  * definitions.  Rust needs no forward declarations.
  */
@@ -3057,6 +3377,10 @@ unsafe fn numeric_abbrev_convert_var(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_cmp(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return Int32GetDatum(c);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3073,6 +3397,10 @@ pub unsafe extern "C" fn numeric_cmp(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_eq(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return BoolGetDatum(c == 0);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3089,6 +3417,10 @@ pub unsafe extern "C" fn numeric_eq(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_ne(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return BoolGetDatum(c != 0);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3105,6 +3437,10 @@ pub unsafe extern "C" fn numeric_ne(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_gt(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return BoolGetDatum(c > 0);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3121,6 +3457,10 @@ pub unsafe extern "C" fn numeric_gt(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_ge(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return BoolGetDatum(c >= 0);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3137,6 +3477,10 @@ pub unsafe extern "C" fn numeric_ge(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_lt(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return BoolGetDatum(c < 0);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3153,6 +3497,10 @@ pub unsafe extern "C" fn numeric_lt(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_le(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_cmp() */
+    if let Some(c) = small_numeric_cmp(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        return BoolGetDatum(c <= 0);
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0);
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3534,6 +3882,14 @@ pub unsafe extern "C" fn hash_numeric_extended(fcinfo: FunctionCallInfo) -> Datu
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_add(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_read() */
+    if let Some(res) = small_numeric_addsub(
+        PG_GETARG_DATUM(fcinfo, 0),
+        PG_GETARG_DATUM(fcinfo, 1),
+        false,
+    ) {
+        return res;
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3624,6 +3980,12 @@ pub unsafe extern "C" fn numeric_add_safe(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_sub(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_read() */
+    if let Some(res) =
+        small_numeric_addsub(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1), true)
+    {
+        return res;
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
@@ -3714,6 +4076,14 @@ pub unsafe extern "C" fn numeric_sub_safe(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn numeric_mul(fcinfo: FunctionCallInfo) -> Datum {
+    /* PERF: small operands, see small_numeric_read() */
+    if let Some(res) = small_numeric_mul(PG_GETARG_DATUM(fcinfo, 0), PG_GETARG_DATUM(fcinfo, 1)) {
+        /* numeric_mul() returns NULL if the context already holds a soft error */
+        if unlikely(SOFT_ERROR_OCCURRED((*fcinfo).context)) {
+            PG_RETURN_NULL!(fcinfo);
+        }
+        return res;
+    }
     let mut argbuf0 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */
     let num1: pg_sys::Numeric = numeric_arg_local(fcinfo, 0, &raw mut argbuf0) as pg_sys::Numeric;
     let mut argbuf1 = NumericArgBuf::new(); /* PERF: see numeric_arg_local() */

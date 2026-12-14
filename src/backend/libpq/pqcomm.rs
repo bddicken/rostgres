@@ -1462,24 +1462,32 @@ pub unsafe extern "C" fn pq_getmessage(s: StringInfo, maxlen: c_int) -> c_int {
          * Allocate space for message.  If we run out of room (ridiculously
          * large message), we will elog(ERROR), but we want to discard the
          * message body so as not to lose communication sync.
+         *
+         * PERF: when the buffer, just reset, already has room for the
+         * message, enlargeStringInfo() would return at once without any
+         * error (its tests: len < MaxAllocSize - 0, then len + 0 + 1 <=
+         * maxlen), so the TRY block, a sigsetjmp() for every message, is
+         * skipped.
          */
-        let mut pg_try = PG_TRY(|| {
-            enlargeStringInfo(s, len);
-        });
-        if PG_CATCH(&mut pg_try) {
-            if pq_discardbytes(len as usize) == EOF {
-                ereport!(
-                    COMMERROR,
-                    errcode(ERRCODE_PROTOCOL_VIOLATION),
-                    errmsg!("incomplete message from client")
-                );
-            }
+        if !((len as Size) < MaxAllocSize && len < (*s).maxlen) {
+            let mut pg_try = PG_TRY(|| {
+                enlargeStringInfo(s, len);
+            });
+            if PG_CATCH(&mut pg_try) {
+                if pq_discardbytes(len as usize) == EOF {
+                    ereport!(
+                        COMMERROR,
+                        errcode(ERRCODE_PROTOCOL_VIOLATION),
+                        errmsg!("incomplete message from client")
+                    );
+                }
 
-            /* we discarded the rest of the message so we're back in sync. */
-            PqCommReadingMsg = false;
-            PG_RE_THROW();
+                /* we discarded the rest of the message so we're back in sync. */
+                PqCommReadingMsg = false;
+                PG_RE_THROW();
+            }
+            PG_END_TRY(pg_try);
         }
-        PG_END_TRY(pg_try);
 
         /* And grab the message */
         if pq_getbytes((*s).data.cast::<c_void>(), len as usize) == EOF {

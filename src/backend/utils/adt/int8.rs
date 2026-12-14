@@ -155,7 +155,8 @@ pub unsafe extern "C" fn int8out(fcinfo: FunctionCallInfo) -> Datum {
      * to avoid the strlen() call that would otherwise be done in pstrdup().
      */
     result = palloc(len as Size) as *mut c_char;
-    memcpy(
+    /* PERF: memcpy() in 19.0; at most MAXINT8LEN + 1 bytes, see memcpy_small() */
+    memcpy_small(
         result as *mut c_void,
         buf.as_ptr() as *const c_void,
         len as usize,

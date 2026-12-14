@@ -786,3 +786,47 @@ pub fn dgettext(_d: *const c_char, x: *const c_char) -> *mut c_char {
 pub fn dngettext(_d: *const c_char, s: *const c_char, p: *const c_char, n: c_ulong) -> *mut c_char {
     (if n == 1 { s } else { p }) as *mut c_char
 }
+
+/// PERF: memcpy() for a copy that is usually a few bytes long (the data of a
+/// short text, the digits of an integer's output).  Not a twin of anything
+/// in c.h: a shared helper for the callers in utils/adt that 19.0 writes as
+/// memcpy(dst, src, n).  A call of memcpy() through the dynamic linker's
+/// stub costs more than copying 2 to 30 bytes, so up to 32 bytes are copied
+/// as two overlapping unaligned loads and stores of one power-of-two width,
+/// which together write exactly bytes 0 to n-1 of dst with the bytes of src
+/// and read nothing outside src[0..n); longer copies still call memcpy().
+/// As for memcpy(), src and dst must not overlap.  numeric.rs has its own
+/// copy (copy_small) of the same code.
+#[inline(always)]
+pub unsafe fn memcpy_small(dst: *mut c_void, src: *const c_void, n: usize) {
+    use core::ptr::{read_unaligned as rd, write_unaligned as wr};
+    let dst = dst as *mut u8;
+    let src = src as *const u8;
+    if n >= 8 {
+        if n <= 16 {
+            let a = rd(src as *const u64);
+            let b = rd(src.add(n - 8) as *const u64);
+            wr(dst as *mut u64, a);
+            wr(dst.add(n - 8) as *mut u64, b);
+        } else if n <= 32 {
+            let a = rd(src as *const [u64; 2]);
+            let b = rd(src.add(n - 16) as *const [u64; 2]);
+            wr(dst as *mut [u64; 2], a);
+            wr(dst.add(n - 16) as *mut [u64; 2], b);
+        } else {
+            crate::libc::memcpy(dst as *mut c_void, src as *const c_void, n);
+        }
+    } else if n >= 4 {
+        let a = rd(src as *const u32);
+        let b = rd(src.add(n - 4) as *const u32);
+        wr(dst as *mut u32, a);
+        wr(dst.add(n - 4) as *mut u32, b);
+    } else if n >= 2 {
+        let a = rd(src as *const u16);
+        let b = rd(src.add(n - 2) as *const u16);
+        wr(dst as *mut u16, a);
+        wr(dst.add(n - 2) as *mut u16, b);
+    } else if n == 1 {
+        *dst = *src;
+    }
+}

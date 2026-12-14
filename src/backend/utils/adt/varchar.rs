@@ -224,7 +224,8 @@ unsafe fn bpchar_input(
     result = palloc(maxlen.wrapping_add(VARHDRSZ as usize)) as *mut BpChar;
     SET_VARSIZE(result, maxlen.wrapping_add(VARHDRSZ as usize));
     r = VARDATA(result);
-    memcpy(r as *mut c_void, s as *const c_void, len);
+    /* PERF: memcpy() in 19.0; see pg_sys's memcpy_small() */
+    memcpy_small(r as *mut c_void, s as *const c_void, len);
 
     /* blank pad the string if necessary */
     if maxlen > len {
@@ -377,7 +378,8 @@ pub unsafe extern "C" fn bpchar(fcinfo: FunctionCallInfo) -> Datum {
     SET_VARSIZE(result, maxlen.wrapping_add(VARHDRSZ) as Size);
     r = VARDATA(result);
 
-    memcpy(r as *mut c_void, s as *const c_void, len as usize);
+    /* PERF: memcpy() in 19.0; see pg_sys's memcpy_small() */
+    memcpy_small(r as *mut c_void, s as *const c_void, len as usize);
 
     /* blank pad the string if necessary */
     if maxlen > len {

@@ -303,31 +303,26 @@ unsafe fn bytes_equal(a: *const c_char, b: *const c_char, n: usize) -> bool {
 
 /*
  * PERF: memcpy(dst, src, n) for buffers that do not overlap, inline when n
- * is at most 16 (the short strings of substr(), split_part() and the like,
- * where the call costs more than the copy): bytes up to 4, else the first
- * and the last 4 or 8 bytes, which together cover all n.  Longer copies go
- * to memcpy().
+ * is at most 32 (the short strings of substr(), split_part() and the like,
+ * where the call costs more than the copy); see pg_sys's memcpy_small().
+ * Longer copies go to memcpy().
  */
 #[inline(always)]
 unsafe fn copy_bytes(dst: *mut c_char, src: *const c_char, n: usize) {
-    if n > 16 {
-        memcpy(dst as *mut c_void, src as *const c_void, n);
-    } else if n >= 8 {
-        let a: u64 = (src as *const u64).read_unaligned();
-        let b: u64 = (src.add(n - 8) as *const u64).read_unaligned();
+    memcpy_small(dst as *mut c_void, src as *const c_void, n);
+}
 
-        (dst as *mut u64).write_unaligned(a);
-        (dst.add(n - 8) as *mut u64).write_unaligned(b);
-    } else if n >= 4 {
-        let a: u32 = (src as *const u32).read_unaligned();
-        let b: u32 = (src.add(n - 4) as *const u32).read_unaligned();
-
-        (dst as *mut u32).write_unaligned(a);
-        (dst.add(n - 4) as *mut u32).write_unaligned(b);
+/*
+ * PERF: pg_detoast_datum_packed() without the call when the datum is a
+ * plain 4-byte or short-header varlena, which it returns unchanged (fmgr.c
+ * detoasts only a compressed or external datum).
+ */
+#[inline(always)]
+unsafe fn detoast_packed_fast(datum: *mut varlena) -> *mut varlena {
+    if VARATT_IS_COMPRESSED(datum) || VARATT_IS_EXTERNAL(datum) {
+        pg_detoast_datum_packed(datum)
     } else {
-        for i in 0..n {
-            *dst.add(i) = *src.add(i);
-        }
+        datum
     }
 }
 
@@ -397,12 +392,14 @@ pub unsafe extern "C" fn cstring_to_text_with_len(s: *const c_char, len: c_int) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn text_to_cstring(t: *const text) -> *mut c_char {
     /* must cast away the const, unfortunately */
-    let tunpacked: *mut text = pg_detoast_datum_packed(t as *mut text);
+    /* PERF: pg_detoast_datum_packed() in 19.0; see detoast_packed_fast() */
+    let tunpacked: *mut text = detoast_packed_fast(t as *mut text);
     let len: c_int = VARSIZE_ANY_EXHDR(tunpacked) as c_int;
     let result: *mut c_char;
 
     result = palloc(len.wrapping_add(1) as Size) as *mut c_char;
-    memcpy(
+    /* PERF: memcpy() in 19.0; see pg_sys's memcpy_small() */
+    memcpy_small(
         result as *mut c_void,
         VARDATA_ANY(tunpacked) as *const c_void,
         len as usize,
@@ -436,7 +433,8 @@ pub unsafe extern "C" fn text_to_cstring_buffer(
     mut dst_len: usize,
 ) {
     /* must cast away the const, unfortunately */
-    let srcunpacked: *mut text = pg_detoast_datum_packed(src as *mut text);
+    /* PERF: pg_detoast_datum_packed() in 19.0; see detoast_packed_fast() */
+    let srcunpacked: *mut text = detoast_packed_fast(src as *mut text);
     let src_len: usize = VARSIZE_ANY_EXHDR(srcunpacked);
 
     if dst_len > 0 {
@@ -448,7 +446,8 @@ pub unsafe extern "C" fn text_to_cstring_buffer(
             dst_len =
                 pg_mbcliplen(VARDATA_ANY(srcunpacked), src_len as c_int, dst_len as c_int) as usize;
         }
-        memcpy(
+        /* PERF: memcpy() in 19.0; see pg_sys's memcpy_small() */
+        memcpy_small(
             dst as *mut c_void,
             VARDATA_ANY(srcunpacked) as *const c_void,
             dst_len,
@@ -667,15 +666,16 @@ unsafe fn text_catenate(t1: *mut text, t2: *mut text) -> *mut text {
 
     /* Fill data field of result string... */
     ptr = VARDATA(result);
+    /* PERF: memcpy() in 19.0 (twice); see pg_sys's memcpy_small() */
     if len1 > 0 {
-        memcpy(
+        memcpy_small(
             ptr as *mut c_void,
             VARDATA_ANY(t1) as *const c_void,
             len1 as usize,
         );
     }
     if len2 > 0 {
-        memcpy(
+        memcpy_small(
             ptr.offset(len1 as isize) as *mut c_void,
             VARDATA_ANY(t2) as *const c_void,
             len2 as usize,

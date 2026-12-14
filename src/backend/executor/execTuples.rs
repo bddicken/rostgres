@@ -1145,20 +1145,24 @@ unsafe fn slot_deform_heap_tuple(
     isnull = (*slot).tts_isnull;
 
     /*
-     * PERF: the tuple has no NULLs and every requested attribute has a cached
-     * offset and is present in the tuple (or guaranteed to be).  19.0 gets
-     * there through the code below: its guaranteed-attribute loop and then
-     * its cached-offset loop, both of which read each attribute at
-     * tp + attcacheoff with fetch_att_noerr (for a guaranteed attribute
-     * attbyval is known to be true), set isnull to false, and leave 'off'
-     * just past the last attribute read, attcacheoff + attlen; no other loop
-     * has anything left to do, no missing attribute is fetched.  This is
-     * the same work without the set-up the general case needs.  If nothing
-     * is requested beyond tts_nvalid, 19.0 leaves *offp as it is and sets
-     * tts_nvalid to reqnatts, as this does.
+     * PERF: the tuple has no NULLs and every requested attribute is present
+     * in it (or guaranteed to be).  19.0 gets there through the code below,
+     * with firstNullAttr equal to natts equal to reqnatts: its
+     * guaranteed-attribute loop and then its cached-offset loop read each
+     * attribute that has a cached offset at tp + attcacheoff with
+     * fetch_att_noerr (for a guaranteed attribute attbyval is known to be
+     * true, and every guaranteed attribute has a cached offset), set isnull
+     * to false, and leave 'off' just past the last one, attcacheoff +
+     * attlen; or, when the slot already holds every attribute with a cached
+     * offset, 'off' starts from *offp.  Its loop without NULL checks then
+     * aligns, fetches and steps over each remaining attribute, and the loop
+     * with them and the missing-attribute call have nothing left to do.
+     * This is the same work in the same order without the set-up the
+     * general case needs (the NULL bitmap, the minimums over the five
+     * bounds).  If nothing is requested beyond tts_nvalid, 19.0 leaves
+     * *offp as it is and sets tts_nvalid to reqnatts, as this does.
      */
     if !HeapTupleHasNulls(tuple)
-        && reqnatts <= (*tupleDesc).firstNonCachedOffsetAttr
         && (reqnatts <= (*slot).tts_first_nonguaranteed || reqnatts <= HeapTupleHeaderGetNatts(tup))
     {
         let cattrs: *const CompactAttribute =
@@ -1166,19 +1170,63 @@ unsafe fn slot_deform_heap_tuple(
         let values: *mut Datum = (*slot).tts_values;
         let tp: *const c_char =
             (tup as *const c_char).add(MAXALIGN(offset_of!(HeapTupleHeaderData, t_bits)));
+        let ncached: usize = Min(reqnatts, (*tupleDesc).firstNonCachedOffsetAttr) as usize;
         let mut attnum: usize = (*slot).tts_nvalid as usize;
-        let mut off: uint32 = *offp;
+        let mut off: uint32;
 
         Assert!(tp == (tup as *const c_char).add((*tup).t_hoff as usize));
+
+        if attnum < ncached {
+            let mut attlen: c_int;
+
+            loop {
+                let cattr: *const CompactAttribute = cattrs.add(attnum);
+
+                attlen = (*cattr).attlen as c_int;
+                *isnull.add(attnum) = false;
+                off = (*cattr).attcacheoff as uint32;
+                *values.add(attnum) = if (*cattr).attbyval {
+                    deform_fetch_byval(tp.add(off as usize), attlen)
+                } else {
+                    PointerGetDatum(tp.add(off as usize))
+                };
+                attnum += 1;
+                if attnum >= ncached {
+                    break;
+                }
+            }
+            off = off.wrapping_add(attlen as uint32);
+        } else {
+            off = *offp;
+
+            /* We expect *offp to be set to 0 when attnum == 0 */
+            Assert!(off == 0 || attnum > 0);
+        }
 
         while attnum < reqnatts as usize {
             let cattr: *const CompactAttribute = cattrs.add(attnum);
             let attlen: c_int = (*cattr).attlen as c_int;
 
             *isnull.add(attnum) = false;
-            off = (*cattr).attcacheoff as uint32;
-            *values.add(attnum) = fetch_att_noerr(tp.add(off as usize), (*cattr).attbyval, attlen);
-            off = off.wrapping_add(attlen as uint32);
+
+            /* PERF: see slot_deform_minimal_cstring */
+            if support_cstring && cstring_out_of_line && attlen == -2 {
+                (*slot).tts_nvalid = attnum as AttrNumber;
+                *offp = off;
+                slot_deform_minimal_cstring(slot, tuple, offp, reqnatts);
+                return;
+            }
+            if !support_cstring || cstring_out_of_line {
+                pg_assume!(attlen > 0 || attlen == -1);
+            }
+
+            *values.add(attnum) = deform_fetch_then_add(
+                tp,
+                &raw mut off,
+                (*cattr).attbyval,
+                attlen,
+                (*cattr).attalignby,
+            );
             attnum += 1;
         }
 
@@ -1471,6 +1519,29 @@ unsafe fn slot_deform_minimal_cstring(
 }
 
 /*
+ * PERF: fetch_att_noerr() of a pass-by-value attribute.  19.0 switches on
+ * attlen: 4, 2 and 1 read an int32, int16 or char and widen it with its
+ * sign, anything else reads an int64.  A pass-by-value type has a length of
+ * 1, 2, 4 or 8 (CREATE TYPE and the bootstrap catalogs allow no other), and
+ * for those one bit of attlen tells which: testing bits 3, 2 and 1 reads the
+ * same value with one test-and-branch per case, where the switch over the
+ * four lengths becomes a chain of compares (or LLVM's power-of-two lookup).
+ */
+#[inline(always)]
+unsafe fn deform_fetch_byval(p: *const c_char, attlen: c_int) -> Datum {
+    Assert!(attlen == 1 || attlen == 2 || attlen == 4 || attlen == 8);
+    if attlen & 8 != 0 {
+        Int64GetDatum(*(p as *const int64))
+    } else if attlen & 4 != 0 {
+        Int32GetDatum(*(p as *const int32))
+    } else if attlen & 2 != 0 {
+        Int16GetDatum(*(p as *const int16))
+    } else {
+        CharGetDatum(*p)
+    }
+}
+
+/*
  * PERF: align_fetch_then_add (access/tupmacs.h) for slot_deform_heap_tuple,
  * with the varlena case first and its header byte read once.  19.0 tests
  * VARATT_IS_SHORT at 'off', aligns 'off' if it is not short, and then calls
@@ -1515,15 +1586,7 @@ unsafe fn deform_fetch_then_add(
         offset_ptr = tupptr.add(*off as usize);
         *off = (*off).wrapping_add(attlen as uint32);
         if attbyval {
-            return match attlen {
-                4 => Int32GetDatum(*(offset_ptr as *const int32)),
-                2 => Int16GetDatum(*(offset_ptr as *const int16)),
-                1 => CharGetDatum(*offset_ptr),
-                _ => {
-                    Assert!(attlen as usize == size_of::<int64>());
-                    Int64GetDatum(*(offset_ptr as *const int64))
-                }
-            };
+            return deform_fetch_byval(offset_ptr, attlen);
         }
         PointerGetDatum(offset_ptr)
     } else {

@@ -443,6 +443,7 @@ includes TPC-C (`tpcc.py`, README "TPC-C"). Idle machine, C PostgreSQL
 | TPC-C, new-orders per minute | 177,555 | 191,955 | 1.081 |
 | pgbench select-only, scale 20, 4 clients, transactions per second | 224,418 | 237,449 | 1.058 |
 | pgbench TPC-B, the same | 30,214 | 31,201 | 1.033 |
+| behavior suite, 159 tests, 153,073 steps, time in the tests' own statements | 112.9 s | 100.5 s | 0.890 of the time (1.12x) |
 
 - TPC-C: three rounds of 60 s per server; every one of Rostgres's three
   runs (6911, 7267, 7116) is above every one of C's (6565, 6545, 6691).
@@ -455,8 +456,18 @@ includes TPC-C (`tpcc.py`, README "TPC-C"). Idle machine, C PostgreSQL
   stopped at the owner's word after one pass per server over 17 of the
   queries: 788 s for C, 800 s for Rostgres, the disk's time (README, "Larger
   than memory"). It is no longer a step of the suite.
+- The behavior suite (`compat/run-behavior.sh --jobs 1 --sides-in-turn
+  --timings`, one run): the tests were written to compare behaviour, not
+  for speed, and none of the performance work looked at them. It was 0.998
+  before the work and 0.959 at checkpoint 2 (`RESULTS.md`). Geometric mean
+  over the tests of more than 50 ms: 0.926. Most of the time and of the
+  gain is in `volume` (41.7 s to 34.3 s), `generated_queries` (12.9 s to
+  10.4 s) and `soak` (12.2 s to 10.8 s); `databases` and `protocol`, which
+  wait on the server rather than compute, are unchanged. The times include
+  the client.
 - Result files: `results/sqlbench-cp9.tsv`, `pgbench-cp9.tsv`,
-  `tpch-cp9.tsv`, `tpcc-cp9.tsv`, `tpch-sf30-cp9-stopped.txt`.
+  `tpch-cp9.tsv`, `tpcc-cp9.tsv`, `behavior-cp9.tsv`,
+  `tpch-sf30-cp9-stopped.txt`.
 
 ## Where it stands, and what is open
 

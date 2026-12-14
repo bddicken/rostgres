@@ -1069,6 +1069,36 @@ unsafe fn HeapTupleSatisfiesMVCC(
     Assert!(ItemPointerIsValid(&raw const (*htup).t_self));
     Assert!((*htup).t_tableOid != InvalidOid);
 
+    /*
+     * PERF: the commonest cases, decided from the hint bits alone, inline.
+     * The xmin is known committed (or frozen), and is before the snapshot's
+     * xmin, for which XidInMVCCSnapshot() returns false before anything
+     * else.  Then the tuple is visible if its xmax is invalid, and invisible
+     * if its xmax is a plain committed updater or deleter also before the
+     * snapshot's xmin: in each case the code below reaches the same answer
+     * through the same tests, without setting hint bits.  Anything else
+     * takes the code below.
+     */
+    {
+        let mask: c_int = (*tuple).t_infomask as c_int;
+
+        if (mask & HEAP_XMIN_COMMITTED) != 0
+            && ((mask & HEAP_XMIN_FROZEN) == HEAP_XMIN_FROZEN
+                || TransactionIdPrecedes(HeapTupleHeaderGetRawXmin(tuple), (*snapshot).xmin))
+        {
+            if (mask & HEAP_XMAX_INVALID) != 0 {
+                return true;
+            }
+            if (mask & HEAP_XMAX_COMMITTED) != 0
+                && (mask & HEAP_XMAX_IS_MULTI) == 0
+                && !HEAP_XMAX_IS_LOCKED_ONLY(mask as uint16)
+                && TransactionIdPrecedes(HeapTupleHeaderGetRawXmax(tuple), (*snapshot).xmin)
+            {
+                return false;
+            }
+        }
+    }
+
     if !HeapTupleHeaderXminCommitted(tuple) {
         if HeapTupleHeaderXminInvalid(tuple) {
             return false;

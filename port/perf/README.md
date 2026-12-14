@@ -34,6 +34,7 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 | `pgbench.sh` | pgbench select-only and TPC-B-like, scale 20, 4 clients, on both servers in turn. |
 | `profile.py` | samples the backend while it runs one sqlbench workload in a loop (macOS `sample`); prints the functions with the most self time. |
 | `single.sh` | runs SQL in a single-user backend under `/usr/bin/time -l`: instructions retired, cycles, peak memory. Use it while the machine is busy, when wall-clock times are noise. |
+| `isweep.py` | `single.sh` for every workload of `sqlbench.py` on several installs: a table of instructions retired relative to the first. The comparison to run between changes while other jobs are compiling. |
 | `compat/run-behavior.sh --jobs 1 --sides-in-turn --timings FILE` | the behavior suite, timed per test and server (`compat/behavior/README.md`, "Timing"). About 7 minutes. |
 | `report.py` | tables from the result files: `report.py sqlbench LABEL=FILE...` puts runs side by side, `report.py behavior FILE...` sums the behavior suite's timings per directory of tests. |
 

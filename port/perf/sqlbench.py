@@ -50,6 +50,11 @@ SETUP = [
                jsonb_build_object('b', g, 'c', md5(g::text)), 'tags',
                jsonb_build_array(g % 7, 'x' || (g % 13), g * 1.25), 's', repeat('ab', g % 20))
         FROM generate_series(1, 300000) g"""),
+    ("load m (500k multibyte text)", """
+        CREATE TABLE m (id int, s text);
+        INSERT INTO m SELECT g, md5(g::text) || 'äöü€ß' || substr(md5((g * 3)::text), 1, 10)
+               || '日本語テキスト' || (g % 1000)
+        FROM generate_series(1, 500000) g"""),
     ("vacuum analyze", "VACUUM ANALYZE"),
     ("copy t to file", "COPY t TO '@TMP@/t.copy'"),
     ("checkpoint", "CHECKPOINT"),
@@ -97,6 +102,17 @@ WORKLOADS = [
                            "'BEGIN RETURN x * 2 + 1; END'; SELECT sum(pg_temp.f(a)) FROM t WHERE id <= 1000000"),
     ("recursive cte", "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 1000000) SELECT sum(n) FROM r"),
     ("array ops", "SELECT sum(array_length(string_to_array(c, 'a'), 1)) FROM t WHERE id <= 1000000"),
+    ("text length", "SELECT sum(length(c)) FROM t"),
+    ("text lower", "SELECT count(lower(c)) FROM t"),
+    ("text ILIKE", "SELECT count(*) FROM t WHERE c ILIKE '%ABC%'"),
+    ("text LIKE prefix", "SELECT count(*) FROM t WHERE c LIKE 'ab%'"),
+    ("text position/replace", "SELECT sum(position('ab' in c)), count(replace(c, 'a', 'xy')) FROM t"),
+    ("text substr middle", "SELECT count(substr(c, 10, 8)) FROM t"),
+    ("text split_part", "SELECT count(split_part(c, 'b', 2)) FROM t"),
+    ("text lpad/reverse/left", "SELECT count(lpad(c, 40, '*')), count(reverse(c)), sum(length(left(c, -3))) FROM t"),
+    ("multibyte length/substr", "SELECT sum(length(s)), count(substr(s, 30, 10)) FROM m"),
+    ("multibyte LIKE", "SELECT count(*) FROM m WHERE s LIKE '%ü€%'"),
+    ("multibyte upper/position", "SELECT sum(length(upper(s))), sum(position('語' in s)) FROM m"),
 ]
 
 # Whole psql scripts, timed by the clock: many short statements, where the

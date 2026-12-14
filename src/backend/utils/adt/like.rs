@@ -35,6 +35,7 @@ use pg_sys::libc::{memcpy, strlen};
 use pg_sys::*;
 
 use crate::like_match::like_match;
+use crate::varlena::{PG_GETARG_TEXT_PP_fast, pg_newlocale_from_collation_cached};
 
 pg_check_decl!(namelike(_));
 pg_check_decl!(namenlike(_));
@@ -112,6 +113,48 @@ macro_rules! NextByte {
     }};
 }
 
+/*
+ * PERF: SkipToByte is not in 19.0; see its use in like_match.rs.  For the
+ * instantiations whose NextChar steps over every byte (single-byte, and
+ * UTF8 when the byte sought can start a character), the first position
+ * NextChar would reach whose byte is c is simply the first such byte (or
+ * the end of the text if there is none): pg_find_byte() finds it.
+ */
+#[inline(always)]
+unsafe fn skip_to_byte(t: &mut *const c_char, tlen: &mut c_int, c: c_char) {
+    let n: c_int = pg_find_byte(*t, *tlen as usize, c) as c_int;
+
+    *t = (*t).offset(n as isize);
+    *tlen -= n;
+}
+
+/*
+ * PERF: SkipToPair is not in 19.0; see its use in like_match.rs.  Where
+ * SkipToByte may use skip_to_byte(), the first position NextChar would
+ * reach whose byte is c0 and whose next byte, if any, is c1 is likewise the
+ * first such byte: pg_find_byte_pair() finds it.
+ */
+#[inline(always)]
+unsafe fn skip_to_pair(t: &mut *const c_char, tlen: &mut c_int, c0: c_char, c1: c_char) {
+    let n: c_int = pg_find_byte_pair(*t, *tlen as usize, c0, c1) as c_int;
+
+    *t = (*t).offset(n as isize);
+    *tlen -= n;
+}
+
+/*
+ * PERF: for MB_MatchText (EUC encodings), a byte equal to the one sought
+ * could sit inside a character of invalid data, where NextChar would not
+ * stop; and in C_IMatchText the comparison folds case.  SkipToByte leaves t
+ * where it is for those two, and the loop goes on exactly as in 19.0.
+ */
+macro_rules! SkipToByte {
+    ($t:ident, $tlen:ident, $c:ident) => {{}};
+}
+macro_rules! SkipToPair {
+    ($t:ident, $tlen:ident, $c0:expr, $c1:expr) => {{}};
+}
+
 /* Set up to compile like_match.c for multibyte characters */
 /* #define CHAREQ(p1, p1len, p2, p2len) wchareq((p1), (p1len), (p2), (p2len)) */
 macro_rules! CHAREQ {
@@ -163,6 +206,8 @@ like_match! {
     MatchText: MB_MatchText,
     NextByte: NextByte,
     NextChar: NextChar,
+    SkipToByte: SkipToByte,
+    SkipToPair: SkipToPair,
     MATCH_LOWER: false,
     do_like_escape: MB_do_like_escape,
     CHAREQ: CHAREQ,
@@ -192,6 +237,18 @@ macro_rules! CopyAdvChar {
     }};
 }
 
+/* PERF: single-byte NextChar is NextByte: every position is reached. */
+macro_rules! SkipToByte {
+    ($t:ident, $tlen:ident, $c:ident) => {
+        skip_to_byte(&mut $t, &mut $tlen, $c)
+    };
+}
+macro_rules! SkipToPair {
+    ($t:ident, $tlen:ident, $c0:expr, $c1:expr) => {
+        skip_to_pair(&mut $t, &mut $tlen, $c0, $c1)
+    };
+}
+
 /* #define MatchText	SB_MatchText */
 /* #define do_like_escape	SB_do_like_escape */
 
@@ -200,6 +257,8 @@ like_match! {
     MatchText: SB_MatchText,
     NextByte: NextByte,
     NextChar: NextChar,
+    SkipToByte: SkipToByte,
+    SkipToPair: SkipToPair,
     MATCH_LOWER: false,
     do_like_escape: SB_do_like_escape,
     CHAREQ: CHAREQ,
@@ -214,6 +273,14 @@ macro_rules! NextChar {
         NextByte!($p, $plen)
     };
 }
+/* PERF: case folding, see above: no skipping. */
+macro_rules! SkipToByte {
+    ($t:ident, $tlen:ident, $c:ident) => {{}};
+}
+macro_rules! SkipToPair {
+    ($t:ident, $tlen:ident, $c0:expr, $c1:expr) => {{}};
+}
+
 /* #define MatchText C_IMatchText */
 
 /* #include "like_match.c" */
@@ -221,6 +288,8 @@ like_match! {
     MatchText: C_IMatchText,
     NextByte: NextByte,
     NextChar: NextChar,
+    SkipToByte: SkipToByte,
+    SkipToPair: SkipToPair,
     MATCH_LOWER: true,
 }
 
@@ -241,6 +310,28 @@ macro_rules! NextChar {
         }
     };
 }
+/*
+ * PERF: from a character start, the UTF8 NextChar reaches exactly the
+ * following positions whose byte is not a continuation byte (10xxxxxx).  If
+ * the byte sought is not one either, the first position reached whose byte
+ * is c is the first byte equal to c.  Otherwise (a pattern that is not valid
+ * UTF8) t is left where it is.
+ */
+macro_rules! SkipToByte {
+    ($t:ident, $tlen:ident, $c:ident) => {
+        if ($c as c_int & 0xC0) != 0x80 {
+            skip_to_byte(&mut $t, &mut $tlen, $c)
+        }
+    };
+}
+macro_rules! SkipToPair {
+    ($t:ident, $tlen:ident, $c0:expr, $c1:expr) => {
+        if ($c0 as c_int & 0xC0) != 0x80 {
+            skip_to_pair(&mut $t, &mut $tlen, $c0, $c1)
+        }
+    };
+}
+
 /* #define MatchText	UTF8_MatchText */
 
 /* #include "like_match.c" */
@@ -248,6 +339,8 @@ like_match! {
     MatchText: UTF8_MatchText,
     NextByte: NextByte,
     NextChar: NextChar,
+    SkipToByte: SkipToByte,
+    SkipToPair: SkipToPair,
     MATCH_LOWER: false,
 }
 
@@ -276,7 +369,7 @@ unsafe fn GenericMatchText(
         );
     }
 
-    locale = pg_newlocale_from_collation(collation);
+    locale = pg_newlocale_from_collation_cached(collation);
 
     if pg_database_encoding_max_length() == 1 {
         return SB_MatchText(s, slen, p, plen, locale);
@@ -309,7 +402,7 @@ unsafe fn Generic_Text_IC_like(mut str: *mut text, mut pat: *mut text, collation
         );
     }
 
-    locale = pg_newlocale_from_collation(collation);
+    locale = pg_newlocale_from_collation_cached(collation);
 
     if !(*locale).deterministic {
         ereport!(
@@ -406,8 +499,8 @@ pub unsafe extern "C" fn namenlike(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn textlike(fcinfo: FunctionCallInfo) -> Datum {
-    let str: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let pat: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let str: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let pat: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
     let s: *mut c_char;
     let p: *mut c_char;
@@ -426,8 +519,8 @@ pub unsafe extern "C" fn textlike(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn textnlike(fcinfo: FunctionCallInfo) -> Datum {
-    let str: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let pat: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let str: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let pat: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
     let s: *mut c_char;
     let p: *mut c_char;
@@ -516,8 +609,8 @@ pub unsafe extern "C" fn nameicnlike(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn texticlike(fcinfo: FunctionCallInfo) -> Datum {
-    let str: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let pat: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let str: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let pat: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
 
     result = Generic_Text_IC_like(str, pat, PG_GET_COLLATION(fcinfo)) == LIKE_TRUE;
@@ -527,8 +620,8 @@ pub unsafe extern "C" fn texticlike(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn texticnlike(fcinfo: FunctionCallInfo) -> Datum {
-    let str: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let pat: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let str: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let pat: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
 
     result = Generic_Text_IC_like(str, pat, PG_GET_COLLATION(fcinfo)) != LIKE_TRUE;

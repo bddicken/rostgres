@@ -68,7 +68,7 @@ use core::ptr::{null, null_mut};
 use pg_sys::libc::{
     DBL_DIG, ERANGE, FLT_DIG, INT_MAX, INT_MIN, abs, errno, fabs, isalpha, isdigit, isinf, isnan,
     isspace, memcpy, memset, pow, rint, sscanf, strcat, strchr, strcmp, strcpy, strlen, strncmp,
-    strtol,
+    strnlen, strtol,
 };
 use pg_sys::*;
 
@@ -2447,13 +2447,18 @@ pub unsafe extern "C" fn asc_tolower(buff: *const c_char, nbytes: usize) -> *mut
         return null_mut();
     }
 
-    result = pnstrdup(buff, nbytes);
+    /*
+     * PERF: 19.0 does result = pnstrdup(buff, nbytes), then maps each byte
+     * of result up to its terminator.  pnstrdup() copies the
+     * strnlen(buff, nbytes) bytes before any NUL into palloc(len + 1) and
+     * terminates them, so the bytes mapped are exactly those len bytes.
+     * Here the same allocation is filled with the mapped bytes in one pass.
+     */
+    let len: usize = strnlen(buff, nbytes);
 
-    let mut p: *mut c_char = result;
-    while *p != 0 {
-        *p = pg_ascii_tolower(*p as c_uchar) as c_char;
-        p = p.add(1);
-    }
+    result = palloc(len + 1) as *mut c_char;
+    ascii_tolower_copy(result, buff, len);
+    *result.add(len) = b'\0' as c_char;
 
     result
 }
@@ -2472,13 +2477,18 @@ pub unsafe extern "C" fn asc_toupper(buff: *const c_char, nbytes: usize) -> *mut
         return null_mut();
     }
 
-    result = pnstrdup(buff, nbytes);
+    /*
+     * PERF: 19.0 does result = pnstrdup(buff, nbytes), then maps each byte
+     * of result up to its terminator.  pnstrdup() copies the
+     * strnlen(buff, nbytes) bytes before any NUL into palloc(len + 1) and
+     * terminates them, so the bytes mapped are exactly those len bytes.
+     * Here the same allocation is filled with the mapped bytes in one pass.
+     */
+    let len: usize = strnlen(buff, nbytes);
 
-    let mut p: *mut c_char = result;
-    while *p != 0 {
-        *p = pg_ascii_toupper(*p as c_uchar) as c_char;
-        p = p.add(1);
-    }
+    result = palloc(len + 1) as *mut c_char;
+    ascii_toupper_copy(result, buff, len);
+    *result.add(len) = b'\0' as c_char;
 
     result
 }
@@ -2519,6 +2529,38 @@ pub unsafe extern "C" fn asc_initcap(buff: *const c_char, nbytes: usize) -> *mut
     }
 
     result
+}
+
+/*
+ * PERF: no counterpart in 19.0.  dst[i] = pg_ascii_tolower(src[i]) (resp.
+ * pg_ascii_toupper) for i in 0..len, as a counted loop over the bytes that
+ * the compiler can vectorise.  dst and src may be the same, not otherwise
+ * overlapping.
+ */
+#[inline]
+pub(crate) unsafe fn ascii_tolower_copy(dst: *mut c_char, src: *const c_char, len: usize) {
+    for i in 0..len {
+        let c: u8 = *src.add(i) as u8;
+
+        *dst.add(i) = (if c.wrapping_sub(b'A') < 26 {
+            c + (b'a' - b'A')
+        } else {
+            c
+        }) as c_char;
+    }
+}
+
+#[inline]
+pub(crate) unsafe fn ascii_toupper_copy(dst: *mut c_char, src: *const c_char, len: usize) {
+    for i in 0..len {
+        let c: u8 = *src.add(i) as u8;
+
+        *dst.add(i) = (if c.wrapping_sub(b'a') < 26 {
+            c - (b'a' - b'A')
+        } else {
+            c
+        }) as c_char;
+    }
 }
 
 /* convenience routines for when the input is null-terminated */

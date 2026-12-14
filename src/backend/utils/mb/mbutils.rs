@@ -1401,6 +1401,19 @@ pub unsafe extern "C" fn pg_mbstrlen(mut mbstr: *const c_char) -> c_int {
     }
 
     while *mbstr != 0 {
+        /*
+         * PERF: 19.0 calls pg_mblen_cstr() for every character.  For a byte
+         * below 0x80 (and not NUL, tested above) every encoding's mblen
+         * gives 1 (pg_wchar.rs, pg_ascii_nonzero_prefix_len), so
+         * pg_mblen_cstr() returns 1 without looking further: step over such
+         * bytes directly.  The string's length is not known, so this goes a
+         * byte at a time and never reads past the terminator.
+         */
+        if (*mbstr as u8) < 0x80 {
+            mbstr = mbstr.add(1);
+            len += 1;
+            continue;
+        }
         mbstr = mbstr.offset(pg_mblen_cstr(mbstr) as isize);
         len += 1;
     }
@@ -1421,6 +1434,23 @@ pub unsafe extern "C" fn pg_mbstrlen_with_len(mut mbstr: *const c_char, mut limi
     }
 
     while limit > 0 && *mbstr != 0 {
+        /*
+         * PERF: 19.0 calls pg_mblen_with_len() for every character.  A run
+         * of bytes in 0x01..0x7F is a run of one-byte characters in every
+         * encoding (pg_wchar.rs, pg_ascii_nonzero_prefix_len), each of
+         * which the loop would count with no error (1 <= limit); the run
+         * stops before a NUL, where the loop stops too.  So count the whole
+         * run at once, then go on with the loop as it was.
+         */
+        if (*mbstr as u8) < 0x80 {
+            let n: c_int = pg_ascii_nonzero_prefix_len(mbstr, limit as usize) as c_int;
+
+            limit -= n;
+            mbstr = mbstr.offset(n as isize);
+            len += n;
+            continue;
+        }
+
         let l: c_int = pg_mblen_with_len(mbstr, limit);
 
         limit -= l;
@@ -1463,6 +1493,31 @@ pub unsafe extern "C" fn pg_encoding_mbcliplen(
     mblen_fn = (*pg_wchar_table_at(encoding)).mblen;
 
     while len > 0 && *mbstr != 0 {
+        /*
+         * PERF: 19.0 calls mblen_fn for every character.  A run of n bytes
+         * in 0x01..0x7F is n one-byte characters in every encoding
+         * (pg_wchar.rs, pg_ascii_nonzero_prefix_len).  Taking them one at a
+         * time, the loop below adds 1 to clen per byte and stops once clen
+         * would pass limit or reaches it, i.e. it takes min(n, limit - clen)
+         * bytes (none when limit <= clen) and breaks unless it took all n
+         * with clen still below limit.  That is done here in one step.
+         */
+        if (*mbstr as u8) < 0x80 {
+            let n: c_int = pg_ascii_nonzero_prefix_len(mbstr, len as usize) as c_int;
+            let room: i64 = limit as i64 - clen as i64;
+
+            if room <= n as i64 {
+                if room > 0 {
+                    clen += room as c_int;
+                }
+                break;
+            }
+            clen += n;
+            len -= n;
+            mbstr = mbstr.offset(n as isize);
+            continue;
+        }
+
         l = mblen_fn.unwrap_unchecked()(mbstr as *const c_uchar);
         if clen.wrapping_add(l) > limit {
             break;
@@ -1497,6 +1552,32 @@ pub unsafe extern "C" fn pg_mbcharcliplen(
     }
 
     while len > 0 && *mbstr != 0 {
+        /*
+         * PERF: 19.0 calls pg_mblen_with_len() for every character.  A run
+         * of n bytes in 0x01..0x7F is n one-byte characters in every
+         * encoding (pg_wchar.rs, pg_ascii_nonzero_prefix_len), none of
+         * which can raise an error.  One at a time, the loop below would
+         * take them while nch stays within limit: all n if nch + n <=
+         * limit, else limit - nch of them (none if that is negative) and
+         * then break.  That is done here in one step.
+         */
+        if (*mbstr as u8) < 0x80 {
+            let n: c_int = pg_ascii_nonzero_prefix_len(mbstr, len as usize) as c_int;
+            let room: i64 = limit as i64 - nch as i64;
+
+            if (n as i64) > room {
+                if room > 0 {
+                    clen += room as c_int;
+                }
+                break;
+            }
+            nch += n;
+            clen += n;
+            len -= n;
+            mbstr = mbstr.offset(n as isize);
+            continue;
+        }
+
         l = pg_mblen_with_len(mbstr, len);
         nch += 1;
         if nch > limit {

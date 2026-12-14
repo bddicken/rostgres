@@ -217,6 +217,134 @@ unsafe fn DatumGetVarStringPP(X: Datum) -> *mut VarString {
 }
 
 /*
+ * PERF: inline forms of DatumGetTextPP() and toast_raw_datum_size() for the
+ * hot string functions of this crate.  19.0 calls pg_detoast_datum_packed()
+ * (fmgr.c), which returns its argument as is unless it is compressed or
+ * external; and toast_raw_datum_size() (detoast.c), which for a value that
+ * is neither returns VARSIZE_SHORT() - VARHDRSZ_SHORT + VARHDRSZ for a
+ * short header and VARSIZE() otherwise.  Those cases are done here without
+ * the call; any other value goes to the same function as before.
+ */
+#[inline(always)]
+pub(crate) unsafe fn DatumGetTextPP_fast(X: Datum) -> *mut text {
+    let p: *mut varlena = DatumGetPointer(X) as *mut varlena;
+
+    if VARATT_IS_COMPRESSED(p) || VARATT_IS_EXTERNAL(p) {
+        DatumGetTextPP(X)
+    } else {
+        p as *mut text
+    }
+}
+
+#[inline(always)]
+pub(crate) unsafe fn PG_GETARG_TEXT_PP_fast(fcinfo: FunctionCallInfo, n: usize) -> *mut text {
+    DatumGetTextPP_fast(PG_GETARG_DATUM(fcinfo, n))
+}
+
+/*
+ * PERF: a one-entry cache in front of pg_newlocale_from_collation(), for
+ * the per-row string functions.  pg_newlocale_from_collation() returns, for
+ * a given valid collation OID, the same pointer every time it returns at
+ * all: default_locale (set once, by init_database_collation()), &c_locale,
+ * or the locale of the CollationCache entry, which lives in
+ * TopMemoryContext and is never removed or replaced (pg_locale.c).  A call
+ * that raises an error stores nothing here, so it is repeated next time as
+ * in 19.0.  Backends are single-threaded.
+ */
+static mut cached_locale_collid: Oid = InvalidOid;
+static mut cached_locale: pg_locale_t = null_mut();
+
+#[inline(always)]
+pub(crate) unsafe fn pg_newlocale_from_collation_cached(collid: Oid) -> pg_locale_t {
+    if collid == cached_locale_collid && OidIsValid(collid) {
+        return cached_locale;
+    }
+
+    let locale: pg_locale_t = pg_newlocale_from_collation(collid);
+
+    cached_locale_collid = collid;
+    cached_locale = locale;
+    locale
+}
+
+/*
+ * PERF: memcmp(a, b, n) == 0, inline for short strings (as in texteq() on
+ * hash keys), which cost less compared here than through a call: eight
+ * bytes at a time, then the rest one by one; equal iff every byte is equal.
+ * Longer strings go to memcmp().
+ */
+#[inline(always)]
+unsafe fn bytes_equal(a: *const c_char, b: *const c_char, n: usize) -> bool {
+    let mut i: usize = 0;
+
+    if n > 32 {
+        return memcmp(a as *const c_void, b as *const c_void, n) == 0;
+    }
+
+    while n - i >= 8 {
+        let x: u64 = (a.add(i) as *const u64).read_unaligned();
+        let y: u64 = (b.add(i) as *const u64).read_unaligned();
+
+        if x != y {
+            return false;
+        }
+        i += 8;
+    }
+    while i < n {
+        if *a.add(i) != *b.add(i) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/*
+ * PERF: memcpy(dst, src, n) for buffers that do not overlap, inline when n
+ * is at most 16 (the short strings of substr(), split_part() and the like,
+ * where the call costs more than the copy): bytes up to 4, else the first
+ * and the last 4 or 8 bytes, which together cover all n.  Longer copies go
+ * to memcpy().
+ */
+#[inline(always)]
+unsafe fn copy_bytes(dst: *mut c_char, src: *const c_char, n: usize) {
+    if n > 16 {
+        memcpy(dst as *mut c_void, src as *const c_void, n);
+    } else if n >= 8 {
+        let a: u64 = (src as *const u64).read_unaligned();
+        let b: u64 = (src.add(n - 8) as *const u64).read_unaligned();
+
+        (dst as *mut u64).write_unaligned(a);
+        (dst.add(n - 8) as *mut u64).write_unaligned(b);
+    } else if n >= 4 {
+        let a: u32 = (src as *const u32).read_unaligned();
+        let b: u32 = (src.add(n - 4) as *const u32).read_unaligned();
+
+        (dst as *mut u32).write_unaligned(a);
+        (dst.add(n - 4) as *mut u32).write_unaligned(b);
+    } else {
+        for i in 0..n {
+            *dst.add(i) = *src.add(i);
+        }
+    }
+}
+
+#[inline(always)]
+unsafe fn toast_raw_datum_size_fast(X: Datum) -> Size {
+    let p: *mut varlena = DatumGetPointer(X) as *mut varlena;
+
+    if VARATT_IS_COMPRESSED(p) || VARATT_IS_EXTERNAL(p) {
+        toast_raw_datum_size(X)
+    } else if VARATT_IS_SHORT(p) {
+        VARSIZE_SHORT(p)
+            .wrapping_sub(VARHDRSZ_SHORT)
+            .wrapping_add(VARHDRSZ as Size)
+    } else {
+        VARSIZE(p)
+    }
+}
+
+/*
  * The C forward-declares its static functions here (varstrfastcmp_c through
  * text_format_append_string); Rust needs no forward declarations.
  */
@@ -248,11 +376,8 @@ pub unsafe extern "C" fn cstring_to_text_with_len(s: *const c_char, len: c_int) 
     let result: *mut text = palloc(len.wrapping_add(VARHDRSZ) as Size) as *mut text;
 
     SET_VARSIZE(result, len.wrapping_add(VARHDRSZ) as Size);
-    memcpy(
-        VARDATA(result) as *mut c_void,
-        s as *const c_void,
-        len as usize,
-    );
+    /* PERF: memcpy() in 19.0; see copy_bytes() */
+    copy_bytes(VARDATA(result), s, len as usize);
 
     result
 }
@@ -469,9 +594,9 @@ pub unsafe extern "C" fn textlen(fcinfo: FunctionCallInfo) -> Datum {
 unsafe fn text_length(str: Datum) -> int32 {
     /* fastpath when max encoding length is one */
     if pg_database_encoding_max_length() == 1 {
-        toast_raw_datum_size(str).wrapping_sub(VARHDRSZ as Size) as int32
+        toast_raw_datum_size_fast(str).wrapping_sub(VARHDRSZ as Size) as int32
     } else {
-        let t: *mut text = DatumGetTextPP(str);
+        let t: *mut text = DatumGetTextPP_fast(str);
 
         pg_mbstrlen_with_len(VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t) as c_int)
     }
@@ -502,8 +627,8 @@ pub unsafe extern "C" fn textoctetlen(fcinfo: FunctionCallInfo) -> Datum {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn textcat(fcinfo: FunctionCallInfo) -> Datum {
-    let t1: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let t2: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let t1: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let t2: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
 
     PointerGetDatum(text_catenate(t1, t2))
 }
@@ -577,6 +702,17 @@ unsafe fn charlen_to_bytelen(p: *const c_char, mut n: c_int) -> c_int {
 
         s = p;
         while n > 0 {
+            /*
+             * PERF: 19.0 calls pg_mblen_unbounded() for every character.  It
+             * returns 1 for any byte below 0x80 in every encoding
+             * (pg_wchar.rs, pg_ascii_nonzero_prefix_len), so step over such
+             * a byte without the call.
+             */
+            if (*s as u8) < 0x80 {
+                s = s.add(1);
+                n -= 1;
+                continue;
+            }
             s = s.offset(pg_mblen_unbounded(s) as isize); /* caller verified encoding */
             n -= 1;
         }
@@ -719,7 +855,6 @@ unsafe fn text_substring(
         let slice_len: int32;
         let slice: *mut text;
         let E1: int32;
-        let mut i: int32;
         let mut p: *mut c_char;
         let s: *mut c_char;
         let ret: *mut text;
@@ -837,12 +972,16 @@ unsafe fn text_substring(
         /*
          * Find the start position in the slice; remember S1 is not zero based
          */
+        /*
+         * PERF: 19.0 has two loops here, "for (i = 0; i < S1 - 1; i++)" and
+         * "for (i = S1; i < E1; i++)", each doing p += pg_mblen_unbounded(p).
+         * skip_chars_unbounded() does the same steps, taking runs of bytes
+         * below 0x80 within the slice in one go (see there).
+         */
+        let slice_end: *const c_char = VARDATA_ANY(slice).offset(slice_len as isize);
+
         p = VARDATA_ANY(slice);
-        i = 0;
-        while i < S1 - 1 {
-            p = p.offset(pg_mblen_unbounded(p) as isize);
-            i += 1;
-        }
+        p = skip_chars_unbounded(p, slice_end, S1 as i64 - 1);
 
         /* hang onto a pointer to our start position */
         s = p;
@@ -851,22 +990,15 @@ unsafe fn text_substring(
          * Count the actual bytes used by the substring of the requested
          * length.
          */
-        i = S1;
-        while i < E1 {
-            p = p.offset(pg_mblen_unbounded(p) as isize);
-            i += 1;
-        }
+        p = skip_chars_unbounded(p, slice_end, E1 as i64 - S1 as i64);
 
         ret = palloc((VARHDRSZ as isize).wrapping_add(p.offset_from(s)) as Size) as *mut text;
         SET_VARSIZE(
             ret,
             (VARHDRSZ as isize).wrapping_add(p.offset_from(s)) as Size,
         );
-        memcpy(
-            VARDATA(ret) as *mut c_void,
-            s as *const c_void,
-            p.offset_from(s) as usize,
-        );
+        /* PERF: memcpy() in 19.0; see copy_bytes() */
+        copy_bytes(VARDATA(ret), s, p.offset_from(s) as usize);
 
         if slice != DatumGetPointer(str) as *mut text {
             pfree(slice as *mut c_void);
@@ -878,6 +1010,31 @@ unsafe fn text_substring(
     }
 
     /* not reached: suppress compiler warning */
+}
+
+/*
+ * PERF: no counterpart in 19.0.  Advance p by n characters (none if n <= 0)
+ * as n calls of p += pg_mblen_unbounded(p) would.  pg_mblen_unbounded()
+ * returns 1 for every byte below 0x80 in every encoding (pg_wchar.rs,
+ * pg_ascii_nonzero_prefix_len), so a run of such bytes is consumed in one
+ * step, up to n of them; only bytes before end are read that way, and
+ * anything else goes through pg_mblen_unbounded() as before.
+ */
+#[inline(always)]
+unsafe fn skip_chars_unbounded(mut p: *mut c_char, end: *const c_char, mut n: i64) -> *mut c_char {
+    while n > 0 {
+        if (p as *const c_char) < end && (*p as u8) < 0x80 {
+            let avail: usize = end.offset_from(p) as usize;
+            let k: usize = pg_ascii_prefix_len(p, Min(avail as u64, n as u64) as usize);
+
+            p = p.add(k);
+            n -= k as i64;
+            continue;
+        }
+        p = p.offset(pg_mblen_unbounded(p) as isize);
+        n -= 1;
+    }
+    p
 }
 
 /*
@@ -896,6 +1053,27 @@ unsafe fn pg_mbcharcliplen_chars(mut mbstr: *const c_char, mut len: c_int, limit
     Assert!(pg_database_encoding_max_length() > 1);
 
     while len > 0 && *mbstr != 0 {
+        /*
+         * PERF: 19.0 calls pg_mblen_with_len() for every character.  A run
+         * of n bytes in 0x01..0x7F is n one-byte characters in every
+         * encoding (pg_wchar.rs, pg_ascii_nonzero_prefix_len), none of
+         * which can raise an error.  One at a time, the loop below would
+         * count them and stop when nch reaches limit: so if nch < limit
+         * <= nch + n, nch becomes limit, else nch + n.
+         */
+        if (*mbstr as u8) < 0x80 {
+            let n: c_int = pg_ascii_nonzero_prefix_len(mbstr, len as usize) as c_int;
+
+            if nch < limit && n as i64 >= limit as i64 - nch as i64 {
+                nch = limit;
+                break;
+            }
+            nch += n;
+            len -= n;
+            mbstr = mbstr.offset(n as isize);
+            continue;
+        }
+
         l = pg_mblen_with_len(mbstr, len);
         nch += 1;
         if nch == limit {
@@ -979,8 +1157,8 @@ unsafe fn text_overlay(t1: *mut text, t2: *mut text, sp: c_int, sl: c_int) -> *m
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn textpos(fcinfo: FunctionCallInfo) -> Datum {
-    let str: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let search_str: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let str: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let search_str: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
 
     Int32GetDatum(text_position(str, search_str, PG_GET_COLLATION(fcinfo)) as int32)
 }
@@ -1000,12 +1178,7 @@ pub unsafe extern "C" fn textpos(fcinfo: FunctionCallInfo) -> Datum {
  *	functions.
  */
 unsafe fn text_position(t1: *mut text, t2: *mut text, collid: Oid) -> c_int {
-    /*
-     * Zeroed rather than uninitialized: text_position_next_internal() reads
-     * skiptablemask even when text_position_setup() left it unset (it then
-     * does not use the value).
-     */
-    let mut state = MaybeUninit::<TextPositionState>::zeroed();
+    let mut state = text_position_state_new();
     let result: c_int;
 
     check_collation_set(collid);
@@ -1036,6 +1209,36 @@ unsafe fn text_position(t1: *mut text, t2: *mut text, collid: Oid) -> c_int {
 }
 
 /*
+ * PERF: needles of at most this many bytes (and at least two) are searched
+ * for without the Boyer-Moore-Horspool skip table; see
+ * text_position_next_internal().
+ */
+const SHORT_NEEDLE_MAX: c_int = 8;
+
+/*
+ * A TextPositionState for text_position_setup() to fill in.  The C leaves
+ * it uninitialized; text_position_next_internal() reads skiptablemask even
+ * when text_position_setup() left it unset (it then does not use the
+ * value), so that field, and last_match_len and last_match_len_tmp, are set
+ * to zero.  text_position_setup() sets every other field, except the skip
+ * table, which is read only where text_position_setup() has filled it in.
+ *
+ * PERF: this was MaybeUninit::zeroed(), which clears the whole state, skip
+ * table included (over a kilobyte), on each call of text_position(),
+ * replace_text(), split_part() and split_text(); no value read differs.
+ */
+#[inline(always)]
+unsafe fn text_position_state_new() -> MaybeUninit<TextPositionState> {
+    let mut state = MaybeUninit::<TextPositionState>::uninit();
+    let p: *mut TextPositionState = state.as_mut_ptr();
+
+    (&raw mut (*p).skiptablemask).write(0);
+    (&raw mut (*p).last_match_len).write(0);
+    (&raw mut (*p).last_match_len_tmp).write(0);
+    state
+}
+
+/*
  * text_position_setup, text_position_next, text_position_cleanup -
  *	Component steps of text_position()
  *
@@ -1063,7 +1266,7 @@ unsafe fn text_position_setup(
 
     check_collation_set(collid);
 
-    (*state).locale = pg_newlocale_from_collation(collid);
+    (*state).locale = pg_newlocale_from_collation_cached(collid);
 
     /*
      * Most callers need greedy mode, but some might want to unset this to
@@ -1110,8 +1313,13 @@ unsafe fn text_position_setup(
      *
      * (With nondeterministic collations, the search is already
      * multibyte-aware, so we don't need this.)
+     *
+     * PERF: the table is used only for needles longer than
+     * SHORT_NEEDLE_MAX bytes (see text_position_next_internal()), so it
+     * is built only for those; 19.0 builds it for any needle of two bytes
+     * or more.
      */
-    if len1 >= len2 && len2 > 1 && (*(*state).locale).deterministic {
+    if len1 >= len2 && len2 > SHORT_NEEDLE_MAX && (*(*state).locale).deterministic {
         let searchlength: c_int = len1 - len2;
         let skiptablemask: c_int;
         let last: c_int;
@@ -1354,12 +1562,54 @@ unsafe fn text_position_next_internal(
         /* No point in using B-M-H for a one-character needle */
         let nchar: c_char = *needle;
 
+        /*
+         * PERF: 19.0 compares the bytes of [start_ptr, haystack_end) with
+         * nchar one by one and returns the first equal one, else falls
+         * through to return NULL; pg_find_byte() finds that same first
+         * occurrence (or returns the span's length if there is none).
+         */
         hptr = start_ptr;
-        while hptr < haystack_end {
-            if *hptr == nchar {
+        if hptr < haystack_end {
+            let span: usize = haystack_end.offset_from(hptr) as usize;
+            let n: usize = pg_find_byte(hptr, span, nchar);
+
+            if n < span {
+                return hptr.add(n) as *mut c_char;
+            }
+        }
+    } else if needle_len <= SHORT_NEEDLE_MAX {
+        /*
+         * PERF: 19.0 uses the Boyer-Moore-Horspool loop below for every
+         * needle of two bytes or more.  That loop returns the leftmost
+         * occurrence of the needle starting in [start_ptr, haystack_end -
+         * needle_len], or NULL: its shifts never pass over an occurrence.
+         * For a short needle this finds that same leftmost occurrence by
+         * looking, eight positions at a time, for the needle's first two
+         * bytes (pg_find_byte_pair()), and comparing the rest of the needle
+         * at each such position, left to right.
+         *
+         * The span given to pg_find_byte_pair() is the nstarts possible
+         * starting positions plus one byte, so that the second byte is
+         * there for each of them (the span ends at most at haystack_end - 1,
+         * needle_len >= 2); a result at or past nstarts is no start.
+         */
+        let nstarts: isize = haystack_end.offset_from(start_ptr) - needle_len as isize + 1;
+        let c0: c_char = *needle;
+        let c1: c_char = *needle.add(1);
+        let mut y: isize = 0;
+
+        while y < nstarts {
+            let rem: usize = (nstarts - y) as usize;
+            let k: usize = pg_find_byte_pair(start_ptr.offset(y), rem + 1, c0, c1);
+
+            if k >= rem {
+                break;
+            }
+            hptr = start_ptr.offset(y).add(k);
+            if bytes_equal(hptr.add(2), needle.add(2), needle_len as usize - 2) {
                 return hptr as *mut c_char;
             }
-            hptr = hptr.add(1);
+            y += k as isize + 1;
         }
     } else {
         let needle_last: *const c_char = needle.offset((needle_len - 1) as isize);
@@ -1565,7 +1815,7 @@ pub unsafe extern "C" fn texteq(fcinfo: FunctionCallInfo) -> Datum {
 
     check_collation_set(collid);
 
-    mylocale = pg_newlocale_from_collation(collid);
+    mylocale = pg_newlocale_from_collation_cached(collid);
 
     if (*mylocale).deterministic {
         let arg1: Datum = PG_GETARG_DATUM(fcinfo, 0);
@@ -1580,19 +1830,20 @@ pub unsafe extern "C" fn texteq(fcinfo: FunctionCallInfo) -> Datum {
          * the lengths of the strings are unequal; which might save us from
          * having to detoast one or both values.
          */
-        len1 = toast_raw_datum_size(arg1);
-        len2 = toast_raw_datum_size(arg2);
+        len1 = toast_raw_datum_size_fast(arg1);
+        len2 = toast_raw_datum_size_fast(arg2);
         if len1 != len2 {
             result = false;
         } else {
-            let targ1: *mut text = DatumGetTextPP(arg1);
-            let targ2: *mut text = DatumGetTextPP(arg2);
+            let targ1: *mut text = DatumGetTextPP_fast(arg1);
+            let targ2: *mut text = DatumGetTextPP_fast(arg2);
 
-            result = memcmp(
-                VARDATA_ANY(targ1) as *const c_void,
-                VARDATA_ANY(targ2) as *const c_void,
+            /* PERF: memcmp(...) == 0 in 19.0; see bytes_equal() */
+            result = bytes_equal(
+                VARDATA_ANY(targ1),
+                VARDATA_ANY(targ2),
                 len1.wrapping_sub(VARHDRSZ as Size),
-            ) == 0;
+            );
 
             PG_FREE_IF_COPY(fcinfo, targ1, 0);
             PG_FREE_IF_COPY(fcinfo, targ2, 1);
@@ -1618,7 +1869,7 @@ pub unsafe extern "C" fn textne(fcinfo: FunctionCallInfo) -> Datum {
 
     check_collation_set(collid);
 
-    mylocale = pg_newlocale_from_collation(collid);
+    mylocale = pg_newlocale_from_collation_cached(collid);
 
     if (*mylocale).deterministic {
         let arg1: Datum = PG_GETARG_DATUM(fcinfo, 0);
@@ -1627,19 +1878,20 @@ pub unsafe extern "C" fn textne(fcinfo: FunctionCallInfo) -> Datum {
         let len2: Size;
 
         /* See comment in texteq() */
-        len1 = toast_raw_datum_size(arg1);
-        len2 = toast_raw_datum_size(arg2);
+        len1 = toast_raw_datum_size_fast(arg1);
+        len2 = toast_raw_datum_size_fast(arg2);
         if len1 != len2 {
             result = true;
         } else {
-            let targ1: *mut text = DatumGetTextPP(arg1);
-            let targ2: *mut text = DatumGetTextPP(arg2);
+            let targ1: *mut text = DatumGetTextPP_fast(arg1);
+            let targ2: *mut text = DatumGetTextPP_fast(arg2);
 
-            result = memcmp(
-                VARDATA_ANY(targ1) as *const c_void,
-                VARDATA_ANY(targ2) as *const c_void,
+            /* PERF: memcmp(...) != 0 in 19.0; see bytes_equal() */
+            result = !bytes_equal(
+                VARDATA_ANY(targ1),
+                VARDATA_ANY(targ2),
                 len1.wrapping_sub(VARHDRSZ as Size),
-            ) != 0;
+            );
 
             PG_FREE_IF_COPY(fcinfo, targ1, 0);
             PG_FREE_IF_COPY(fcinfo, targ2, 1);
@@ -1659,8 +1911,8 @@ pub unsafe extern "C" fn textne(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn text_lt(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let arg2: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let arg1: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let arg2: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
 
     result = text_cmp(arg1, arg2, PG_GET_COLLATION(fcinfo)) < 0;
@@ -1673,8 +1925,8 @@ pub unsafe extern "C" fn text_lt(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn text_le(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let arg2: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let arg1: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let arg2: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
 
     result = text_cmp(arg1, arg2, PG_GET_COLLATION(fcinfo)) <= 0;
@@ -1687,8 +1939,8 @@ pub unsafe extern "C" fn text_le(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn text_gt(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let arg2: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let arg1: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let arg2: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
 
     result = text_cmp(arg1, arg2, PG_GET_COLLATION(fcinfo)) > 0;
@@ -1701,8 +1953,8 @@ pub unsafe extern "C" fn text_gt(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn text_ge(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let arg2: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let arg1: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let arg2: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: bool;
 
     result = text_cmp(arg1, arg2, PG_GET_COLLATION(fcinfo)) >= 0;
@@ -1759,8 +2011,8 @@ pub unsafe extern "C" fn text_starts_with(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bttextcmp(fcinfo: FunctionCallInfo) -> Datum {
-    let arg1: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let arg2: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let arg1: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let arg2: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let result: int32;
 
     result = text_cmp(arg1, arg2, PG_GET_COLLATION(fcinfo));
@@ -3423,13 +3675,12 @@ unsafe fn appendStringInfoText(str: StringInfo, t: *const text) {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn replace_text(fcinfo: FunctionCallInfo) -> Datum {
-    let src_text: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let from_sub_text: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
-    let to_sub_text: *mut text = PG_GETARG_TEXT_PP(fcinfo, 2);
+    let src_text: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let from_sub_text: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
+    let to_sub_text: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 2);
     let src_text_len: c_int;
     let from_sub_text_len: c_int;
-    /* zeroed rather than uninitialized: see text_position() */
-    let mut state = MaybeUninit::<TextPositionState>::zeroed();
+    let mut state = text_position_state_new();
     let ret_text: *mut text;
     let mut chunk_len: c_int;
     let mut curr_ptr: *mut c_char;
@@ -3835,13 +4086,12 @@ pub unsafe extern "C" fn replace_text_regexp(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn split_part(fcinfo: FunctionCallInfo) -> Datum {
     pg_func!(split_part);
-    let inputstring: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
-    let fldsep: *mut text = PG_GETARG_TEXT_PP(fcinfo, 1);
+    let inputstring: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
+    let fldsep: *mut text = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     let mut fldnum: c_int = PG_GETARG_INT32(fcinfo, 2);
     let inputstring_len: c_int;
     let fldsep_len: c_int;
-    /* zeroed rather than uninitialized: see text_position() */
-    let mut state = MaybeUninit::<TextPositionState>::zeroed();
+    let mut state = text_position_state_new();
     let mut start_ptr: *mut c_char;
     let mut end_ptr: *mut c_char;
     let result_text: *mut text;
@@ -4081,18 +4331,18 @@ unsafe fn split_text(fcinfo: FunctionCallInfo, tstate: *mut SplitTextOutputData)
         return false;
     }
 
-    inputstring = PG_GETARG_TEXT_PP(fcinfo, 0);
+    inputstring = PG_GETARG_TEXT_PP_fast(fcinfo, 0);
 
     /* fldsep can be NULL */
     if !PG_ARGISNULL(fcinfo, 1) {
-        fldsep = PG_GETARG_TEXT_PP(fcinfo, 1);
+        fldsep = PG_GETARG_TEXT_PP_fast(fcinfo, 1);
     } else {
         fldsep = null_mut();
     }
 
     /* null_string can be NULL or omitted */
     if PG_NARGS(fcinfo) as c_int > 2 && !PG_ARGISNULL(fcinfo, 2) {
-        null_string = PG_GETARG_TEXT_PP(fcinfo, 2);
+        null_string = PG_GETARG_TEXT_PP_fast(fcinfo, 2);
     } else {
         null_string = null_mut();
     }
@@ -4102,8 +4352,7 @@ unsafe fn split_text(fcinfo: FunctionCallInfo, tstate: *mut SplitTextOutputData)
          * Normal case with non-null fldsep.  Use the text_position machinery
          * to search for occurrences of fldsep.
          */
-        /* zeroed rather than uninitialized: see text_position() */
-        let mut state = MaybeUninit::<TextPositionState>::zeroed();
+        let mut state = text_position_state_new();
 
         inputstring_len = VARSIZE_ANY_EXHDR(inputstring) as c_int;
         fldsep_len = VARSIZE_ANY_EXHDR(fldsep) as c_int;
@@ -4122,6 +4371,19 @@ unsafe fn split_text(fcinfo: FunctionCallInfo, tstate: *mut SplitTextOutputData)
         text_position_setup(inputstring, fldsep, collation, state.as_mut_ptr());
 
         start_ptr = VARDATA_ANY(inputstring);
+
+        /*
+         * PERF: 19.0 builds each field with cstring_to_text_with_len(), a
+         * fresh palloc(chunk_len + VARHDRSZ), and pfrees it after
+         * split_text_accum_result(), which copies the value
+         * (accumArrayResult() and tuplestore_putvalues() both copy it) and
+         * keeps no pointer to it.  Here one buffer is reused for all fields,
+         * replaced by a bigger one (pfree, then palloc) only when a field
+         * needs more room, so each allocation made has a size 19.0 also
+         * allocates and the largest live temporary is the same.
+         */
+        let mut fieldbuf: *mut text = null_mut();
+        let mut fieldcap: c_int = 0;
 
         loop {
             let found: bool;
@@ -4144,14 +4406,22 @@ unsafe fn split_text(fcinfo: FunctionCallInfo, tstate: *mut SplitTextOutputData)
             }
 
             /* build a temp text datum to pass to split_text_accum_result */
-            result_text = cstring_to_text_with_len(start_ptr, chunk_len);
+            if fieldbuf.is_null() || chunk_len > fieldcap {
+                if !fieldbuf.is_null() {
+                    pfree(fieldbuf as *mut c_void);
+                }
+                fieldbuf = palloc(chunk_len.wrapping_add(VARHDRSZ) as Size) as *mut text;
+                fieldcap = chunk_len;
+            }
+            result_text = fieldbuf;
+            SET_VARSIZE(result_text, chunk_len.wrapping_add(VARHDRSZ) as Size);
+            copy_bytes(VARDATA(result_text), start_ptr, chunk_len as usize);
 
             /* stash away this field */
             split_text_accum_result(tstate, result_text, null_string, collation);
 
-            pfree(result_text as *mut c_void);
-
             if !found {
+                pfree(fieldbuf as *mut c_void);
                 break;
             }
 

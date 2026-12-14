@@ -93,6 +93,8 @@ macro_rules! like_match {
         MatchText: $MatchText:ident,
         NextByte: $NextByte:ident,
         NextChar: $NextChar:ident,
+        SkipToByte: $SkipToByte:ident,
+        SkipToPair: $SkipToPair:ident,
         MATCH_LOWER: $MATCH_LOWER:literal,
         $(
             do_like_escape: $do_like_escape:ident,
@@ -230,10 +232,108 @@ macro_rules! like_match {
                         firstpat = GETCHAR(*p);
                     }
 
+                    /* PERF: for the literal check below; not in 19.0 */
+                    let mut recursed: bool = false;
+                    let mut litlen: c_int = 0;
+
+                    if !nondeterministic {
+                        while litlen < plen {
+                            let b: c_char = *p.offset(litlen as isize);
+
+                            if b == b'%' as c_char || b == b'_' as c_char || b == b'\\' as c_char {
+                                break;
+                            }
+                            litlen += 1;
+                        }
+                    }
+
                     while tlen > 0 {
+                        /*
+                         * PERF: 19.0 has no such step: it tests every
+                         * character position, advancing with NextChar.  In
+                         * a deterministic locale a position whose byte is
+                         * not firstpat is merely stepped over, so
+                         * SkipToByte (like.rs) may advance t, as a sequence
+                         * of NextChar would, to the first position that
+                         * sequence would reach whose byte is firstpat, or to
+                         * the end of the text.  It may also leave t where
+                         * it is.  Either way the same positions are tested
+                         * as in 19.0, in the same order.
+                         *
+                         * Once the literal check below is in force
+                         * (recursed) and the literal run is at least two
+                         * bytes long, it rejects at once, as LIKE_FALSE, a
+                         * position whose byte is firstpat but whose next
+                         * byte, if there is one, is not the run's second
+                         * byte.  SkipToPair (like.rs) may also step over
+                         * those positions.
+                         */
+                        if !nondeterministic {
+                            if recursed && litlen >= 2 {
+                                $SkipToPair!(t, tlen, firstpat, *p.add(1));
+                            } else {
+                                $SkipToByte!(t, tlen, firstpat);
+                            }
+                            if tlen <= 0 {
+                                break;
+                            }
+                        }
                         if GETCHAR(*t) == firstpat || nondeterministic {
+                            /*
+                             * PERF: 19.0 always recurses here.  The pattern
+                             * at p starts with litlen bytes that are neither
+                             * %, _ nor \ (litlen >= 1 unless it starts with
+                             * an escape; 0 when nondeterministic).  The
+                             * recursive call would compare them byte by byte
+                             * with the text (in lockstep, NextByte, as
+                             * GETCHAR folds them) after its
+                             * check_stack_depth(): it returns LIKE_FALSE at
+                             * the first byte that differs, and LIKE_ABORT if
+                             * the text ends first with no difference (the
+                             * pattern left then starts with a literal, not
+                             * %).  Those outcomes are decided here without
+                             * the call; only when the whole run matches is
+                             * the call still made.
+                             *
+                             * What remains of the skipped calls is their
+                             * check_stack_depth(), which may raise an error.
+                             * Every call from this loop runs it at the same
+                             * stack depth, so it fails in all of them or in
+                             * none.  Hence one call that does nothing else
+                             * -- an empty text against a pattern that starts
+                             * with a literal returns LIKE_ABORT right after
+                             * check_stack_depth() -- made before the first
+                             * call would have been made, keeps errors as
+                             * they are in 19.0 (recursed records that a
+                             * call has been made).
+                             */
+                            if litlen > 0 {
+                                let k: c_int = if tlen < litlen { tlen } else { litlen };
+                                let mut i: c_int = 1; /* byte 0 is firstpat */
+
+                                while i < k
+                                    && GETCHAR(*t.offset(i as isize))
+                                        == GETCHAR(*p.offset(i as isize))
+                                {
+                                    i += 1;
+                                }
+                                if i < k || tlen < litlen {
+                                    if !recursed {
+                                        let _ = $MatchText(t, 0, p, plen, locale);
+
+                                        recursed = true;
+                                    }
+                                    if i < k {
+                                        $NextChar!(t, tlen);
+                                        continue;
+                                    }
+                                    return LIKE_ABORT;
+                                }
+                            }
+
                             let matched: c_int = $MatchText(t, tlen, p, plen, locale);
 
+                            recursed = true;
                             if matched != LIKE_FALSE {
                                 return matched; /* TRUE or ABORT */
                             }

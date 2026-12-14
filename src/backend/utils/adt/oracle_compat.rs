@@ -26,7 +26,7 @@
 use core::ffi::{c_char, c_int, c_uchar, c_void};
 use core::mem::size_of;
 
-use pg_sys::libc::{memcmp, memcpy};
+use pg_sys::libc::{memcmp, memcpy, strnlen};
 use pg_sys::*;
 
 pg_check_decl!(lower(_));
@@ -65,9 +65,35 @@ pg_check_decl!(repeat(_));
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn lower(fcinfo: FunctionCallInfo) -> Datum {
-    let in_string: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
+    let in_string: *mut text = crate::varlena::PG_GETARG_TEXT_PP_fast(fcinfo, 0);
     let out_string: *mut c_char;
     let result: *mut text;
+
+    /*
+     * PERF: 19.0 always goes through str_tolower() and cstring_to_text().  For
+     * a valid collation whose ctype is C, str_tolower() returns asc_tolower() of
+     * the input: the strnlen(data, len) bytes before any NUL, each mapped by
+     * pg_ascii_tolower(), in a palloc'd C string, which cstring_to_text() then
+     * copies (strlen gives the same length) into a new text and the C string
+     * is freed.  Here that text is built directly.  The locale is looked
+     * up as str_tolower() would (pg_newlocale_from_collation(), through the
+     * cache in varlena.rs); for an invalid collation, or any other ctype,
+     * str_tolower() is called as before.
+     */
+    let collid: Oid = PG_GET_COLLATION(fcinfo);
+
+    if OidIsValid(collid)
+        && (*crate::varlena::pg_newlocale_from_collation_cached(collid)).ctype_is_c
+    {
+        let src: *const c_char = VARDATA_ANY(in_string);
+        let len: usize = strnlen(src, VARSIZE_ANY_EXHDR(in_string));
+
+        result = palloc(len + VARHDRSZ as usize) as *mut text;
+        SET_VARSIZE(result, len + VARHDRSZ as usize);
+        crate::formatting::ascii_tolower_copy(VARDATA(result), src, len);
+
+        return PointerGetDatum(result);
+    }
 
     out_string = str_tolower(
         VARDATA_ANY(in_string),
@@ -96,9 +122,35 @@ pub unsafe extern "C" fn lower(fcinfo: FunctionCallInfo) -> Datum {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn upper(fcinfo: FunctionCallInfo) -> Datum {
-    let in_string: *mut text = PG_GETARG_TEXT_PP(fcinfo, 0);
+    let in_string: *mut text = crate::varlena::PG_GETARG_TEXT_PP_fast(fcinfo, 0);
     let out_string: *mut c_char;
     let result: *mut text;
+
+    /*
+     * PERF: 19.0 always goes through str_toupper() and cstring_to_text().  For
+     * a valid collation whose ctype is C, str_toupper() returns asc_toupper() of
+     * the input: the strnlen(data, len) bytes before any NUL, each mapped by
+     * pg_ascii_toupper(), in a palloc'd C string, which cstring_to_text() then
+     * copies (strlen gives the same length) into a new text and the C string
+     * is freed.  Here that text is built directly.  The locale is looked
+     * up as str_toupper() would (pg_newlocale_from_collation(), through the
+     * cache in varlena.rs); for an invalid collation, or any other ctype,
+     * str_toupper() is called as before.
+     */
+    let collid: Oid = PG_GET_COLLATION(fcinfo);
+
+    if OidIsValid(collid)
+        && (*crate::varlena::pg_newlocale_from_collation_cached(collid)).ctype_is_c
+    {
+        let src: *const c_char = VARDATA_ANY(in_string);
+        let len: usize = strnlen(src, VARSIZE_ANY_EXHDR(in_string));
+
+        result = palloc(len + VARHDRSZ as usize) as *mut text;
+        SET_VARSIZE(result, len + VARHDRSZ as usize);
+        crate::formatting::ascii_toupper_copy(VARDATA(result), src, len);
+
+        return PointerGetDatum(result);
+    }
 
     out_string = str_toupper(
         VARDATA_ANY(in_string),

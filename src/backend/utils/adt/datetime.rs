@@ -20,8 +20,8 @@ use core::mem::{MaybeUninit, offset_of, size_of, size_of_val};
 use core::ptr::{null, null_mut};
 
 use pg_sys::libc::{
-    ERANGE, INT_MAX, INT_MIN, abs, atoi, errno, floor, isalnum, isalpha, isdigit, isnan, ispunct,
-    isspace, memcpy, memset, rint, strcat, strchr, strcmp, strcpy, strlen, strncmp, strspn, strtod,
+    ERANGE, INT_MAX, INT_MIN, abs, atoi, errno, floor, isnan, ispunct, memcpy, memset, rint,
+    strcat, strchr, strcmp, strcpy, strlen, strncmp, strspn, strtod,
 };
 use pg_sys::*;
 
@@ -59,6 +59,113 @@ pg_check_decl!(InstallTimeZoneAbbrevs(_));
 pg_check_decl!(pg_timezone_abbrevs_zone(_));
 pg_check_decl!(pg_timezone_abbrevs_abbrevs(_));
 pg_check_decl!(pg_timezone_names(_));
+
+/*
+ * PERF: the C calls the <ctype.h> classification functions, which C
+ * compilers expand inline; here each was a call into the C library.  These
+ * answer the cases whose answer is the same in every locale without the
+ * call, and ask the C library about everything else.  Every caller only
+ * tests the result for zero.
+ *	- isdigit: the decimal digits are '0'..'9' in every locale (C standard);
+ *	  bytes above 0x7f are left to the C library, which on some systems
+ *	  takes them for characters of the locale.
+ *	- isalpha, isalnum: 'A'..'Z' and 'a'..'z' are in upper or lower, hence
+ *	  alpha, in every locale (POSIX); digit and alpha are disjoint.
+ *	- isspace: space has nothing in common with alpha and digit (POSIX).
+ */
+#[inline(always)]
+unsafe fn isdigit(c: c_int) -> c_int {
+    if (0..0x80).contains(&c) {
+        return (c >= b'0' as c_int && c <= b'9' as c_int) as c_int;
+    }
+    pg_sys::libc::isdigit(c)
+}
+
+#[inline(always)]
+fn dt_ascii_alpha(c: c_int) -> bool {
+    (c >= b'a' as c_int && c <= b'z' as c_int) || (c >= b'A' as c_int && c <= b'Z' as c_int)
+}
+
+#[inline(always)]
+unsafe fn isalpha(c: c_int) -> c_int {
+    if dt_ascii_alpha(c) {
+        return 1;
+    }
+    if c >= b'0' as c_int && c <= b'9' as c_int {
+        return 0;
+    }
+    pg_sys::libc::isalpha(c)
+}
+
+#[inline(always)]
+unsafe fn isalnum(c: c_int) -> c_int {
+    if dt_ascii_alpha(c) || (c >= b'0' as c_int && c <= b'9' as c_int) {
+        return 1;
+    }
+    pg_sys::libc::isalnum(c)
+}
+
+#[inline(always)]
+unsafe fn isspace(c: c_int) -> c_int {
+    if dt_ascii_alpha(c) || (c >= b'0' as c_int && c <= b'9' as c_int) {
+        return 0;
+    }
+    pg_sys::libc::isspace(c)
+}
+
+/*
+ * PERF: the date/time parsers below call strtoint(), which is strtol()
+ * from the C library clamped to int.  Their fields are mostly short runs of
+ * ASCII digits.  For such a string, starting with a digit and with at most
+ * nine digits before the first non-digit, strtol() in base 10 skips no
+ * white space, reads no sign, stops at the first non-digit (every C library
+ * takes only '0'..'9' as decimal digits), cannot overflow an int and leaves
+ * errno alone; this returns the same value and end pointer without the
+ * call.  Every other string goes to strtoint().
+ */
+#[inline(always)]
+unsafe fn dt_strtoint(str: *const c_char, endptr: *mut *mut c_char, base: c_int) -> c_int {
+    if base == 10 && !endptr.is_null() {
+        let mut p: *const u8 = str as *const u8;
+        let mut val: c_int = 0;
+        let mut n: c_int = 0;
+
+        while n < 9 && (*p).is_ascii_digit() {
+            val = val * 10 + (*p - b'0') as c_int;
+            p = p.add(1);
+            n += 1;
+        }
+        if n > 0 && !(*p).is_ascii_digit() {
+            *endptr = p as *mut c_char;
+            return val;
+        }
+    }
+    strtoint(str, endptr, base)
+}
+
+/*
+ * PERF: the same for strtoi64() (strtol() or strtoll()): at most eighteen
+ * digits cannot overflow an int64.
+ */
+#[inline(always)]
+unsafe fn dt_strtoi64(str: *const c_char, endptr: *mut *mut c_char, base: c_int) -> int64 {
+    if base == 10 && !endptr.is_null() {
+        let mut p: *const u8 = str as *const u8;
+        let mut val: int64 = 0;
+        let mut n: c_int = 0;
+
+        while n < 18 && (*p).is_ascii_digit() {
+            val = val * 10 + (*p - b'0') as int64;
+            p = p.add(1);
+            n += 1;
+        }
+        if n > 0 && !(*p).is_ascii_digit() {
+            *endptr = p as *mut c_char;
+            return val;
+        }
+    }
+    strtoi64(str, endptr, base)
+}
 
 /*
  * The C declares its static functions here, before their definitions.  Rust
@@ -1224,7 +1331,7 @@ pub unsafe extern "C" fn DecodeDateTime(
                     }
 
                     *errno() = 0;
-                    jday = strtoint(*field.add(i as usize), &raw mut cp, 10);
+                    jday = dt_strtoint(*field.add(i as usize), &raw mut cp, 10);
                     if *errno() == ERANGE || jday < 0 {
                         return DTERR_FIELD_OVERFLOW;
                     }
@@ -1397,7 +1504,7 @@ pub unsafe extern "C" fn DecodeDateTime(
                     let value: c_int;
 
                     *errno() = 0;
-                    value = strtoint(*field.add(i as usize), &raw mut cp, 10);
+                    value = dt_strtoint(*field.add(i as usize), &raw mut cp, 10);
                     if *errno() == ERANGE {
                         return DTERR_FIELD_OVERFLOW;
                     }
@@ -2393,7 +2500,7 @@ pub unsafe extern "C" fn DecodeTimeOnly(
                     let value: c_int;
 
                     *errno() = 0;
-                    value = strtoint(*field.add(i as usize), &raw mut cp, 10);
+                    value = dt_strtoint(*field.add(i as usize), &raw mut cp, 10);
                     if *errno() == ERANGE {
                         return DTERR_FIELD_OVERFLOW;
                     }
@@ -3074,7 +3181,7 @@ unsafe fn DecodeTimeCommon(
     *tmask = DTK_TIME_M;
 
     *errno() = 0;
-    (*itm).tm_hour = strtoi64(str, &raw mut cp, 10);
+    (*itm).tm_hour = dt_strtoi64(str, &raw mut cp, 10);
     if *errno() == ERANGE {
         return DTERR_FIELD_OVERFLOW;
     }
@@ -3082,7 +3189,7 @@ unsafe fn DecodeTimeCommon(
         return DTERR_BAD_FORMAT;
     }
     *errno() = 0;
-    (*itm).tm_min = strtoint(cp.add(1), &raw mut cp, 10);
+    (*itm).tm_min = dt_strtoint(cp.add(1), &raw mut cp, 10);
     if *errno() == ERANGE {
         return DTERR_FIELD_OVERFLOW;
     }
@@ -3113,7 +3220,7 @@ unsafe fn DecodeTimeCommon(
         (*itm).tm_hour = 0;
     } else if *cp == b':' as c_char {
         *errno() = 0;
-        (*itm).tm_sec = strtoint(cp.add(1), &raw mut cp, 10);
+        (*itm).tm_sec = dt_strtoint(cp.add(1), &raw mut cp, 10);
         if *errno() == ERANGE {
             return DTERR_FIELD_OVERFLOW;
         }
@@ -3248,7 +3355,7 @@ unsafe fn DecodeNumber(
     *tmask = 0;
 
     *errno() = 0;
-    val = strtoint(str, &raw mut cp, 10);
+    val = dt_strtoint(str, &raw mut cp, 10);
     if *errno() == ERANGE {
         return DTERR_FIELD_OVERFLOW;
     }
@@ -3513,7 +3620,7 @@ pub unsafe extern "C" fn DecodeTimezone(str: *const c_char, tzp: *mut c_int) -> 
     }
 
     *errno() = 0;
-    hr = strtoint(str.add(1), &raw mut cp, 10);
+    hr = dt_strtoint(str.add(1), &raw mut cp, 10);
     if *errno() == ERANGE {
         return DTERR_TZDISP_OVERFLOW;
     }
@@ -3521,13 +3628,13 @@ pub unsafe extern "C" fn DecodeTimezone(str: *const c_char, tzp: *mut c_int) -> 
     /* explicit delimiter? */
     if *cp == b':' as c_char {
         *errno() = 0;
-        min = strtoint(cp.add(1), &raw mut cp, 10);
+        min = dt_strtoint(cp.add(1), &raw mut cp, 10);
         if *errno() == ERANGE {
             return DTERR_TZDISP_OVERFLOW;
         }
         if *cp == b':' as c_char {
             *errno() = 0;
-            sec = strtoint(cp.add(1), &raw mut cp, 10);
+            sec = dt_strtoint(cp.add(1), &raw mut cp, 10);
             if *errno() == ERANGE {
                 return DTERR_TZDISP_OVERFLOW;
             }
@@ -4155,7 +4262,7 @@ pub unsafe extern "C" fn DecodeInterval(
                     }
 
                     *errno() = 0;
-                    val = strtoi64(*field.add(i as usize), &raw mut cp, 10);
+                    val = dt_strtoi64(*field.add(i as usize), &raw mut cp, 10);
                     if *errno() == ERANGE {
                         return DTERR_FIELD_OVERFLOW;
                     }
@@ -4164,7 +4271,7 @@ pub unsafe extern "C" fn DecodeInterval(
                         /* SQL "years-months" syntax */
                         let mut val2: c_int;
 
-                        val2 = strtoint(cp.add(1), &raw mut cp, 10);
+                        val2 = dt_strtoint(cp.add(1), &raw mut cp, 10);
                         if *errno() == ERANGE || val2 < 0 || val2 >= MONTHS_PER_YEAR {
                             return DTERR_FIELD_OVERFLOW;
                         }

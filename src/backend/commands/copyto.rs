@@ -20,8 +20,10 @@ use core::ffi::{c_char, c_int, c_uchar, c_uint, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr::null_mut;
 
-use pg_sys::libc::{EACCES, ENOENT, S_ISDIR, errno, stdout, strcmp, strlen};
+use pg_sys::libc::{EACCES, ENOENT, S_ISDIR, errno, memchr, memcmp, stdout, strcmp, strlen};
 use pg_sys::*;
+
+use crate::copy::{CopyScanSet, copy_append_binary, copy_scan_special};
 
 pg_check_decl!(BeginCopyTo(_, _, _, _, _, _, _, _, _));
 pg_check_decl!(EndCopyTo(_));
@@ -308,6 +310,10 @@ unsafe extern "C" fn CopyToCSVOneRow(cstate: pg_sys::CopyToState, slot: *mut Tup
 unsafe fn CopyToTextLikeOneRow(cstate: CopyToState, slot: *mut TupleTableSlot, is_csv: bool) {
     let mut need_delim: bool = false;
     let out_functions: *mut FmgrInfo = (*cstate).out_functions;
+    /* PERF: CopyAttributeOutTextPlain() and friends apply */
+    let plain: bool = !(*cstate).need_transcoding && !(*cstate).encoding_embeds_ascii;
+    let delimc: c_char = *(*cstate).opts.delim.offset(0);
+    let mut fastbuf: MaybeUninit<[c_char; (MAXDATELEN + 1) as usize]> = MaybeUninit::uninit();
 
     foreach_int!(attnum, attnum__state, (*cstate).attnumlist, {
         let value: Datum = *(*slot).tts_values.offset((attnum - 1) as isize);
@@ -322,6 +328,53 @@ unsafe fn CopyToTextLikeOneRow(cstate: CopyToState, slot: *mut TupleTableSlot, i
             CopySendString(cstate, (*cstate).opts.null_print_client);
         } else {
             let string: *mut c_char;
+
+            /* PERF: see CopyOutFast() */
+            match CopyOutFast(
+                out_functions.offset((attnum - 1) as isize),
+                value,
+                fastbuf.as_mut_ptr() as *mut c_char,
+                plain,
+            ) {
+                CopyOutFastResult::Slow => {}
+                CopyOutFastResult::CString(len) => {
+                    let buf: *const c_char = fastbuf.as_ptr() as *const c_char;
+
+                    if is_csv {
+                        let use_quote: bool = *(*cstate)
+                            .opts
+                            .force_quote_flags
+                            .offset((attnum - 1) as isize);
+
+                        if plain {
+                            CopyAttributeOutCSVPlainLen(cstate, buf, len, use_quote);
+                        } else {
+                            CopyAttributeOutCSV(cstate, buf, use_quote);
+                        }
+                    } else if plain {
+                        CopyAttributeOutTextPlain(cstate, buf, len, delimc);
+                    } else {
+                        CopyAttributeOutText(cstate, buf);
+                    }
+                    continue;
+                }
+                CopyOutFastResult::Bytes(data, len) => {
+                    if is_csv {
+                        CopyAttributeOutCSVPlainLen(
+                            cstate,
+                            data,
+                            copy_strnlen(data, len),
+                            *(*cstate)
+                                .opts
+                                .force_quote_flags
+                                .offset((attnum - 1) as isize),
+                        );
+                    } else {
+                        CopyAttributeOutTextPlain(cstate, data, len, delimc);
+                    }
+                    continue;
+                }
+            }
 
             string = OutputFunctionCall(out_functions.offset((attnum - 1) as isize), value);
 
@@ -341,6 +394,153 @@ unsafe fn CopyToTextLikeOneRow(cstate: CopyToState, slot: *mut TupleTableSlot, i
     });
 
     CopySendTextLikeEndOfRow(cstate);
+}
+
+/*
+ * PERF: what CopyOutFast() found for one attribute value.
+ */
+enum CopyOutFastResult {
+    /* call the output function, as 19.0 does */
+    Slow,
+    /* the output function's result is in the buffer: len bytes and a NUL */
+    CString(usize),
+    /* the output function's result is the len bytes at data, up to the first
+     * NUL among them; only when plain */
+    Bytes(*const c_char, usize),
+}
+
+/*
+ * PERF: 19.0 calls the type's output function for every attribute value:
+ * a call through fmgr, a palloc'd cstring, then strlen() and a copy of it.
+ * For a few built-in output functions, this produces the same bytes without
+ * the call and the palloc, by doing what that function does with a buffer
+ * on the stack:
+ *
+ * int2out, int4out, int8out: pg_itoa(), pg_ltoa(), pg_lltoa().
+ * float4out, float8out(_internal): with extra_float_digits > 0, the
+ *	shortest-decimal conversion; otherwise the function is called.
+ * date_out, timestamp_out, timestamptz_out: for a finite value that
+ *	timestamp2tm() converts, EncodeDateOnly() / EncodeDateTime() with
+ *	DateStyle (and the session time zone, through timestamp2tm), as the
+ *	functions do; anything else (infinities, out of range values with
+ *	their error) goes to the function.
+ * textout, varcharout, bpcharout: text_to_cstring() copies the bytes of a
+ *	value that is neither compressed nor external; when plain, those bytes
+ *	are used where they are.  The cstring of the C ends at the first NUL
+ *	among them, and so does every use here.
+ *
+ * The function is identified by finfo->fn_oid.  fmgr_info() resolves a
+ * built-in function's OID to the built-in code without looking at pg_proc
+ * (fmgr_isbuiltin()), and with no hook and no statistics tracking, so an
+ * fn_oid below names exactly that code.  A user-defined output function
+ * has an OID of its own and takes the slow path.
+ */
+#[inline(always)]
+unsafe fn CopyOutFast(
+    finfo: *mut FmgrInfo,
+    value: Datum,
+    buf: *mut c_char,
+    plain: bool,
+) -> CopyOutFastResult {
+    let fn_oid: Oid = (*finfo).fn_oid;
+
+    if fn_oid == F_INT4OUT as Oid {
+        return CopyOutFastResult::CString(pg_ltoa(DatumGetInt32(value), buf) as usize);
+    } else if fn_oid == F_INT8OUT as Oid {
+        return CopyOutFastResult::CString(pg_lltoa(DatumGetInt64(value), buf) as usize);
+    } else if fn_oid == F_INT2OUT as Oid {
+        return CopyOutFastResult::CString(pg_itoa(DatumGetInt16(value), buf) as usize);
+    } else if fn_oid == F_FLOAT8OUT as Oid {
+        if extra_float_digits > 0 {
+            let len: c_int = double_to_shortest_decimal_bufn(DatumGetFloat8(value), buf);
+
+            *buf.offset(len as isize) = 0;
+            return CopyOutFastResult::CString(len as usize);
+        }
+    } else if fn_oid == F_FLOAT4OUT as Oid {
+        if extra_float_digits > 0 {
+            let len: c_int = float_to_shortest_decimal_bufn(DatumGetFloat4(value), buf);
+
+            *buf.offset(len as isize) = 0;
+            return CopyOutFastResult::CString(len as usize);
+        }
+    } else if fn_oid == F_TIMESTAMPTZ_OUT as Oid {
+        let dt: TimestampTz = DatumGetTimestampTz(value);
+        let mut tz: c_int = 0;
+        let mut tt: pg_tm = core::mem::zeroed();
+        let mut fsec: fsec_t = 0;
+        let mut tzn: *const c_char = null_mut();
+
+        if !TIMESTAMP_NOT_FINITE(dt)
+            && timestamp2tm(
+                dt,
+                &raw mut tz,
+                &raw mut tt,
+                &raw mut fsec,
+                &raw mut tzn,
+                null_mut(),
+            ) == 0
+        {
+            EncodeDateTime(&raw mut tt, fsec, true, tz, tzn, DateStyle, buf);
+            return CopyOutFastResult::CString(strlen(buf));
+        }
+    } else if fn_oid == F_TIMESTAMP_OUT as Oid {
+        let timestamp: Timestamp = DatumGetTimestamp(value);
+        let mut tt: pg_tm = core::mem::zeroed();
+        let mut fsec: fsec_t = 0;
+
+        if !TIMESTAMP_NOT_FINITE(timestamp)
+            && timestamp2tm(
+                timestamp,
+                null_mut(),
+                &raw mut tt,
+                &raw mut fsec,
+                null_mut(),
+                null_mut(),
+            ) == 0
+        {
+            EncodeDateTime(&raw mut tt, fsec, false, 0, null_mut(), DateStyle, buf);
+            return CopyOutFastResult::CString(strlen(buf));
+        }
+    } else if fn_oid == F_DATE_OUT as Oid {
+        let date: DateADT = DatumGetDateADT(value);
+        let mut tt: pg_tm = core::mem::zeroed();
+
+        if !DATE_NOT_FINITE(date) {
+            j2date(
+                date.wrapping_add(POSTGRES_EPOCH_JDATE as DateADT),
+                &raw mut tt.tm_year,
+                &raw mut tt.tm_mon,
+                &raw mut tt.tm_mday,
+            );
+            EncodeDateOnly(&raw mut tt, DateStyle, buf);
+            return CopyOutFastResult::CString(strlen(buf));
+        }
+    } else if plain
+        && (fn_oid == F_TEXTOUT as Oid
+            || fn_oid == F_VARCHAROUT as Oid
+            || fn_oid == F_BPCHAROUT as Oid)
+    {
+        let t: *const c_char = DatumGetPointer(value) as *const c_char;
+
+        if !VARATT_IS_COMPRESSED(t) && !VARATT_IS_EXTERNAL(t) {
+            return CopyOutFastResult::Bytes(VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
+        }
+    }
+    CopyOutFastResult::Slow
+}
+
+/* PERF: the length of the cstring that the len bytes at s make, up to the
+ * first NUL among them */
+#[inline(always)]
+unsafe fn copy_strnlen(s: *const c_char, len: usize) -> usize {
+    let nul: *mut c_void = memchr(s as *const c_void, 0, len);
+
+    if nul.is_null() {
+        len
+    } else {
+        (nul as *const c_char).offset_from(s) as usize
+    }
 }
 
 /* Implementation of the end callback for text and CSV formats */
@@ -617,17 +817,19 @@ unsafe fn SendCopyEnd(cstate: CopyToState) {
  * NB: no data conversion is applied by these functions
  *----------
  */
+/*
+ * PERF: CopySendData and CopySendString call appendBinaryStringInfo() in
+ * 19.0; copy_append_binary() does the same with the common case inline.
+ */
+#[inline(always)]
 unsafe fn CopySendData(cstate: CopyToState, databuf: *const c_void, datasize: c_int) {
-    appendBinaryStringInfo((*cstate).fe_msgbuf, databuf, datasize);
+    copy_append_binary((*cstate).fe_msgbuf, databuf as *const c_char, datasize);
 }
 
+#[inline(always)]
 unsafe fn CopySendString(cstate: CopyToState, str: *const c_char) {
     /* size_t to int, as the C's argument passing converts */
-    appendBinaryStringInfo(
-        (*cstate).fe_msgbuf,
-        str as *const c_void,
-        strlen(str) as c_int,
-    );
+    copy_append_binary((*cstate).fe_msgbuf, str, strlen(str) as c_int);
 }
 
 unsafe fn CopySendChar(cstate: CopyToState, c: c_char) {
@@ -1732,62 +1934,92 @@ unsafe fn CopyAttributeOutText(cstate: CopyToState, string: *const c_char) {
             }
         }
     } else {
-        start = ptr;
-        loop {
-            c = *ptr;
-            if c == 0 {
-                break;
-            }
-            if (c as c_uchar) < (0x20 as c_uchar) {
-                /*
-                 * \r and \n must be escaped, the others are traditional. We
-                 * prefer to dump these using the C-like notation, rather than
-                 * a backslash and the literal character, because it makes the
-                 * dump file a bit more proof against Microsoftish data
-                 * mangling.
-                 */
-                match c as c_uchar {
-                    b'\x08' => {
-                        c = b'b' as c_char;
-                    }
-                    b'\x0c' => {
-                        c = b'f' as c_char;
-                    }
-                    b'\n' => {
-                        c = b'n' as c_char;
-                    }
-                    b'\r' => {
-                        c = b'r' as c_char;
-                    }
-                    b'\t' => {
-                        c = b't' as c_char;
-                    }
-                    b'\x0b' => {
-                        c = b'v' as c_char;
-                    }
-                    _ => {
-                        /* If it's the delimiter, must backslash it */
-                        if c != delimc {
-                            /* All ASCII control chars are length 1 */
-                            ptr = ptr.offset(1);
-                            continue; /* fall to end of loop */
-                        }
+        /*
+         * PERF: 19.0 runs the loop above without the IS_HIGHBIT_SET() test
+         * here, one byte at a time.  CopyAttributeOutTextPlain() does the
+         * same with the bytes that need no attention skipped many at a time.
+         */
+        CopyAttributeOutTextPlain(cstate, ptr, strlen(ptr), delimc);
+        return;
+    }
+
+    DUMPSOFAR(cstate, start, ptr);
+}
+
+/*
+ * PERF: the loop of CopyAttributeOutText() for encodings that do not embed
+ * ASCII, over the len bytes at ptr.  19.0 looks at each byte in turn and
+ * does nothing for any byte that is not below 0x20, a backslash or the
+ * delimiter; copy_scan_special() skips such bytes many at a time, and the
+ * body below is the C's for each byte it stops at.  A NUL ends the string,
+ * as the C's loop condition does (callers that pass the length of a
+ * cstring never have one inside).
+ */
+#[inline(always)]
+unsafe fn CopyAttributeOutTextPlain(
+    cstate: CopyToState,
+    mut ptr: *const c_char,
+    len: usize,
+    delimc: c_char,
+) {
+    let end: *const c_char = ptr.add(len);
+    let set: CopyScanSet = CopyScanSet {
+        lt: 0x20,
+        c: [b'\\', delimc as u8, delimc as u8, delimc as u8],
+    };
+    let mut start: *const c_char = ptr;
+    let mut c: c_char;
+
+    loop {
+        ptr = copy_scan_special::<true>(ptr as *const u8, end as *const u8, &set) as *const c_char;
+        if ptr == end {
+            break;
+        }
+        c = *ptr;
+        if c == 0 {
+            break;
+        }
+        if (c as c_uchar) < (0x20 as c_uchar) {
+            match c as c_uchar {
+                b'\x08' => {
+                    c = b'b' as c_char;
+                }
+                b'\x0c' => {
+                    c = b'f' as c_char;
+                }
+                b'\n' => {
+                    c = b'n' as c_char;
+                }
+                b'\r' => {
+                    c = b'r' as c_char;
+                }
+                b'\t' => {
+                    c = b't' as c_char;
+                }
+                b'\x0b' => {
+                    c = b'v' as c_char;
+                }
+                _ => {
+                    /* If it's the delimiter, must backslash it */
+                    if c != delimc {
+                        /* All ASCII control chars are length 1 */
+                        ptr = ptr.offset(1);
+                        continue; /* fall to end of loop */
                     }
                 }
-                /* if we get here, we need to convert the control char */
-                DUMPSOFAR(cstate, start, ptr);
-                CopySendChar(cstate, b'\\' as c_char);
-                CopySendChar(cstate, c);
-                ptr = ptr.offset(1);
-                start = ptr; /* do not include char in next run */
-            } else if c == b'\\' as c_char || c == delimc {
-                DUMPSOFAR(cstate, start, ptr);
-                CopySendChar(cstate, b'\\' as c_char);
-                start = ptr; /* we include char in next run */
-                ptr = ptr.offset(1);
-            } else {
-                ptr = ptr.offset(1);
             }
+            /* if we get here, we need to convert the control char */
+            DUMPSOFAR(cstate, start, ptr);
+            CopySendChar(cstate, b'\\' as c_char);
+            CopySendChar(cstate, c);
+            ptr = ptr.offset(1);
+            start = ptr; /* do not include char in next run */
+        } else {
+            /* c == '\\' || c == delimc */
+            DUMPSOFAR(cstate, start, ptr);
+            CopySendChar(cstate, b'\\' as c_char);
+            start = ptr; /* we include char in next run */
+            ptr = ptr.offset(1);
         }
     }
 
@@ -1795,10 +2027,126 @@ unsafe fn CopyAttributeOutText(cstate: CopyToState, string: *const c_char) {
 }
 
 /*
+ * PERF: CopyAttributeOutCSV() for encodings that do not embed ASCII.  The
+ * same steps as 19.0's, with the length of the string taken once:
+ * strcmp() with null_print is a length and memcmp() test (null_print_len
+ * is strlen(null_print)), strcmp() with "\\." a test of two bytes, the two
+ * scans use copy_scan_special(), and the unquoted value is sent with the
+ * length already known.
+ */
+#[inline(always)]
+unsafe fn CopyAttributeOutCSVPlain(cstate: CopyToState, string: *const c_char, use_quote: bool) {
+    CopyAttributeOutCSVPlainLen(cstate, string, strlen(string), use_quote);
+}
+
+/*
+ * CopyAttributeOutCSVPlain() for a string of len bytes, which has no NUL
+ * in it.  It need not be NUL-terminated unless need_transcoding is set.
+ */
+#[inline(always)]
+unsafe fn CopyAttributeOutCSVPlainLen(
+    cstate: CopyToState,
+    string: *const c_char,
+    len: usize,
+    mut use_quote: bool,
+) {
+    let ptr: *const c_char;
+    let plen: usize;
+    let delimc: c_char = *(*cstate).opts.delim.offset(0);
+    let quotec: c_char = *(*cstate).opts.quote.offset(0);
+    let escapec: c_char = *(*cstate).opts.escape.offset(0);
+
+    /* force quoting if it matches null_print (before conversion!) */
+    if !use_quote
+        && len == (*cstate).opts.null_print_len as usize
+        && memcmp(
+            string as *const c_void,
+            (*cstate).opts.null_print as *const c_void,
+            len,
+        ) == 0
+    {
+        use_quote = true;
+    }
+
+    if (*cstate).need_transcoding {
+        /* size_t to int, as the C's argument passing converts */
+        ptr = pg_server_to_any(string, len as c_int, (*cstate).file_encoding);
+        plen = strlen(ptr);
+    } else {
+        ptr = string;
+        plen = len;
+    }
+    let end: *const c_char = ptr.add(plen);
+
+    /*
+     * Make a preliminary pass to discover if it needs quoting
+     */
+    if !use_quote {
+        /*
+         * Quote '\.' if it appears alone on a line, so that it will not be
+         * interpreted as an end-of-data marker.
+         */
+        if plen == 2
+            && *ptr == b'\\' as c_char
+            && *ptr.add(1) == b'.' as c_char
+            && list_length((*cstate).attnumlist) == 1
+        {
+            use_quote = true;
+        } else {
+            let set: CopyScanSet = CopyScanSet {
+                lt: 0,
+                c: [delimc as u8, quotec as u8, b'\n', b'\r'],
+            };
+
+            if copy_scan_special::<false>(ptr as *const u8, end as *const u8, &set)
+                != end as *const u8
+            {
+                use_quote = true;
+            }
+        }
+    }
+
+    if use_quote {
+        let set: CopyScanSet = CopyScanSet {
+            lt: 0,
+            c: [quotec as u8, escapec as u8, quotec as u8, escapec as u8],
+        };
+        let mut start: *const c_char = ptr;
+        let mut p: *const c_char = ptr;
+
+        CopySendChar(cstate, quotec);
+
+        loop {
+            p = copy_scan_special::<false>(p as *const u8, end as *const u8, &set) as *const c_char;
+            if p == end {
+                break;
+            }
+            /* c == quotec || c == escapec */
+            DUMPSOFAR(cstate, start, p);
+            CopySendChar(cstate, escapec);
+            start = p; /* we include char in next run */
+            p = p.offset(1);
+        }
+        DUMPSOFAR(cstate, start, end);
+
+        CopySendChar(cstate, quotec);
+    } else {
+        /* If it doesn't need quoting, we can just dump it as-is */
+        /* size_t to int, as CopySendString's argument passing converts */
+        CopySendData(cstate, ptr as *const c_void, plen as c_int);
+    }
+}
+
+/*
  * Send text representation of one attribute, with conversion and
  * CSV-style escaping
  */
 unsafe fn CopyAttributeOutCSV(cstate: CopyToState, string: *const c_char, mut use_quote: bool) {
+    if !(*cstate).encoding_embeds_ascii {
+        CopyAttributeOutCSVPlain(cstate, string, use_quote);
+        return;
+    }
+
     let mut ptr: *const c_char;
     let mut start: *const c_char;
     let mut c: c_char;

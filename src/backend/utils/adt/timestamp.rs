@@ -2371,6 +2371,44 @@ pub unsafe extern "C" fn timestamp2tm(
         return -1;
     }
 
+    /*
+     * PERF: 19.0 calls j2date() and dt2time() here in every case.  When a
+     * time zone conversion is wanted and the value fits pg_time_t, every
+     * field they set except *fsec is overwritten from pg_localtime() below,
+     * so there only *fsec is computed here: time is in [0, USECS_PER_DAY),
+     * and dt2time()'s *fsec is time % USECS_PER_SEC.  The other cases call
+     * both, as 19.0 does.
+     */
+    if !tzp.is_null() {
+        let udt: Timestamp;
+        let utime: pg_time_t;
+
+        *fsec = (time % USECS_PER_SEC) as fsec_t;
+
+        /* the same steps as below */
+        udt = (dt.wrapping_sub(*fsec as Timestamp) / USECS_PER_SEC)
+            .wrapping_add(((POSTGRES_EPOCH_JDATE - UNIX_EPOCH_JDATE) * SECS_PER_DAY) as Timestamp);
+        utime = udt as pg_time_t;
+        if utime as Timestamp == udt {
+            let tx: *mut pg_tm = pg_localtime(&raw const utime, attimezone);
+
+            (*tm).tm_year = (*tx).tm_year.wrapping_add(1900);
+            (*tm).tm_mon = (*tx).tm_mon.wrapping_add(1);
+            (*tm).tm_mday = (*tx).tm_mday;
+            (*tm).tm_hour = (*tx).tm_hour;
+            (*tm).tm_min = (*tx).tm_min;
+            (*tm).tm_sec = (*tx).tm_sec;
+            (*tm).tm_isdst = (*tx).tm_isdst;
+            (*tm).tm_gmtoff = (*tx).tm_gmtoff;
+            (*tm).tm_zone = (*tx).tm_zone;
+            *tzp = (*tm).tm_gmtoff.wrapping_neg() as c_int;
+            if !tzn.is_null() {
+                *tzn = (*tm).tm_zone;
+            }
+            return 0;
+        }
+    }
+
     /* date is in [0, INT_MAX] here */
     j2date(
         date as c_int,

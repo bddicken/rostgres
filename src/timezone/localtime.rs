@@ -1645,6 +1645,31 @@ fn leaps_thru_end_of(y: c_int) -> c_int {
     };
 }
 
+/* PERF: the date fields timesub() computed last, and for which day */
+struct TimesubCache {
+    valid: bool,
+    day: pg_time_t,
+    tm_year: c_int,
+    tm_yday: c_int,
+    tm_wday: c_int,
+    tm_mon: c_int,
+    tm_mday: c_int,
+}
+
+static mut timesub_cache: TimesubCache = TimesubCache {
+    valid: false,
+    day: 0,
+    tm_year: 0,
+    tm_yday: 0,
+    tm_wday: 0,
+    tm_mon: 0,
+    tm_mday: 0,
+};
+
+/* about 35000 years either side of 1970, and a week */
+const TIMESUB_CACHE_T_LIMIT: pg_time_t = 1 << 40;
+const TIMESUB_CACHE_OFFSET_LIMIT: i64 = 7 * SECSPERDAY as i64;
+
 unsafe fn timesub(
     timep: *const pg_time_t,
     offset: int_fast32_t,
@@ -1660,6 +1685,50 @@ unsafe fn timesub(
     let mut corr: int_fast64_t;
     let mut hit: bool;
     let mut i: c_int;
+
+    /*
+     * PERF: 19.0 works out the year, month and day of *timep + offset from
+     * scratch on every call.  Without leap seconds (no lsinfo in sp, so corr
+     * is 0 and hit false below), the date fields depend only on the day
+     * number floor((*timep + offset) / SECSPERDAY), computed below the way
+     * the C's tdays/rem steps do; timesub_cache keeps them for the last day
+     * worked out, and a call for the same day fills them in from it.  The
+     * time-of-day fields are computed as the C computes them.  Only for
+     * values far inside the range where the C's overflow checks can fail.
+     */
+    let mut cache_day: Option<pg_time_t> = None;
+    if (sp.is_null() || (*sp).leapcnt == 0)
+        && (-TIMESUB_CACHE_T_LIMIT..=TIMESUB_CACHE_T_LIMIT).contains(&*timep)
+        && (-TIMESUB_CACHE_OFFSET_LIMIT..=TIMESUB_CACHE_OFFSET_LIMIT).contains(&(offset as i64))
+    {
+        let mut day: pg_time_t = *timep / SECSPERDAY as pg_time_t;
+        let mut r: int_fast64_t =
+            (*timep % SECSPERDAY as pg_time_t) as int_fast64_t + offset as int_fast64_t;
+
+        while r < 0 {
+            r += SECSPERDAY as int_fast64_t;
+            day -= 1;
+        }
+        while r >= SECSPERDAY as int_fast64_t {
+            r -= SECSPERDAY as int_fast64_t;
+            day += 1;
+        }
+        if timesub_cache.valid && timesub_cache.day == day {
+            (*tmp).tm_year = timesub_cache.tm_year;
+            (*tmp).tm_yday = timesub_cache.tm_yday;
+            (*tmp).tm_wday = timesub_cache.tm_wday;
+            (*tmp).tm_hour = (r / SECSPERHOUR as int_fast64_t) as c_int;
+            r %= SECSPERHOUR as int_fast64_t;
+            (*tmp).tm_min = (r / SECSPERMIN as int_fast64_t) as c_int;
+            (*tmp).tm_sec = (r % SECSPERMIN as int_fast64_t) as c_int;
+            (*tmp).tm_mon = timesub_cache.tm_mon;
+            (*tmp).tm_mday = timesub_cache.tm_mday;
+            (*tmp).tm_isdst = 0;
+            (*tmp).tm_gmtoff = offset as c_long;
+            return tmp;
+        }
+        cache_day = Some(day);
+    }
 
     'out_of_range: {
         corr = 0;
@@ -1775,6 +1844,18 @@ unsafe fn timesub(
         (*tmp).tm_mday = idays + 1;
         (*tmp).tm_isdst = 0;
         (*tmp).tm_gmtoff = offset as c_long;
+        /* PERF: see above */
+        if let Some(day) = cache_day {
+            timesub_cache = TimesubCache {
+                valid: true,
+                day,
+                tm_year: (*tmp).tm_year,
+                tm_yday: (*tmp).tm_yday,
+                tm_wday: (*tmp).tm_wday,
+                tm_mon: (*tmp).tm_mon,
+                tm_mday: (*tmp).tm_mday,
+            };
+        }
         return tmp;
     }
 

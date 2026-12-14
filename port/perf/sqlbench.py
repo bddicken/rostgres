@@ -55,8 +55,17 @@ SETUP = [
         INSERT INTO m SELECT g, md5(g::text) || 'äöü€ß' || substr(md5((g * 3)::text), 1, 10)
                || '日本語テキスト' || (g % 1000)
         FROM generate_series(1, 500000) g"""),
+    ("load w (300k text-heavy rows)", """
+        CREATE TABLE w (id int, a text, b text, c text, d varchar(200));
+        INSERT INTO w SELECT g, repeat(md5(g::text), 1 + g % 4),
+               'line ' || g || E'\\n' || E'tab\\there, comma, "quoted" \\\\ back\\r' || repeat('x', g % 40),
+               CASE WHEN g % 10 = 0 THEN NULL ELSE 'naïve café ' || (g % 977) || ' 日本語' END,
+               substr(md5(g::text) || md5((g + 1)::text), 1, g % 60)
+        FROM generate_series(1, 300000) g"""),
     ("vacuum analyze", "VACUUM ANALYZE"),
     ("copy t to file", "COPY t TO '@TMP@/t.copy'"),
+    ("copy to more files", "COPY t TO '@TMP@/t.csv' (FORMAT csv); "
+                           "COPY w TO '@TMP@/w.copy'; COPY w TO '@TMP@/w.csv' (FORMAT csv)"),
     ("checkpoint", "CHECKPOINT"),
 ]
 
@@ -90,6 +99,12 @@ WORKLOADS = [
     ("copy out", "COPY t TO '/dev/null'"),
     ("copy out csv", "COPY t TO '/dev/null' (FORMAT csv)"),
     ("copy in", "BEGIN; CREATE TEMP TABLE t2 (LIKE t); COPY t2 FROM '@TMP@/t.copy'; ROLLBACK"),
+    ("copy out narrow ints", "COPY t (id, a, b) TO '/dev/null'"),
+    ("copy out text-heavy", "COPY w TO '/dev/null'"),
+    ("copy out csv text-heavy", "COPY w TO '/dev/null' (FORMAT csv)"),
+    ("copy in csv", "BEGIN; CREATE TEMP TABLE t2 (LIKE t); COPY t2 FROM '@TMP@/t.csv' (FORMAT csv); ROLLBACK"),
+    ("copy in text-heavy", "BEGIN; CREATE TEMP TABLE w2 (LIKE w); COPY w2 FROM '@TMP@/w.copy'; ROLLBACK"),
+    ("copy in csv text-heavy", "BEGIN; CREATE TEMP TABLE w2 (LIKE w); COPY w2 FROM '@TMP@/w.csv' (FORMAT csv); ROLLBACK"),
     ("insert select with index", "BEGIN; CREATE TEMP TABLE t3 (id int PRIMARY KEY, c text); "
                                  "INSERT INTO t3 SELECT id, c FROM t WHERE id <= 500000; ROLLBACK"),
     ("create index int", "BEGIN; CREATE INDEX ON t (b); ROLLBACK"),

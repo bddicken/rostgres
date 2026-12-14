@@ -73,6 +73,8 @@ use core::ptr::null_mut;
 use pg_sys::libc::{isdigit, isxdigit, memchr, memcmp, memcpy, memmove, strcmp, strlen, strncmp};
 use pg_sys::*;
 
+use crate::copy::{CopyScanSet, copy_scan_byte, copy_scan_special, copy_small_memcpy};
+
 pg_check_decl!(ReceiveCopyBegin(_));
 pg_check_decl!(ReceiveCopyBinaryHeader(_));
 pg_check_decl!(NextCopyFromRawFields(_, _, _));
@@ -1062,21 +1064,38 @@ pub unsafe extern "C" fn NextCopyFrom(
     num_phys_attrs = (*tupDesc).natts as AttrNumber;
 
     /* Initialize all values for row to NULL */
-    MemSet(
-        values,
-        0,
-        (num_phys_attrs as Size).wrapping_mul(size_of::<Datum>()),
-    );
-    MemSet(
-        nulls,
-        true as c_int,
-        (num_phys_attrs as Size).wrapping_mul(size_of::<bool>()),
-    );
-    MemSet(
-        (*cstate).defaults,
-        false as c_int,
-        (num_phys_attrs as Size).wrapping_mul(size_of::<bool>()),
-    );
+    /*
+     * PERF: 19.0 does these with three MemSet()s, two of them calls of
+     * memset().  For a table of up to 32 columns the same stores are done
+     * here one element at a time.  (Volatile stores, so that the compiler
+     * does not turn the loops back into calls of memset().)
+     */
+    if num_phys_attrs as c_int <= 32 {
+        let mut k: isize = 0;
+
+        while k < num_phys_attrs as isize {
+            values.offset(k).write_volatile(0 as Datum);
+            nulls.offset(k).write_volatile(true);
+            (*cstate).defaults.offset(k).write_volatile(false);
+            k += 1;
+        }
+    } else {
+        MemSet(
+            values,
+            0,
+            (num_phys_attrs as Size).wrapping_mul(size_of::<Datum>()),
+        );
+        MemSet(
+            nulls,
+            true as c_int,
+            (num_phys_attrs as Size).wrapping_mul(size_of::<bool>()),
+        );
+        MemSet(
+            (*cstate).defaults,
+            false as c_int,
+            (num_phys_attrs as Size).wrapping_mul(size_of::<bool>()),
+        );
+    }
 
     /* Get one row from source */
     if !(*(*cstate).routine).CopyFromOneRow.unwrap_unchecked()(cstate, econtext, values, nulls) {
@@ -1108,6 +1127,57 @@ pub unsafe extern "C" fn NextCopyFrom(
     }
 
     true
+}
+
+/*
+ * PERF: InputFunctionCallSafe() for one attribute.  19.0 calls it for every
+ * field: it fills in a FunctionCallInfo, calls the type's input function
+ * through it, then checks escontext and the null flag.  For a non-null
+ * string and one of the built-in input functions below, this does what that
+ * function does, directly; then the same SOFT_ERROR_OCCURRED() test.  The
+ * null-flag checks cannot fail for these functions, which never return
+ * NULL.  The function is identified by fn_oid: fmgr_info() resolves a
+ * built-in OID to the built-in code, with no hook (fmgr_isbuiltin()).
+ *	int2in, int4in, int8in: pg_strtoint16/32/64_safe(num, fcinfo->context)
+ *	float8in: float8in_internal(num, NULL, "double precision", num, context)
+ *	textin: cstring_to_text(inputText)
+ * Errors are raised from the same functions, under the same error context
+ * callbacks, as when they are called through fmgr.
+ */
+#[inline(always)]
+unsafe fn CopyInputFunctionCallSafe(
+    flinfo: *mut FmgrInfo,
+    str: *mut c_char,
+    typioparam: Oid,
+    typmod: int32,
+    escontext: *mut Node,
+    result: *mut Datum,
+) -> bool {
+    if !str.is_null() {
+        let fn_oid: Oid = (*flinfo).fn_oid;
+
+        if fn_oid == F_INT4IN as Oid {
+            *result = Int32GetDatum(pg_strtoint32_safe(str, escontext));
+        } else if fn_oid == F_INT8IN as Oid {
+            *result = Int64GetDatum(pg_strtoint64_safe(str, escontext));
+        } else if fn_oid == F_INT2IN as Oid {
+            *result = Int16GetDatum(pg_strtoint16_safe(str, escontext));
+        } else if fn_oid == F_FLOAT8IN as Oid {
+            *result = Float8GetDatum(float8in_internal(
+                str,
+                null_mut(),
+                c"double precision".as_ptr(),
+                str,
+                escontext,
+            ));
+        } else if fn_oid == F_TEXTIN as Oid {
+            *result = PointerGetDatum(cstring_to_text(str));
+        } else {
+            return InputFunctionCallSafe(flinfo, str, typioparam, typmod, escontext, result);
+        }
+        return !SOFT_ERROR_OCCURRED(escontext);
+    }
+    InputFunctionCallSafe(flinfo, str, typioparam, typmod, escontext, result)
 }
 
 /* Implementation of the per-row callback for text format */
@@ -1246,7 +1316,7 @@ unsafe fn CopyFromTextLikeOneRow(
         /*
          * If ON_ERROR is specified, handle the different options
          */
-        else if !InputFunctionCallSafe(
+        else if !CopyInputFunctionCallSafe(
             in_functions.offset(m as isize),
             string,
             *typioparams.offset(m as isize),
@@ -1834,6 +1904,19 @@ unsafe fn CopyReadLineText(cstate: CopyFromState, is_csv: bool) -> bool {
     copy_input_buf = (*cstate).input_buf;
     copy_buf_len = (*cstate).input_buf_len;
 
+    /* PERF: the bytes the loop below has to look at */
+    let line_set: CopyScanSet = if is_csv {
+        CopyScanSet {
+            lt: 0,
+            c: [b'\n', b'\r', quotec as u8, escapec as u8],
+        }
+    } else {
+        CopyScanSet {
+            lt: 0,
+            c: *b"\n\r\\\\",
+        }
+    };
+
     'outer: loop {
         let prev_raw_ptr: c_int;
         let mut c: c_char;
@@ -1864,6 +1947,36 @@ unsafe fn CopyReadLineText(cstate: CopyFromState, is_csv: bool) -> bool {
                 break 'outer;
             }
             need_data = false;
+        }
+
+        /*
+         * PERF: 19.0 goes round this loop once for every byte.  A byte other
+         * than \r, \n, a backslash (text) or the quote and escape
+         * characters (CSV; escapec is '\0' here when it is the quote) does
+         * nothing in it, except that in CSV it clears last_was_esc.  So the
+         * run of such bytes up to the next byte that matters (or to the end
+         * of the buffered input) is stepped over at once, with that effect.
+         */
+        if !copy_scan_byte::<false>(
+            *copy_input_buf.offset(input_buf_ptr as isize) as u8,
+            &line_set,
+        ) {
+            let p: *const u8 = copy_input_buf.offset(input_buf_ptr as isize) as *const u8;
+            let r: *const u8 = copy_scan_special::<false>(
+                p,
+                copy_input_buf.offset(copy_buf_len as isize) as *const u8,
+                &line_set,
+            );
+
+            if r != p {
+                input_buf_ptr += r.offset_from(p) as c_int;
+                if is_csv {
+                    last_was_esc = false;
+                }
+                if input_buf_ptr >= copy_buf_len {
+                    continue 'outer;
+                }
+            }
         }
 
         /* OK to fetch a character */
@@ -2208,6 +2321,12 @@ unsafe fn CopyReadAttributesText(cstate: CopyFromState) -> c_int {
     }
     output_ptr = (*cstate).attribute_buf.data;
 
+    /* PERF: the bytes the field loop below stops at */
+    let set: CopyScanSet = CopyScanSet {
+        lt: 0,
+        c: [delimc as u8, b'\\', delimc as u8, b'\\'],
+    };
+
     /* set pointer variables for loop */
     cur_ptr = (*cstate).line_buf.data;
     line_end_ptr = (*cstate)
@@ -2250,6 +2369,25 @@ unsafe fn CopyReadAttributesText(cstate: CopyFromState) -> c_int {
          */
         loop {
             let mut c: c_char;
+
+            /*
+             * PERF: 19.0 copies one byte at a time to the output until it
+             * meets the delimiter, a backslash or the end of the line.  The
+             * bytes before the first of those are copied here in one go;
+             * then the C's steps run on that byte.
+             */
+            {
+                let run_end: *mut c_char = copy_scan_special::<false>(
+                    cur_ptr as *const u8,
+                    line_end_ptr as *const u8,
+                    &set,
+                ) as *mut c_char;
+                let n: usize = run_end.offset_from(cur_ptr) as usize;
+
+                copy_small_memcpy(output_ptr as *mut u8, cur_ptr as *const u8, n);
+                output_ptr = output_ptr.add(n);
+                cur_ptr = run_end;
+            }
 
             end_ptr = cur_ptr;
             if cur_ptr >= line_end_ptr {
@@ -2465,6 +2603,16 @@ unsafe fn CopyReadAttributesCSV(cstate: CopyFromState) -> c_int {
     }
     output_ptr = (*cstate).attribute_buf.data;
 
+    /* PERF: the bytes the field loops below stop at */
+    let set_unquoted: CopyScanSet = CopyScanSet {
+        lt: 0,
+        c: [delimc as u8, quotec as u8, delimc as u8, quotec as u8],
+    };
+    let set_quoted: CopyScanSet = CopyScanSet {
+        lt: 0,
+        c: [escapec as u8, quotec as u8, escapec as u8, quotec as u8],
+    };
+
     /* set pointer variables for loop */
     cur_ptr = (*cstate).line_buf.data;
     line_end_ptr = (*cstate)
@@ -2508,6 +2656,22 @@ unsafe fn CopyReadAttributesCSV(cstate: CopyFromState) -> c_int {
 
                 /* Not in quote */
                 loop {
+                    /*
+                     * PERF: the bytes before the next delimiter or quote are
+                     * copied in one go; 19.0 copies them one at a time.
+                     */
+                    {
+                        let run_end: *mut c_char = copy_scan_special::<false>(
+                            cur_ptr as *const u8,
+                            line_end_ptr as *const u8,
+                            &set_unquoted,
+                        ) as *mut c_char;
+                        let n: usize = run_end.offset_from(cur_ptr) as usize;
+
+                        copy_small_memcpy(output_ptr as *mut u8, cur_ptr as *const u8, n);
+                        output_ptr = output_ptr.add(n);
+                        cur_ptr = run_end;
+                    }
                     end_ptr = cur_ptr;
                     if cur_ptr >= line_end_ptr {
                         break 'endfield;
@@ -2531,6 +2695,22 @@ unsafe fn CopyReadAttributesCSV(cstate: CopyFromState) -> c_int {
 
                 /* In quote */
                 loop {
+                    /*
+                     * PERF: the same for the bytes before the next escape or
+                     * quote character.
+                     */
+                    {
+                        let run_end: *mut c_char = copy_scan_special::<false>(
+                            cur_ptr as *const u8,
+                            line_end_ptr as *const u8,
+                            &set_quoted,
+                        ) as *mut c_char;
+                        let n: usize = run_end.offset_from(cur_ptr) as usize;
+
+                        copy_small_memcpy(output_ptr as *mut u8, cur_ptr as *const u8, n);
+                        output_ptr = output_ptr.add(n);
+                        cur_ptr = run_end;
+                    }
                     end_ptr = cur_ptr;
                     if cur_ptr >= line_end_ptr {
                         ereport!(

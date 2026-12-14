@@ -472,8 +472,55 @@ pub unsafe extern "C" fn pg_strtoint32(s: *const c_char) -> int32 {
     pg_strtoint32_safe(s, null_mut())
 }
 
+/*
+ * PERF: pg_strtoint32_safe() is 19.0's function in two parts.  This one
+ * is its fast path (an optional '-', then only decimal digits, in range)
+ * with nothing to save on the stack; every other string, valid or not, goes
+ * to pg_strtoint32_safe_full(), which is 19.0's whole function, fast path
+ * included, and parses the string again from its first byte.  The fast path
+ * has no side effect, so the result, the error and its message are 19.0's.
+ */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pg_strtoint32_safe(s: *const c_char, escontext: *mut Node) -> int32 {
+    let mut ptr: *const u8 = s as *const u8;
+    let neg: bool = *ptr == b'-';
+
+    if neg {
+        ptr = ptr.add(1);
+    }
+    let mut digit: u8 = (*ptr).wrapping_sub(b'0');
+    if likely(digit < 10) {
+        let mut tmp: uint32 = digit as uint32;
+
+        ptr = ptr.add(1);
+        loop {
+            digit = (*ptr).wrapping_sub(b'0');
+            if digit >= 10 {
+                break;
+            }
+            ptr = ptr.add(1);
+            if unlikely(tmp > (-(PG_INT32_MIN / 10)) as uint32) {
+                return pg_strtoint32_safe_full(s, escontext);
+            }
+            tmp = tmp.wrapping_mul(10).wrapping_add(digit as uint32);
+        }
+        if likely(*ptr == 0) {
+            if neg {
+                /* as pg_neg_u32_overflow() */
+                if tmp <= (PG_INT32_MAX as uint32).wrapping_add(1) {
+                    return (0 as uint32).wrapping_sub(tmp) as int32;
+                }
+            } else if tmp <= PG_INT32_MAX as uint32 {
+                return tmp as int32;
+            }
+        }
+    }
+    pg_strtoint32_safe_full(s, escontext)
+}
+
+#[inline(never)]
+#[cold]
+unsafe fn pg_strtoint32_safe_full(s: *const c_char, escontext: *mut Node) -> int32 {
     pg_func!(pg_strtoint32_safe);
     let mut ptr: *const c_char = s;
     let firstdigit: *const c_char;
@@ -772,8 +819,55 @@ pub unsafe extern "C" fn pg_strtoint64(s: *const c_char) -> int64 {
     pg_strtoint64_safe(s, null_mut())
 }
 
+/*
+ * PERF: pg_strtoint64_safe() is 19.0's function in two parts.  This one
+ * is its fast path (an optional '-', then only decimal digits, in range)
+ * with nothing to save on the stack; every other string, valid or not, goes
+ * to pg_strtoint64_safe_full(), which is 19.0's whole function, fast path
+ * included, and parses the string again from its first byte.  The fast path
+ * has no side effect, so the result, the error and its message are 19.0's.
+ */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pg_strtoint64_safe(s: *const c_char, escontext: *mut Node) -> int64 {
+    let mut ptr: *const u8 = s as *const u8;
+    let neg: bool = *ptr == b'-';
+
+    if neg {
+        ptr = ptr.add(1);
+    }
+    let mut digit: u8 = (*ptr).wrapping_sub(b'0');
+    if likely(digit < 10) {
+        let mut tmp: uint64 = digit as uint64;
+
+        ptr = ptr.add(1);
+        loop {
+            digit = (*ptr).wrapping_sub(b'0');
+            if digit >= 10 {
+                break;
+            }
+            ptr = ptr.add(1);
+            if unlikely(tmp > (-(PG_INT64_MIN / 10)) as uint64) {
+                return pg_strtoint64_safe_full(s, escontext);
+            }
+            tmp = tmp.wrapping_mul(10).wrapping_add(digit as uint64);
+        }
+        if likely(*ptr == 0) {
+            if neg {
+                /* as pg_neg_u64_overflow() */
+                if tmp <= (PG_INT64_MAX as uint64).wrapping_add(1) {
+                    return (0 as uint64).wrapping_sub(tmp) as int64;
+                }
+            } else if tmp <= PG_INT64_MAX as uint64 {
+                return tmp as int64;
+            }
+        }
+    }
+    pg_strtoint64_safe_full(s, escontext)
+}
+
+#[inline(never)]
+#[cold]
+unsafe fn pg_strtoint64_safe_full(s: *const c_char, escontext: *mut Node) -> int64 {
     pg_func!(pg_strtoint64_safe);
     let mut ptr: *const c_char = s;
     let firstdigit: *const c_char;

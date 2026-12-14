@@ -444,7 +444,10 @@ Decided by the main session on 2026-12-14, the owner away.
 19.0's does.** Commit `1e9975a8f5` keeps the two DFAs of a compiled
 regex (search and main) between executions instead of building them in
 every `pg_regexec` call: up to 64 kB each, in the regex's own memory
-context, so up to about 4 MB with the 32-entry regex cache full. The
+context, so up to about 4 MB with the 32-entry regex cache full. A
+second commit keeps the sub-match, back-reference and lookaround DFAs
+too, under one budget per regex of 128 kB for all kept DFAs together
+(`KEPT_TOTAL_MAX`), so the bound per pattern is unchanged. The
 contexts under `RegexpCacheMemoryContext` therefore show larger totals in
 `pg_backend_memory_contexts` than on 19.0 once a pattern has run. No
 test prints those totals; matches, sub-matches and errors are 19.0's.
@@ -456,5 +459,6 @@ C's instructions with it (text regex 0.37), where they were at 0.98,
 and the memory is bounded by the cache that already bounds compiled
 patterns.
 
-**To change:** revert `1e9975a8f5`, or lower the 64 kB limit in
-`keptdfa()` (`src/backend/regex/regexec.rs`).
+**To change:** revert the two commits, or lower `KEPT_TOTAL_MAX` in
+`src/backend/regex/rege_dfa.rs` (0 keeps nothing) or the 64 kB limit
+per DFA in `keptdfa()` (`src/backend/regex/regexec.rs`).

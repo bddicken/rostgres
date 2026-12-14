@@ -30,9 +30,14 @@ ALPHA = "abcxyzAB019 _-"
 MB = "éßü€ж"
 
 
+# --rich: thresholds of gen_atom() that make nested groups, lookaround
+# constraints and back-references about twice as common
+TH = {"group": 0.16, "look": 0.20, "backref": 0.24}
+
+
 def gen_atom(r, depth, ngroups):
     k = r.random()
-    if depth < 3 and k < 0.16:
+    if depth < 3 and k < TH["group"]:
         inner = gen_seq(r, depth + 1, ngroups)
         kind = r.random()
         if kind < 0.6:
@@ -41,20 +46,20 @@ def gen_atom(r, depth, ngroups):
         if kind < 0.8:
             return "(?:" + inner + ")"
         return "(" + inner + "|" + gen_seq(r, depth + 1, ngroups) + ")" if r.random() < 0.5 else "(?:" + inner + "|" + gen_seq(r, depth + 1, ngroups) + ")"
-    if depth < 2 and k < 0.20:
+    if depth < 2 and k < TH["look"]:
         # lookaround constraints: no captures or backrefs inside
         inner = gen_seq(r, 3, [0])
         return r.choice(["(?=", "(?!", "(?<=", "(?<!"]) + inner + ")"
-    if k < 0.24 and ngroups[0] > 0:
+    if k < TH["backref"] and ngroups[0] > 0:
         return "\\" + str(r.randint(1, ngroups[0]))
-    if k < 0.30:
+    if k < 0.30 + TH["backref"] - 0.24:
         return r.choice(["^", "$", "\\m", "\\M", "\\y"])
-    if k < 0.45:
+    if k < 0.45 + TH["backref"] - 0.24:
         return r.choice(["[a-c]", "[^0-9]", "[[:alpha:]]", "[[:digit:]]", "[xé€]",
                          "[^a ]", "\\d", "\\w", "\\s", "\\D", "[[:upper:]]", "[a-zß]"])
-    if k < 0.52:
+    if k < 0.52 + TH["backref"] - 0.24:
         return "."
-    if k < 0.60:
+    if k < 0.60 + TH["backref"] - 0.24:
         return r.choice(MB)
     return r.choice("abcxyzAB019")
 
@@ -163,7 +168,11 @@ def main():
     ap.add_argument("--patterns", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=19)
     ap.add_argument("--port", type=int, default=56711)
+    ap.add_argument("--rich", action="store_true",
+                    help="twice as many groups, lookarounds and back-references")
     args = ap.parse_args()
+    if args.rich:
+        TH.update(group=0.26, look=0.34, backref=0.42)
     setup, stmts = statements(args.patterns, args.seed)
     tmp = tempfile.mkdtemp(prefix="regex-diff-")
     try:

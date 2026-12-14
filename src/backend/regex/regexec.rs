@@ -76,7 +76,9 @@ use core::ptr::null_mut;
 
 use pg_sys::*;
 
-use crate::rege_dfa::{freedfa, hash, keptdfa, longest, newdfa, releasedfa, shortest};
+use crate::rege_dfa::{
+    hash, keptdfa, keptdfa_in, keptslot, longest, newdfa, releasedfa, releasekept, shortest,
+};
 
 pg_check_decl!(pg_regexec(_, _, _, _, _, _, _, _));
 
@@ -198,6 +200,15 @@ pub(crate) const KEPT_TREE: usize = 1; /* DFA of guts->tree->cnfa */
 pub(crate) struct gutsx {
     pub(crate) g: guts, /* must be first */
     pub(crate) kept: [*mut dfa; 2],
+    /*
+     * PERF: the DFAs getsubdfa() (ksub, by tree node id) and getladfa() (kla,
+     * by lookaround constraint number) keep between calls, arrays allocated
+     * on first use (keptslot(), rege_dfa.rs); kbytes is what all kept DFAs
+     * and these arrays take, at most 128 kB (KEPT_TOTAL_MAX).
+     */
+    pub(crate) ksub: *mut *mut dfa,
+    pub(crate) kla: *mut *mut dfa,
+    pub(crate) kbytes: usize,
 }
 
 /* internal variables, bundled for easy passing around */
@@ -330,6 +341,18 @@ pub unsafe extern "C" fn pg_regexec(
     let mut subdfas: MaybeUninit<[*mut dfa; LOCALDFAS as usize]> = MaybeUninit::uninit();
     let subdfas: *mut *mut dfa = subdfas.as_mut_ptr() as *mut *mut dfa;
 
+    /*
+     * PERF: 19.0 MALLOCs the three per-lookaround arrays below in every
+     * call; up to LOCALDFAS lookaround constraints they are on the stack,
+     * as subdfas is.  Their contents are set up the same way either way.
+     */
+    let mut ladfas: MaybeUninit<[*mut dfa; LOCALDFAS as usize]> = MaybeUninit::uninit();
+    let ladfas: *mut *mut dfa = ladfas.as_mut_ptr() as *mut *mut dfa;
+    let mut lblastcss: MaybeUninit<[*mut sset; LOCALDFAS as usize]> = MaybeUninit::uninit();
+    let lblastcss: *mut *mut sset = lblastcss.as_mut_ptr() as *mut *mut sset;
+    let mut lblastcp: MaybeUninit<[*mut chr; LOCALDFAS as usize]> = MaybeUninit::uninit();
+    let lblastcp: *mut *mut chr = lblastcp.as_mut_ptr() as *mut *mut chr;
+
     /* sanity checks */
     if re.is_null() || string.is_null() || (*re).re_magic != REMAGIC {
         return REG_INVARG;
@@ -420,7 +443,11 @@ pub unsafe extern "C" fn pg_regexec(
         n = (*(*v).g).nlacons as usize;
         if n > 0 {
             /* nlacons is surely less than the number of arcs, so this is safe: */
-            (*v).ladfas = MALLOC(n.wrapping_mul(size_of::<*mut dfa>())) as *mut *mut dfa;
+            (*v).ladfas = if n <= LOCALDFAS as usize {
+                ladfas
+            } else {
+                MALLOC(n.wrapping_mul(size_of::<*mut dfa>())) as *mut *mut dfa
+            };
             if (*v).ladfas.is_null() {
                 st = REG_ESPACE;
                 break 'cleanup;
@@ -430,8 +457,13 @@ pub unsafe extern "C" fn pg_regexec(
                 *(*v).ladfas.add(i) = null_mut();
                 i += 1;
             }
-            (*v).lblastcss = MALLOC(n.wrapping_mul(size_of::<*mut sset>())) as *mut *mut sset;
-            (*v).lblastcp = MALLOC(n.wrapping_mul(size_of::<*mut chr>())) as *mut *mut chr;
+            if n <= LOCALDFAS as usize {
+                (*v).lblastcss = lblastcss;
+                (*v).lblastcp = lblastcp;
+            } else {
+                (*v).lblastcss = MALLOC(n.wrapping_mul(size_of::<*mut sset>())) as *mut *mut sset;
+                (*v).lblastcp = MALLOC(n.wrapping_mul(size_of::<*mut chr>())) as *mut *mut chr;
+            }
             if (*v).lblastcss.is_null() || (*v).lblastcp.is_null() {
                 st = REG_ESPACE;
                 break 'cleanup;
@@ -475,12 +507,19 @@ pub unsafe extern "C" fn pg_regexec(
     if (*v).pmatch != pmatch && (*v).pmatch != mat {
         FREE((*v).pmatch);
     }
+    /*
+     * PERF: 19.0 frees every DFA getsubdfa() and getladfa() made; one the
+     * regex keeps (gutsx.ksub, gutsx.kla) stays unless this call failed.
+     */
+    let failed: bool = st != REG_OKAY && st != REG_NOMATCH;
     if !(*v).subdfas.is_null() {
+        let ks: *mut *mut dfa = (*((*v).g as *mut gutsx)).ksub;
         n = (*(*v).g).ntree as usize;
         i = 0;
         while i < n {
             if !(*(*v).subdfas.add(i)).is_null() {
-                freedfa(*(*v).subdfas.add(i));
+                let slot = if ks.is_null() { null_mut() } else { ks.add(i) };
+                releasekept(v, slot, *(*v).subdfas.add(i), failed);
             }
             i += 1;
         }
@@ -489,20 +528,24 @@ pub unsafe extern "C" fn pg_regexec(
         }
     }
     if !(*v).ladfas.is_null() {
+        let kl: *mut *mut dfa = (*((*v).g as *mut gutsx)).kla;
         n = (*(*v).g).nlacons as usize;
         i = 0;
         while i < n {
             if !(*(*v).ladfas.add(i)).is_null() {
-                freedfa(*(*v).ladfas.add(i));
+                let slot = if kl.is_null() { null_mut() } else { kl.add(i) };
+                releasekept(v, slot, *(*v).ladfas.add(i), failed);
             }
             i += 1;
         }
-        FREE((*v).ladfas);
+        if (*v).ladfas != ladfas {
+            FREE((*v).ladfas);
+        }
     }
-    if !(*v).lblastcss.is_null() {
+    if !(*v).lblastcss.is_null() && (*v).lblastcss != lblastcss {
         FREE((*v).lblastcss);
     }
-    if !(*v).lblastcp.is_null() {
+    if !(*v).lblastcp.is_null() && (*v).lblastcp != lblastcp {
         FREE((*v).lblastcp);
     }
 
@@ -526,7 +569,24 @@ pub(crate) unsafe fn getsubdfa(v: *mut vars, t: *mut subre) -> *mut dfa {
     let mut d: *mut dfa = *(*v).subdfas.offset((*t).id as isize);
 
     if d.is_null() {
-        d = newdfa(v, &raw mut (*t).cnfa, &raw mut (*(*v).g).cmap, DOMALLOC);
+        /*
+         * PERF: 19.0 calls newdfa() here once per execution; the DFA is kept
+         * with the compiled regex between executions where it can be
+         * (keptslot(), keptdfa_in(), rege_dfa.rs: the same reasoning as for
+         * find()'s DFAs), and its backref fields are set again below.
+         */
+        let slot: *mut *mut dfa = keptslot(v, false, (*t).id);
+        d = if slot.is_null() {
+            newdfa(v, &raw mut (*t).cnfa, &raw mut (*(*v).g).cmap, DOMALLOC)
+        } else {
+            keptdfa_in(
+                v,
+                slot,
+                &raw mut (*t).cnfa,
+                &raw mut (*(*v).g).cmap,
+                DOMALLOC,
+            )
+        };
         if d.is_null() {
             return null_mut();
         }
@@ -552,8 +612,19 @@ pub(crate) unsafe fn getladfa(v: *mut vars, n: c_int) -> *mut dfa {
     if (*(*v).ladfas.offset(n as isize)).is_null() {
         let sub: *mut subre = (*(*v).g).lacons.offset(n as isize);
 
-        *(*v).ladfas.offset(n as isize) =
-            newdfa(v, &raw mut (*sub).cnfa, &raw mut (*(*v).g).cmap, DOMALLOC);
+        /* PERF: kept between executions, as in getsubdfa() */
+        let slot: *mut *mut dfa = keptslot(v, true, n);
+        *(*v).ladfas.offset(n as isize) = if slot.is_null() {
+            newdfa(v, &raw mut (*sub).cnfa, &raw mut (*(*v).g).cmap, DOMALLOC)
+        } else {
+            keptdfa_in(
+                v,
+                slot,
+                &raw mut (*sub).cnfa,
+                &raw mut (*(*v).g).cmap,
+                DOMALLOC,
+            )
+        };
         /* a LACON can't contain a backref, so nothing else to do */
     }
     *(*v).ladfas.offset(n as isize)

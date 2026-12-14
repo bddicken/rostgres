@@ -396,6 +396,9 @@ pub unsafe extern "C" fn pg_regcomp(
     }
     g = (*re).re_guts as *mut guts;
     (*((*re).re_guts as *mut gutsx)).kept = [null_mut(); 2];
+    (*((*re).re_guts as *mut gutsx)).ksub = null_mut();
+    (*((*re).re_guts as *mut gutsx)).kla = null_mut();
+    (*((*re).re_guts as *mut gutsx)).kbytes = 0;
     (*g).tree = null_mut();
     initcm(v, &raw mut (*g).cmap);
     (*v).cm = &raw mut (*g).cmap;
@@ -2524,6 +2527,20 @@ pub(crate) unsafe extern "C" fn rfree(re: *mut regex_t) {
         for d in (*(g as *mut gutsx)).kept {
             if !d.is_null() {
                 freedfa(d);
+            }
+        }
+        /* PERF: and those of getsubdfa() and getladfa() (keptslot()) */
+        for (arr, n) in [
+            ((*(g as *mut gutsx)).ksub, (*g).ntree),
+            ((*(g as *mut gutsx)).kla, (*g).nlacons),
+        ] {
+            if !arr.is_null() {
+                for i in 0..n as usize {
+                    if !(*arr.add(i)).is_null() {
+                        freedfa(*arr.add(i));
+                    }
+                }
+                FREE(arr as *mut c_void);
             }
         }
         FREE(g);

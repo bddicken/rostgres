@@ -59,6 +59,21 @@ use crate::regexec::{
 };
 
 /*
+ * PERF: GETCOLOR() with cm->locolormap already loaded: the scanning loops of
+ * longest() and shortest() load it once, where 19.0 reloads it for each
+ * character (the loop stores through other pointers, so the compiler cannot
+ * keep it).  The colour map does not change while a regex executes.
+ */
+#[inline(always)]
+unsafe fn getcolor_lo(lo: *const color, cm: *mut colormap, c: chr) -> color {
+    if c <= MAX_SIMPLE_CHR as chr {
+        *lo.add(c.wrapping_sub(CHR_MIN as chr) as usize)
+    } else {
+        pg_reg_getcolor(cm, c)
+    }
+}
+
+/*
  * longest - longest-preferred matching engine
  *
  * On success, returns match endpoint address.  Returns NULL on no match.
@@ -182,8 +197,9 @@ pub(crate) unsafe fn longest(
             }
         }
     } else {
+        let lo: *const color = (*cm).locolormap;
         while cp < realstop {
-            co = GETCOLOR(cm, *cp);
+            co = getcolor_lo(lo, cm, *cp);
             /*
              * PERF: 19.0 takes outs[co] for each character.  Where that is
              * css itself (a self-loop, sset.selfloop), each step only moves
@@ -198,7 +214,7 @@ pub(crate) unsafe fn longest(
                     if cp >= realstop {
                         break;
                     }
-                    co = GETCOLOR(cm, *cp);
+                    co = getcolor_lo(lo, cm, *cp);
                     if !((co as c_uint) < 64 && (sl >> co as c_uint) & 1 != 0) {
                         break;
                     }
@@ -400,8 +416,9 @@ pub(crate) unsafe fn shortest(
             }
         }
     } else {
+        let lo: *const color = (*cm).locolormap;
         while cp < realmax {
-            co = GETCOLOR(cm, *cp);
+            co = getcolor_lo(lo, cm, *cp);
             /*
              * PERF: a run of self-loops, as in longest().  Not from a
              * POSTSTATE state set, where 19.0 tests for the end of the
@@ -417,7 +434,7 @@ pub(crate) unsafe fn shortest(
                     if cp >= realmax {
                         break;
                     }
-                    co = GETCOLOR(cm, *cp);
+                    co = getcolor_lo(lo, cm, *cp);
                     if !((co as c_uint) < 64 && (sl >> co as c_uint) & 1 != 0) {
                         break;
                     }
@@ -884,6 +901,26 @@ pub(crate) unsafe fn keptdfa(
     sml: *mut smalldfa, /* preallocated space, for newdfa() */
 ) -> *mut dfa {
     let slot: *mut *mut dfa = (&raw mut (*((*v).g as *mut gutsx)).kept as *mut *mut dfa).add(which);
+    keptdfa_in(v, slot, cnfa, cm, sml)
+}
+
+/*
+ * PERF: keptdfa_in - keptdfa() for the DFA kept in *slot: one of the two of
+ * find() and cfind(), or one of getsubdfa()'s or getladfa()'s
+ * (gutsx.ksub, gutsx.kla).  All the DFAs a regex keeps together, and the
+ * arrays that hold them, take at most KEPT_TOTAL_MAX bytes (gutsx.kbytes);
+ * past that, this is newdfa().
+ */
+const KEPT_TOTAL_MAX: usize = 128 * 1024;
+
+pub(crate) unsafe fn keptdfa_in(
+    v: *mut vars,
+    slot: *mut *mut dfa,
+    cnfa: *mut cnfa,
+    cm: *mut colormap,
+    sml: *mut smalldfa, /* preallocated space, for newdfa() */
+) -> *mut dfa {
+    let gx: *mut gutsx = (*v).g as *mut gutsx;
     let mut d: *mut dfa = *slot;
 
     if (*v).eflags & REG_SMALL != 0 {
@@ -912,7 +949,7 @@ pub(crate) unsafe fn keptdfa(
         let incoff: usize = outsoff + nouts * size_of::<*mut sset>();
         let statesoff: usize = incoff + nouts * size_of::<arcp>();
         let total: usize = statesoff + (nss + WORK as usize) * wordsper * size_of::<c_uint>();
-        if total > KEPTDFA_MAX {
+        if total > KEPTDFA_MAX || (*gx).kbytes + total > KEPT_TOTAL_MAX {
             return newdfa(v, cnfa, cm, sml);
         }
         let base: *mut u8 = MemoryContextAllocExtended(
@@ -939,6 +976,7 @@ pub(crate) unsafe fn keptdfa(
         (*d).cnfa = cnfa;
         (*d).cm = cm;
         (*d).search = (*d).ssets;
+        (*gx).kbytes += total;
         *slot = d;
     } else {
         Assert!((*d).cnfa == cnfa && (*d).cm == cm);
@@ -963,9 +1001,82 @@ pub(crate) unsafe fn releasedfa(v: *mut vars, which: usize, d: *mut dfa) {
     if d == *slot {
         if ISERR(v) {
             *slot = null_mut();
+            (*((*v).g as *mut gutsx)).kbytes -= keptsize(d);
             freedfa(d);
         }
         return;
+    }
+    freedfa(d);
+}
+
+/*
+ * PERF: keptslot - the slot in which the compiled regex keeps the DFA of
+ * tree node `id` (la false: gutsx.ksub, ntree entries) or of lookaround
+ * constraint `id` (la true: gutsx.kla, nlacons entries); the array is
+ * allocated, zeroed, on first use in the regex's memory context, counted in
+ * gutsx.kbytes.  NULL (no slot: build the DFA per call, as 19.0) under
+ * REG_SMALL, past the budget, or if the allocation fails.
+ */
+pub(crate) unsafe fn keptslot(v: *mut vars, la: bool, id: c_int) -> *mut *mut dfa {
+    let gx: *mut gutsx = (*v).g as *mut gutsx;
+    let arr: *mut *mut *mut dfa = if la {
+        &raw mut (*gx).kla
+    } else {
+        &raw mut (*gx).ksub
+    };
+
+    if (*v).eflags & REG_SMALL != 0 {
+        return null_mut();
+    }
+    if (*arr).is_null() {
+        let n: usize = if la {
+            (*(*v).g).nlacons as usize
+        } else {
+            (*(*v).g).ntree as usize
+        };
+        let bytes: usize = n * size_of::<*mut dfa>();
+        if n == 0 || (*gx).kbytes + bytes > KEPT_TOTAL_MAX {
+            return null_mut();
+        }
+        *arr = MemoryContextAllocExtended(
+            GetMemoryChunkContext((*v).g as *mut c_void),
+            bytes,
+            (MCXT_ALLOC_NO_OOM | MCXT_ALLOC_ZERO) as c_int,
+        ) as *mut *mut dfa;
+        if (*arr).is_null() {
+            return null_mut();
+        }
+        (*gx).kbytes += bytes;
+    }
+    (*arr).add(id as usize)
+}
+
+/*
+ * PERF: keptsize - the bytes keptdfa_in() allocated for kept DFA d.
+ */
+unsafe fn keptsize(d: *mut dfa) -> usize {
+    let nss: usize = (*d).nssets as usize;
+    let nouts: usize = nss * (*d).ncolors as usize;
+    size_of::<dfa>()
+        + nss * size_of::<sset>()
+        + nouts * size_of::<*mut sset>()
+        + nouts * size_of::<arcp>()
+        + (nss + WORK as usize) * (*d).wordsper as usize * size_of::<c_uint>()
+}
+
+/*
+ * PERF: releasekept - pg_regexec()'s cleanup of a DFA from getsubdfa() or
+ * getladfa(), 19.0's freedfa(): one kept in *slot (slot may be NULL) stays,
+ * unless the execution ended in an error (failed true), when it is dropped;
+ * any other is freed.
+ */
+pub(crate) unsafe fn releasekept(v: *mut vars, slot: *mut *mut dfa, d: *mut dfa, failed: bool) {
+    if !slot.is_null() && *slot == d {
+        if !failed {
+            return;
+        }
+        *slot = null_mut();
+        (*((*v).g as *mut gutsx)).kbytes -= keptsize(d);
     }
     freedfa(d);
 }

@@ -86,12 +86,12 @@ These were given in so many words and hold until the owner changes them.
    deliberate mistakes to show the test can see one, never more.
 6. Jobs of 3,000 to 4,000 lines of C or more per porter, short briefs, big
    files split into parts.
-7. **Push after every gated commit** to `origin/phase-a` and, as a
-   fast-forward, to `origin/main`: `git fetch origin`, then
-   `git push origin phase-a phase-a:main`. Never force. The owner merges
-   pull requests into `main` on GitHub: if `origin/main` has moved, merge
-   it into `phase-a` first, run fmt, clippy and `compat/run-behavior.sh`
-   again, then push.
+7. **Push after every gated commit** to `origin/main`: `git fetch
+   origin`, then `git push origin main`. Never force. `main` is the only
+   branch (the owner had `phase-a`, the working branch until then, and
+   every other branch closed on 2026-12-14). The owner merges pull
+   requests into `main` on GitHub: if `origin/main` has moved, merge it
+   first, run fmt, clippy and `compat/run-behavior.sh` again, then push.
 8. Commits are unsigned on this machine (no signing key; the owner allowed
    it). Sub-agents never commit.
 9. Be honest about what is tested. When the owner asks how well something
@@ -116,7 +116,8 @@ Linux check: `port/DECISIONS.md`, 15), and
 then phase F of `PLAN.md`. The rest of this section is the history of
 how the queue was worked, kept for the next job of this kind.
 
-**Branch and commit.** Work is on `phase-a`; `main` is the same commit. The
+**Branch and commit.** Work is on `main` (on `phase-a` until 2026-12-14,
+with `main` kept at the same commit). The
 last commit landed 5 shared files of `src/common` (`jsonapi.c`,
 `parse_manifest.c`, `wchar.c`, `encnames.c`, `saslprep.c`). The one
 before it landed 2 files, `pl_comp.c` and `pl_funcs.c` of `plpgsql`
@@ -363,10 +364,8 @@ limit stopped all eight slots once (2026-12-02, 02:10 to 06:00).
 **In flight: nothing** (2026-12-06, after the commit of the last eleven
 files, the CPU- and platform-chosen ones of `src/port`).
 `.git/rostgres-reports/threads.txt` has every job's thread id, tree and
-verdict, and the reports and reviews are beside it. The only ref left
-under `refs/rostgres/pending/` is `s1b-interim`
-(`76c7cb46bf33225b99485dcd14e440990dbd4bc8`, the ancestor every
-shared-file job was taken with); it can be deleted.
+verdict, and the reports and reviews are beside it. No ref is left
+under `refs/rostgres/pending/`.
 What the merges of shared-file jobs needed by hand, every time, for
 whoever merges such a job again: `manual_cfgs.h` and
 `system_headers.h` lose one `#endif` in a union (count `#if` against
@@ -824,8 +823,7 @@ itself fails here.
   what `pg_sys` or `port/RULES.md` gained, and the file count; it ends
   with the `Co-Authored-By` line the session's instructions give.
 - `git fetch -q origin`; if `origin/main` moved, merge it first
-  (instruction 7 of section 2); `git push origin phase-a phase-a:main`;
-  `git fetch -q . phase-a:main` moves the local `main`.
+  (instruction 7 of section 2); `git push origin main`.
 
 **Step 10: the Linux check**, after a batch that touched
 `src/pg_sys/build.rs`, system bindings (`libc.rs`, `SYSTEM_ALLOWLIST`) or

@@ -368,8 +368,14 @@ Decided along the way:
 `7130ff8494`; `phase-a` and `main` were not moved. The optimised code is
 no longer the C statement for statement, which is the property every
 earlier commit has, so the owner should look before it becomes `main`.
-**To change:** `git checkout phase-a && git merge --ff-only perf`, then
-push as `port/INSTRUCTIONS.md` section 2 says.
+**Changed by the owner, 2026-12-14:** asked whether `perf` should become
+`main`, the owner said to merge and push. `main` was fast-forwarded to
+`perf` and pushed; `perf`, `phase-a` and the pull-request branch
+`claude/postgres-behavior-tests-acfb12` (both already contained in
+`main`) were deleted, here and on GitHub, and so were the sub-agents'
+worktrees and their `t3/...` branches. `main` is the only branch. The
+checkpoints of the performance work keep their tags (`perf-cp0` to
+`perf-cp9`, on this machine).
 
 **What an optimisation may change.** Nothing a client, a data directory
 or a replica can see (`port/perf/AGENT-BRIEF.md`, "Hard rules"). It may
@@ -388,7 +394,8 @@ raised. **To change:** remove the line, and pad the frames of the step
 functions until the depth is 19.0's again.
 
 **Thin LTO was measured and not merged.** The sub-agent's tree is the
-branch `perf-lto-candidate` (on `a76e1baf8c`): `lto = "thin"` for both
+branch `perf-lto-candidate` (on `a76e1baf8c`; deleted on 2026-12-14,
+entry 17 having replaced it): `lto = "thin"` for both
 Cargo profiles, each function whose address is compared in a linker
 section of its own, and a build-time check
 (`port/tools/fn-address-check.py`). It measured 2% fewer instructions and

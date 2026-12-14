@@ -77,11 +77,12 @@ larger and more entangled.
 
 Updated 2026-12-01, during work on the second development machine.
 
-- The working branch is `phase-a`. Since 2026-12-01 every stage is pushed
-  once its commit has passed the gate, to `origin/phase-a` and, as a
-  fast-forward, to `origin/main` (the owner asked for a push to main after
-  each tested stage; the two branches have been the same commit since
-  2026-11-30).
+- The working branch is `main`, the only branch since 2026-12-14. Until
+  then it was `phase-a`: from 2026-12-01 every stage was pushed, once its
+  commit had passed the gate, to `origin/phase-a` and, as a fast-forward,
+  to `origin/main` (the owner asked for a push to main after each tested
+  stage). On 2026-12-14 the owner had the performance work (branch
+  `perf`) made `main` and every other branch deleted, here and on GitHub.
 - `python3 port/tools/queue.py | tail -1` prints the totals and
   `python3 port/tools/queue.py --next` the next segment. At
   the commit that landed the last eleven files, the CPU- and
@@ -221,10 +222,9 @@ tree's own build directory.
    `src/backend/meson.build` and `fs.name()` on a `custom_target` in
    `src/common/meson.build`, which older Meson rejects at configure time
    (Homebrew has 1.12; the Docker image, Debian trixie, has 1.7).
-2. Clone, and check out the working branch:
+2. Clone; the working branch is `main`:
    ```sh
    git clone https://github.com/bddicken/rostgres.git && cd rostgres
-   git checkout phase-a
    ```
 3. The oracle: a worktree of the `REL_19_0` tag under `.oracle/`, configured
    by the same script as this tree, then built, installed and tested. It must
@@ -948,8 +948,8 @@ commit.
   (no signing key) the owner allowed unsigned commits on 2026-11-30.
   Sub-agents never commit either way.
 - Push after every stage, once the gate has passed on the commit:
-  `git push origin phase-a phase-a:main` (owner, 2026-12-01; before that,
-  only when asked). Never force.
+  `git push origin main` (owner, 2026-12-01; before that, only when
+  asked; until 2026-12-14 also to `phase-a`). Never force.
 - A porter plants five to ten deliberate mistakes in its port to show that
   its test can see one, never more (owner, 2026-12-01: the 20 to 50 that
   briefs asked for until then cost too much time). Every brief says so.

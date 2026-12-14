@@ -1,6 +1,7 @@
 # Checkpoints of the performance work
 
-One entry per checked state of the branch `perf`, newest last. Each has a
+One entry per checked state of the performance work, newest last (it was
+done on a branch `perf`, which became `main` on 2026-12-14). Each has a
 local tag (`git checkout perf-cp2`, `git diff perf-cp1 perf-cp2`), so any of
 them can be gone back to. What each change is and what its agent measured is
 in the commit messages; `RESULTS.md` is the write-up of the first session.

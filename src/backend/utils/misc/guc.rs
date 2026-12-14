@@ -2440,12 +2440,6 @@ pub unsafe extern "C" fn RestrictSearchPath() {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn AtEOXact_GUC(isCommit: bool, nestLevel: c_int) {
-    let mut iter: slist_mutable_iter = slist_mutable_iter {
-        cur: null_mut(),
-        next: null_mut(),
-        prev: null_mut(),
-    };
-
     /*
      * Note: it's possible to get here with GUCNestLevel == nestLevel-1 during
      * abort, if there is a failure during transaction start before
@@ -2455,6 +2449,27 @@ pub unsafe extern "C" fn AtEOXact_GUC(isCommit: bool, nestLevel: c_int) {
         nestLevel > 0
             && (nestLevel <= GUCNestLevel || (nestLevel == GUCNestLevel + 1 && !isCommit))
     );
+
+    /*
+     * PERF: 19.0 walks guc_stack_list and then sets GUCNestLevel.  With no
+     * GUC changed in the transaction, the usual case, the list is empty and
+     * the walk does nothing: test that first, before the walk's frame is set
+     * up.
+     */
+    if guc_stack_list.head.next.is_null() {
+        GUCNestLevel = nestLevel - 1;
+        return;
+    }
+    AtEOXact_GUC_walk(isCommit, nestLevel);
+}
+
+#[inline(never)]
+unsafe fn AtEOXact_GUC_walk(isCommit: bool, nestLevel: c_int) {
+    let mut iter: slist_mutable_iter = slist_mutable_iter {
+        cur: null_mut(),
+        next: null_mut(),
+        prev: null_mut(),
+    };
 
     /* We need only process GUCs having nonempty stacks */
     slist_foreach_modify!(iter, &raw mut guc_stack_list, {

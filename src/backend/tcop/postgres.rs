@@ -2723,10 +2723,25 @@ unsafe fn check_log_statement(stmt_list: *mut List) -> bool {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn check_log_duration(msec_str: *mut c_char, was_logged: bool) -> c_int {
+    /*
+     * PERF: 19.0 tests these four settings and returns 0 when none is set,
+     * which is the usual case, twice per extended-protocol statement.  The
+     * test is the same here; only the rest is kept in a function of its own,
+     * so that its stack frame is not set up when it is not needed.
+     */
     if log_duration
         || log_min_duration_sample >= 0
         || log_min_duration_statement >= 0
         || xact_is_sampled
+    {
+        return check_log_duration_slow(msec_str, was_logged);
+    }
+
+    0
+}
+
+#[inline(never)]
+unsafe fn check_log_duration_slow(msec_str: *mut c_char, was_logged: bool) -> c_int {
     {
         let mut secs: c_long = 0; /* uninitialized in the C */
         let mut usecs: c_int = 0; /* uninitialized in the C */

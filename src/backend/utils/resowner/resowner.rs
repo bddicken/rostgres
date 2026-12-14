@@ -538,6 +538,22 @@ pub unsafe extern "C" fn ResourceOwnerCreate(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ResourceOwnerEnlarge(owner: pg_sys::ResourceOwner) {
+    /*
+     * PERF: 19.0's two tests, in its order, without a stack frame; the error
+     * and the move of the array into the hash are in
+     * ResourceOwnerEnlargeSlow(), which repeats the tests.
+     */
+    let o: ResourceOwner = owner as ResourceOwner;
+
+    if likely(!(*o).releasing && ((*o).narr as c_int) < RESOWNER_ARRAY_SIZE) {
+        return; /* no work needed */
+    }
+    ResourceOwnerEnlargeSlow(owner);
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn ResourceOwnerEnlargeSlow(owner: pg_sys::ResourceOwner) {
     pg_func!(ResourceOwnerEnlarge);
     let owner: ResourceOwner = owner as ResourceOwner;
 
@@ -675,6 +691,39 @@ pub unsafe extern "C" fn ResourceOwnerRemember(
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ResourceOwnerForget(
+    owner: pg_sys::ResourceOwner,
+    value: Datum,
+    kind: *const ResourceOwnerDesc,
+) {
+    /*
+     * PERF: the commonest case, the most recently remembered resource,
+     * without a stack frame.  19.0 tests releasing, then searches the array
+     * from its last element down: that element is the first one it looks
+     * at, and when it matches, 19.0 copies it over itself and decrements
+     * narr, which is what this does.  Everything else, in 19.0's order, is
+     * in ResourceOwnerForgetSlow().
+     */
+    let o: ResourceOwner = owner as ResourceOwner;
+    let n: c_int = (*o).narr as c_int - 1;
+
+    if likely(!(*o).releasing && n >= 0) {
+        let last: *mut ResourceElem = (&raw mut (*o).arr).cast::<ResourceElem>().add(n as usize);
+
+        Assert!(!(*o).sorted);
+        if likely((*last).item == value && (*last).kind == kind) {
+            (*o).narr = n as uint8;
+            #[cfg(RESOWNER_STATS)]
+            {
+                narray_lookups = narray_lookups.wrapping_add(1);
+            }
+            return;
+        }
+    }
+    ResourceOwnerForgetSlow(owner, value, kind);
+}
+
+#[inline(never)]
+unsafe fn ResourceOwnerForgetSlow(
     owner: pg_sys::ResourceOwner,
     value: Datum,
     kind: *const ResourceOwnerDesc,

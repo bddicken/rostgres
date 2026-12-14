@@ -650,7 +650,7 @@ unsafe fn compactify_tuples(itemidbase: itemIdCompact, nitems: c_int, page: Page
 
             /* update the line pointer to reference the new offset */
             /* lp->lp_off = upper; */
-            ItemIdData::set_lp_off_raw(lp, upper as c_uint);
+            ItemIdSetRawOffset(lp, upper as c_uint);
             i += 1;
         }
 
@@ -769,7 +769,7 @@ unsafe fn compactify_tuples(itemidbase: itemIdCompact, nitems: c_int, page: Page
 
             /* update the line pointer to reference the new offset */
             /* lp->lp_off = upper; */
-            ItemIdData::set_lp_off_raw(lp, upper as c_uint);
+            ItemIdSetRawOffset(lp, upper as c_uint);
             i += 1;
         }
 
@@ -1337,7 +1337,7 @@ pub unsafe extern "C" fn PageIndexTupleDelete(page: Page, offnum: OffsetNumber) 
             /* lp_off (an int) is converted to unsigned */
             if ItemIdGetOffset(ii) as c_uint <= offset {
                 /* ii->lp_off += size; computed in size_t */
-                ItemIdData::set_lp_off_raw(
+                ItemIdSetRawOffset(
                     ii,
                     (ItemIdGetOffset(ii) as Size).wrapping_add(size) as c_uint,
                 );
@@ -1650,7 +1650,7 @@ pub unsafe extern "C" fn PageIndexTupleDeleteNoCompact(page: Page, offnum: Offse
             /* lp_off (an int) is converted to unsigned */
             if ItemIdHasStorage(ii) && ItemIdGetOffset(ii) as c_uint <= offset {
                 /* ii->lp_off += size; computed in size_t */
-                ItemIdData::set_lp_off_raw(
+                ItemIdSetRawOffset(
                     ii,
                     (ItemIdGetOffset(ii) as Size).wrapping_add(size) as c_uint,
                 );
@@ -1794,10 +1794,7 @@ pub unsafe extern "C" fn PageIndexTupleOverwrite(
             /* lp_off (an int) is converted to unsigned */
             if ItemIdHasStorage(ii) && ItemIdGetOffset(ii) as c_uint <= offset {
                 /* ii->lp_off += size_diff; computed in int */
-                ItemIdData::set_lp_off_raw(
-                    ii,
-                    ItemIdGetOffset(ii).wrapping_add(size_diff) as c_uint,
-                );
+                ItemIdSetRawOffset(ii, ItemIdGetOffset(ii).wrapping_add(size_diff) as c_uint);
             }
             i += 1;
         }
@@ -1805,9 +1802,9 @@ pub unsafe extern "C" fn PageIndexTupleOverwrite(
 
     /* Update the item's tuple length without changing its lp_flags field */
     /* tupid->lp_off = offset + size_diff; computed in unsigned */
-    ItemIdData::set_lp_off_raw(tupid, offset.wrapping_add(size_diff as c_uint));
+    ItemIdSetRawOffset(tupid, offset.wrapping_add(size_diff as c_uint));
     /* tupid->lp_len = newsize; */
-    ItemIdData::set_lp_len_raw(tupid, newsize as c_uint);
+    ItemIdSetRawLength(tupid, newsize as c_uint);
 
     /* Copy new tuple data onto page */
     memcpy(PageGetItem(page, tupid), newtup, newsize);

@@ -2537,6 +2537,30 @@ pub unsafe extern "C" fn add_function_cost(
     let proctup: HeapTuple;
     let procform: Form_pg_proc;
 
+    /*
+     * PERF: a function without a support function costs procost, which the
+     * memo of pg_proc rows in lsyscache.rs answers as the catalog cache
+     * would.  With a support function, 19.0's path below.
+     */
+    {
+        let mut prosupport: RegProcedure = InvalidOid;
+        let mut procost: float4 = 0.0;
+        let mut prorows: float4 = 0.0;
+        let mut proretset: bool = false;
+
+        if pg_rs_proc_memo_cost(
+            funcid,
+            &raw mut prosupport,
+            &raw mut procost,
+            &raw mut prorows,
+            &raw mut proretset,
+        ) && !OidIsValid(prosupport)
+        {
+            (*cost).per_tuple += procost as f64 * cpu_operator_cost;
+            return;
+        }
+    }
+
     proctup = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
     if !HeapTupleIsValid(proctup) {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
@@ -2577,6 +2601,17 @@ pub unsafe extern "C" fn add_function_cost(
     ReleaseSysCache(proctup);
 }
 
+unsafe extern "C" {
+    /* lsyscache.rs */
+    fn pg_rs_proc_memo_cost(
+        funcid: Oid,
+        prosupport: *mut RegProcedure,
+        procost: *mut float4,
+        prorows: *mut float4,
+        proretset: *mut bool,
+    ) -> bool;
+}
+
 /*
  * get_function_rows
  *
@@ -2602,6 +2637,26 @@ pub unsafe extern "C" fn get_function_rows(
     let proctup: HeapTuple;
     let procform: Form_pg_proc;
     let result: f64;
+
+    /* PERF: without a support function, prorows from the memo, as above */
+    {
+        let mut prosupport: RegProcedure = InvalidOid;
+        let mut procost: float4 = 0.0;
+        let mut prorows: float4 = 0.0;
+        let mut proretset: bool = false;
+
+        if pg_rs_proc_memo_cost(
+            funcid,
+            &raw mut prosupport,
+            &raw mut procost,
+            &raw mut prorows,
+            &raw mut proretset,
+        ) && !OidIsValid(prosupport)
+        {
+            Assert!(proretset); /* else caller error */
+            return prorows as f64;
+        }
+    }
 
     proctup = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
     if !HeapTupleIsValid(proctup) {

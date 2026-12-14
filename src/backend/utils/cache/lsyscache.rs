@@ -20,7 +20,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{null, null_mut};
 
-use pg_sys::libc::{memcpy, memset};
+use pg_sys::libc::{memcpy, memset, strlen};
 use pg_sys::*;
 
 pg_check_decl!(op_in_opfamily(_, _));
@@ -184,12 +184,62 @@ unsafe fn catlist_member_tuple(catlist: *mut CatCList, i: c_int) -> HeapTuple {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn op_in_opfamily(opno: Oid, opfamily: Oid) -> bool {
-    SearchSysCacheExists3(
+    /* PERF: answered by the memo of AMOPOPID rows, which fills it */
+    amop_search_memo(opno, opfamily).found
+}
+
+/*
+ * PERF: the AMOPOPID row (opno, AMOP_SEARCH, opfamily) from the memo, or
+ * the catalog cache, which then fills the memo, negative answers included.
+ */
+#[inline]
+unsafe fn amop_search_memo(opno: Oid, opfamily: Oid) -> AmopMemo {
+    memo_check_pid();
+    let e: *mut AmopMemo = (&raw mut AMOP_MEMO)
+        .cast::<AmopMemo>()
+        .add((opno ^ opfamily) as usize % AMOP_MEMO_SIZE);
+    if (*e).generation == AMOP_MEMO_GEN
+        && (*e).opno == opno
+        && (*e).opfamily == opfamily
+        && !(*e).ordering_op
+    {
+        return *e;
+    }
+    amop_search_memo_fill(opno, opfamily, e)
+}
+
+#[inline(never)]
+unsafe fn amop_search_memo_fill(opno: Oid, opfamily: Oid, e: *mut AmopMemo) -> AmopMemo {
+    let generation: u64 = AMOP_MEMO_GEN;
+    let tp: HeapTuple = SearchSysCache3(
         AMOPOPID,
         ObjectIdGetDatum(opno),
         CharGetDatum(AMOP_SEARCH as c_char),
         ObjectIdGetDatum(opfamily),
-    )
+    );
+    let mut r: AmopMemo = AmopMemo {
+        generation,
+        opno,
+        opfamily,
+        ordering_op: false,
+        found: false,
+        strategy: 0,
+        lefttype: InvalidOid,
+        righttype: InvalidOid,
+    };
+    if HeapTupleIsValid(tp) {
+        let amop_tup: Form_pg_amop = GETSTRUCT(tp) as Form_pg_amop;
+
+        r.found = true;
+        r.strategy = (*amop_tup).amopstrategy as c_int;
+        r.lefttype = (*amop_tup).amoplefttype;
+        r.righttype = (*amop_tup).amoprighttype;
+        ReleaseSysCache(tp);
+    }
+    if AMOP_MEMO_GEN == generation && memo_may_store() {
+        *e = r;
+    }
+    r
 }
 
 /*
@@ -202,23 +252,13 @@ pub unsafe extern "C" fn op_in_opfamily(opno: Oid, opfamily: Oid) -> bool {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_op_opfamily_strategy(opno: Oid, opfamily: Oid) -> c_int {
-    let tp: HeapTuple;
-    let amop_tup: Form_pg_amop;
-    let result: c_int;
+    /* PERF: answered by the memo of AMOPOPID rows, which fills it */
+    let m: AmopMemo = amop_search_memo(opno, opfamily);
 
-    tp = SearchSysCache3(
-        AMOPOPID,
-        ObjectIdGetDatum(opno),
-        CharGetDatum(AMOP_SEARCH as c_char),
-        ObjectIdGetDatum(opfamily),
-    );
-    if !HeapTupleIsValid(tp) {
+    if !m.found {
         return 0;
     }
-    amop_tup = GETSTRUCT(tp) as Form_pg_amop;
-    result = (*amop_tup).amopstrategy as c_int;
-    ReleaseSysCache(tp);
-    result
+    m.strategy
 }
 
 /*
@@ -279,6 +319,7 @@ pub unsafe extern "C" fn get_op_opfamily_properties(
         && (*e).opno == opno
         && (*e).opfamily == opfamily
         && (*e).ordering_op == ordering_op
+        && (*e).found
     {
         *strategy = (*e).strategy;
         *lefttype = (*e).lefttype;
@@ -305,12 +346,13 @@ pub unsafe extern "C" fn get_op_opfamily_properties(
     *strategy = (*amop_tup).amopstrategy as c_int;
     *lefttype = (*amop_tup).amoplefttype;
     *righttype = (*amop_tup).amoprighttype;
-    if AMOP_MEMO_GEN == generation {
+    if AMOP_MEMO_GEN == generation && memo_may_store() {
         *e = AmopMemo {
             generation,
             opno,
             opfamily,
             ordering_op,
+            found: true,
             strategy: *strategy,
             lefttype: *lefttype,
             righttype: *righttype,
@@ -408,18 +450,21 @@ struct AmopMemo {
     opno: Oid,
     opfamily: Oid,
     ordering_op: bool,
+    /* false: the catalog cache has no such row (a negative entry) */
+    found: bool,
     strategy: c_int,
     lefttype: Oid,
     righttype: Oid,
 }
 
-const AMOP_MEMO_SIZE: usize = 16;
+const AMOP_MEMO_SIZE: usize = 64;
 
 static mut AMOP_MEMO: [AmopMemo; AMOP_MEMO_SIZE] = [AmopMemo {
     generation: 0,
     opno: InvalidOid,
     opfamily: InvalidOid,
     ordering_op: false,
+    found: false,
     strategy: 0,
     lefttype: InvalidOid,
     righttype: InvalidOid,
@@ -428,6 +473,12 @@ static mut AMOP_MEMO: [AmopMemo; AMOP_MEMO_SIZE] = [AmopMemo {
 /* current generations; entries with another generation are empty */
 static mut TYPE_MEMO_GEN: u64 = 1;
 static mut AMOP_MEMO_GEN: u64 = 1;
+static mut OPER_MEMO_GEN: u64 = 1;
+static mut PROC_MEMO_GEN: u64 = 1;
+static mut RELNAME_MEMO_GEN: u64 = 1;
+static mut TYPNAME_MEMO_GEN: u64 = 1;
+static mut AMOPSTRAT_MEMO_GEN: u64 = 1;
+static mut STAWIDTH_MEMO_GEN: u64 = 1;
 /* the process the current generations belong to */
 static mut MEMO_PID: c_int = 0;
 
@@ -440,15 +491,39 @@ pub unsafe fn catcache_memo_invalidate(cacheId: c_int) {
         TYPE_MEMO_GEN += 1;
     } else if cacheId == AMOPOPID as c_int {
         AMOP_MEMO_GEN += 1;
+    } else if cacheId == OPEROID as c_int {
+        OPER_MEMO_GEN += 1;
+    } else if cacheId == PROCOID as c_int {
+        PROC_MEMO_GEN += 1;
+    } else if cacheId == RELNAMENSP as c_int {
+        RELNAME_MEMO_GEN += 1;
+    } else if cacheId == TYPENAMENSP as c_int {
+        TYPNAME_MEMO_GEN += 1;
+    } else if cacheId == AMOPSTRATEGY as c_int {
+        AMOPSTRAT_MEMO_GEN += 1;
+    } else if cacheId == STATRELATTINH as c_int {
+        STAWIDTH_MEMO_GEN += 1;
     }
+}
+
+/*
+ * PERF: whether a row just returned by the catalog cache may be kept.  A
+ * memo answers only where the catalog cache would answer from memory.  In
+ * bootstrap mode the catalogs are filled without invalidation messages
+ * (inval.c does nothing then), and a miss leaves no negative entry; built
+ * with CATCACHE_FORCE_RELEASE, the catalog cache drops each entry as soon
+ * as it is released, so every search reads the catalog.  Nothing is kept
+ * in either case.
+ */
+#[inline(always)]
+unsafe fn memo_may_store() -> bool {
+    !cfg!(CATCACHE_FORCE_RELEASE) && !IsBootstrapProcessingMode()
 }
 
 #[inline(always)]
 unsafe fn memo_check_pid() {
     if MEMO_PID != MyProcPid {
-        MEMO_PID = MyProcPid;
-        TYPE_MEMO_GEN += 1;
-        AMOP_MEMO_GEN += 1;
+        memo_new_process();
     }
 }
 
@@ -468,6 +543,20 @@ unsafe fn type_memo(typid: Oid) -> *const TypeMemo {
     type_memo_fill(typid, e)
 }
 
+#[cold]
+#[inline(never)]
+unsafe fn memo_new_process() {
+    MEMO_PID = MyProcPid;
+    TYPE_MEMO_GEN += 1;
+    AMOP_MEMO_GEN += 1;
+    OPER_MEMO_GEN += 1;
+    PROC_MEMO_GEN += 1;
+    RELNAME_MEMO_GEN += 1;
+    TYPNAME_MEMO_GEN += 1;
+    AMOPSTRAT_MEMO_GEN += 1;
+    STAWIDTH_MEMO_GEN += 1;
+}
+
 #[inline(never)]
 unsafe fn type_memo_fill(typid: Oid, slot: *mut TypeMemo) -> *const TypeMemo {
     let generation: u64 = TYPE_MEMO_GEN;
@@ -476,17 +565,14 @@ unsafe fn type_memo_fill(typid: Oid, slot: *mut TypeMemo) -> *const TypeMemo {
         return null();
     }
     let t: Form_pg_type = GETSTRUCT(tp) as Form_pg_type;
-    let e: *mut TypeMemo = if TYPE_MEMO_GEN == generation {
+    let keep: bool = TYPE_MEMO_GEN == generation && memo_may_store();
+    let e: *mut TypeMemo = if keep {
         slot
     } else {
         &raw mut TYPE_MEMO_SCRATCH
     };
     *e = TypeMemo {
-        generation: if TYPE_MEMO_GEN == generation {
-            generation
-        } else {
-            0
-        },
+        generation: if keep { generation } else { 0 },
         oid: typid,
         typlen: (*t).typlen,
         typbyval: (*t).typbyval,
@@ -531,6 +617,348 @@ pub unsafe extern "C" fn pg_rs_type_memo_tupdesc(
 }
 
 /*
+ * PERF: memos of pg_operator and pg_proc fields, of the relation OID found
+ * by name, of pg_amop rows by strategy, of pg_statistic's stawidth and of
+ * the merge join operator families of an operator.  The planner asks for
+ * these for every operator and function of every statement (whether an
+ * operator can merge or hash, its restriction estimator, its function's
+ * volatility and strictness; a table's OID in each schema of the search
+ * path), and 19.0 answers each from the catalog cache.  The rules are those
+ * of the memos above: filled only from what the catalog cache returned,
+ * emptied whenever the catalog cache invalidates or resets any entry of the
+ * cache copied, not kept if invalidations were processed during the search,
+ * and not kept in bootstrap mode.  The memos of names, of pg_amop rows and
+ * of stawidth keep "not found" too: a search that finds nothing leaves a
+ * negative entry in the catalog cache, so 19.0's next search is a hit as
+ * well.  The pg_operator and pg_proc memos keep only rows found; a search
+ * that finds nothing is answered by the catalog cache, as in 19.0, and the
+ * caller then returns its default or raises 19.0's error.
+ *
+ * The behavior test queries/catalog_changes_under_planning changes each of
+ * these catalog fields between statements that use them, in this session
+ * and in another one; it fails if any of these memos is not emptied.
+ */
+#[derive(Clone, Copy)]
+struct OperMemo {
+    generation: u64,
+    oid: Oid,
+    oprcode: RegProcedure,
+    oprleft: Oid,
+    oprright: Oid,
+    oprresult: Oid,
+    oprcom: Oid,
+    oprnegate: Oid,
+    oprrest: RegProcedure,
+    oprjoin: RegProcedure,
+    oprcanmerge: bool,
+    oprcanhash: bool,
+}
+
+const OPER_MEMO_SIZE: usize = 256;
+
+static mut OPER_MEMO: [OperMemo; OPER_MEMO_SIZE] = [OperMemo {
+    generation: 0,
+    oid: InvalidOid,
+    oprcode: InvalidOid,
+    oprleft: InvalidOid,
+    oprright: InvalidOid,
+    oprresult: InvalidOid,
+    oprcom: InvalidOid,
+    oprnegate: InvalidOid,
+    oprrest: InvalidOid,
+    oprjoin: InvalidOid,
+    oprcanmerge: false,
+    oprcanhash: false,
+}; OPER_MEMO_SIZE];
+
+/*
+ * The pg_operator fields of opno, or null if the catalog cache has no such
+ * operator (the caller then does what 19.0 does when the search fails).
+ */
+#[inline]
+unsafe fn oper_memo(opno: Oid) -> *const OperMemo {
+    memo_check_pid();
+    let e: *mut OperMemo = (&raw mut OPER_MEMO)
+        .cast::<OperMemo>()
+        .add(opno as usize % OPER_MEMO_SIZE);
+    if (*e).generation == OPER_MEMO_GEN && (*e).oid == opno {
+        return e;
+    }
+    oper_memo_fill(opno, e)
+}
+
+#[inline(never)]
+unsafe fn oper_memo_fill(opno: Oid, slot: *mut OperMemo) -> *const OperMemo {
+    static mut SCRATCH: OperMemo = OperMemo {
+        generation: 0,
+        oid: InvalidOid,
+        oprcode: InvalidOid,
+        oprleft: InvalidOid,
+        oprright: InvalidOid,
+        oprresult: InvalidOid,
+        oprcom: InvalidOid,
+        oprnegate: InvalidOid,
+        oprrest: InvalidOid,
+        oprjoin: InvalidOid,
+        oprcanmerge: false,
+        oprcanhash: false,
+    };
+    let generation: u64 = OPER_MEMO_GEN;
+    let tp: HeapTuple = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
+    if !HeapTupleIsValid(tp) {
+        return null();
+    }
+    let t: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
+    let keep: bool = OPER_MEMO_GEN == generation && memo_may_store();
+    let e: *mut OperMemo = if keep { slot } else { &raw mut SCRATCH };
+    *e = OperMemo {
+        generation: if keep { generation } else { 0 },
+        oid: opno,
+        oprcode: (*t).oprcode,
+        oprleft: (*t).oprleft,
+        oprright: (*t).oprright,
+        oprresult: (*t).oprresult,
+        oprcom: (*t).oprcom,
+        oprnegate: (*t).oprnegate,
+        oprrest: (*t).oprrest,
+        oprjoin: (*t).oprjoin,
+        oprcanmerge: (*t).oprcanmerge,
+        oprcanhash: (*t).oprcanhash,
+    };
+    ReleaseSysCache(tp);
+    e
+}
+
+/*
+ * The pg_operator fields make_op() of parse_oper.rs uses; false if there is
+ * no such operator (the caller then does what 19.0 does).
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_rs_oper_memo(
+    opno: Oid,
+    oprcode: *mut RegProcedure,
+    oprleft: *mut Oid,
+    oprright: *mut Oid,
+    oprresult: *mut Oid,
+) -> bool {
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
+        return false;
+    }
+    *oprcode = (*m).oprcode;
+    *oprleft = (*m).oprleft;
+    *oprright = (*m).oprright;
+    *oprresult = (*m).oprresult;
+    true
+}
+
+#[derive(Clone, Copy)]
+struct ProcMemo {
+    generation: u64,
+    oid: Oid,
+    pronamespace: Oid,
+    prorettype: Oid,
+    provariadic: Oid,
+    prosupport: RegProcedure,
+    procost: float4,
+    prorows: float4,
+    pronargs: int16,
+    proretset: bool,
+    proisstrict: bool,
+    proleakproof: bool,
+    provolatile: c_char,
+    proparallel: c_char,
+    prokind: c_char,
+}
+
+const PROC_MEMO_SIZE: usize = 256;
+
+const PROC_MEMO_EMPTY: ProcMemo = ProcMemo {
+    generation: 0,
+    oid: InvalidOid,
+    pronamespace: InvalidOid,
+    prorettype: InvalidOid,
+    provariadic: InvalidOid,
+    prosupport: InvalidOid,
+    procost: 0.0,
+    prorows: 0.0,
+    pronargs: 0,
+    proretset: false,
+    proisstrict: false,
+    proleakproof: false,
+    provolatile: 0,
+    proparallel: 0,
+    prokind: 0,
+};
+
+static mut PROC_MEMO: [ProcMemo; PROC_MEMO_SIZE] = [PROC_MEMO_EMPTY; PROC_MEMO_SIZE];
+
+/*
+ * The pg_proc fields of funcid, or null if the catalog cache has no such
+ * function (the caller then does what 19.0 does when the search fails).
+ * For plancat.rs, in another crate, too.
+ */
+#[inline]
+unsafe fn proc_memo(funcid: Oid) -> *const ProcMemo {
+    memo_check_pid();
+    let e: *mut ProcMemo = (&raw mut PROC_MEMO)
+        .cast::<ProcMemo>()
+        .add(funcid as usize % PROC_MEMO_SIZE);
+    if (*e).generation == PROC_MEMO_GEN && (*e).oid == funcid {
+        return e;
+    }
+    proc_memo_fill(funcid, e)
+}
+
+#[inline(never)]
+unsafe fn proc_memo_fill(funcid: Oid, slot: *mut ProcMemo) -> *const ProcMemo {
+    static mut SCRATCH: ProcMemo = PROC_MEMO_EMPTY;
+    let generation: u64 = PROC_MEMO_GEN;
+    let tp: HeapTuple = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
+    if !HeapTupleIsValid(tp) {
+        return null();
+    }
+    let t: Form_pg_proc = GETSTRUCT(tp) as Form_pg_proc;
+    let keep: bool = PROC_MEMO_GEN == generation && memo_may_store();
+    let e: *mut ProcMemo = if keep { slot } else { &raw mut SCRATCH };
+    *e = ProcMemo {
+        generation: if keep { generation } else { 0 },
+        oid: funcid,
+        pronamespace: (*t).pronamespace,
+        prorettype: (*t).prorettype,
+        provariadic: (*t).provariadic,
+        prosupport: (*t).prosupport,
+        procost: (*t).procost,
+        prorows: (*t).prorows,
+        pronargs: (*t).pronargs,
+        proretset: (*t).proretset,
+        proisstrict: (*t).proisstrict,
+        proleakproof: (*t).proleakproof,
+        provolatile: (*t).provolatile,
+        proparallel: (*t).proparallel,
+        prokind: (*t).prokind,
+    };
+    ReleaseSysCache(tp);
+    e
+}
+
+/*
+ * The prosupport, procost and prorows of funcid, for add_function_cost()
+ * and get_function_rows() of plancat.rs; false if there is no such
+ * function (the caller then does what 19.0 does).
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_rs_proc_memo_cost(
+    funcid: Oid,
+    prosupport: *mut RegProcedure,
+    procost: *mut float4,
+    prorows: *mut float4,
+    proretset: *mut bool,
+) -> bool {
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
+        return false;
+    }
+    *prosupport = (*m).prosupport;
+    *procost = (*m).procost;
+    *prorows = (*m).prorows;
+    *proretset = (*m).proretset;
+    true
+}
+
+/* the OID of a name in a namespace (InvalidOid: none) */
+#[derive(Clone, Copy)]
+struct NameMemo {
+    generation: u64,
+    nsp: Oid,
+    oid: Oid,
+    len: u32,
+    name: [u8; NAMEDATALEN as usize],
+}
+
+const NAME_MEMO_SIZE: usize = 256;
+
+const NAME_MEMO_EMPTY: NameMemo = NameMemo {
+    generation: 0,
+    nsp: InvalidOid,
+    oid: InvalidOid,
+    len: 0,
+    name: [0; NAMEDATALEN as usize],
+};
+
+/* relations by name (RELNAMENSP) and types by name (TYPENAMENSP) */
+static mut RELNAME_MEMO: [NameMemo; NAME_MEMO_SIZE] = [NAME_MEMO_EMPTY; NAME_MEMO_SIZE];
+static mut TYPNAME_MEMO: [NameMemo; NAME_MEMO_SIZE] = [NAME_MEMO_EMPTY; NAME_MEMO_SIZE];
+
+/* pg_amop's operator by (family, left type, right type, strategy) */
+#[derive(Clone, Copy)]
+struct AmopStratMemo {
+    generation: u64,
+    opfamily: Oid,
+    lefttype: Oid,
+    righttype: Oid,
+    strategy: int16,
+    /* InvalidOid: no such row */
+    opr: Oid,
+}
+
+const AMOPSTRAT_MEMO_SIZE: usize = 64;
+
+static mut AMOPSTRAT_MEMO: [AmopStratMemo; AMOPSTRAT_MEMO_SIZE] = [AmopStratMemo {
+    generation: 0,
+    opfamily: InvalidOid,
+    lefttype: InvalidOid,
+    righttype: InvalidOid,
+    strategy: 0,
+    opr: InvalidOid,
+}; AMOPSTRAT_MEMO_SIZE];
+
+/* pg_statistic's stawidth of (relid, attnum, inh false) */
+#[derive(Clone, Copy)]
+struct StawidthMemo {
+    generation: u64,
+    relid: Oid,
+    attnum: AttrNumber,
+    /* false: no such row */
+    found: bool,
+    stawidth: int32,
+}
+
+const STAWIDTH_MEMO_SIZE: usize = 64;
+
+static mut STAWIDTH_MEMO: [StawidthMemo; STAWIDTH_MEMO_SIZE] = [StawidthMemo {
+    generation: 0,
+    relid: InvalidOid,
+    attnum: 0,
+    found: false,
+    stawidth: 0,
+}; STAWIDTH_MEMO_SIZE];
+
+/*
+ * the opfamilies get_mergejoin_opfamilies() returns for an operator, kept
+ * only when there are at most MJ_MEMO_MAX of them and the answer did not
+ * call any index AM's handler (only built-in AMs, btree strategies 1 to 5)
+ */
+const MJ_MEMO_MAX: usize = 4;
+
+#[derive(Clone, Copy)]
+struct MergejoinMemo {
+    generation: u64,
+    opno: Oid,
+    n: u32,
+    opfamilies: [Oid; MJ_MEMO_MAX],
+}
+
+const MJ_MEMO_SIZE: usize = 32;
+
+static mut MJ_MEMO: [MergejoinMemo; MJ_MEMO_SIZE] = [MergejoinMemo {
+    generation: 0,
+    opno: InvalidOid,
+    n: 0,
+    opfamilies: [InvalidOid; MJ_MEMO_MAX],
+}; MJ_MEMO_SIZE];
+
+/*
  * get_opfamily_member
  *		Get the OID of the operator that implements the specified strategy
  *		with the specified datatypes for the specified opfamily.
@@ -548,6 +976,28 @@ pub unsafe extern "C" fn get_opfamily_member(
     let amop_tup: Form_pg_amop;
     let result: Oid;
 
+    /* PERF: the memo of AMOPSTRATEGY rows, negative ones included */
+    memo_check_pid();
+    let e: *mut AmopStratMemo = (&raw mut AMOPSTRAT_MEMO).cast::<AmopStratMemo>().add(
+        (opfamily
+            .wrapping_mul(31)
+            .wrapping_add(lefttype)
+            .wrapping_mul(31)
+            .wrapping_add(righttype)
+            .wrapping_mul(31)
+            .wrapping_add(strategy as u32)) as usize
+            % AMOPSTRAT_MEMO_SIZE,
+    );
+    if (*e).generation == AMOPSTRAT_MEMO_GEN
+        && (*e).opfamily == opfamily
+        && (*e).lefttype == lefttype
+        && (*e).righttype == righttype
+        && (*e).strategy == strategy
+    {
+        return (*e).opr;
+    }
+    let generation: u64 = AMOPSTRAT_MEMO_GEN;
+
     tp = SearchSysCache4(
         AMOPSTRATEGY,
         ObjectIdGetDatum(opfamily),
@@ -556,11 +1006,22 @@ pub unsafe extern "C" fn get_opfamily_member(
         Int16GetDatum(strategy),
     );
     if !HeapTupleIsValid(tp) {
-        return InvalidOid;
+        result = InvalidOid;
+    } else {
+        amop_tup = GETSTRUCT(tp) as Form_pg_amop;
+        result = (*amop_tup).amopopr;
+        ReleaseSysCache(tp);
     }
-    amop_tup = GETSTRUCT(tp) as Form_pg_amop;
-    result = (*amop_tup).amopopr;
-    ReleaseSysCache(tp);
+    if AMOPSTRAT_MEMO_GEN == generation && memo_may_store() {
+        *e = AmopStratMemo {
+            generation,
+            opfamily,
+            lefttype,
+            righttype,
+            strategy,
+            opr: result,
+        };
+    }
     result
 }
 
@@ -824,6 +1285,33 @@ pub unsafe extern "C" fn get_mergejoin_opfamilies(opno: Oid) -> *mut List {
     let mut i: c_int;
 
     /*
+     * PERF: the memo of this function's answers.  The list built from it is
+     * the one 19.0 builds: the same opfamilies in the same order, in a new
+     * List.
+     */
+    memo_check_pid();
+    let e: *mut MergejoinMemo = (&raw mut MJ_MEMO)
+        .cast::<MergejoinMemo>()
+        .add(opno as usize % MJ_MEMO_SIZE);
+    if (*e).generation == AMOP_MEMO_GEN && (*e).opno == opno {
+        let mut k: usize = 0;
+        while k < (*e).n as usize {
+            result = lappend_oid(result, (*e).opfamilies[k]);
+            k += 1;
+        }
+        return result;
+    }
+    let generation: u64 = AMOP_MEMO_GEN;
+    /* whether no index AM handler was consulted, and the answer fits */
+    let mut keep: bool = true;
+    let mut memo: MergejoinMemo = MergejoinMemo {
+        generation,
+        opno,
+        n: 0,
+        opfamilies: [InvalidOid; MJ_MEMO_MAX],
+    };
+
+    /*
      * Search pg_amop to see if the target operator is registered as the "="
      * operator of any opfamily of an ordering index type.
      */
@@ -833,6 +1321,10 @@ pub unsafe extern "C" fn get_mergejoin_opfamilies(opno: Oid) -> *mut List {
     while i < (*catlist).n_members {
         let tuple: HeapTuple = catlist_member_tuple(catlist, i);
         let aform: Form_pg_amop = GETSTRUCT(tuple) as Form_pg_amop;
+
+        if !mj_memo_builtin((*aform).amopmethod, (*aform).amopstrategy) {
+            keep = false;
+        }
 
         /* must be ordering index equality */
         if get_opmethod_canorder((*aform).amopmethod)
@@ -844,13 +1336,43 @@ pub unsafe extern "C" fn get_mergejoin_opfamilies(opno: Oid) -> *mut List {
             ) == COMPARE_EQ
         {
             result = lappend_oid(result, (*aform).amopfamily);
+            if (memo.n as usize) < MJ_MEMO_MAX {
+                memo.opfamilies[memo.n as usize] = (*aform).amopfamily;
+                memo.n += 1;
+            } else {
+                keep = false;
+            }
         }
         i += 1;
     }
 
     ReleaseSysCacheList(catlist);
 
+    if keep && AMOP_MEMO_GEN == generation && memo_may_store() {
+        *e = memo;
+    }
+
     result
+}
+
+/*
+ * PERF: whether get_mergejoin_opfamilies() decides a pg_amop row of index
+ * AM amoid and strategy without calling the AM's handler: for the built-in
+ * AMs get_opmethod_canorder() answers by itself, and for btree so does
+ * IndexAmTranslateStrategy() for strategies 1 to 5; the other built-in AMs
+ * cannot order, so IndexAmTranslateStrategy() is not reached for them.
+ */
+#[inline]
+fn mj_memo_builtin(amoid: Oid, strategy: int16) -> bool {
+    if amoid == BTREE_AM_OID as Oid {
+        return strategy as c_int > InvalidStrategy as c_int
+            && strategy as c_int <= BTMaxStrategyNumber as c_int;
+    }
+    amoid == HASH_AM_OID as Oid
+        || amoid == GIST_AM_OID as Oid
+        || amoid == GIN_AM_OID as Oid
+        || amoid == SPGIST_AM_OID as Oid
+        || amoid == BRIN_AM_OID as Oid
 }
 
 /*
@@ -2052,18 +2574,12 @@ pub unsafe extern "C" fn get_opfamily_name(opfid: Oid, missing_ok: bool) -> *mut
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_opcode(opno: Oid) -> RegProcedure {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if HeapTupleIsValid(tp) {
-        let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-        let result: RegProcedure;
-
-        result = (*optup).oprcode;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
         InvalidOid as RegProcedure
+    } else {
+        (*m).oprcode
     }
 }
 
@@ -2096,18 +2612,12 @@ pub unsafe extern "C" fn get_opname(opno: Oid) -> *mut c_char {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_op_rettype(opno: Oid) -> Oid {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if HeapTupleIsValid(tp) {
-        let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-        let result: Oid;
-
-        result = (*optup).oprresult;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
         InvalidOid
+    } else {
+        (*m).oprresult
     }
 }
 
@@ -2120,18 +2630,15 @@ pub unsafe extern "C" fn get_op_rettype(opno: Oid) -> Oid {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn op_input_types(opno: Oid, lefttype: *mut Oid, righttype: *mut Oid) {
     pg_func!(op_input_types);
-    let tp: HeapTuple;
-    let optup: Form_pg_operator;
 
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
         /* shouldn't happen */
         elog!(ERROR, "cache lookup failed for operator %u", opno);
     }
-    optup = GETSTRUCT(tp) as Form_pg_operator;
-    *lefttype = (*optup).oprleft;
-    *righttype = (*optup).oprright;
-    ReleaseSysCache(tp);
+    *lefttype = (*m).oprleft;
+    *righttype = (*m).oprright;
 }
 
 /*
@@ -2150,7 +2657,6 @@ pub unsafe extern "C" fn op_input_types(opno: Oid, lefttype: *mut Oid, righttype
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn op_mergejoinable(opno: Oid, inputtype: Oid) -> bool {
     let mut result: bool = false;
-    let tp: HeapTuple;
     let typentry: *mut TypeCacheEntry;
 
     /*
@@ -2172,12 +2678,10 @@ pub unsafe extern "C" fn op_mergejoinable(opno: Oid, inputtype: Oid) -> bool {
         }
     } else {
         /* For all other operators, rely on pg_operator.oprcanmerge */
-        tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-        if HeapTupleIsValid(tp) {
-            let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-
-            result = (*optup).oprcanmerge;
-            ReleaseSysCache(tp);
+        /* PERF: answered by the memo of pg_operator rows */
+        let m: *const OperMemo = oper_memo(opno);
+        if !m.is_null() {
+            result = (*m).oprcanmerge;
         }
     }
     result
@@ -2198,7 +2702,6 @@ pub unsafe extern "C" fn op_mergejoinable(opno: Oid, inputtype: Oid) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn op_hashjoinable(opno: Oid, inputtype: Oid) -> bool {
     let mut result: bool = false;
-    let tp: HeapTuple;
     let typentry: *mut TypeCacheEntry;
 
     /* As in op_mergejoinable, let the typcache handle the hard cases */
@@ -2224,12 +2727,10 @@ pub unsafe extern "C" fn op_hashjoinable(opno: Oid, inputtype: Oid) -> bool {
         }
     } else {
         /* For all other operators, rely on pg_operator.oprcanhash */
-        tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-        if HeapTupleIsValid(tp) {
-            let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-
-            result = (*optup).oprcanhash;
-            ReleaseSysCache(tp);
+        /* PERF: answered by the memo of pg_operator rows */
+        let m: *const OperMemo = oper_memo(opno);
+        if !m.is_null() {
+            result = (*m).oprcanhash;
         }
     }
     result
@@ -2276,19 +2777,9 @@ pub unsafe extern "C" fn op_volatile(opno: Oid) -> c_char {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_commutator(opno: Oid) -> Oid {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if HeapTupleIsValid(tp) {
-        let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-        let result: Oid;
-
-        result = (*optup).oprcom;
-        ReleaseSysCache(tp);
-        result
-    } else {
-        InvalidOid
-    }
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() { InvalidOid } else { (*m).oprcom }
 }
 
 /*
@@ -2298,18 +2789,12 @@ pub unsafe extern "C" fn get_commutator(opno: Oid) -> Oid {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_negator(opno: Oid) -> Oid {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if HeapTupleIsValid(tp) {
-        let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-        let result: Oid;
-
-        result = (*optup).oprnegate;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
         InvalidOid
+    } else {
+        (*m).oprnegate
     }
 }
 
@@ -2320,18 +2805,12 @@ pub unsafe extern "C" fn get_negator(opno: Oid) -> Oid {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_oprrest(opno: Oid) -> RegProcedure {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if HeapTupleIsValid(tp) {
-        let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-        let result: RegProcedure;
-
-        result = (*optup).oprrest;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
         InvalidOid as RegProcedure
+    } else {
+        (*m).oprrest
     }
 }
 
@@ -2342,18 +2821,12 @@ pub unsafe extern "C" fn get_oprrest(opno: Oid) -> RegProcedure {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_oprjoin(opno: Oid) -> RegProcedure {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
-    if HeapTupleIsValid(tp) {
-        let optup: Form_pg_operator = GETSTRUCT(tp) as Form_pg_operator;
-        let result: RegProcedure;
-
-        result = (*optup).oprjoin;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_operator rows */
+    let m: *const OperMemo = oper_memo(opno);
+    if m.is_null() {
         InvalidOid as RegProcedure
+    } else {
+        (*m).oprjoin
     }
 }
 
@@ -2389,18 +2862,12 @@ pub unsafe extern "C" fn get_func_name(funcid: Oid) -> *mut c_char {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_namespace(funcid: Oid) -> Oid {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if HeapTupleIsValid(tp) {
-        let functup: Form_pg_proc = GETSTRUCT(tp) as Form_pg_proc;
-        let result: Oid;
-
-        result = (*functup).pronamespace;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         InvalidOid
+    } else {
+        (*m).pronamespace
     }
 }
 
@@ -2411,17 +2878,13 @@ pub unsafe extern "C" fn get_func_namespace(funcid: Oid) -> Oid {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_rettype(funcid: Oid) -> Oid {
     pg_func!(get_func_rettype);
-    let tp: HeapTuple;
-    let result: Oid;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).prorettype;
-    ReleaseSysCache(tp);
-    result
+    (*m).prorettype
 }
 
 /*
@@ -2431,17 +2894,13 @@ pub unsafe extern "C" fn get_func_rettype(funcid: Oid) -> Oid {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_nargs(funcid: Oid) -> c_int {
     pg_func!(get_func_nargs);
-    let tp: HeapTuple;
-    let result: c_int;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).pronargs as c_int;
-    ReleaseSysCache(tp);
-    result
+    (*m).pronargs as c_int
 }
 
 /*
@@ -2490,17 +2949,13 @@ pub unsafe extern "C" fn get_func_signature(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_variadictype(funcid: Oid) -> Oid {
     pg_func!(get_func_variadictype);
-    let tp: HeapTuple;
-    let result: Oid;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).provariadic;
-    ReleaseSysCache(tp);
-    result
+    (*m).provariadic
 }
 
 /*
@@ -2510,17 +2965,13 @@ pub unsafe extern "C" fn get_func_variadictype(funcid: Oid) -> Oid {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_retset(funcid: Oid) -> bool {
     pg_func!(get_func_retset);
-    let tp: HeapTuple;
-    let result: bool;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).proretset;
-    ReleaseSysCache(tp);
-    result
+    (*m).proretset
 }
 
 /*
@@ -2530,17 +2981,13 @@ pub unsafe extern "C" fn get_func_retset(funcid: Oid) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn func_strict(funcid: Oid) -> bool {
     pg_func!(func_strict);
-    let tp: HeapTuple;
-    let result: bool;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).proisstrict;
-    ReleaseSysCache(tp);
-    result
+    (*m).proisstrict
 }
 
 /*
@@ -2550,17 +2997,13 @@ pub unsafe extern "C" fn func_strict(funcid: Oid) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn func_volatile(funcid: Oid) -> c_char {
     pg_func!(func_volatile);
-    let tp: HeapTuple;
-    let result: c_char;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).provolatile;
-    ReleaseSysCache(tp);
-    result
+    (*m).provolatile
 }
 
 /*
@@ -2570,17 +3013,13 @@ pub unsafe extern "C" fn func_volatile(funcid: Oid) -> c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn func_parallel(funcid: Oid) -> c_char {
     pg_func!(func_parallel);
-    let tp: HeapTuple;
-    let result: c_char;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).proparallel;
-    ReleaseSysCache(tp);
-    result
+    (*m).proparallel
 }
 
 /*
@@ -2590,17 +3029,13 @@ pub unsafe extern "C" fn func_parallel(funcid: Oid) -> c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_prokind(funcid: Oid) -> c_char {
     pg_func!(get_func_prokind);
-    let tp: HeapTuple;
-    let result: c_char;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).prokind;
-    ReleaseSysCache(tp);
-    result
+    (*m).prokind
 }
 
 /*
@@ -2610,17 +3045,13 @@ pub unsafe extern "C" fn get_func_prokind(funcid: Oid) -> c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_leakproof(funcid: Oid) -> bool {
     pg_func!(get_func_leakproof);
-    let tp: HeapTuple;
-    let result: bool;
 
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if !HeapTupleIsValid(tp) {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         elog!(ERROR, "cache lookup failed for function %u", funcid);
     }
-
-    result = (*(GETSTRUCT(tp) as Form_pg_proc)).proleakproof;
-    ReleaseSysCache(tp);
-    result
+    (*m).proleakproof
 }
 
 /*
@@ -2631,18 +3062,12 @@ pub unsafe extern "C" fn get_func_leakproof(funcid: Oid) -> bool {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_func_support(funcid: Oid) -> RegProcedure {
-    let tp: HeapTuple;
-
-    tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
-    if HeapTupleIsValid(tp) {
-        let functup: Form_pg_proc = GETSTRUCT(tp) as Form_pg_proc;
-        let result: RegProcedure;
-
-        result = (*functup).prosupport;
-        ReleaseSysCache(tp);
-        result
-    } else {
+    /* PERF: answered by the memo of pg_proc rows */
+    let m: *const ProcMemo = proc_memo(funcid);
+    if m.is_null() {
         InvalidOid as RegProcedure
+    } else {
+        (*m).prosupport
     }
 }
 
@@ -2656,12 +3081,125 @@ pub unsafe extern "C" fn get_func_support(funcid: Oid) -> RegProcedure {
  */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn get_relname_relid(relname: *const c_char, relnamespace: Oid) -> Oid {
-    GetSysCacheOid2(
+    /* PERF: through the memo of RELNAMENSP answers */
+    name_memo_oid(
         RELNAMENSP,
         Anum_pg_class_oid as AttrNumber,
-        PointerGetDatum(relname),
-        ObjectIdGetDatum(relnamespace),
+        (&raw mut RELNAME_MEMO).cast::<NameMemo>(),
+        &raw mut RELNAME_MEMO_GEN,
+        relname,
+        relnamespace,
     )
+}
+
+/*
+ * PERF: the OID of type typname in namespace typnamespace, as
+ * GetSysCacheOid2(TYPENAMENSP, Anum_pg_type_oid, ...) gives it, through the
+ * memo of TYPENAMENSP answers.  For namespace.rs, in another crate.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_rs_typname_nsp_oid(typname: *const c_char, typnamespace: Oid) -> Oid {
+    name_memo_oid(
+        TYPENAMENSP,
+        Anum_pg_type_oid as AttrNumber,
+        (&raw mut TYPNAME_MEMO).cast::<NameMemo>(),
+        &raw mut TYPNAME_MEMO_GEN,
+        typname,
+        typnamespace,
+    )
+}
+
+/*
+ * PERF: GetSysCacheOid2(cacheId, oidcol, name, nsp) through a memo of its
+ * answers, negative ones included, keyed by the exact name given (names of
+ * NAMEDATALEN bytes or more, which the catalog cache compares truncated,
+ * are not kept).
+ */
+#[inline(always)]
+unsafe fn name_memo_oid(
+    cacheId: SysCacheIdentifier,
+    oidcol: AttrNumber,
+    memo: *mut NameMemo,
+    memo_gen: *mut u64,
+    name_c: *const c_char,
+    nsp: Oid,
+) -> Oid {
+    memo_check_pid();
+    let name: *const u8 = name_c as *const u8;
+    let len: usize = strlen(name_c);
+    if len >= NAMEDATALEN as usize {
+        return GetSysCacheOid2(
+            cacheId,
+            oidcol,
+            PointerGetDatum(name_c),
+            ObjectIdGetDatum(nsp),
+        );
+    }
+    let e: *mut NameMemo = memo.add(name_memo_hash(name, len, nsp) as usize % NAME_MEMO_SIZE);
+    if (*e).generation == *memo_gen
+        && (*e).nsp == nsp
+        && (*e).len as usize == len
+        && memcmp_bytes((&raw const (*e).name).cast::<u8>(), name, len)
+    {
+        return (*e).oid;
+    }
+    let generation: u64 = *memo_gen;
+    let result: Oid = GetSysCacheOid2(
+        cacheId,
+        oidcol,
+        PointerGetDatum(name_c),
+        ObjectIdGetDatum(nsp),
+    );
+    if *memo_gen == generation && memo_may_store() {
+        (*e).generation = generation;
+        (*e).nsp = nsp;
+        (*e).oid = result;
+        (*e).len = len as u32;
+        core::ptr::copy_nonoverlapping(name, (&raw mut (*e).name).cast::<u8>(), len);
+    }
+    result
+}
+
+/*
+ * PERF: a hash of a name of len bytes (len < NAMEDATALEN) and a namespace,
+ * for the memo's slot only: the first and last eight bytes, or every byte
+ * of a shorter name.
+ */
+#[inline(always)]
+unsafe fn name_memo_hash(name: *const u8, len: usize, nsp: Oid) -> u32 {
+    let mut h: u64 = (nsp as u64) << 8 | len as u64;
+    if len >= 8 {
+        h ^= (name as *const u64).read_unaligned();
+        h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        h ^= (name.add(len - 8) as *const u64).read_unaligned();
+    } else {
+        let mut i: usize = 0;
+        while i < len {
+            h = (h << 8) ^ *name.add(i) as u64;
+            i += 1;
+        }
+    }
+    h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    (h >> 32) as u32
+}
+
+/* PERF: whether the len bytes at a and b are equal */
+#[inline(always)]
+unsafe fn memcmp_bytes(a: *const u8, b: *const u8, len: usize) -> bool {
+    let mut i: usize = 0;
+    while i + 8 <= len {
+        if (a.add(i) as *const u64).read_unaligned() != (b.add(i) as *const u64).read_unaligned() {
+            return false;
+        }
+        i += 8;
+    }
+    while i < len {
+        if *a.add(i) != *b.add(i) {
+            return false;
+        }
+        i += 1;
+    }
+    true
 }
 
 /*
@@ -3947,6 +4485,22 @@ pub unsafe extern "C" fn get_attavgwidth(relid: Oid, attnum: AttrNumber) -> int3
             return stawidth;
         }
     }
+
+    /* PERF: the memo of STATRELATTINH's stawidth, negative answers included */
+    memo_check_pid();
+    let e: *mut StawidthMemo = (&raw mut STAWIDTH_MEMO)
+        .cast::<StawidthMemo>()
+        .add((relid.wrapping_mul(31).wrapping_add(attnum as u32)) as usize % STAWIDTH_MEMO_SIZE);
+    if (*e).generation == STAWIDTH_MEMO_GEN && (*e).relid == relid && (*e).attnum == attnum {
+        if (*e).found && (*e).stawidth > 0 {
+            return (*e).stawidth;
+        }
+        return 0;
+    }
+    let generation: u64 = STAWIDTH_MEMO_GEN;
+    let mut found: bool = false;
+    stawidth = 0;
+
     tp = SearchSysCache3(
         STATRELATTINH,
         ObjectIdGetDatum(relid),
@@ -3954,11 +4508,21 @@ pub unsafe extern "C" fn get_attavgwidth(relid: Oid, attnum: AttrNumber) -> int3
         BoolGetDatum(false),
     );
     if HeapTupleIsValid(tp) {
+        found = true;
         stawidth = (*(GETSTRUCT(tp) as Form_pg_statistic)).stawidth;
         ReleaseSysCache(tp);
-        if stawidth > 0 {
-            return stawidth;
-        }
+    }
+    if STAWIDTH_MEMO_GEN == generation && memo_may_store() {
+        *e = StawidthMemo {
+            generation,
+            relid,
+            attnum,
+            found,
+            stawidth,
+        };
+    }
+    if found && stawidth > 0 {
+        return stawidth;
     }
     0
 }

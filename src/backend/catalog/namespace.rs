@@ -1173,12 +1173,12 @@ pub unsafe extern "C" fn TypenameGetTypidExtended(typname: *const c_char, temp_o
             continue; /* do not look in temp namespace */
         }
 
-        typid = GetSysCacheOid2(
-            TYPENAMENSP,
-            Anum_pg_type_oid as AttrNumber,
-            PointerGetDatum(typname),
-            ObjectIdGetDatum(namespaceId),
-        );
+        /*
+         * PERF: GetSysCacheOid2(TYPENAMENSP, Anum_pg_type_oid, typname,
+         * namespaceId) through the memo of its answers in lsyscache.rs, which
+         * holds what the catalog cache would return.
+         */
+        typid = pg_rs_typname_nsp_oid(typname, namespaceId);
         if OidIsValid(typid) {
             return typid;
         }
@@ -5513,4 +5513,9 @@ pub unsafe extern "C" fn pg_is_other_temp_schema(fcinfo: FunctionCallInfo) -> Da
     let oid: Oid = PG_GETARG_OID(fcinfo, 0);
 
     BoolGetDatum(isOtherTempNamespace(oid))
+}
+
+unsafe extern "C" {
+    /* utils/cache/lsyscache.rs */
+    fn pg_rs_typname_nsp_oid(typname: *const c_char, typnamespace: Oid) -> Oid;
 }

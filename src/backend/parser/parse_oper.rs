@@ -389,25 +389,54 @@ unsafe fn oper_select_candidate(
 pub unsafe extern "C" fn oper(
     pstate: *mut ParseState,
     opname: *mut List,
-    mut ltypeId: Oid,
-    mut rtypeId: Oid,
+    ltypeId: Oid,
+    rtypeId: Oid,
     noError: bool,
     location: c_int,
 ) -> Operator {
-    let mut operOid: Oid;
     let mut key = MaybeUninit::<OprCacheKey>::uninit();
     let key_ok: bool;
-    let mut fgc_flags: c_int = 0;
-    let mut fdresult: FuncDetailCode = FUNCDETAIL_NOTFOUND;
-    let mut tup: HeapTuple = null_mut();
 
     /*
      * Try to find the mapping in the lookaside cache.
      */
     key_ok = make_oper_cache_key(pstate, key.as_mut_ptr(), opname, ltypeId, rtypeId, location);
 
+    oper_keyed(
+        pstate,
+        opname,
+        ltypeId,
+        rtypeId,
+        noError,
+        location,
+        key_ok,
+        key.as_mut_ptr(),
+    )
+}
+
+/*
+ * PERF: the body of oper() after the cache key is made, so that make_op()
+ * can make the key once and call this when its own fast path does not
+ * apply.
+ */
+#[allow(clippy::too_many_arguments)]
+unsafe fn oper_keyed(
+    pstate: *mut ParseState,
+    opname: *mut List,
+    mut ltypeId: Oid,
+    mut rtypeId: Oid,
+    noError: bool,
+    location: c_int,
+    key_ok: bool,
+    key: *mut OprCacheKey,
+) -> Operator {
+    let mut operOid: Oid;
+    let mut fgc_flags: c_int = 0;
+    let mut fdresult: FuncDetailCode = FUNCDETAIL_NOTFOUND;
+    let mut tup: HeapTuple = null_mut();
+
     if key_ok {
-        operOid = find_oper_cache_entry(key.as_mut_ptr());
+        operOid = find_oper_cache_entry(key);
         if OidIsValid(operOid) {
             tup = SearchSysCache1(OPEROID, ObjectIdGetDatum(operOid));
             if HeapTupleIsValid(tup) {
@@ -454,7 +483,7 @@ pub unsafe extern "C" fn oper(
 
     if HeapTupleIsValid(tup) {
         if key_ok {
-            make_oper_cache_entry(key.as_mut_ptr(), operOid);
+            make_oper_cache_entry(key, operOid);
         }
     } else if !noError {
         op_error(
@@ -765,8 +794,12 @@ pub unsafe extern "C" fn make_op(
     pg_func!(make_op);
     let ltypeId: Oid;
     let rtypeId: Oid;
-    let tup: Operator;
-    let opform: Form_pg_operator;
+    let mut tup: Operator = null_mut();
+    let mut opno: Oid = InvalidOid;
+    let mut oprcode: RegProcedure = InvalidOid;
+    let mut oprleft: Oid = InvalidOid;
+    let mut oprright: Oid = InvalidOid;
+    let mut oprresult: Oid = InvalidOid;
     /* uninitialized in the C */
     let mut actual_arg_types: [Oid; 2] = [0; 2];
     /* uninitialized in the C */
@@ -795,19 +828,68 @@ pub unsafe extern "C" fn make_op(
         /* otherwise, binary operator */
         ltypeId = exprType(ltree);
         rtypeId = exprType(rtree);
-        tup = oper(pstate, opname, ltypeId, rtypeId, false, location);
+
+        /*
+         * PERF: oper(), except that when the lookaside cache knows the
+         * operator, its pg_operator fields come from the memo of lsyscache.rs
+         * (which holds what the catalog cache would return) instead of a
+         * catalog cache tuple pinned until the end of this function.  The
+         * fields used below are the same; the cache key is made once either
+         * way.
+         */
+        let mut key = MaybeUninit::<OprCacheKey>::uninit();
+        let key_ok: bool =
+            make_oper_cache_key(pstate, key.as_mut_ptr(), opname, ltypeId, rtypeId, location);
+        let mut fast: bool = false;
+
+        if key_ok {
+            let operOid: Oid = find_oper_cache_entry(key.as_mut_ptr());
+
+            if OidIsValid(operOid)
+                && pg_rs_oper_memo(
+                    operOid,
+                    &raw mut oprcode,
+                    &raw mut oprleft,
+                    &raw mut oprright,
+                    &raw mut oprresult,
+                )
+            {
+                opno = operOid;
+                fast = true;
+            }
+        }
+        if !fast {
+            tup = oper_keyed(
+                pstate,
+                opname,
+                ltypeId,
+                rtypeId,
+                false,
+                location,
+                key_ok,
+                key.as_mut_ptr(),
+            );
+        }
     }
 
-    opform = GETSTRUCT(tup) as Form_pg_operator;
+    if !tup.is_null() {
+        let opform: Form_pg_operator = GETSTRUCT(tup) as Form_pg_operator;
+
+        opno = oprid(tup);
+        oprcode = (*opform).oprcode;
+        oprleft = (*opform).oprleft;
+        oprright = (*opform).oprright;
+        oprresult = (*opform).oprresult;
+    }
 
     /* Check it's not a shell */
-    if !RegProcedureIsValid((*opform).oprcode) {
+    if !RegProcedureIsValid(oprcode) {
         ereport!(
             ERROR,
             errcode(ERRCODE_UNDEFINED_FUNCTION),
             errmsg!(
                 "operator is only a shell: %s",
-                op_signature_string(opname, (*opform).oprleft, (*opform).oprright)
+                op_signature_string(opname, oprleft, oprright)
             ),
             parser_errposition(pstate, location)
         );
@@ -818,15 +900,15 @@ pub unsafe extern "C" fn make_op(
         /* prefix operator */
         args = list_make1(rtree);
         actual_arg_types[0] = rtypeId;
-        declared_arg_types[0] = (*opform).oprright;
+        declared_arg_types[0] = oprright;
         nargs = 1;
     } else {
         /* otherwise, binary operator */
         args = list_make2(ltree, rtree);
         actual_arg_types[0] = ltypeId;
         actual_arg_types[1] = rtypeId;
-        declared_arg_types[0] = (*opform).oprleft;
-        declared_arg_types[1] = (*opform).oprright;
+        declared_arg_types[0] = oprleft;
+        declared_arg_types[1] = oprright;
         nargs = 2;
     }
 
@@ -839,7 +921,7 @@ pub unsafe extern "C" fn make_op(
         actual_arg_types.as_ptr(),
         declared_arg_types.as_mut_ptr(),
         nargs,
-        (*opform).oprresult,
+        oprresult,
         false,
     );
 
@@ -886,10 +968,10 @@ pub unsafe extern "C" fn make_op(
 
     /* and build the expression node */
     result = makeNode::<OpExpr>(T_OpExpr);
-    (*result).opno = oprid(tup);
-    (*result).opfuncid = (*opform).oprcode;
+    (*result).opno = opno;
+    (*result).opfuncid = oprcode;
     (*result).opresulttype = rettype;
-    (*result).opretset = get_func_retset((*opform).oprcode);
+    (*result).opretset = get_func_retset(oprcode);
     /* opcollid and inputcollid will be set by parse_collate.c */
     (*result).args = args;
     (*result).location = location;
@@ -901,7 +983,9 @@ pub unsafe extern "C" fn make_op(
         (*pstate).p_last_srf = result as *mut Node;
     }
 
-    ReleaseSysCache(tup);
+    if !tup.is_null() {
+        ReleaseSysCache(tup);
+    }
 
     result as *mut Expr
 }
@@ -1241,4 +1325,15 @@ unsafe extern "C" fn InvalidateOprCacheCallBack(
             elog!(ERROR, "hash table corrupted");
         }
     }
+}
+
+unsafe extern "C" {
+    /* utils/cache/lsyscache.rs */
+    fn pg_rs_oper_memo(
+        opno: Oid,
+        oprcode: *mut RegProcedure,
+        oprleft: *mut Oid,
+        oprright: *mut Oid,
+        oprresult: *mut Oid,
+    ) -> bool;
 }

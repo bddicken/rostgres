@@ -317,6 +317,43 @@ recursive CTE 0.74 to 0.69 (-7%), index-only scan 0.87 to 0.82 (-6%).
   behavior suite 159 of 159, upstream tests 355 passed, 0 failed. Linux
   check passed on bb79f615c8.
 
+## TPC-H added (after checkpoint 8, 2026-12-14 06:40)
+
+No change to the server. `tpch.py` (see `README.md`, "TPC-H") runs the 22
+TPC-H queries on both servers: scale factor 2, a database of 3257 MB
+against `shared_buffers = 1GB` (3.2 times), `work_mem = 64MB`, median of 3
+rounds. Tag `perf-cp8-tpch`. From here on every checkpoint has a TPC-H
+line. All figures are relative to C PostgreSQL 19.0, below 1 is better;
+"speed-up" is the inverse.
+
+| Build | Time, geometric mean (2 workers) | Time, sum of the 22 | Time, no workers | Instructions |
+|---|---|---|---|---|
+| checkpoint 0 (before the performance work) | 1.016 (0.98x) | 1.000 (1.00x) | | 1.035 |
+| checkpoint 8 | 0.901 (1.11x) | 0.881 (1.14x) | 0.871 (1.15x) | 0.851 |
+
+- Both servers returned the same rows for all 22 queries in every run.
+- Sum of the 22 medians at checkpoint 8: C 14.94 s, Rostgres 13.16 s; with
+  no parallel workers 28.19 s and 24.36 s.
+- Per query at checkpoint 8 (2 workers): the largest gains are q13 0.81,
+  q22 0.82, q18 0.85 (the heaviest query: 5.24 s to 4.46 s), q06 0.86,
+  q19 0.86, q09 0.87; the smallest are q04 1.00, q11 0.97, q20 0.96.
+- The gain is much smaller than on `sqlbench.py` (0.626 over its 79
+  workloads). Nothing of the earlier work was aimed at these queries, and
+  a third of the time of several of them (q04, q09, q21) is `pread`, which
+  is the kernel's and the same for both.
+- Where the Rostgres backend spends its time, from profiles of the twelve
+  heaviest queries without parallel workers: tuple deforming of the
+  16-column `lineitem` row (33% of q06, 25% of q13, 22% of q12, 20% of
+  q10); numeric arithmetic and aggregation (`sub_abs`, `make_result`,
+  `add_abs`, `mul_var_short`, `accum_sum_add`: 40% of q01); the hash
+  aggregate's table and its spilling (q18, q13, q03); the hash join probe
+  (`ExecScanHashBucket` 24% of q17); `bpchareq` and `= ANY` (31% of q12);
+  LIKE (14% of q13); and page checksums, `_bt_binsrch` and the buffer
+  read path under the `pread`s. These are the next batch's targets.
+- Result files: `results/tpch-b0.tsv` (checkpoint 0), `tpch-b9.tsv`
+  (checkpoint 8), `tpch-b9-serial.tsv` (no workers), `tpch-icount-b9.tsv`
+  (instructions, C, checkpoint 0 and checkpoint 8).
+
 ## Where it stands, and what is open
 
 Against C PostgreSQL 19.0 on this machine, checkpoint 8 takes 0.68 of the

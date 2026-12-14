@@ -38,6 +38,7 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 | `compat/run-behavior.sh --jobs 1 --sides-in-turn --timings FILE` | the behavior suite, timed per test and server (`compat/behavior/README.md`, "Timing"). About 7 minutes. |
 | `report.py` | tables from the result files: `report.py sqlbench LABEL=FILE...` puts runs side by side, `report.py behavior FILE...` sums the behavior suite's timings per directory of tests. |
 | `oltp.sh` | instructions retired by one backend on a fixed script of short statements: pgbench's select-only and TPC-B statements, prepared or simple protocol, and `sqlbench.py`'s two scripts. The measure for the OLTP path (below). |
+| `tpch.py` | TPC-H: the 22 queries on a database larger than `shared_buffers`, on both servers in turn; median per query, B relative to A, and whether both returned the same rows. `tpch.py icount` gives instructions retired per query instead, for when the machine is busy. See "TPC-H" below. |
 
 Run the comparisons on an otherwise idle machine. A difference under about
 2% in one workload is within the noise of a single run.
@@ -274,3 +275,36 @@ Two ways of counting, both excluding start-up and shutdown:
 Both are macOS and Linux; on Linux the counters need `perf_event_paranoid`
 at 2 or below (user-space counts only then). `OLTP_TOOLS` is where the
 helper programs are built (default `/tmp/oltp-tools-$UID`).
+
+## TPC-H
+
+`sqlbench.py` is made of statements that each stress one thing on tables
+that fit in memory. `tpch.py` is the opposite kind of measurement: 22
+analytical queries, each a mix of scans, joins, aggregation and sorting,
+on a database that does not fit in `shared_buffers`, with parallel workers.
+
+```sh
+python3 -m venv venv && venv/bin/pip install duckdb     # only "gen" needs it
+venv/bin/python port/perf/tpch.py gen --sf 2 --data /scratch/tpch-data
+port/perf/tpch.py prepare --install $A --data /scratch/tpch-data --template /scratch/tpch-template
+port/perf/tpch.py run --a $A --b $B --template /scratch/tpch-template --out port/perf/results/tpch-LABEL.tsv
+port/perf/tpch.py icount --template /scratch/tpch-template C=$A new=$B
+```
+
+- The data comes from DuckDB's port of `dbgen`, and so do the query texts
+  in `tpch/` (the specification's validation parameters).
+- `prepare` loads the data once, with A, into a template data directory:
+  the eight tables, their primary keys, and indexes on `o_custkey`,
+  `(l_partkey, l_suppkey)` and `ps_suppkey`. `run` gives each server its
+  own copy of that directory, so both have the same pages and the same
+  statistics, and therefore the same plans.
+- Scale factor 2 is a database of 3257 MB, against `shared_buffers = 1GB`
+  (3.2 times), `work_mem = 64MB`, `jit = off`, up to 2 workers per Gather.
+  The buffer pool turns over constantly. On a machine with 16 GB that is
+  not disk I/O: the pages come from the kernel's page cache through
+  `pread`. Real disk I/O needs a database larger than the machine's memory.
+- Each server runs every query once untimed, then the rounds alternate
+  which server goes first. A whole run at scale factor 2 with 3 rounds
+  takes about 4 minutes; `icount` about 30 seconds per install.
+- This is not an audited TPC-H result: one query stream, no refresh
+  functions, single queries timed.

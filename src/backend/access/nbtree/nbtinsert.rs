@@ -1539,6 +1539,12 @@ unsafe fn _bt_insertonpg(
  *		Returns the new right sibling of buf, pinned and write-locked.
  *		The pin and lock on buf are maintained.
  */
+/*
+ * PERF: never inlined into _bt_insertonpg(), whose frame would otherwise
+ * carry this function's two page-sized buffers and probe them at every index
+ * insertion, though only a page split calls this.
+ */
+#[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[allow(unused_assignments)] /* the C's last increment of afterrightoff is never read */
 unsafe fn _bt_split(

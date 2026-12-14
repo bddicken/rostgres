@@ -49,7 +49,8 @@ faster than pristine 19.0** (`$A` below), not merely equal to it.
 ```sh
 W=$PWD            # your worktree
 A=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/oracle-install     # pristine 19.0, no cassert: the reference
-B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b7-install        # Rostgres before your change (checkpoint 6, 9a48eefd70), no cassert, thin LTO
+B0=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/b9-install        # Rostgres before your change (checkpoint 8, bb79f615c8), no cassert, thin LTO
+T=/private/tmp/claude-501/-Users-bddicken-dev-oxigres/ca496909-674b-4d24-865d-fb628b1aae53/scratchpad/perf/tpch-template   # TPC-H scale factor 2, loaded
 port/tools/pg-configure.sh . build-perf "$W/build-perf/install" -Dcassert=false -Dinjection_points=false
 ninja -j 3 -C build-perf install   # rebuild with the same command after each change
 ```
@@ -57,7 +58,8 @@ ninja -j 3 -C build-perf install   # rebuild with the same command after each ch
 The machine has 8 cores and is shared with three other agents and at times
 a Linux container: keep to `-j 3`, and do not leave servers running.
 
-`A` and `B0` are shared and read-only: never rebuild or reconfigure them.
+`A`, `B0` and `T` are shared and read-only: never rebuild, reconfigure or
+start a server in them (`tpch.py` works on its own copy of `T`).
 `RESULTS.md` and `CHECKPOINTS.md` say what was already changed and
 measured, and what earlier agents saw and left undone; read them, and
 `git log --oneline perf-cp0..HEAD`, before choosing what to do.
@@ -94,6 +96,21 @@ difference of a few percent means nothing on its own.
 - `port/perf/oltp.sh` counts the instructions of a backend serving short
   statements (pgbench's scripts and sqlbench's two); use it for anything
   on the per-statement path. pgbench's tps is noise on a shared machine.
+- **TPC-H** (`README.md`, "TPC-H"; this batch's targets come from it):
+  `port/perf/tpch.py icount --template $T --only 1,18 a=$A b0=$B0 b=$W/build-perf/install`
+  gives instructions per query in a single-user backend, no parallel
+  workers, about 1.5 s per query and install; this is the measure to
+  iterate on. `port/perf/tpch.py run --a $A --b $W/build-perf/install
+  --template $T --only 1,18 [--workers 0]` gives wall-clock medians and
+  checks that both servers return the same rows; each server takes 1 GB of
+  shared memory while it runs, so run it sparingly and never two at once.
+  Before handing back run `icount` over all 22 queries (`a=$A b0=$B0 b=...`)
+  and `run` over all 22 once (4 minutes), and put both tables in the report.
+  To see where a query's time goes, start a server on a copy of `T`
+  (`cp -c -R $T /tmp/<you>-tpch`; settings as in `tpch.py`'s `SETTINGS`,
+  `max_parallel_workers_per_gather = 0`), run the query in a loop from
+  `psql`, and `sample <backend pid> 5`. Do the same with `$A`: where C
+  spends less in the same function is where to look first.
 - Add a workload to `sqlbench.py` if your target is not covered, and say so.
 
 ## Checking that nothing changed
@@ -104,7 +121,7 @@ All of these on your `build-perf` build, all must pass:
 cargo fmt --all --check
 PG_BUILD_DIR=$W/build-perf cargo clippy --quiet --offline --workspace -- -D warnings
 meson test -C build-perf --suite setup --suite regress --print-errorlogs      # core regression suite, ~1 min
-compat/run-behavior.sh --a "$A" --b "$W/build-perf/install"                   # 157 scenario tests: every one "identical"
+compat/run-behavior.sh --a "$A" --b "$W/build-perf/install"                   # 159 scenario tests: every one "identical"
 ```
 
 plus any upstream suite that covers your target (`meson test -C build-perf

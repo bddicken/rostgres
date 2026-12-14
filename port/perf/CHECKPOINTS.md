@@ -167,4 +167,5 @@ recursive CTE 0.74 to 0.69 (-7%), index-only scan 0.87 to 0.82 (-6%).
 - A new behavior test, `types/type_changes_under_prepared`, covers the
   memo's invalidation: the suite is now 158 tests.
 - Checks: gate passed on 121a25c0cd. On the LTO build: replay identical,
-  behavior suite 158 of 158, upstream tests 355 passed, 0 failed.
+  behavior suite 158 of 158, upstream tests 355 passed, 0 failed. Linux
+  check passed on 90ca554cc2 (this checkpoint plus this file).

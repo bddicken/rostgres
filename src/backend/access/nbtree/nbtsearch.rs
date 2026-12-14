@@ -22,6 +22,8 @@ use core::ptr::null_mut;
 use pg_sys::libc::memcpy;
 use pg_sys::*;
 
+use crate::nbtpage::_bt_relandgetbuf_ext;
+
 pg_check_decl!(_bt_search(_, _, _, _, _, _));
 pg_check_decl!(_bt_binsrch_insert(_, _));
 pg_check_decl!(_bt_compare(_, _, _, _));
@@ -194,8 +196,22 @@ pub unsafe extern "C" fn _bt_search(
             page_access = BT_WRITE;
         }
 
-        /* drop the read lock on the page, then acquire one on its child */
-        *bufP = _bt_relandgetbuf(rel, *bufP, child, page_access);
+        /*
+         * drop the read lock on the page, then acquire one on its child
+         *
+         * PERF: 19.0 calls _bt_relandgetbuf.  This is the same call, plus a
+         * prefetch of the child page when the child is a leaf page and the
+         * search only reads (see _bt_relandgetbuf_ext).  Inserts are left
+         * as they were: their leaf page is most often one that was just
+         * used, and the hints then cost more than they save.
+         */
+        *bufP = _bt_relandgetbuf_ext(
+            rel,
+            *bufP,
+            child,
+            page_access,
+            (*opaque).btpo_level == 1 && access == BT_READ,
+        );
 
         /* okay, all set to move down a level */
     }
@@ -318,7 +334,8 @@ unsafe fn _bt_moveright(
             continue;
         }
 
-        if P_IGNORE(opaque) != 0 || _bt_compare(rel, key, page, P_HIKEY) >= cmpval {
+        /* PERF: _bt_compare in the C; see _bt_compare_inline */
+        if P_IGNORE(opaque) != 0 || _bt_compare_inline(rel, key, page, P_HIKEY) >= cmpval {
             /* step right one page */
             buf = _bt_relandgetbuf(rel, buf, (*opaque).btpo_next, access);
             continue;
@@ -525,6 +542,26 @@ pub unsafe extern "C" fn _bt_binsrch_insert(
         (*insertstate).low = InvalidOffsetNumber;
         (*insertstate).stricthigh = InvalidOffsetNumber;
         (*insertstate).bounds_valid = false;
+        return low;
+    }
+
+    /*
+     * PERF: 19.0 starts the binary search below at once.  On the rightmost
+     * leaf page, where ascending keys are inserted, first compare the scan
+     * key with the page's last item: if the scan key is greater, so is it
+     * than every item of the (ordered) page, and the binary search would end
+     * with low = maxoff + 1, every comparison > 0 and therefore stricthigh =
+     * maxoff + 1 and postingoff untouched.  Set exactly that.  Otherwise
+     * search as 19.0 does; the one extra comparison has no side effects.
+     */
+    if !(*insertstate).bounds_valid
+        && P_RIGHTMOST(opaque) != 0
+        && _bt_compare_inline(rel, key, page, high) > 0
+    {
+        low = OffsetNumberNext(high);
+        (*insertstate).low = low;
+        (*insertstate).stricthigh = low;
+        (*insertstate).bounds_valid = true;
         return low;
     }
 
@@ -1008,8 +1045,16 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
     let rel: Relation = (*scan).indexRelation;
     let so: BTScanOpaque = (*scan).opaque as BTScanOpaque;
     let offnum: OffsetNumber;
-    /* uninitialized in the C */
-    let mut inskey: BTScanInsertData = core::mem::zeroed();
+    /*
+     * uninitialized in the C
+     *
+     * PERF: left uninitialized here too (it was zeroed: over 2 kB, for every
+     * primitive index scan).  Every field that is read is set below, as in
+     * the C: the header fields before the descent, and scankeys[0 .. keysz),
+     * the only entries _bt_compare reads.
+     */
+    let mut inskey_mem: MaybeUninit<BTScanInsertData> = MaybeUninit::uninit();
+    let inskey: *mut BTScanInsertData = inskey_mem.as_mut_ptr();
     /* uninitialized in the C */
     let mut startKeys: [ScanKey; INDEX_MAX_KEYS as usize] = [null_mut(); INDEX_MAX_KEYS as usize];
     let mut notnullkey: MaybeUninit<ScanKeyData> = MaybeUninit::uninit();
@@ -1397,7 +1442,7 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
      * initialized after initial-positioning scan keys are finalized.)
      */
     Assert!(keysz <= INDEX_MAX_KEYS);
-    let inskey_scankeys: ScanKey = (&raw mut inskey.scankeys).cast::<ScanKeyData>();
+    let inskey_scankeys: ScanKey = (&raw mut (*inskey).scankeys).cast::<ScanKeyData>();
     let mut i: c_int = 0;
     while i < keysz {
         let bkey: ScanKey = *startKeys.as_ptr().offset(i as isize);
@@ -1604,21 +1649,21 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
      */
     _bt_metaversion(
         rel,
-        &raw mut inskey.heapkeyspace,
-        &raw mut inskey.allequalimage,
+        &raw mut (*inskey).heapkeyspace,
+        &raw mut (*inskey).allequalimage,
     );
-    inskey.anynullkeys = false; /* unused */
-    inskey.scantid = null_mut();
-    inskey.keysz = keysz;
+    (*inskey).anynullkeys = false; /* unused */
+    (*inskey).scantid = null_mut();
+    (*inskey).keysz = keysz;
     match strat_total as c_int {
         BTLessStrategyNumber => {
-            inskey.nextkey = false;
-            inskey.backward = true;
+            (*inskey).nextkey = false;
+            (*inskey).backward = true;
         }
 
         BTLessEqualStrategyNumber => {
-            inskey.nextkey = true;
-            inskey.backward = true;
+            (*inskey).nextkey = true;
+            (*inskey).backward = true;
         }
 
         BTEqualStrategyNumber => {
@@ -1630,14 +1675,14 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
                 /*
                  * This is the same as the <= strategy
                  */
-                inskey.nextkey = true;
-                inskey.backward = true;
+                (*inskey).nextkey = true;
+                (*inskey).backward = true;
             } else {
                 /*
                  * This is the same as the >= strategy
                  */
-                inskey.nextkey = false;
-                inskey.backward = false;
+                (*inskey).nextkey = false;
+                (*inskey).backward = false;
             }
         }
 
@@ -1645,16 +1690,16 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
             /*
              * Find first item >= scankey
              */
-            inskey.nextkey = false;
-            inskey.backward = false;
+            (*inskey).nextkey = false;
+            (*inskey).backward = false;
         }
 
         BTGreaterStrategyNumber => {
             /*
              * Find first item > scankey
              */
-            inskey.nextkey = true;
-            inskey.backward = false;
+            (*inskey).nextkey = true;
+            (*inskey).backward = false;
         }
 
         _ => {
@@ -1668,11 +1713,11 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
      * Use the manufactured insertion scan key to descend the tree and
      * position ourselves on the target leaf page.
      */
-    Assert!(ScanDirectionIsBackward(dir) == inskey.backward);
+    Assert!(ScanDirectionIsBackward(dir) == (*inskey).backward);
     _bt_search(
         rel,
         null_mut(),
-        &raw mut inskey,
+        inskey,
         &raw mut (*so).currPos.buf,
         BT_READ,
         false,
@@ -1695,7 +1740,7 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
             _bt_search(
                 rel,
                 null_mut(),
-                &raw mut inskey,
+                inskey,
                 &raw mut (*so).currPos.buf,
                 BT_READ,
                 false,
@@ -1709,7 +1754,7 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
     }
 
     /* position to the precise item on the page */
-    offnum = _bt_binsrch(rel, &raw mut inskey, (*so).currPos.buf);
+    offnum = _bt_binsrch(rel, inskey, (*so).currPos.buf);
 
     /*
      * Now load data from the first page of the scan (usually the page

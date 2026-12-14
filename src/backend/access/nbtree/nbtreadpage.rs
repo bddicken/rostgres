@@ -18,7 +18,7 @@
  *-------------------------------------------------------------------------
  */
 
-use core::ffi::c_int;
+use core::ffi::{c_char, c_int};
 use core::mem::{align_of, offset_of, size_of, zeroed};
 use core::ptr::null_mut;
 
@@ -211,6 +211,9 @@ pub unsafe extern "C" fn _bt_readpage(
 
         offnum = Max(offnum as c_int, minoff as c_int) as OffsetNumber;
 
+        /* PERF: see _bt_checkkeys_allpass */
+        let allpass: bool = !arrayKeys && pstate.startikey == (*so).numberOfKeys;
+
         while offnum <= maxoff {
             let iid: ItemId = PageGetItemId(page, offnum);
             let itup: IndexTuple;
@@ -229,7 +232,11 @@ pub unsafe extern "C" fn _bt_readpage(
             Assert!(!BTreeTupleIsPivot(itup));
 
             pstate.offnum = offnum;
-            passes_quals = _bt_checkkeys(scan, &raw mut pstate, arrayKeys, itup, indnatts);
+            passes_quals = if allpass {
+                _bt_checkkeys_allpass(scan, &raw mut pstate, itup, indnatts)
+            } else {
+                _bt_checkkeys(scan, &raw mut pstate, arrayKeys, itup, indnatts)
+            };
 
             /*
              * Check if we need to skip ahead to a later tuple (only possible
@@ -359,6 +366,9 @@ pub unsafe extern "C" fn _bt_readpage(
 
         offnum = Min(offnum as c_int, maxoff as c_int) as OffsetNumber;
 
+        /* PERF: see _bt_checkkeys_allpass */
+        let allpass: bool = !arrayKeys && pstate.startikey == (*so).numberOfKeys;
+
         while offnum >= minoff {
             let iid: ItemId = PageGetItemId(page, offnum);
             let itup: IndexTuple;
@@ -396,7 +406,11 @@ pub unsafe extern "C" fn _bt_readpage(
                 pstate.startikey = 0;
                 _bt_start_array_keys(scan, dir);
             }
-            passes_quals = _bt_checkkeys(scan, &raw mut pstate, arrayKeys, itup, indnatts);
+            passes_quals = if allpass {
+                _bt_checkkeys_allpass(scan, &raw mut pstate, itup, indnatts)
+            } else {
+                _bt_checkkeys(scan, &raw mut pstate, arrayKeys, itup, indnatts)
+            };
 
             if arrayKeys && (*so).scanBehind {
                 /*
@@ -1113,6 +1127,68 @@ unsafe fn _bt_oppodir_checkkeys(
     true
 }
 
+/*
+ * PERF: what _bt_checkkeys returns, and does, for a tuple of a page on which
+ * _bt_set_startikey found that every tuple satisfies every scan key
+ * (pstate.startikey == so->numberOfKeys), in a scan without array keys.
+ * This also covers a scan with no keys at all (numberOfKeys == 0, startikey
+ * 0).
+ *
+ * 19.0 calls _bt_checkkeys for each tuple of the page all the same.  Without
+ * array keys, _bt_checkkeys returns what _bt_check_compare returns, and
+ * _bt_check_compare, entered with *ikey == startikey == numberOfKeys, only
+ * sets continuescan to true and returns true: its loop over the keys does
+ * not run.  startikey and forcenonrequired (false without array keys) do
+ * not change while _bt_readpage loads the page's tuples, so callers decide
+ * once per page.  Assert-enabled builds still make the full call, and
+ * check that it agrees.
+ */
+#[inline(always)]
+unsafe fn _bt_checkkeys_allpass(
+    scan: IndexScanDesc,
+    pstate: *mut BTReadPageState,
+    tuple: IndexTuple,
+    tupnatts: c_int,
+) -> bool {
+    Assert!((*pstate).startikey == (*((*scan).opaque as BTScanOpaque)).numberOfKeys);
+    Assert!(!(*pstate).forcenonrequired);
+    if ASSERT_CHECKING {
+        let res: bool = _bt_checkkeys(scan, pstate, false, tuple, tupnatts);
+
+        Assert!(res && (*pstate).continuescan);
+    }
+    let _ = (scan, tuple, tupnatts);
+
+    (*pstate).continuescan = true;
+    true
+}
+
+/*
+ * PERF: memcpy(dst, src, n), with the copy of a small tuple done inline.
+ *
+ * 19.0 calls memcpy.  Index tuples are usually 8 to 32 bytes long, for
+ * which the call costs more than the copy.  For those lengths the bytes are
+ * copied by two loads and two stores that may overlap in the middle: every
+ * byte of dst[0 .. n) receives src's byte, and nothing outside it is read
+ * or written.  Other lengths call memcpy.
+ */
+#[inline(always)]
+unsafe fn _bt_copy_tuple(dst: *mut c_char, src: *const c_char, n: Size) {
+    if (8..=16).contains(&n) {
+        let a: u64 = core::ptr::read_unaligned(src.cast::<u64>());
+        let b: u64 = core::ptr::read_unaligned(src.add(n - 8).cast::<u64>());
+        core::ptr::write_unaligned(dst.cast::<u64>(), a);
+        core::ptr::write_unaligned(dst.add(n - 8).cast::<u64>(), b);
+    } else if (16..=32).contains(&n) {
+        let a: u128 = core::ptr::read_unaligned(src.cast::<u128>());
+        let b: u128 = core::ptr::read_unaligned(src.add(n - 16).cast::<u128>());
+        core::ptr::write_unaligned(dst.cast::<u128>(), a);
+        core::ptr::write_unaligned(dst.add(n - 16).cast::<u128>(), b);
+    } else {
+        memcpy(dst.cast(), src.cast(), n);
+    }
+}
+
 /* Save an index item into so->currPos.items[itemIndex] */
 unsafe fn _bt_saveitem(so: BTScanOpaque, itemIndex: c_int, offnum: OffsetNumber, itup: IndexTuple) {
     let currItem: *mut BTScanPosItem = (&raw mut (*so).currPos.items)
@@ -1127,11 +1203,11 @@ unsafe fn _bt_saveitem(so: BTScanOpaque, itemIndex: c_int, offnum: OffsetNumber,
         let itupsz: Size = IndexTupleSize(itup);
 
         (*currItem).tupleOffset = (*so).currPos.nextTupleOffset as LocationIndex;
-        memcpy(
+        /* PERF: memcpy in the C; see _bt_copy_tuple */
+        _bt_copy_tuple(
             (*so)
                 .currTuples
-                .offset((*so).currPos.nextTupleOffset as isize)
-                .cast(),
+                .offset((*so).currPos.nextTupleOffset as isize),
             itup.cast(),
             itupsz,
         );

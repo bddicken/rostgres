@@ -620,12 +620,23 @@ unsafe fn _bt_deltasortsplits(state: *mut FindSplitData, fillfactormult: f64, us
         i += 1;
     }
 
-    qsort(
-        (*state).splits,
-        (*state).nsplits as Size,
-        size_of::<SplitPoint>(),
-        _bt_splitcmp,
-    );
+    /*
+     * PERF: 19.0 calls qsort(state->splits, state->nsplits,
+     * sizeof(SplitPoint), _bt_splitcmp), that is pg_qsort.  qsort_splits is
+     * the same sort template (sort_template.h) instantiated for SplitPoint,
+     * calling _bt_splitcmp directly, where the compiler can inline it: the
+     * same algorithm making the same comparisons and swaps, so it leaves the
+     * candidates (equal deltas included) in the same order.
+     */
+    qsort_splits((*state).splits, (*state).nsplits as usize);
+}
+
+st_sort! {
+    ST_SORT = qsort_splits;
+    ST_ELEMENT_TYPE = SplitPoint;
+    ST_COMPARE(a, b) = _bt_splitcmp(a as *const c_void, b as *const c_void);
+    ST_SCOPE = static;
+    ST_DEFINE;
 }
 
 /*

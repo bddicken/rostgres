@@ -1075,6 +1075,29 @@ pub unsafe extern "C" fn _bt_relandgetbuf(
     blkno: BlockNumber,
     access: c_int,
 ) -> Buffer {
+    _bt_relandgetbuf_ext(rel, obuf, blkno, access, false)
+}
+
+/*
+ * PERF: _bt_relandgetbuf with an option to prefetch the page.
+ *
+ * 19.0 has only _bt_relandgetbuf.  With prefetch = true, the CPU is asked to
+ * start loading the whole of the new page into its caches as soon as the
+ * page is pinned, before its lock is taken: _bt_search uses that for the
+ * step down to a leaf page in a scan, whose binary search otherwise waits
+ * on one cache miss after another (line pointer, then tuple, at each
+ * probe).  The buffer manager calls are the same, in the same order; a
+ * prefetch hint reads nothing the program sees, cannot fault and changes
+ * no memory.
+ */
+#[inline(always)]
+pub(crate) unsafe fn _bt_relandgetbuf_ext(
+    rel: Relation,
+    obuf: Buffer,
+    blkno: BlockNumber,
+    access: c_int,
+    prefetch: bool,
+) -> Buffer {
     let buf: Buffer;
 
     Assert!(BlockNumberIsValid(blkno));
@@ -1092,10 +1115,82 @@ pub unsafe extern "C" fn _bt_relandgetbuf(
         buf = ReadBuffer(rel, blkno);
     }
 
+    if prefetch {
+        _bt_prefetch_page(BufferGetPage(buf));
+    }
+
     _bt_lockbuf(rel, buf, access);
     _bt_checkpage(rel, buf);
 
     buf
+}
+
+/*
+ * PERF: ask the CPU to start loading a whole index page (BLCKSZ bytes) into
+ * its caches.  19.0 has no such step.  Only a hint: it reads nothing the
+ * program sees, cannot fault and changes no memory.  Where the target has no
+ * prefetch instruction this does nothing.
+ */
+#[inline(always)]
+pub(crate) unsafe fn _bt_prefetch_page(page: Page) {
+    let mut p = page as usize;
+    let end = p + BLCKSZ as usize;
+
+    /* BLCKSZ is a multiple of 1 kB: one kB per iteration */
+    while p < end {
+        /*
+         * Into the second-level cache: on Apple M3, a whole page of hints
+         * into the first-level cache overflows its queue of outstanding
+         * misses and measured slower.
+         */
+        #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+        core::arch::asm!(
+            /* 128-byte cache lines */
+            "prfm pldl2keep, [{0}]",
+            "prfm pldl2keep, [{0}, #128]",
+            "prfm pldl2keep, [{0}, #256]",
+            "prfm pldl2keep, [{0}, #384]",
+            "prfm pldl2keep, [{0}, #512]",
+            "prfm pldl2keep, [{0}, #640]",
+            "prfm pldl2keep, [{0}, #768]",
+            "prfm pldl2keep, [{0}, #896]",
+            in(reg) p,
+            options(nostack, preserves_flags, readonly)
+        );
+        #[cfg(all(target_arch = "aarch64", not(target_vendor = "apple")))]
+        core::arch::asm!(
+            /* 64-byte cache lines (or larger: a few hints are then redundant) */
+            "prfm pldl2keep, [{0}]",
+            "prfm pldl2keep, [{0}, #64]",
+            "prfm pldl2keep, [{0}, #128]",
+            "prfm pldl2keep, [{0}, #192]",
+            "prfm pldl2keep, [{0}, #256]",
+            "prfm pldl2keep, [{0}, #320]",
+            "prfm pldl2keep, [{0}, #384]",
+            "prfm pldl2keep, [{0}, #448]",
+            "prfm pldl2keep, [{0}, #512]",
+            "prfm pldl2keep, [{0}, #576]",
+            "prfm pldl2keep, [{0}, #640]",
+            "prfm pldl2keep, [{0}, #704]",
+            "prfm pldl2keep, [{0}, #768]",
+            "prfm pldl2keep, [{0}, #832]",
+            "prfm pldl2keep, [{0}, #896]",
+            "prfm pldl2keep, [{0}, #960]",
+            in(reg) p,
+            options(nostack, preserves_flags, readonly)
+        );
+        #[cfg(target_arch = "x86_64")]
+        {
+            use core::arch::x86_64::{_MM_HINT_T1, _mm_prefetch};
+
+            let mut off: usize = 0;
+            while off < 1024 {
+                _mm_prefetch::<{ _MM_HINT_T1 }>((p + off) as *const i8);
+                off += 64;
+            }
+        }
+        p += 1024;
+    }
 }
 
 /*

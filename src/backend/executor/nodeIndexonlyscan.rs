@@ -393,7 +393,12 @@ unsafe extern "C" fn ExecIndexOnlyScan(pstate: *mut PlanState) -> *mut TupleTabl
         ExecReScan(node as *mut PlanState);
     }
 
-    ExecScan(
+    /*
+     * PERF: 19.0 calls ExecScan(), whose whole body is the call below: the
+     * same function with the same arguments, made here so that the access
+     * method is known where it is called.
+     */
+    ExecScanExtended(
         &raw mut (*node).ss,
         /* (ExecScanAccessMtd) IndexOnlyNext */
         transmute::<
@@ -405,6 +410,9 @@ unsafe extern "C" fn ExecIndexOnlyScan(pstate: *mut PlanState) -> *mut TupleTabl
             unsafe extern "C" fn(*mut IndexOnlyScanState, *mut TupleTableSlot) -> bool,
             ExecScanRecheckMtd,
         >(IndexOnlyRecheck),
+        (*(*node).ss.ps.state).es_epq_active,
+        (*node).ss.ps.qual,
+        (*node).ss.ps.ps_ProjInfo,
     )
 }
 

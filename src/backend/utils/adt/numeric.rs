@@ -26,8 +26,8 @@ use core::mem::{MaybeUninit, size_of, size_of_val, zeroed};
 use core::ptr::{null, null_mut};
 
 use pg_sys::libc::{
-    DBL_DIG, FLT_DIG, HUGE_VAL, UINT_MAX, abs, fabs, isdigit, isinf, isnan, isspace, isxdigit, log,
-    log10, memcpy, memmove, memset, sqrt, strchr, strlen, strtod,
+    DBL_DIG, FLT_DIG, HUGE_VAL, UINT_MAX, abs, fabs, isinf, isnan, isspace, isxdigit, log, log10,
+    memcpy, memmove, memset, sqrt, strchr, strlen, strtod,
 };
 use pg_sys::*;
 
@@ -928,6 +928,60 @@ fn NUMERIC_CAN_BE_SHORT(scale: c_int, weight: c_int) -> bool {
 }
 
 /*
+ * PERF: isdigit() without the call into the C library.  Every locale's
+ * "digit" class is exactly the characters '0' to '9' (POSIX, LC_CTYPE: "only
+ * the digits 0, 1, 2, 3, 4, 5, 6, 7, 8 and 9 shall be included"), so for an
+ * unsigned char value this returns nonzero exactly when isdigit() does.
+ */
+#[inline(always)]
+fn pg_isdigit_ascii(c: c_int) -> c_int {
+    ((c as c_uint).wrapping_sub(b'0' as c_uint) < 10) as c_int
+}
+
+/*
+ * PERF: copy_small() -
+ *
+ *	memcpy() for the few bytes of a numeric's digits or of a short
+ *	argument.  19.0 calls memcpy() (make_result_safe, detoast_attr); a call
+ *	into the library for 2 to 30 bytes costs more than the copy.  Up to 32
+ *	bytes are copied as two overlapping loads and stores of a power-of-two
+ *	width (unaligned, so on every platform), which writes exactly bytes 0
+ *	to n-1 of dst with the bytes of src; longer copies still call memcpy.
+ *	The source and destination must not overlap, as for memcpy().
+ */
+#[inline(always)]
+unsafe fn copy_small(dst: *mut u8, src: *const u8, n: usize) {
+    use core::ptr::{read_unaligned as rd, write_unaligned as wr};
+    if n >= 8 {
+        if n <= 16 {
+            let a = rd(src as *const u64);
+            let b = rd(src.add(n - 8) as *const u64);
+            wr(dst as *mut u64, a);
+            wr(dst.add(n - 8) as *mut u64, b);
+        } else if n <= 32 {
+            let a = rd(src as *const [u64; 2]);
+            let b = rd(src.add(n - 16) as *const [u64; 2]);
+            wr(dst as *mut [u64; 2], a);
+            wr(dst.add(n - 16) as *mut [u64; 2], b);
+        } else {
+            memcpy(dst as *mut c_void, src as *const c_void, n);
+        }
+    } else if n >= 4 {
+        let a = rd(src as *const u32);
+        let b = rd(src.add(n - 4) as *const u32);
+        wr(dst as *mut u32, a);
+        wr(dst.add(n - 4) as *mut u32, b);
+    } else if n >= 2 {
+        let a = rd(src as *const u16);
+        let b = rd(src.add(n - 2) as *const u16);
+        wr(dst as *mut u16, a);
+        wr(dst.add(n - 2) as *mut u16, b);
+    } else if n == 1 {
+        *dst = *src;
+    }
+}
+
+/*
  * PERF: a stack buffer for one numeric argument, see numeric_arg_local().
  * A short-header (1-byte) varlena is at most 0x7F bytes long, header
  * included, so its 4-byte-header form is at most 4 + 126 bytes.
@@ -974,51 +1028,14 @@ unsafe fn numeric_arg_local(
         let dst: *mut u8 = buf as *mut u8;
 
         SET_VARSIZE(dst, data_size.wrapping_add(VARHDRSZ as Size));
-        numeric_arg_copy(
-            (datum as *const u8).add(VARHDRSZ_SHORT),
+        copy_small(
             dst.add(VARHDRSZ as usize),
+            (datum as *const u8).add(VARHDRSZ_SHORT),
             data_size,
         );
         return dst as Numeric;
     }
     pg_detoast_datum(datum) as Numeric
-}
-
-/*
- * PERF: the copy of numeric_arg_local(): the bytes copy_nonoverlapping()
- * (19.0's memcpy) copies, without the call to the C library.  A short-header
- * numeric has at most 126 bytes after its header and nearly always fewer
- * than 16 (a 12-digit numeric has 10), for which the call costs more than the
- * copy.  Up to 16 bytes are copied as two loads and two stores that overlap
- * when the length is not a power of two; every byte from 0 to n - 1 is
- * written with the source's value and no byte outside [0, n) is read or
- * written.  Longer data takes copy_nonoverlapping() as before.
- */
-#[inline(always)]
-unsafe fn numeric_arg_copy(src: *const u8, dst: *mut u8, n: usize) {
-    if n >= 8 {
-        if n <= 16 {
-            let a: u64 = (src as *const u64).read_unaligned();
-            let b: u64 = (src.add(n - 8) as *const u64).read_unaligned();
-            (dst as *mut u64).write_unaligned(a);
-            (dst.add(n - 8) as *mut u64).write_unaligned(b);
-        } else {
-            core::ptr::copy_nonoverlapping(src, dst, n);
-        }
-    } else if n >= 4 {
-        let a: u32 = (src as *const u32).read_unaligned();
-        let b: u32 = (src.add(n - 4) as *const u32).read_unaligned();
-        (dst as *mut u32).write_unaligned(a);
-        (dst.add(n - 4) as *mut u32).write_unaligned(b);
-    } else if n > 0 {
-        /* n is 1, 2 or 3: the first, the middle and the last byte */
-        let a: u8 = *src;
-        let m: u8 = *src.add(n >> 1);
-        let b: u8 = *src.add(n - 1);
-        *dst = a;
-        *dst.add(n >> 1) = m;
-        *dst.add(n - 1) = b;
-    }
 }
 
 /*
@@ -1150,7 +1167,7 @@ pub unsafe extern "C" fn numeric_in(fcinfo: FunctionCallInfo) -> Datum {
          * Since all other legal inputs have a digit or a decimal point after the
          * sign, we need only check for NaN/infinity if that's not the case.
          */
-        if isdigit(*cp as c_uchar as c_int) == 0 && *cp != b'.' as c_char {
+        if pg_isdigit_ascii(*cp as c_uchar as c_int) == 0 && *cp != b'.' as c_char {
             /*
              * The number must be NaN or infinity; anything else can only be a
              * syntax error. Note that NaN mustn't have a sign.
@@ -3583,12 +3600,13 @@ pub unsafe extern "C" fn numeric_add_safe(
 
     init_var(&raw mut result);
     /* PERF: the result digits go to a stack buffer, see scratch_digitbuf_alloc() */
-    let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+    /* PERF: left uninitialized: the kernels write every digit they use */
+    let mut scratch: MaybeUninit<[NumericDigit; NUMERIC_SCRATCH_DIGITS]> = MaybeUninit::uninit();
     add_var_sb(
         &raw const arg1,
         &raw const arg2,
         &raw mut result,
-        scratch.as_mut_ptr(),
+        scratch.as_mut_ptr() as *mut NumericDigit,
         NUMERIC_SCRATCH_DIGITS as c_int,
     );
 
@@ -3672,12 +3690,13 @@ pub unsafe extern "C" fn numeric_sub_safe(
 
     init_var(&raw mut result);
     /* PERF: the result digits go to a stack buffer, see scratch_digitbuf_alloc() */
-    let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+    /* PERF: left uninitialized: the kernels write every digit they use */
+    let mut scratch: MaybeUninit<[NumericDigit; NUMERIC_SCRATCH_DIGITS]> = MaybeUninit::uninit();
     sub_var_sb(
         &raw const arg1,
         &raw const arg2,
         &raw mut result,
-        scratch.as_mut_ptr(),
+        scratch.as_mut_ptr() as *mut NumericDigit,
         NUMERIC_SCRATCH_DIGITS as c_int,
     );
 
@@ -3819,7 +3838,8 @@ pub unsafe extern "C" fn numeric_mul_safe(
      * here, giving it a stack buffer for the result digits (see
      * scratch_digitbuf_alloc()).  Every other case is mul_var() as in 19.0.
      */
-    let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+    /* PERF: left uninitialized: the kernels write every digit they use */
+    let mut scratch: MaybeUninit<[NumericDigit; NUMERIC_SCRATCH_DIGITS]> = MaybeUninit::uninit();
     {
         let (short1, short2): (*const NumericVar, *const NumericVar) =
             if arg1.ndigits > arg2.ndigits {
@@ -3832,7 +3852,7 @@ pub unsafe extern "C" fn numeric_mul_safe(
                 short1,
                 short2,
                 &raw mut result,
-                scratch.as_mut_ptr(),
+                scratch.as_mut_ptr() as *mut NumericDigit,
                 NUMERIC_SCRATCH_DIGITS as c_int,
             );
         } else {
@@ -3977,7 +3997,9 @@ pub unsafe extern "C" fn numeric_div_safe(
          * result digits (see scratch_digitbuf_alloc()).  The divisor is
          * nonzero (checked above), as div_var() checks first.
          */
-        let mut scratch: [NumericDigit; NUMERIC_SCRATCH_DIGITS] = [0; NUMERIC_SCRATCH_DIGITS];
+        /* PERF: left uninitialized: the kernels write every digit they use */
+        let mut scratch: MaybeUninit<[NumericDigit; NUMERIC_SCRATCH_DIGITS]> =
+            MaybeUninit::uninit();
         if arg2.ndigits <= 2 {
             let mut idivisor: c_int;
             let mut idivisor_weight: c_int;
@@ -4001,7 +4023,7 @@ pub unsafe extern "C" fn numeric_div_safe(
                 &raw mut result,
                 rscale,
                 true,
-                scratch.as_mut_ptr(),
+                scratch.as_mut_ptr() as *mut NumericDigit,
                 NUMERIC_SCRATCH_DIGITS as c_int,
             );
         } else {
@@ -8000,6 +8022,9 @@ unsafe fn zero_var(var: *mut NumericVar) {
  * Returns true on success, false on failure (if escontext points to an
  * ErrorSaveContext; otherwise errors are thrown).
  */
+/* PERF: size of set_var_from_str()'s stack buffer for decimal digits */
+const DECDIGITS_LOCAL: usize = 128;
+
 unsafe fn set_var_from_str(
     str: *const c_char,
     mut cp: *const c_char,
@@ -8048,19 +8073,37 @@ unsafe fn set_var_from_str(
                 cp = cp.add(1);
             }
 
-            if isdigit(*cp as c_uchar as c_int) == 0 {
+            if pg_isdigit_ascii(*cp as c_uchar as c_int) == 0 {
                 break 'invalid_syntax;
             }
 
-            /* size_t + int, in size_t */
-            decdigits = palloc(strlen(cp).wrapping_add((DEC_DIGITS * 2) as Size)) as *mut c_uchar;
+            /*
+             * PERF: 19.0 pallocs strlen(cp) + DEC_DIGITS * 2 bytes here and
+             * pfrees them below; nothing else sees the buffer.  When the rest
+             * of the string is shorter than DECDIGITS_LOCAL - DEC_DIGITS * 2
+             * bytes (found by a bounded scan instead of strlen()), a stack
+             * buffer at least that large is used instead: the same bytes are
+             * written to it and read from it.
+             */
+            let mut decdigits_local = MaybeUninit::<[c_uchar; DECDIGITS_LOCAL]>::uninit();
+            let mut restlen: usize = 0;
+            while restlen < DECDIGITS_LOCAL - (DEC_DIGITS * 2) as usize && *cp.add(restlen) != 0 {
+                restlen += 1;
+            }
+            if restlen < DECDIGITS_LOCAL - (DEC_DIGITS * 2) as usize {
+                decdigits = decdigits_local.as_mut_ptr() as *mut c_uchar;
+            } else {
+                /* size_t + int, in size_t */
+                decdigits =
+                    palloc(strlen(cp).wrapping_add((DEC_DIGITS * 2) as Size)) as *mut c_uchar;
+            }
 
             /* leading padding for digit alignment later */
             memset(decdigits as *mut c_void, 0, DEC_DIGITS as Size);
             i = DEC_DIGITS;
 
             while *cp != 0 {
-                if isdigit(*cp as c_uchar as c_int) != 0 {
+                if pg_isdigit_ascii(*cp as c_uchar as c_int) != 0 {
                     /* char - int, in int, stored as unsigned char */
                     *decdigits.offset(i as isize) = (*cp as c_int - b'0' as c_int) as c_uchar;
                     i += 1;
@@ -8084,7 +8127,7 @@ unsafe fn set_var_from_str(
                 } else if *cp == b'_' as c_char {
                     /* underscore must be followed by more digits */
                     cp = cp.add(1);
-                    if isdigit(*cp as c_uchar as c_int) == 0 {
+                    if pg_isdigit_ascii(*cp as c_uchar as c_int) == 0 {
                         break 'invalid_syntax;
                     }
                 } else {
@@ -8124,12 +8167,12 @@ unsafe fn set_var_from_str(
                 }
 
                 /* exponent digits */
-                if isdigit(*cp as c_uchar as c_int) == 0 {
+                if pg_isdigit_ascii(*cp as c_uchar as c_int) == 0 {
                     break 'invalid_syntax;
                 }
 
                 while *cp != 0 {
-                    if isdigit(*cp as c_uchar as c_int) != 0 {
+                    if pg_isdigit_ascii(*cp as c_uchar as c_int) != 0 {
                         /*
                          * char - int is an int, added to the int64; exponent is at
                          * most PG_INT32_MAX / 2 before this, so nothing overflows
@@ -8143,7 +8186,7 @@ unsafe fn set_var_from_str(
                     } else if *cp == b'_' as c_char {
                         /* underscore must be followed by more digits */
                         cp = cp.add(1);
-                        if isdigit(*cp as c_uchar as c_int) == 0 {
+                        if pg_isdigit_ascii(*cp as c_uchar as c_int) == 0 {
                             break 'invalid_syntax;
                         }
                     } else {
@@ -8225,7 +8268,10 @@ unsafe fn set_var_from_str(
                 i += DEC_DIGITS;
             }
 
-            pfree(decdigits as *mut c_void);
+            /* PERF: a stack buffer is not freed, see above */
+            if decdigits != decdigits_local.as_mut_ptr() as *mut c_uchar {
+                pfree(decdigits as *mut c_void);
+            }
 
             /* Strip any leading/trailing zeroes, and normalize weight if zero */
             strip_var(dest);
@@ -8578,6 +8624,46 @@ unsafe fn set_var_from_var(value: *const NumericVar, dest: *mut NumericVar) {
  *	The var is displayed to the number of digits indicated by its dscale.
  *	Returns a palloc'd string.
  */
+/*
+ * PERF: the decimal characters of a base-NBASE digit, for get_str_from_var().
+ * 19.0 computes each of the four characters with a division by 1000, 100 or
+ * 10; for a digit from 0 to 9999 this writes the same characters from a
+ * table of the two-character strings "00" to "99": the digit's high and low
+ * halves are dig / 100 and dig % 100.  With suppress (the first digit
+ * before the decimal point) 19.0 leaves out the leading zero characters but
+ * always writes the last one; so does this.  Returns the advanced pointer.
+ */
+static DEC_DIGIT_PAIRS: [u8; 200] = *b"\
+0001020304050607080910111213141516171819\
+2021222324252627282930313233343536373839\
+4041424344454647484950515253545556575859\
+6061626364656667686970717273747576777879\
+8081828384858687888990919293949596979899";
+
+#[inline(always)]
+unsafe fn put_dec_digits(cp: *mut c_char, dig: u32, suppress: bool) -> *mut c_char {
+    let hi: usize = (dig / 100) as usize;
+    let lo: usize = (dig % 100) as usize;
+    let pairs: *const u8 = DEC_DIGIT_PAIRS.as_ptr();
+    let cp: *mut u8 = cp as *mut u8;
+
+    if !suppress || dig >= 1000 {
+        core::ptr::copy_nonoverlapping(pairs.add(hi * 2), cp, 2);
+        core::ptr::copy_nonoverlapping(pairs.add(lo * 2), cp.add(2), 2);
+        cp.add(4) as *mut c_char
+    } else if dig >= 100 {
+        *cp = b'0' + hi as u8;
+        core::ptr::copy_nonoverlapping(pairs.add(lo * 2), cp.add(1), 2);
+        cp.add(3) as *mut c_char
+    } else if dig >= 10 {
+        core::ptr::copy_nonoverlapping(pairs.add(lo * 2), cp, 2);
+        cp.add(2) as *mut c_char
+    } else {
+        *cp = b'0' + lo as u8;
+        cp.add(1) as *mut c_char
+    }
+}
+
 unsafe fn get_str_from_var(var: *const NumericVar) -> *mut c_char {
     let dscale: c_int;
     let str: *mut c_char;
@@ -8637,6 +8723,16 @@ unsafe fn get_str_from_var(var: *const NumericVar) -> *mut c_char {
             } else {
                 0
             };
+            /*
+             * PERF: for a valid digit (0 to NBASE - 1) the four characters
+             * below come from a table of two-digit pairs, see
+             * put_dec_digits(); any other digit takes 19.0's code.
+             */
+            if (dig as u16) < NBASE as u16 {
+                cp = put_dec_digits(cp, dig as u32, d == 0);
+                d += 1;
+                continue;
+            }
             /* In the first digit, suppress extra leading decimal zeroes */
             /*
              * #if DEC_DIGITS == 4 (the branch compiled)
@@ -8704,6 +8800,13 @@ unsafe fn get_str_from_var(var: *const NumericVar) -> *mut c_char {
             } else {
                 0
             };
+            /* PERF: as above, see put_dec_digits() */
+            if (dig as u16) < NBASE as u16 {
+                cp = put_dec_digits(cp, dig as u32, false);
+                d += 1;
+                i += DEC_DIGITS;
+                continue;
+            }
             /* #if DEC_DIGITS == 4 (the branch compiled; conversions as above) */
             d1 = (dig as c_int / 1000) as NumericDigit;
             dig = (dig as c_int - d1 as c_int * 1000) as NumericDigit;
@@ -8993,9 +9096,10 @@ unsafe fn make_result_safe(var: *const NumericVar, escontext: *mut Node) -> Nume
     /* the int is converted to size_t for the comparison */
     Assert!(NUMERIC_NDIGITS(result) == n as Size);
     if n > 0 {
-        memcpy(
-            NUMERIC_DIGITS(result) as *mut c_void,
-            digits as *const c_void,
+        /* PERF: copy_small() is memcpy() for these few bytes */
+        copy_small(
+            NUMERIC_DIGITS(result) as *mut u8,
+            digits as *const u8,
             (n as Size).wrapping_mul(size_of::<NumericDigit>()),
         );
     }

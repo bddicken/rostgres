@@ -1,26 +1,26 @@
 # Rostgres
 
-Rostgres is PostgreSQL 19.0 with the server rewritten in Rust.
+Rostgres is Postgres 19.0 with the server rewritten in Rust.
 
 ## Benchmarks
 
-Rostgres against C PostgreSQL 19.0 on the same machine, 2026-12-14. In each
+Rostgres against C Postgres 19.0 on the same machine, 2026-12-14. In each
 picture the faster server's ball crosses in one second, and the other one
 is slower in proportion.
 
 <p>
-<img src="port/perf/races/tpch.svg" width="49%" alt="TPC-H: C PostgreSQL 14.94 s, Rostgres 11.96 s, 1.25x faster">
-<img src="port/perf/races/tpcc.svg" width="49%" alt="TPC-C: C PostgreSQL 6,565 tps, Rostgres 7,116 tps, 1.08x faster">
-<img src="port/perf/races/pgbench-select.svg" width="49%" alt="pgbench select-only: C PostgreSQL 224,418 tps, Rostgres 237,449 tps, 1.06x faster">
-<img src="port/perf/races/pgbench-tpcb.svg" width="49%" alt="pgbench TPC-B: C PostgreSQL 30,214 tps, Rostgres 31,201 tps, 1.03x faster">
-<img src="port/perf/races/scenarios.svg" width="49%" alt="159 scenario tests: C PostgreSQL 112.91 s, Rostgres 100.48 s, 1.12x faster">
-<img src="port/perf/races/micro.svg" width="49%" alt="79 micro-benchmarks: C PostgreSQL 24.65 s, Rostgres 13.96 s, 1.77x faster">
+<img src="port/perf/races/tpch.svg" width="49%" alt="TPC-H: C Postgres 14.94 s, Rostgres 11.96 s, 1.25x faster">
+<img src="port/perf/races/tpcc.svg" width="49%" alt="TPC-C: C Postgres 6,565 tps, Rostgres 7,116 tps, 1.08x faster">
+<img src="port/perf/races/pgbench-select.svg" width="49%" alt="pgbench select-only: C Postgres 224,418 tps, Rostgres 237,449 tps, 1.06x faster">
+<img src="port/perf/races/pgbench-tpcb.svg" width="49%" alt="pgbench TPC-B: C Postgres 30,214 tps, Rostgres 31,201 tps, 1.03x faster">
+<img src="port/perf/races/scenarios.svg" width="49%" alt="159 scenario tests: C Postgres 112.91 s, Rostgres 100.48 s, 1.12x faster">
+<img src="port/perf/races/micro.svg" width="49%" alt="79 micro-benchmarks: C Postgres 24.65 s, Rostgres 13.96 s, 1.77x faster">
 </p>
 
-Straight after the port, Rostgres ran level with C PostgreSQL. Since then
+Straight after the port, Rostgres ran level with C Postgres. Since then
 its hot paths have been optimised, with the same tests guarding behaviour.
 
-| Benchmark | C PostgreSQL 19.0 | Rostgres | Speed-up |
+| Benchmark | C Postgres 19.0 | Rostgres | Speed-up |
 |---|---|---|---|
 | TPC-H queries, 3.3 GB, the 22 queries in total | 14.94 s | 11.96 s | 1.25x |
 | TPC-H queries, geometric mean of the 22 | | | 1.18x |
@@ -60,7 +60,7 @@ apart. The few known differences (file names and line numbers in error
 reports, for example) are listed in [`compat/EXEMPTIONS.md`](compat/EXEMPTIONS.md).
 
 This is an experiment, not a production database, and it is not affiliated
-with the PostgreSQL project.
+with the Postgres project.
 
 ## What is Rust and what is not
 
@@ -88,7 +88,7 @@ against the C it replaced. The server part took a week (2026-11-30 to
 
 Nothing was committed until it passed three sets of tests:
 
-- PostgreSQL's own regression, isolation and TAP test suites;
+- Postgres's own regression, isolation and TAP test suites;
 - a replay of the regression suite against a pristine 19.0 build, compared
   at the level of the wire protocol;
 - 159 scenario tests written for this project (153,000 statements), each
@@ -101,16 +101,16 @@ C does.
 
 ## Building and testing
 
-It builds with Meson, like PostgreSQL, plus a Rust toolchain. It is
+It builds with Meson, like Postgres, plus a Rust toolchain. It is
 developed and tested on arm64 macOS and arm64 Linux.
 
 ```sh
 port/tools/pg-configure.sh . build "$PWD/build/install"   # once
 port/tools/pg-test.sh build         # build, install, all upstream tests
-compat/run-behavior.sh              # the scenario tests, against PostgreSQL 19.0
+compat/run-behavior.sh              # the scenario tests, against Postgres 19.0
 ```
 
-The comparison tests need a pristine PostgreSQL 19.0 build next to this
+The comparison tests need a pristine Postgres 19.0 build next to this
 one; [`port/HANDOFF.md`](port/HANDOFF.md) ("Setting up another machine")
 says how to set that up.
 
@@ -123,6 +123,6 @@ says how to set that up.
 
 ## License
 
-Rostgres is derived from PostgreSQL and is distributed under the PostgreSQL
-License; see [`COPYRIGHT`](COPYRIGHT). PostgreSQL's own documentation is at
+Rostgres is derived from Postgres and is distributed under the PostgreSQL
+License; see [`COPYRIGHT`](COPYRIGHT). Postgres's own documentation is at
 <https://www.postgresql.org/docs/19/>.

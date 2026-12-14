@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draw the races of the top-level README: one animated SVG per benchmark,
-with a ball for C PostgreSQL and a ball for Rostgres.
+with a ball for C Postgres and a ball for Rostgres.
 
     port/perf/races.py [--label cp9] [--results port/perf/results] [--out port/perf/races]
 
@@ -18,7 +18,8 @@ for reduced motion, each ball where it is when the faster one arrives.
 import argparse, collections, html, pathlib, statistics
 
 HERE = pathlib.Path(__file__).resolve().parent
-SIDES = (("a", "PostgreSQL", "#2f8fff"), ("b", "Rostgres", "#ff8a3d"))
+# Purple for Rostgres, and a green that goes with it for Postgres.
+SIDES = (("a", "Postgres", "#3ddc97"), ("b", "Rostgres", "#8b5cf6"))
 
 # The picture, in its own units: a frame, a heading, and two lanes, each a
 # dark label and a track that runs to the inside of the frame.
@@ -92,7 +93,7 @@ def svg(heading, unit, decimals, higher, a, b):
     travel = W - BORDER - R - left
     text = lambda s: html.escape(s, quote=True)
     shown = {s: f"{v:,.{decimals}f} {unit}" for s, v in value.items()}
-    alt = (f"{heading}: C PostgreSQL {shown['a']}, Rostgres {shown['b']}, "
+    alt = (f"{heading}: C Postgres {shown['a']}, Rostgres {shown['b']}, "
            f"Rostgres is {said(gain(higher, a, b))}")
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" '

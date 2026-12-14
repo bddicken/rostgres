@@ -887,6 +887,8 @@ pub unsafe extern "C" fn pg_analyze_and_rewrite_withcb(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pg_rewrite_query(query: *mut Query) -> *mut List {
     pg_func!(pg_rewrite_query);
+    /* reassigned only under DEBUG_NODE_TESTS_ENABLED */
+    #[allow(unused_mut)]
     let mut querytree_list: *mut List;
 
     if Debug_print_parse {

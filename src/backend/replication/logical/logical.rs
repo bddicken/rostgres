@@ -2349,7 +2349,10 @@ pub unsafe extern "C" fn LogicalConfirmReceivedLocation(lsn: XLogRecPtr) {
         SpinLockAcquire(&raw mut (*MyReplicationSlot).mutex);
 
         /* remember the old restart lsn */
-        restart_lsn = (*MyReplicationSlot).data.restart_lsn;
+        #[allow(unused_assignments)]
+        {
+            restart_lsn = (*MyReplicationSlot).data.restart_lsn;
+        }
 
         /*
          * Prevent moving the confirmed_flush backwards, as this could lead to

@@ -24,7 +24,10 @@
  */
 
 use core::ffi::*;
-use core::mem::{MaybeUninit, offset_of, size_of};
+/* MaybeUninit is used only under USE_ASSERT_CHECKING */
+#[allow(unused_imports)]
+use core::mem::MaybeUninit;
+use core::mem::{offset_of, size_of};
 use core::ptr::null_mut;
 
 use pg_sys::libc::{memcpy, memset, strcmp};

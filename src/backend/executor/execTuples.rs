@@ -1179,7 +1179,32 @@ unsafe fn slot_deform_heap_tuple(
         if attnum < ncached {
             let mut attlen: c_int;
 
-            loop {
+            /*
+             * PERF: for heap tuples, the guaranteed attributes first, which
+             * 19.0's loop for them reads with attbyval known to be true
+             * (each of them has a cached offset): no test of attbyval for
+             * those.  The loops leave 'off' at the last attribute read, as
+             * 19.0's do.
+             */
+            let nguar: usize = if support_cstring {
+                attnum
+            } else {
+                Min(ncached as c_int, (*slot).tts_first_nonguaranteed) as usize
+            };
+
+            off = 0;
+            attlen = 0;
+            while attnum < nguar {
+                let cattr: *const CompactAttribute = cattrs.add(attnum);
+
+                Assert!((*cattr).attbyval);
+                attlen = (*cattr).attlen as c_int;
+                off = (*cattr).attcacheoff as uint32;
+                *isnull.add(attnum) = false;
+                *values.add(attnum) = deform_fetch_byval(tp.add(off as usize), attlen);
+                attnum += 1;
+            }
+            while attnum < ncached {
                 let cattr: *const CompactAttribute = cattrs.add(attnum);
 
                 attlen = (*cattr).attlen as c_int;
@@ -1191,9 +1216,6 @@ unsafe fn slot_deform_heap_tuple(
                     PointerGetDatum(tp.add(off as usize))
                 };
                 attnum += 1;
-                if attnum >= ncached {
-                    break;
-                }
             }
             off = off.wrapping_add(attlen as uint32);
         } else {
@@ -1201,6 +1223,11 @@ unsafe fn slot_deform_heap_tuple(
 
             /* We expect *offp to be set to 0 when attnum == 0 */
             Assert!(off == 0 || attnum > 0);
+        }
+
+        if !support_cstring {
+            off = deform_rest_nonull(cattrs, tp, values, isnull, attnum, reqnatts as usize, off);
+            attnum = reqnatts as usize;
         }
 
         while attnum < reqnatts as usize {
@@ -1516,6 +1543,71 @@ unsafe fn slot_deform_minimal_cstring(
     reqnatts: c_int,
 ) {
     slot_deform_heap_tuple(slot, tuple, offp, reqnatts, true, false);
+}
+
+/*
+ * PERF: the variable-offset part of slot_deform_heap_tuple's path for a
+ * tuple without NULLs, for heap tuples (no cstring attributes): attributes
+ * attnum .. reqnatts - 1, starting at offset 'off', returning the offset past
+ * the last one.  Each attribute is what deform_fetch_then_add (19.0's
+ * align_fetch_then_add) gives, in the same order, with isnull set to false.
+ * The loop is shaped for the common attribute, a varlena with a 1-byte
+ * header that is not an external pointer: one load of the header byte, which
+ * is VARATT_IS_1B and not VARATT_IS_1B_E, so 19.0 leaves 'off' unaligned and
+ * steps over VARSIZE_1B bytes; every other varlena header is handed to
+ * deform_fetch_then_add, which tests the same byte again and takes 19.0's
+ * path.  A fixed-width attribute is aligned with TYPEALIGN and fetched as
+ * there.  'off' is kept as a usize inside the loop: it stays below the
+ * tuple's length (under 1 GB), so it never wraps where 19.0's uint32 would.
+ */
+#[inline(always)]
+unsafe fn deform_rest_nonull(
+    cattrs: *const CompactAttribute,
+    tp: *const c_char,
+    values: *mut Datum,
+    isnull: *mut bool,
+    mut attnum: usize,
+    reqnatts: usize,
+    off: uint32,
+) -> uint32 {
+    let mut off: usize = off as usize;
+
+    while attnum < reqnatts {
+        let cattr: *const CompactAttribute = cattrs.add(attnum);
+        let attlen: c_int = (*cattr).attlen as c_int;
+        let value: Datum;
+
+        *isnull.add(attnum) = false;
+        pg_assume!(attlen > 0 || attlen == -1);
+
+        if attlen == -1 {
+            let p: *const c_char = tp.add(off);
+
+            if VARATT_IS_1B(p) && !VARATT_IS_1B_E(p) {
+                off += VARSIZE_1B(p) as usize;
+                value = PointerGetDatum(p);
+            } else {
+                let mut off32: uint32 = off as uint32;
+
+                value = deform_fetch_then_add(tp, &raw mut off32, false, -1, (*cattr).attalignby);
+                off = off32 as usize;
+            }
+        } else {
+            let p: *const c_char;
+
+            off = TYPEALIGN((*cattr).attalignby as usize, off);
+            p = tp.add(off);
+            off += attlen as usize;
+            value = if (*cattr).attbyval {
+                deform_fetch_byval(p, attlen)
+            } else {
+                PointerGetDatum(p)
+            };
+        }
+        *values.add(attnum) = value;
+        attnum += 1;
+    }
+    off as uint32
 }
 
 /*

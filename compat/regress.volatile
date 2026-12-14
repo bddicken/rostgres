@@ -13,7 +13,17 @@
 # 64 against 58 and 63), and pg_regress_stats.3.fe:25 is the query psql
 # builds from them.  "compat calibrate" rewrites this file without these
 # comment blocks: keep them when recalibrating.
+# Added by hand on 2026-12-13, not a run-to-run variation but the exemption
+# of compat/EXEMPTIONS.md for the depth at which the stack-depth check
+# fires: pg_regress_infinite_recurse.1.be:26 is the error of
+# "select infinite_recurse()", whose context has one line per level
+# reached.  Since the expression interpreter is threaded code
+# (execExprInterp.rs) a level costs less stack than in 19.0 and the
+# recursion gets deeper.  The whole message is skipped, because a position
+# is all this file can name; that the error is raised, and its SQLSTATE,
+# is still checked by the upstream regression test (errors.sql).
 pg_regress_create_index.1.be:2450
+pg_regress_infinite_recurse.1.be:26
 pg_regress_stats.1.be:671
 pg_regress_stats.1.be:707
 pg_regress_stats.1.be:743

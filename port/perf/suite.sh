@@ -18,7 +18,9 @@
 # with --tpch-large (in addition to the others) or --only tpch-large: it is
 # 30 GB of raw data, a database of about 49 GB, which is larger than the
 # memory of the machine this work is done on, so the queries read the disk.
-# It runs with shared_buffers = 4GB.
+# It runs with shared_buffers = 4GB, and without the untimed first pass:
+# at this size one server's pass pushes the other's pages out of the
+# kernel's cache, so every pass starts cold whatever ran before it.
 #
 # The TPC-H data lives in $PERF_TPCH_DIR/sf<N>/template, one data directory
 # per scale factor, loaded once with A and copied (cloned on APFS) for each
@@ -88,7 +90,7 @@ for step in $steps; do
 		t=$(template "$large_sf" --remove-data)
 		say "TPC-H, scale factor $large_sf"
 		python3 "$here/tpch.py" run --a "$PERF_A" --b "$PERF_B" --template "$t" \
-			--rounds "${PERF_TPCH_LARGE_ROUNDS:-2}" --shared-buffers 4GB --workdir "$PERF_TPCH_DIR" \
+			--rounds "${PERF_TPCH_LARGE_ROUNDS:-2}" --no-warmup --progress --shared-buffers 4GB --workdir "$PERF_TPCH_DIR" \
 			--label "$label" --out "$out/tpch-sf$large_sf-$label.tsv"
 		;;
 	*) echo "suite.sh: no step called $step" >&2; exit 2 ;;

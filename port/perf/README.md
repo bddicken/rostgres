@@ -324,7 +324,9 @@ Scale factor 30 is 30 GB of raw data and a database of about 49 GB (1.63
 GB per unit of scale factor, measured at scale factor 2): three times the
 16 GB of memory of the machine this work is done on, so the kernel's page
 cache cannot hold it and the queries read the disk. It runs with
-`shared_buffers = 4GB` and 2 rounds after the untimed pass. It is not part
+`shared_buffers = 4GB` and 2 rounds, without the untimed pass (one
+server's pass pushes the other's pages out of the kernel's cache, so every
+pass starts cold anyway). It is not part
 of the default suite because of what it costs:
 
 - disk: about 33 GB of CSV while loading (generated in 15 pieces, deleted
@@ -334,7 +336,9 @@ of the default suite because of what it costs:
   real copies, 49 GB each.
 - time: not measured yet. The load is some tens of minutes; a pass over
   the 22 queries is 15 times the data of the 15-second pass at scale
-  factor 2 and reads the disk, and there are six passes.
+  factor 2 and reads the disk, and there are four passes. `tpch.py
+  --progress` (which the suite passes) prints each query's time as it
+  finishes.
 
 `PERF_TPCH_LARGE_SF` and `PERF_TPCH_LARGE_ROUNDS` change the size and the
 number of rounds. As of this writing the large run has been tested end to

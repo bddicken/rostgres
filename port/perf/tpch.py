@@ -340,6 +340,8 @@ def run(args):
                     digest.setdefault((s, q), set()).add(h)
                     if record:
                         times[s, q].append(dt)
+                    if args.progress:
+                        print(f"{s} {q[:3]} {dt:9.2f} s{'' if record else ' (untimed)'}", file=sys.stderr, flush=True)
             finally:
                 stop(prefix[s], f"{work}/{s}")
 
@@ -410,6 +412,7 @@ def main():
     r.add_argument("--out")
     r.add_argument("--label")
     r.add_argument("--workdir", default="/tmp", help="where the two copies live; same volume as the template")
+    r.add_argument("--progress", action="store_true", help="print every query's time as it finishes")
     r.add_argument("--no-warmup", dest="warmup", action="store_false", help="skip the untimed first pass")
     i = sub.add_parser("icount")
     i.add_argument("--template", required=True)

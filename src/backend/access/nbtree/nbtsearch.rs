@@ -420,6 +420,8 @@ unsafe fn _bt_binsrch(rel: Relation, key: BTScanInsert, buf: Buffer) -> OffsetNu
 
     cmpval = if (*key).nextkey { 0 } else { 1 }; /* select comparison value */
 
+    let fast: BtFirstKey = bt_first_key(rel, key);
+
     while high > low {
         /* computed in int, the OffsetNumbers having been promoted */
         let mid: OffsetNumber =
@@ -427,7 +429,11 @@ unsafe fn _bt_binsrch(rel: Relation, key: BTScanInsert, buf: Buffer) -> OffsetNu
 
         /* We have low <= mid < high, so mid points at a real slot */
 
-        result = _bt_compare_inline(rel, key, page, mid);
+        result = if fast.kind != BT_FIRST_KEY_NONE {
+            _bt_compare_first_key(rel, key, page, mid, fast)
+        } else {
+            _bt_compare_inline(rel, key, page, mid)
+        };
 
         if result >= cmpval {
             low = (mid as c_int + 1) as OffsetNumber;
@@ -582,6 +588,8 @@ pub unsafe extern "C" fn _bt_binsrch_insert(
 
     cmpval = 1; /* !nextkey comparison value */
 
+    let fast: BtFirstKey = bt_first_key(rel, key);
+
     while high > low {
         /* computed in int, the OffsetNumbers having been promoted */
         let mid: OffsetNumber =
@@ -589,7 +597,11 @@ pub unsafe extern "C" fn _bt_binsrch_insert(
 
         /* We have low <= mid < high, so mid points at a real slot */
 
-        result = _bt_compare_inline(rel, key, page, mid);
+        result = if fast.kind != BT_FIRST_KEY_NONE {
+            _bt_compare_first_key(rel, key, page, mid, fast)
+        } else {
+            _bt_compare_inline(rel, key, page, mid)
+        };
 
         if result >= cmpval {
             low = (mid as c_int + 1) as OffsetNumber;
@@ -752,6 +764,111 @@ pub unsafe extern "C" fn _bt_compare(
     offnum: OffsetNumber,
 ) -> int32 {
     _bt_compare_inline(rel, key, page, offnum)
+}
+
+/*
+ * PERF: a binary search compares the scan key with about nine tuples per
+ * page, and in most of those comparisons the first key attribute alone
+ * decides.  19.0's _bt_compare (and _bt_compare_inline below) fetches it
+ * with index_getattr() and calls the comparison procedure for every
+ * comparison.  When the first column is int4, int8 or oid compared by its
+ * own type's B-tree procedure (btint4cmp, btint8cmp, btoidcmp), the binary
+ * searches instead read the value at the fixed place where index_getattr()
+ * finds it in a tuple without nulls, and compare it inline, exactly as
+ * those procedures do.  Whenever that comparison is not decisive (equal
+ * values, a tuple with nulls, a pivot tuple with no key attributes, the
+ * minus-infinity item), the full _bt_compare runs, so every result is the
+ * one 19.0 computes.
+ */
+const BT_FIRST_KEY_NONE: u8 = 0;
+const BT_FIRST_KEY_INT4: u8 = 1;
+const BT_FIRST_KEY_INT8: u8 = 2;
+const BT_FIRST_KEY_OID: u8 = 3;
+
+#[derive(Clone, Copy)]
+struct BtFirstKey {
+    kind: u8,
+    /* SK_BT_DESC: the comparison's sign is not inverted */
+    desc: bool,
+    arg: Datum,
+}
+
+#[inline(always)]
+unsafe fn bt_first_key(rel: Relation, key: BTScanInsert) -> BtFirstKey {
+    let none = BtFirstKey {
+        kind: BT_FIRST_KEY_NONE,
+        desc: false,
+        arg: 0,
+    };
+
+    if (*key).keysz < 1 {
+        return none;
+    }
+    let scankey: ScanKey = (&raw mut (*key).scankeys).cast::<ScanKeyData>();
+    if (*scankey).sk_attno != 1 || ((*scankey).sk_flags & SK_ISNULL) != 0 {
+        return none;
+    }
+    let att: *mut FormData_pg_attribute = TupleDescAttr(RelationGetDescr(rel), 0);
+    if !(*att).attbyval {
+        return none;
+    }
+    let kind: u8 = match ((*scankey).sk_func.fn_oid as c_int, (*att).attlen) {
+        (F_BTINT4CMP, 4) => BT_FIRST_KEY_INT4,
+        (F_BTINT8CMP, 8) => BT_FIRST_KEY_INT8,
+        (F_BTOIDCMP, 4) => BT_FIRST_KEY_OID,
+        _ => return none,
+    };
+    BtFirstKey {
+        kind,
+        desc: ((*scankey).sk_flags & SK_BT_DESC) != 0,
+        arg: (*scankey).sk_argument,
+    }
+}
+
+/* -1, 0 or 1 as a is less than, equal to or greater than b */
+#[inline(always)]
+fn bt_sign<T: Ord>(a: T, b: T) -> int32 {
+    (a > b) as int32 - (a < b) as int32
+}
+
+#[inline(always)]
+unsafe fn _bt_compare_first_key(
+    rel: Relation,
+    key: BTScanInsert,
+    page: Page,
+    offnum: OffsetNumber,
+    fast: BtFirstKey,
+) -> int32 {
+    let opaque: BTPageOpaque = BTPageGetOpaque(page);
+
+    /* the minus-infinity item: _bt_compare returns 1 before looking at it */
+    if P_ISLEAF(opaque) == 0 && offnum as c_int == P_FIRSTDATAKEY(opaque) {
+        return 1;
+    }
+
+    let itup: IndexTuple = PageGetItem(page, PageGetItemId(page, offnum)) as IndexTuple;
+
+    /*
+     * Without nulls, the first attribute is at IndexInfoFindDataOffset(),
+     * MAXALIGN(sizeof(IndexTupleData)), which suits int4, int8 and oid
+     * alignment; index_getattr() reads it there.
+     */
+    if !IndexTupleHasNulls(itup) && BTreeTupleGetNAtts(itup, rel) >= 1 {
+        let data: *const c_char =
+            (itup as *const c_char).add(MAXALIGN(size_of::<IndexTupleData>()));
+        /* the procedure's result: index value against the scan key's */
+        let cmp: int32 = match fast.kind {
+            BT_FIRST_KEY_INT4 => bt_sign(*(data as *const int32), DatumGetInt32(fast.arg)),
+            BT_FIRST_KEY_INT8 => bt_sign(*(data as *const int64), DatumGetInt64(fast.arg)),
+            _ => bt_sign(*(data as *const Oid), DatumGetObjectId(fast.arg)),
+        };
+        if cmp != 0 {
+            /* INVERT_COMPARE_RESULT unless DESC, as _bt_compare does */
+            return if fast.desc { cmp } else { -cmp };
+        }
+    }
+
+    _bt_compare(rel, key, page, offnum)
 }
 
 /*
@@ -1760,17 +1877,17 @@ pub unsafe extern "C" fn _bt_first(scan: IndexScanDesc, dir: ScanDirection) -> b
      * Now load data from the first page of the scan (usually the page
      * currently in so->currPos.buf).
      *
-     * If inskey.nextkey = false and inskey.backward = false, offnum is
-     * positioned at the first non-pivot tuple >= inskey.scankeys.
+     * If (*inskey).nextkey = false and (*inskey).backward = false, offnum is
+     * positioned at the first non-pivot tuple >= (*inskey).scankeys.
      *
-     * If inskey.nextkey = false and inskey.backward = true, offnum is
-     * positioned at the last non-pivot tuple < inskey.scankeys.
+     * If (*inskey).nextkey = false and (*inskey).backward = true, offnum is
+     * positioned at the last non-pivot tuple < (*inskey).scankeys.
      *
-     * If inskey.nextkey = true and inskey.backward = false, offnum is
-     * positioned at the first non-pivot tuple > inskey.scankeys.
+     * If (*inskey).nextkey = true and (*inskey).backward = false, offnum is
+     * positioned at the first non-pivot tuple > (*inskey).scankeys.
      *
-     * If inskey.nextkey = true and inskey.backward = true, offnum is
-     * positioned at the last non-pivot tuple <= inskey.scankeys.
+     * If (*inskey).nextkey = true and (*inskey).backward = true, offnum is
+     * positioned at the last non-pivot tuple <= (*inskey).scankeys.
      *
      * It's possible that _bt_binsrch returned an offnum that is out of bounds
      * for the page.  For example, when inskey is both < the leaf page's high

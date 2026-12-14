@@ -522,9 +522,24 @@ unsafe extern "C" fn pg_utf2wchar_with_len(
 
     while len > 0 && *from != 0 {
         if (*from as c_int & 0x80) == 0 {
-            *to = *from as pg_wchar;
-            from = from.add(1);
-            len -= 1;
+            /*
+             * PERF: 19.0 converts one byte per iteration here.  A byte below
+             * 0x80 and not NUL is a character of its own whose code is the
+             * byte; this converts the whole run of such bytes (at least this
+             * one) at once, with the same result.  The run ends before a NUL,
+             * where the loop's test stops as before.
+             */
+            let n: usize = pg_ascii_nonzero_prefix_len(from as *const c_char, len as usize);
+            let mut i: usize = 0;
+            while i < n {
+                *to.add(i) = *from.add(i) as pg_wchar;
+                i += 1;
+            }
+            from = from.add(n);
+            to = to.add(n);
+            len -= n as c_int;
+            cnt += n as c_int;
+            continue;
         } else if (*from as c_int & 0xe0) == 0xc0 {
             MB2CHAR_NEED_AT_LEAST!(len, 2);
             c1 = (*from as c_int & 0x1f) as uint32;

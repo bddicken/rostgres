@@ -2610,7 +2610,24 @@ pub unsafe extern "C" fn ExecScanHashBucket(
     hjstate: *mut HashJoinState,
     econtext: *mut ExprContext,
 ) -> bool {
-    let hjclauses: *mut ExprState = (*hjstate).hashclauses;
+    ExecScanHashBucketInline(hjstate, econtext)
+}
+
+/*
+ * PERF: ExecScanHashBucket's walk of the bucket chain, inlined into
+ * ExecHashJoin.  19.0 calls ExecScanHashBucket for every outer tuple and
+ * walks the chain there, comparing each tuple's stored hash value before
+ * looking at the tuple.  Most probes find an empty bucket or no tuple with
+ * an equal hash value; this walk is the same and returns the same false
+ * without a call.  At the first tuple whose hash value is equal the rest of
+ * 19.0's loop runs, out of line, from that tuple (ExecScanHashBucketFrom):
+ * the same tuples are tested in the same order with the same state set.
+ */
+#[inline(always)]
+pub(crate) unsafe fn ExecScanHashBucketInline(
+    hjstate: *mut HashJoinState,
+    econtext: *mut ExprContext,
+) -> bool {
     let hashtable: HashJoinTable = (*hjstate).hj_HashTable;
     let mut hashTuple: HashJoinTuple = (*hjstate).hj_CurTuple;
     let hashvalue: uint32 = (*hjstate).hj_CurHashValue;
@@ -2635,6 +2652,33 @@ pub unsafe extern "C" fn ExecScanHashBucket(
             .unshared
             .offset((*hjstate).hj_CurBucketNo as isize);
     }
+
+    while !hashTuple.is_null() {
+        if (*hashTuple).hashvalue == hashvalue {
+            return ExecScanHashBucketFrom(hjstate, econtext, hashTuple);
+        }
+        hashTuple = (*hashTuple).next.unshared;
+    }
+
+    /*
+     * no match
+     */
+    false
+}
+
+/*
+ * The rest of ExecScanHashBucket's loop, from 'hashTuple', a tuple of the
+ * bucket chain whose hash value equals the current outer tuple's.
+ */
+#[inline(never)]
+unsafe fn ExecScanHashBucketFrom(
+    hjstate: *mut HashJoinState,
+    econtext: *mut ExprContext,
+    mut hashTuple: HashJoinTuple,
+) -> bool {
+    let hjclauses: *mut ExprState = (*hjstate).hashclauses;
+    let hashtable: HashJoinTable = (*hjstate).hj_HashTable;
+    let hashvalue: uint32 = (*hjstate).hj_CurHashValue;
 
     while !hashTuple.is_null() {
         if (*hashTuple).hashvalue == hashvalue {

@@ -169,7 +169,7 @@ use core::ptr::null_mut;
 use pg_sys::*;
 
 use crate::execGrouping::fast_int_hash;
-use crate::nodeHash::{HashJoinFast, HashJoinTableFast};
+use crate::nodeHash::{ExecScanHashBucketInline, HashJoinFast, HashJoinTableFast};
 
 pg_check_decl!(ExecInitHashJoin(_, _, _));
 pg_check_decl!(ExecEndHashJoin(_));
@@ -579,7 +579,8 @@ unsafe fn ExecHashJoinImpl(pstate: *mut PlanState, parallel: bool) -> *mut Tuple
                         continue;
                     }
                 } else {
-                    if !ExecScanHashBucket(node, econtext) {
+                    /* PERF: ExecScanHashBucket's chain walk, inlined; see there */
+                    if !ExecScanHashBucketInline(node, econtext) {
                         /* out of matches; check for possible outer-join fill */
                         (*node).hj_JoinState = HJ_FILL_OUTER_TUPLE;
                         continue;

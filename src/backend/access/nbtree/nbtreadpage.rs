@@ -213,6 +213,12 @@ pub unsafe extern "C" fn _bt_readpage(
 
         /* PERF: see _bt_checkkeys_allpass */
         let allpass: bool = !arrayKeys && pstate.startikey == (*so).numberOfKeys;
+        /* PERF: see _bt_checkkeys_notnull */
+        let notnull: c_int = if allpass || arrayKeys {
+            0
+        } else {
+            _bt_notnull_only_key(so, dir, pstate.startikey, indnatts)
+        };
 
         while offnum <= maxoff {
             let iid: ItemId = PageGetItemId(page, offnum);
@@ -234,6 +240,8 @@ pub unsafe extern "C" fn _bt_readpage(
             pstate.offnum = offnum;
             passes_quals = if allpass {
                 _bt_checkkeys_allpass(scan, &raw mut pstate, itup, indnatts)
+            } else if notnull != 0 {
+                _bt_checkkeys_notnull(scan, &raw mut pstate, itup, indnatts, notnull)
             } else {
                 _bt_checkkeys(scan, &raw mut pstate, arrayKeys, itup, indnatts)
             };
@@ -368,6 +376,12 @@ pub unsafe extern "C" fn _bt_readpage(
 
         /* PERF: see _bt_checkkeys_allpass */
         let allpass: bool = !arrayKeys && pstate.startikey == (*so).numberOfKeys;
+        /* PERF: see _bt_checkkeys_notnull */
+        let notnull: c_int = if allpass || arrayKeys {
+            0
+        } else {
+            _bt_notnull_only_key(so, dir, pstate.startikey, indnatts)
+        };
 
         while offnum >= minoff {
             let iid: ItemId = PageGetItemId(page, offnum);
@@ -408,6 +422,8 @@ pub unsafe extern "C" fn _bt_readpage(
             }
             passes_quals = if allpass {
                 _bt_checkkeys_allpass(scan, &raw mut pstate, itup, indnatts)
+            } else if notnull != 0 {
+                _bt_checkkeys_notnull(scan, &raw mut pstate, itup, indnatts, notnull)
             } else {
                 _bt_checkkeys(scan, &raw mut pstate, arrayKeys, itup, indnatts)
             };
@@ -1161,6 +1177,111 @@ unsafe fn _bt_checkkeys_allpass(
 
     (*pstate).continuescan = true;
     true
+}
+
+/*
+ * PERF: whether the scan's only key is a plain IS NOT NULL test, for which
+ * _bt_checkkeys_notnull gives _bt_checkkeys's result.  Returns 0 if not;
+ * otherwise the key's attribute number, negated when the key is required in
+ * scan direction dir (a NULL then ends the scan).  Callers ask once per page,
+ * in a scan without array keys, for the tuples _bt_readpage loads with
+ * pstate.startikey fixed (0: a scan with one key whose startikey is 1 takes
+ * _bt_checkkeys_allpass instead).
+ *
+ * This is the key that get_actual_variable_endpoint (selfuncs.c) scans with,
+ * that of a min() or max() computed from an index (planagg.c), and that of
+ * a qual "col IS NOT NULL" alone.
+ */
+#[inline(always)]
+unsafe fn _bt_notnull_only_key(
+    so: BTScanOpaque,
+    dir: ScanDirection,
+    startikey: c_int,
+    indnatts: c_int,
+) -> c_int {
+    if (*so).numberOfKeys != 1 || startikey != 0 {
+        return 0;
+    }
+
+    let key: ScanKey = (*so).keyData;
+    let flags: c_int = (*key).sk_flags;
+    let attno: c_int = (*key).sk_attno as c_int;
+
+    /*
+     * Exactly SK_ISNULL | SK_SEARCHNOTNULL among the flags that select a
+     * branch of _bt_check_compare before or at its null test; SK_BT_REQFWD,
+     * SK_BT_REQBKWD, SK_BT_DESC and SK_BT_NULLS_FIRST may be set too.
+     */
+    let kind: c_int = SK_ISNULL as c_int
+        | SK_SEARCHNULL as c_int
+        | SK_SEARCHNOTNULL as c_int
+        | SK_ROW_HEADER as c_int
+        | SK_ROW_MEMBER as c_int
+        | SK_ROW_END as c_int
+        | SK_SEARCHARRAY as c_int
+        | SK_BT_SKIP as c_int
+        | SK_BT_MINVAL as c_int
+        | SK_BT_MAXVAL as c_int
+        | SK_BT_NEXT as c_int
+        | SK_BT_PRIOR as c_int;
+    if flags & kind != (SK_ISNULL | SK_SEARCHNOTNULL) as c_int || attno < 1 || attno > indnatts {
+        return 0;
+    }
+
+    let required: bool = ((flags & SK_BT_REQFWD as c_int) != 0 && ScanDirectionIsForward(dir))
+        || ((flags & SK_BT_REQBKWD as c_int) != 0 && ScanDirectionIsBackward(dir));
+
+    if required { -attno } else { attno }
+}
+
+/*
+ * PERF: what _bt_checkkeys returns, and does, for a non-pivot tuple (with
+ * tupnatts == indnatts attributes) in a scan whose only key is the plain
+ * IS NOT NULL test that _bt_notnull_only_key described by notnull, with no
+ * array keys and pstate.startikey 0.
+ *
+ * 19.0 calls _bt_checkkeys, which without array keys returns what
+ * _bt_check_compare returns.  That sets continuescan to true; then, for the
+ * one key (forcenonrequired is false without array keys; the key's
+ * attribute is not truncated in a non-pivot tuple; no skip-array sentinel
+ * flag and no row header is set), calls index_getattr, whose datum is not
+ * used for an SK_ISNULL key: index_getattr has no side effect (19.0
+ * computes attcacheoff when the descriptor is built, never while fetching),
+ * and reports a null when the tuple has a null bitmap in which the
+ * attribute's bit is clear.  A non-null tuple satisfies the key: true.  A
+ * null one does not: continuescan becomes false when the key is required in
+ * the scan's direction (the SK_BT_SKIP branch cannot be taken: the flag is
+ * clear), and the result is false.  Assert-enabled builds still make the
+ * full call, and check that it agrees.
+ */
+#[inline(always)]
+unsafe fn _bt_checkkeys_notnull(
+    scan: IndexScanDesc,
+    pstate: *mut BTReadPageState,
+    tuple: IndexTuple,
+    tupnatts: c_int,
+    notnull: c_int,
+) -> bool {
+    let attno: c_int = notnull.abs();
+    let isNull: bool = IndexTupleHasNulls(tuple)
+        && att_isnull(
+            attno - 1,
+            tuple.cast::<uint8>().add(size_of::<IndexTupleData>()),
+        );
+    let res: bool = !isNull;
+    let continuescan: bool = !isNull || notnull > 0;
+
+    if ASSERT_CHECKING {
+        Assert!(BTreeTupleGetNAtts(tuple, (*scan).indexRelation) == tupnatts);
+        Assert!(!(*pstate).forcenonrequired && (*pstate).startikey == 0);
+        let dres: bool = _bt_checkkeys(scan, pstate, false, tuple, tupnatts);
+
+        Assert!(dres == res && (*pstate).continuescan == continuescan);
+    }
+    let _ = (scan, tupnatts);
+
+    (*pstate).continuescan = continuescan;
+    res
 }
 
 /*

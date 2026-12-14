@@ -1986,6 +1986,50 @@ pub unsafe extern "C" fn escape_json(buf: StringInfo, mut str: *const c_char) {
 const ESCAPE_JSON_FLUSH_AFTER: c_int = 512;
 
 /*
+ * PERF: helper for the fast path of escape_json_with_len (no counterpart in
+ * 19.0).  True when one of the 'len' bytes at 's' is one that
+ * escape_json_char rewrites: a byte <= 0x1F, '"' or '\\'.  Every other byte,
+ * including those >= 0x80, escape_json_char appends unchanged.
+ */
+#[inline(always)]
+unsafe fn json_needs_escape(s: *const u8, len: usize) -> bool {
+    #[inline(always)]
+    fn special(c: u8) -> bool {
+        c <= 0x1F || c == b'"' || c == b'\\'
+    }
+
+    let vsize = size_of::<Vector8>();
+    let mut i: usize = 0;
+
+    if len >= vsize {
+        let mut chunk: Vector8 = zeroed();
+
+        while i + vsize <= len {
+            vector8_load(&raw mut chunk, s.add(i));
+            if vector8_has_le(chunk, 0x1F) | vector8_has(chunk, b'"') | vector8_has(chunk, b'\\') {
+                return true;
+            }
+            i += vsize;
+        }
+        if i < len {
+            /* the last, overlapping, chunk: re-checks some clean bytes */
+            vector8_load(&raw mut chunk, s.add(len - vsize));
+            return vector8_has_le(chunk, 0x1F)
+                | vector8_has(chunk, b'"')
+                | vector8_has(chunk, b'\\');
+        }
+        return false;
+    }
+    while i < len {
+        if special(*s.add(i)) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/*
  * escape_json_with_len
  *		Produce a JSON string literal, properly escaping the possibly not
  *		NUL-terminated characters in 'str'.  'len' defines the number of bytes
@@ -2006,6 +2050,28 @@ pub unsafe extern "C" fn escape_json_with_len(buf: StringInfo, str: *const c_cha
      * we run out.  Add two extra bytes for the enclosing quotes.
      */
     enlargeStringInfo(buf, len.wrapping_add(2));
+
+    /*
+     * PERF: 19.0 always runs the loop below, which for strings shorter than
+     * sizeof(Vector8) (most keys and many values) appends one byte at a time
+     * through escape_json_char, and for longer ones still copies each clean
+     * run with appendBinaryStringInfo (a call to enlargeStringInfo and to
+     * memcpy).  When no byte of the string needs escaping, the output of
+     * that loop is the opening quote, the bytes unchanged and the closing
+     * quote; enlargeStringInfo above has already reserved len + 2 bytes and
+     * the terminating NUL, so write exactly that straight into the buffer.
+     * Strings with any byte to escape take 19.0's loop unchanged.
+     */
+    if !json_needs_escape(str.cast::<u8>(), len as usize) {
+        let dst = (*buf).data.offset((*buf).len as isize);
+
+        *dst = b'"' as c_char;
+        core::ptr::copy_nonoverlapping(str, dst.add(1), len as usize);
+        *dst.add(len as usize + 1) = b'"' as c_char;
+        *dst.add(len as usize + 2) = b'\0' as c_char;
+        (*buf).len += len + 2;
+        return;
+    }
 
     /*
      * Figure out how many bytes to process using SIMD.  Round 'len' down to

@@ -2423,11 +2423,20 @@ unsafe fn json_lex_string(lex: *mut JsonLexContext) -> JsonParseErrorType {
              * can batch calls to jsonapi_appendBinaryStringInfo.
              */
             /* (end - sizeof(Vector8) may point before the input, as in the C) */
-            while p < end.wrapping_sub(size_of::<Vector8>())
-                && !pg_lfind8(b'\\', p.cast::<uint8>(), size_of::<Vector8>() as uint32)
-                && !pg_lfind8(b'"', p.cast::<uint8>(), size_of::<Vector8>() as uint32)
-                && !pg_lfind8_le(31, p.cast::<uint8>(), size_of::<Vector8>() as uint32)
-            {
+            /*
+             * PERF: 19.0 calls pg_lfind8 twice and pg_lfind8_le once per
+             * chunk, each loading the same sizeof(Vector8) bytes and stopping
+             * at the first hit.  Load the chunk once and test all three; the
+             * loop stops at the same chunk, so p ends at the same place.
+             */
+            while p < end.wrapping_sub(size_of::<Vector8>()) {
+                let mut chunk: Vector8 = core::mem::zeroed();
+
+                vector8_load(&raw mut chunk, p.cast::<uint8>());
+                if vector8_has(chunk, b'\\') | vector8_has(chunk, b'"') | vector8_has_le(chunk, 31)
+                {
+                    break;
+                }
                 p = p.add(size_of::<Vector8>());
             }
 

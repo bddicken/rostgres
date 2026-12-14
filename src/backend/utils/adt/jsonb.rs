@@ -594,7 +594,7 @@ unsafe fn JsonbToCStringWorker(
         match type_ {
             WJB_BEGIN_ARRAY => {
                 if !first {
-                    appendBinaryStringInfo(out, c", ".as_ptr() as *const c_void, ispaces);
+                    append_short(out, c", ".as_ptr(), ispaces);
                 }
 
                 if !(*v.as_ptr()).val.array.rawScalar {
@@ -609,7 +609,7 @@ unsafe fn JsonbToCStringWorker(
             }
             WJB_BEGIN_OBJECT => {
                 if !first {
-                    appendBinaryStringInfo(out, c", ".as_ptr() as *const c_void, ispaces);
+                    append_short(out, c", ".as_ptr(), ispaces);
                 }
 
                 add_indent(out, use_indent && !last_was_key, level);
@@ -620,7 +620,7 @@ unsafe fn JsonbToCStringWorker(
             }
             WJB_KEY => {
                 if !first {
-                    appendBinaryStringInfo(out, c", ".as_ptr() as *const c_void, ispaces);
+                    append_short(out, c", ".as_ptr(), ispaces);
                 }
                 first = true;
 
@@ -628,7 +628,7 @@ unsafe fn JsonbToCStringWorker(
 
                 /* json rules guarantee this is a string */
                 jsonb_put_escaped_value(out, v.as_mut_ptr());
-                appendBinaryStringInfo(out, c": ".as_ptr() as *const c_void, 2);
+                append_short(out, c": ".as_ptr(), 2);
 
                 type_ = JsonbIteratorNext(&raw mut it, v.as_mut_ptr(), false);
                 if type_ == WJB_VALUE {
@@ -647,7 +647,7 @@ unsafe fn JsonbToCStringWorker(
             }
             WJB_ELEM => {
                 if !first {
-                    appendBinaryStringInfo(out, c", ".as_ptr() as *const c_void, ispaces);
+                    append_short(out, c", ".as_ptr(), ispaces);
                 }
                 first = false;
 
@@ -681,6 +681,30 @@ unsafe fn JsonbToCStringWorker(
     Assert!(level == 0);
 
     (*out).data
+}
+
+/*
+ * PERF: JsonbToCStringWorker's separators (", ", ",", ": ") go through
+ * appendBinaryStringInfo in 19.0: a call, an enlargeStringInfo call and a
+ * memcpy for one or two bytes.  When the buffer already has room for them
+ * and the trailing NUL, copy them in place, as appendBinaryStringInfo does
+ * after its enlargeStringInfo; otherwise call it.  Same bytes, same length.
+ */
+#[inline(always)]
+unsafe fn append_short(out: StringInfo, s: *const c_char, n: c_int) {
+    if (*out).len + n < (*out).maxlen {
+        let dst = (*out).data.offset((*out).len as isize);
+        let mut i: c_int = 0;
+
+        while i < n {
+            *dst.offset(i as isize) = *s.offset(i as isize);
+            i += 1;
+        }
+        (*out).len += n;
+        *(*out).data.offset((*out).len as isize) = b'\0' as c_char;
+    } else {
+        appendBinaryStringInfo(out, s as *const c_void, n);
+    }
 }
 
 unsafe fn add_indent(out: StringInfo, indent: bool, level: c_int) {

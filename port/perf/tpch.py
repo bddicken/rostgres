@@ -40,8 +40,9 @@ indexes, against shared_buffers = 1GB, so the buffer pool turns over all
 the time and the queries read through the kernel's page cache; on a machine
 whose memory holds the whole database that is not disk I/O, and on one that
 does not, it is.  Queries run with up to --workers parallel workers per
-Gather (default 2, PostgreSQL's default).  For a run that does read the
-disk, see suite.sh --tpch-large (scale factor 30, about 49 GB).
+Gather (default 2, PostgreSQL's default).  A run that does read the disk
+(scale factor 30, 48 GB, on 16 GB of memory) measures the disk: see
+README.md, "TPC-H".
 
 This is not an audited TPC-H result: no refresh functions, no throughput
 test, one query stream, and the timings are of single queries.

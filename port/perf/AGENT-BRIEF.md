@@ -96,6 +96,10 @@ difference of a few percent means nothing on its own.
 - `port/perf/oltp.sh` counts the instructions of a backend serving short
   statements (pgbench's scripts and sqlbench's two); use it for anything
   on the per-statement path. pgbench's tps is noise on a shared machine.
+- **TPC-C** (`README.md`, "TPC-C"): `port/perf/tpcc.py run --a $A --b
+  $W/build-perf/install --template ${T%/tpch-template}/tpch/tpcc30/template` is wall-clock,
+  10 minutes, and only means something on an idle machine: ask the
+  orchestrator to run it rather than running it beside other agents.
 - **TPC-H** (`README.md`, "TPC-H"; this batch's targets come from it):
   `port/perf/tpch.py icount --template $T --only 1,18 a=$A b0=$B0 b=$W/build-perf/install`
   gives instructions per query in a single-user backend, no parallel

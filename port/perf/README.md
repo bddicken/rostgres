@@ -39,7 +39,8 @@ export PERF_A=<dir>/a-install PERF_B=<dir>/b-install
 | `report.py` | tables from the result files: `report.py sqlbench LABEL=FILE...` puts runs side by side, `report.py behavior FILE...` sums the behavior suite's timings per directory of tests. |
 | `oltp.sh` | instructions retired by one backend on a fixed script of short statements: pgbench's select-only and TPC-B statements, prepared or simple protocol, and `sqlbench.py`'s two scripts. The measure for the OLTP path (below). |
 | `tpch.py` | TPC-H: the 22 queries on a database larger than `shared_buffers`, on both servers in turn; median per query, B relative to A, and whether both returned the same rows. `tpch.py icount` gives instructions retired per query instead, for when the machine is busy. See "TPC-H" below. |
-| `suite.sh` | `sqlbench.py`, `pgbench.sh` and `tpch.py` one after the other on an idle machine, results into `results/`; with `--tpch-large` also TPC-H at scale factor 30, a database larger than this machine's memory (hours). |
+| `tpcc.py` | TPC-C: the five transactions in their standard mix, 30 warehouses (3.1 GB), driven by pgbench with 4 clients, on both servers in turn; transactions per second and B relative to A, with the specification's consistency conditions checked after every run. See "TPC-C" below. |
+| `suite.sh` | `sqlbench.py`, `pgbench.sh`, `tpch.py` and `tpcc.py` one after the other on an idle machine, one server at a time, results into `results/`. About 25 minutes. |
 
 Run the comparisons on an otherwise idle machine. A difference under about
 2% in one workload is within the noise of a single run.
@@ -292,7 +293,7 @@ port/perf/tpch.py run --a $A --b $B --template /scratch/tpch/sf2/template --out 
 port/perf/tpch.py icount --template /scratch/tpch/sf2/template C=$A new=$B
 ```
 
-`suite.sh` does the first three when run with `PERF_TPCH_DIR=/scratch/tpch`
+`suite.sh` does the first three when run with `PERF_DATA_DIR=/scratch/tpch`
 (and `PERF_PYTHON=venv/bin/python` the first time).
 
 - The data comes from DuckDB's port of `dbgen`, and so do the query texts
@@ -313,34 +314,59 @@ port/perf/tpch.py icount --template /scratch/tpch/sf2/template C=$A new=$B
 - This is not an audited TPC-H result: one query stream, no refresh
   functions, single queries timed.
 
-### The large run
+### Larger than memory
+
+Scale factor 2 is what the suite runs. Scale factor 30 (`tpch.py gen
+--sf 30`, `run --shared-buffers 4GB --no-warmup --progress`), a database of
+48 GB on this machine's 16 GB of memory, was loaded and run once at
+checkpoint 9 and stopped after one pass per server over the first 17
+queries: C took 788 s and Rostgres 800 s. The time is the disk's (q09
+alone: 494 s and 520 s of random reads at 31,000 a second, the backends
+at 11% of a core), so both servers take the same; only q01, which reads
+`lineitem` in order, differed (22.0 s and 12.1 s). A whole run of two
+rounds would have taken about two hours, for a number that says nothing
+about the server's code, so it is not part of the suite.
+
+## TPC-C
+
+`tpcc.py` is the write-heavy counterpart: short transactions that read
+and update a few rows each through indexes, by several clients at once.
 
 ```sh
-PERF_A=$A PERF_B=$B PERF_TPCH_DIR=/scratch/tpch PERF_PYTHON=venv/bin/python \
-    port/perf/suite.sh --only tpch-large LABEL        # or --tpch-large: the whole suite, then this
+port/perf/tpcc.py prepare --install $A --template /scratch/tpch/tpcc30/template
+port/perf/tpcc.py run --a $A --b $B --template /scratch/tpch/tpcc30/template --out port/perf/results/tpcc-LABEL.tsv
 ```
 
-Scale factor 30 is 30 GB of raw data and a database of about 49 GB (1.63
-GB per unit of scale factor, measured at scale factor 2): three times the
-16 GB of memory of the machine this work is done on, so the kernel's page
-cache cannot hold it and the queries read the disk. It runs with
-`shared_buffers = 4GB` and 2 rounds, without the untimed pass (one
-server's pass pushes the other's pages out of the kernel's cache, so every
-pass starts cold anyway). It is not part
-of the default suite because of what it costs:
+`suite.sh` does both when run with `PERF_DATA_DIR=/scratch/tpch`.
 
-- disk: about 33 GB of CSV while loading (generated in 15 pieces, deleted
-  once loaded), 49 GB for the template, and the queries' temporary files;
-  `tpch.py` refuses to start with less than it needs free. The two
-  servers' copies are clones and take no space on APFS; elsewhere they are
-  real copies, 49 GB each.
-- time: not measured yet. The load is some tens of minutes; a pass over
-  the 22 queries is 15 times the data of the 15-second pass at scale
-  factor 2 and reads the disk, and there are four passes. `tpch.py
-  --progress` (which the suite passes) prints each query's time as it
-  finishes.
-
-`PERF_TPCH_LARGE_SF` and `PERF_TPCH_LARGE_ROUNDS` change the size and the
-number of rounds. As of this writing the large run has been tested end to
-end only at scale factor 0.1, where generation in pieces gives byte for
-byte the files of generation in one go; it has not been run at 30.
+- `prepare` builds the nine tables for 30 warehouses with A, in SQL, as
+  the specification's clause 4.3 describes them: 3 million stock rows, 9
+  million order lines, 900,000 customers, a database of 3056 MB. It takes
+  45 seconds. Every run starts from a copy of that directory, so both
+  servers always start from the same pages.
+- The client is A's pgbench, one script per transaction type (`-f
+  script@weight`: 45 new-order, 43 payment, 4 order-status, 4 delivery, 4
+  stock-level), prepared statements, 4 clients. What the specification
+  gives to the terminal is done in the scripts with `\set`, `\if` and
+  `\gset`: a new-order has 5 to 15 lines, each its own item lookup, stock
+  `SELECT ... FOR UPDATE`, stock update and order-line insert; 1% roll
+  back on an unknown item; 1% of the lines come from another warehouse;
+  15% of the payments are by a customer of another warehouse; 60% of the
+  customers are found by last name. Deadlocks are retried.
+- The server has its default settings (so `fsync` and synchronous commit
+  are on, autovacuum is on) except `shared_buffers = 1GB`, a third of the
+  database, and `max_wal_size = 16GB`.
+- A run is: start, read the copy's files once into the kernel's cache, 10
+  seconds untimed, 60 seconds timed. Three rounds, alternating which
+  server goes first; the result is the median. About 9 minutes.
+- After every timed run the specification's consistency conditions 1 to 4
+  are checked on what it left. At the end each server runs the same 3000
+  transactions (one client, a fixed seed) from a fresh copy, and the
+  contents of the eight tables they change are compared: they have to be
+  identical.
+- This is not an audited TPC-C result: there is no keying or think time,
+  so the clients send as fast as the server answers and the throughput is
+  not bounded by the number of warehouses (an audited run is limited to
+  12.86 new-orders a minute per warehouse); each client picks a warehouse
+  per transaction instead of being a terminal of one; there are no
+  foreign keys.

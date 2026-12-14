@@ -1032,6 +1032,145 @@ pub unsafe extern "C" fn hash_search_with_hash_value(
     action: HASHACTION,
     foundPtr: *mut bool,
 ) -> *mut c_void {
+    hash_search_impl(hashp, keyPtr, hashvalue, action, foundPtr, false)
+}
+
+/*
+ * PERF: hash_search_with_hash_value() for a table whose keys are compared
+ * with memcmp() and copied with memcpy(), that is one created with
+ * HASH_BLOBS, or HASH_ELEM alone with a hash function other than
+ * string_hash, and without HASH_COMPARE or HASH_KEYCOPY; the caller vouches
+ * for that.  Not in 19.0.  It does what hash_search_with_hash_value() does,
+ * step by step, except that a key is compared by loads of its bytes, and
+ * copied into a new entry, in the function itself rather than by calls
+ * through hashp->match and hashp->keycopy: equal bytes are exactly what
+ * memcmp() reports as 0, padding included, and the copy is the same bytes.
+ * HASH_FIND, the commonest action, has a path of its own that sets up no
+ * stack frame.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_rs_hash_search_blob(
+    hashp: *mut pg_sys::HTAB,
+    keyPtr: *const c_void,
+    hashvalue: uint32,
+    action: HASHACTION,
+    foundPtr: *mut bool,
+) -> *mut c_void {
+    if action == HASH_FIND {
+        match (*(hashp as *mut HTAB)).keysize {
+            20 => return hash_find_blob::<20>(hashp, keyPtr, hashvalue, foundPtr),
+            24 => return hash_find_blob::<24>(hashp, keyPtr, hashvalue, foundPtr),
+            16 => return hash_find_blob::<16>(hashp, keyPtr, hashvalue, foundPtr),
+            8 => return hash_find_blob::<8>(hashp, keyPtr, hashvalue, foundPtr),
+            4 => return hash_find_blob::<4>(hashp, keyPtr, hashvalue, foundPtr),
+            _ => {}
+        }
+    }
+    hash_search_blob_other(hashp, keyPtr, hashvalue, action, foundPtr)
+}
+
+/* HASH_FIND of hash_search_with_hash_value() for keys of N bytes, N > 0 */
+#[inline(always)]
+unsafe fn hash_find_blob<const N: usize>(
+    hashp: *mut pg_sys::HTAB,
+    keyPtr: *const c_void,
+    hashvalue: uint32,
+    foundPtr: *mut bool,
+) -> *mut c_void {
+    let h: *mut HTAB = hashp as *mut HTAB;
+    let hctl: *mut HASHHDR = (*h).hctl;
+    let bucket: uint32 = calc_bucket(hctl, hashvalue);
+    let segp: HASHSEGMENT = *(*h).dir.offset((bucket >> HASH_SEGSIZE_SHIFT) as isize);
+    let mut currBucket: HASHBUCKET;
+
+    #[cfg(HASH_STATISTICS)]
+    {
+        (*hctl).accesses = (*hctl).accesses.wrapping_add(1);
+    }
+    if unlikely(segp.is_null()) {
+        hash_corrupted(h);
+    }
+    currBucket = *segp.offset(MOD(bucket, HASH_SEGSIZE as uint32) as isize);
+    while !currBucket.is_null() {
+        if (*currBucket).hashvalue == hashvalue
+            && blob_equal(ELEMENTKEY(currBucket) as *const u8, keyPtr as *const u8, N)
+        {
+            break;
+        }
+        currBucket = (*currBucket).link;
+        #[cfg(HASH_STATISTICS)]
+        {
+            (*hctl).collisions = (*hctl).collisions.wrapping_add(1);
+        }
+    }
+    if !foundPtr.is_null() {
+        *foundPtr = !currBucket.is_null();
+    }
+    if !currBucket.is_null() {
+        return ELEMENTKEY(currBucket) as *mut c_void;
+    }
+    null_mut()
+}
+
+#[inline(never)]
+unsafe fn hash_search_blob_other(
+    hashp: *mut pg_sys::HTAB,
+    keyPtr: *const c_void,
+    hashvalue: uint32,
+    action: HASHACTION,
+    foundPtr: *mut bool,
+) -> *mut c_void {
+    hash_search_impl(hashp, keyPtr, hashvalue, action, foundPtr, true)
+}
+
+/*
+ * PERF: the hash value dynahash stored in the entry whose key (and data) is
+ * at entry, which is the value of the table's hash function for its key
+ * when it was entered.  Not in 19.0.  A caller about to remove an entry it
+ * holds can pass this to hash_search_with_hash_value() instead of hashing
+ * the key again: the same value, so the same bucket and partition.
+ */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pg_rs_hash_entry_hashvalue(entry: *mut c_void) -> uint32 {
+    (*ELEMENT_FROM_KEY(entry)).hashvalue
+}
+
+/*
+ * memcmp(a, b, n) == 0, for the key sizes of the tables whose callers use
+ * pg_rs_hash_search_blob() by loads of the bytes, else by memcmp().
+ */
+#[inline(always)]
+unsafe fn blob_equal(a: *const u8, b: *const u8, n: Size) -> bool {
+    #[inline(always)]
+    unsafe fn w64(p: *const u8, off: usize) -> u64 {
+        p.add(off).cast::<u64>().read_unaligned()
+    }
+    #[inline(always)]
+    unsafe fn w32(p: *const u8, off: usize) -> u32 {
+        p.add(off).cast::<u32>().read_unaligned()
+    }
+    match n {
+        20 => {
+            ((w64(a, 0) ^ w64(b, 0)) | (w64(a, 8) ^ w64(b, 8)) | ((w32(a, 16) ^ w32(b, 16)) as u64))
+                == 0
+        }
+        24 => ((w64(a, 0) ^ w64(b, 0)) | (w64(a, 8) ^ w64(b, 8)) | (w64(a, 16) ^ w64(b, 16))) == 0,
+        16 => ((w64(a, 0) ^ w64(b, 0)) | (w64(a, 8) ^ w64(b, 8))) == 0,
+        8 => w64(a, 0) == w64(b, 0),
+        4 => w32(a, 0) == w32(b, 0),
+        _ => memcmp(a as *const c_void, b as *const c_void, n) == 0,
+    }
+}
+
+#[inline(always)]
+unsafe fn hash_search_impl(
+    hashp: *mut pg_sys::HTAB,
+    keyPtr: *const c_void,
+    hashvalue: uint32,
+    action: HASHACTION,
+    foundPtr: *mut bool,
+    blob: bool,
+) -> *mut c_void {
     pg_func!(hash_search_with_hash_value);
     let hashp: *mut HTAB = hashp as *mut HTAB;
     let hctl: *mut HASHHDR = (*hashp).hctl;
@@ -1083,8 +1222,16 @@ pub unsafe extern "C" fn hash_search_with_hash_value(
 
     while !currBucket.is_null() {
         if (*currBucket).hashvalue == hashvalue
-            && match_.unwrap_unchecked()(ELEMENTKEY(currBucket) as *const c_void, keyPtr, keysize)
-                == 0
+            && (if blob {
+                blob_equal(
+                    ELEMENTKEY(currBucket) as *const u8,
+                    keyPtr as *const u8,
+                    keysize,
+                )
+            } else {
+                match_.unwrap_unchecked()(ELEMENTKEY(currBucket) as *const c_void, keyPtr, keysize)
+                    == 0
+            })
         {
             break;
         }
@@ -1186,11 +1333,20 @@ pub unsafe extern "C" fn hash_search_with_hash_value(
 
             /* copy key into record */
             (*currBucket).hashvalue = hashvalue;
-            (*hashp).keycopy.unwrap_unchecked()(
-                ELEMENTKEY(currBucket) as *mut c_void,
-                keyPtr,
-                keysize,
-            );
+            if blob {
+                /* the table's keycopy is memcpy(): see pg_rs_hash_search_blob() */
+                core::ptr::copy_nonoverlapping(
+                    keyPtr as *const u8,
+                    ELEMENTKEY(currBucket) as *mut u8,
+                    keysize,
+                );
+            } else {
+                (*hashp).keycopy.unwrap_unchecked()(
+                    ELEMENTKEY(currBucket) as *mut c_void,
+                    keyPtr,
+                    keysize,
+                );
+            }
 
             /*
              * Caller is expected to fill the data field on return.  DO NOT
@@ -1955,6 +2111,8 @@ unsafe fn hash_initial_lookup(
 }
 
 /* complain when we have detected a corrupted hashtable */
+#[cold]
+#[inline(never)]
 unsafe fn hash_corrupted(hashp: *mut HTAB) -> ! {
     pg_func!(hash_corrupted);
 

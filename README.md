@@ -29,11 +29,11 @@ one C file at a time was replaced by a Rust file next to it (`foo.c` became
 the remaining C called it without knowing, and every commit along the way
 was a complete, working Postgres.
 
-The translation was written by Claude, Anthropic's AI model, working as a
-team of agents: one session directed the work, porter agents translated a
-few files each by the rules in [`port/RULES.md`](port/RULES.md), and
-reviewer agents checked every port against the C it replaced. The server
-part took a week (2026-11-30 to 2026-12-07).
+The translation was done by a team of AI coding agents: one session
+directed the work, porter agents translated a few files each by the rules
+in [`port/RULES.md`](port/RULES.md), and reviewer agents checked every port
+against the C it replaced. The server part took a week (2026-11-30 to
+2026-12-07).
 
 Nothing was committed until it passed three sets of tests:
 

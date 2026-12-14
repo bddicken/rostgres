@@ -74,6 +74,20 @@ pub unsafe extern "C" fn downcase_identifier(
      * character, and use an ASCII-only downcasing for 7-bit characters.
      */
     i = 0;
+
+    /*
+     * PERF: eight bytes at a time while they are all 7-bit ASCII, for which
+     * the loop below only maps 'A'-'Z' to 'a'-'z': the same bytes.  A word
+     * with a byte with the high bit set is left to the loop.
+     */
+    while i + 8 <= len {
+        let w: u64 = (ident.offset(i as isize) as *const u64).read_unaligned();
+        if w & 0x8080_8080_8080_8080 != 0 {
+            break;
+        }
+        *(result.offset(i as isize) as *mut u64) = ascii_word_to_lower(w);
+        i += 8;
+    }
     while i < len {
         let mut ch: c_uchar = *ident.offset(i as isize) as c_uchar;
 
@@ -95,6 +109,23 @@ pub unsafe extern "C" fn downcase_identifier(
     }
 
     result
+}
+
+/*
+ * PERF: w with each byte 'A'-'Z' mapped to 'a'-'z', for a word whose bytes
+ * are all below 0x80.  Adding 0x80 - 'A' to a byte sets its high bit if and
+ * only if the byte is at least 'A', adding 0x7f - 'Z' if and only if it is
+ * above 'Z'; neither sum carries into the next byte, as every byte is below
+ * 0x80.  The bytes with the first bit and not the second are the capitals,
+ * and 0x20 is added to each of them.
+ */
+#[inline(always)]
+fn ascii_word_to_lower(w: u64) -> u64 {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    let ge_a: u64 = w.wrapping_add(ONES * (0x80 - b'A' as u64));
+    let gt_z: u64 = w.wrapping_add(ONES * (0x7f - b'Z' as u64));
+    let upper: u64 = ge_a & !gt_z & (ONES * 0x80);
+    w | (upper >> 2)
 }
 
 /*

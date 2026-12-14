@@ -25,8 +25,8 @@ SIDES = (("a", "Postgres", "#3ddc97"), ("b", "Rostgres", "#8b5cf6"))
 # dark label and a track that runs to the inside of the frame.
 W, PAD, BORDER = 520, 16, 2
 HEAD = 44                      # height of the heading above the lanes
-LANE, GAP = 44, 4
-LABEL = 168
+LANE, GAP = 58, 4
+LABEL = 132                    # as wide as its two lines need, and no wider
 R = LANE / 2 + 1               # a ball is 2 taller than its lane
 H = PAD + HEAD + 2 * LANE + GAP + PAD + 6
 FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
@@ -119,9 +119,9 @@ def svg(heading, unit, decimals, higher, a, b):
         rest = travel * best / cost[side]
         out += [
             f'<rect x="{PAD}" y="{y}" width="{LABEL}" height="{LANE}" rx="4" fill="#444"/>',
-            f'<text x="{PAD + LABEL / 2}" y="{y + 19}" font-size="16" fill="#fff" '
+            f'<text x="{PAD + LABEL / 2}" y="{y + 26}" font-size="21" fill="#fff" '
             f'text-anchor="middle">{text(name)}</text>',
-            f'<text x="{PAD + LABEL / 2}" y="{y + 36}" font-size="13" fill="#ddd" '
+            f'<text x="{PAD + LABEL / 2}" y="{y + 47}" font-size="15.5" fill="#ddd" '
             f'text-anchor="middle">{text(shown[side])}</text>',
             f'<circle class="ball" cx="{left:g}" cy="{y + LANE / 2:g}" r="{R - 0.5:g}" '
             f'fill="{colour}" stroke="#444" stroke-width="1" '
